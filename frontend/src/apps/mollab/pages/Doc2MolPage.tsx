@@ -1,16 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
+  AlertTriangle,
   Bookmark,
   Check,
+  CheckCircle2,
   Download,
   ExternalLink,
   FileUp,
   FlaskConical,
   GitCompare,
   Layers,
+  Loader2,
   Pencil,
   Plus,
+  RotateCw,
   Sparkles,
   Trash2,
   Wrench,
@@ -32,6 +36,7 @@ import { InfoTooltip } from "../components/InfoTooltip";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   Doc2MolCompound,
+  Doc2MolExtractJobStatus,
   Doc2MolExtractResponse,
   Doc2MolExtractionSummary,
   Doc2MolSarAnalyticsResponse,
@@ -108,7 +113,10 @@ export const Doc2MolPage: React.FC<Props> = ({
   const [useDeepReasoning, setUseDeepReasoning] = useState(true);
   const [showIngestForm, setShowIngestForm] = useState(true);
   const [extractLoading, setExtractLoading] = useState(false);
+  const [extractJob, setExtractJob] = useState<Doc2MolExtractJobStatus | null>(null);
   const [extractErr, setExtractErr] = useState<string | null>(null);
+  const pollTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
 
   // Series Save & Exports
   const [savingSeries, setSavingSeries] = useState(false);
@@ -150,6 +158,19 @@ export const Doc2MolPage: React.FC<Props> = ({
 
   // Unparsed Entry Quick Repair State keyed by index
   const [unparsedInputs, setUnparsedInputs] = useState<Record<number, string>>({});
+  const [retryingIdx, setRetryingIdx] = useState<number | null>(null);
+  const [batchRetrying, setBatchRetrying] = useState(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (pollTimerRef.current !== null) {
+        window.clearTimeout(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const refreshHistory = useCallback(async () => {
     setHistoryLoading(true);
@@ -229,11 +250,16 @@ export const Doc2MolPage: React.FC<Props> = ({
       setExtractErr("Upload a PDF/image file, enter a patent number or URL, or paste SAR text first.");
       return;
     }
+    if (pollTimerRef.current !== null) {
+      window.clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
     setExtractLoading(true);
     setExtractErr(null);
+    setExtractJob(null);
     setSaveMsg(null);
     try {
-      const res = await mollabApi.extractSarDocument({
+      const started = await mollabApi.startSarDocumentExtract({
         file: selectedFile,
         rawText: rawText.trim(),
         sourceUrl: sourceUrl.trim(),
@@ -241,13 +267,60 @@ export const Doc2MolPage: React.FC<Props> = ({
         contextHint: contextHint.trim(),
         useDeepReasoning,
       });
-      setExtractRes(res);
-      setAnalytics(null);
-      await refreshHistory();
+      if (!mountedRef.current) return;
+      setExtractJob(started);
+
+      const finishWithResult = async (res: Doc2MolExtractResponse) => {
+        setExtractRes(res);
+        setAnalytics(null);
+        await refreshHistory();
+        if (mountedRef.current) {
+          setExtractLoading(false);
+        }
+      };
+
+      if (started.status === "completed" && started.result) {
+        await finishWithResult(started.result);
+        return;
+      }
+      if (started.status === "failed") {
+        setExtractErr(started.error || "SAR extraction failed");
+        setExtractLoading(false);
+        return;
+      }
+
+      const pollOnce = async () => {
+        if (!mountedRef.current) return;
+        try {
+          const snap = await mollabApi.getSarExtractJob(started.job_id);
+          if (!mountedRef.current) return;
+          setExtractJob(snap);
+          if (snap.status === "completed" && snap.result) {
+            await finishWithResult(snap.result);
+            return;
+          }
+          if (snap.status === "failed") {
+            setExtractErr(snap.error || "SAR extraction failed");
+            setExtractLoading(false);
+            return;
+          }
+          pollTimerRef.current = window.setTimeout(() => {
+            void pollOnce();
+          }, 650);
+        } catch (e) {
+          if (!mountedRef.current) return;
+          setExtractErr(e instanceof Error ? e.message : "Lost extraction job status");
+          setExtractLoading(false);
+        }
+      };
+      pollTimerRef.current = window.setTimeout(() => {
+        void pollOnce();
+      }, 650);
     } catch (e) {
-      setExtractErr(e instanceof Error ? e.message : "SAR extraction failed");
-    } finally {
-      setExtractLoading(false);
+      if (mountedRef.current) {
+        setExtractErr(e instanceof Error ? e.message : "SAR extraction failed");
+        setExtractLoading(false);
+      }
     }
   };
 
@@ -431,13 +504,15 @@ export const Doc2MolPage: React.FC<Props> = ({
     }
   };
 
-  const handleRepairUnparsed = async (idx: number, item: Doc2MolUnparsedItem) => {
+  const handleRepairUnparsed = async (idx: number, item: Doc2MolUnparsedItem, fallbackName = false) => {
     if (!extractRes?.id) return;
-    const fix = (unparsedInputs[idx] ?? item.raw_smiles ?? "").trim();
+    const rawCandidate = (unparsedInputs[idx] ?? "").trim();
+    const fix = rawCandidate || (fallbackName ? (item.name || item.raw_smiles || "").trim() : (item.raw_smiles || "").trim());
     if (!fix) {
       setRepairErr("Enter a corrected SMILES or compound name to repair.");
       return;
     }
+    if (fallbackName) setRetryingIdx(idx);
     setRepairBusy(true);
     setRepairErr(null);
     try {
@@ -463,6 +538,52 @@ export const Doc2MolPage: React.FC<Props> = ({
     } catch (e) {
       setRepairErr(e instanceof Error ? e.message : "Repair failed — check SMILES or compound name.");
     } finally {
+      setRetryingIdx(null);
+      setRepairBusy(false);
+    }
+  };
+
+  const handleRetryAllUnparsed = async () => {
+    if (!extractRes?.id || unparsedList.length === 0) return;
+    setBatchRetrying(true);
+    setRepairBusy(true);
+    setRepairErr(null);
+    let latestRes = extractRes;
+    let recovered = 0;
+    try {
+      // Iterate backwards so removing repaired entries preserves lower indices
+      for (let i = unparsedList.length - 1; i >= 0; i--) {
+        const item = unparsedList[i];
+        const fix = (unparsedInputs[i] ?? item.name ?? item.raw_smiles ?? "").trim();
+        if (!fix) continue;
+        setRetryingIdx(i);
+        try {
+          latestRes = await mollabApi.repairDoc2MolExtraction(extractRes.id, {
+            action: "upsert",
+            compound_id: item.compound_id || `Repair-${i + 1}`,
+            name: item.name || item.compound_id || `Repair-${i + 1}`,
+            smiles: fix,
+            r_group_label: item.r_group_label,
+            assay_type: item.assay_type,
+            assay_value: item.assay_value,
+            assay_units: item.assay_units,
+            notes: item.notes,
+            unparsed_index: i,
+          });
+          recovered += 1;
+        } catch {
+          // leave remaining unparsed rows for manual inspection
+        }
+      }
+      setExtractRes(latestRes);
+      setUnparsedInputs({});
+      if (recovered === 0) {
+        setRepairErr("Batch retry could not resolve remaining unparsed names automatically.");
+      }
+      await refreshHistory();
+    } finally {
+      setRetryingIdx(null);
+      setBatchRetrying(false);
       setRepairBusy(false);
     }
   };
@@ -686,9 +807,63 @@ export const Doc2MolPage: React.FC<Props> = ({
                         : "Extract & Validate SAR"}
                     </button>
                   </div>
-                  {extractLoading && (
-                    <div className="text-[10.5px] text-slate-400">
-                      PubMed/PMC URLs fetch directly via NCBI + resolve named drugs via PubChem. Uncheck High Thinking for fast ~3–15s extraction.
+                  {extractJob && (extractLoading || extractJob.status === "failed") && (
+                    <div className="bg-slate-900/80 border border-slate-700/80 rounded-lg p-3 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="font-semibold text-emerald-300 flex items-center gap-1.5">
+                          {extractJob.status === "failed" ? (
+                            <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
+                          ) : (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                          )}
+                          <span>{extractJob.message || "Processing document..."}</span>
+                        </span>
+                        <span className="text-[10.5px] font-mono text-slate-400">
+                          Stage {extractJob.stage_index}/{extractJob.total_stages} · {formatElapsed(extractElapsedSec)}
+                          {extractJob.compounds_found > 0
+                            ? ` · ${extractJob.compounds_found} candidates · ${extractJob.validated_count} valid`
+                            : ""}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        {extractJob.stages.map((st) => {
+                          const isDone = st.status === "done";
+                          const isRun = st.status === "running";
+                          const isErr = st.status === "error";
+                          return (
+                            <div
+                              key={st.id}
+                              className={`rounded-lg border px-2.5 py-2 space-y-0.5 text-[10.5px] ${
+                                isErr
+                                  ? "bg-rose-500/10 border-rose-500/40 text-rose-200"
+                                  : isDone
+                                  ? "bg-emerald-500/10 border-emerald-500/35 text-emerald-200"
+                                  : isRun
+                                  ? "bg-cyan-500/10 border-cyan-500/45 text-cyan-100"
+                                  : "bg-slate-950/60 border-slate-800 text-slate-500"
+                              }`}
+                            >
+                              <div className="flex items-center gap-1.5 font-semibold">
+                                {isDone ? (
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                ) : isRun ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-300 shrink-0" />
+                                ) : isErr ? (
+                                  <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                                ) : (
+                                  <span className="w-2 h-2 rounded-full bg-slate-700 shrink-0 ml-0.5 mr-1" />
+                                )}
+                                <span className="truncate">{st.label}</span>
+                              </div>
+                              {st.detail && (
+                                <div className="text-[10px] opacity-80 truncate" title={st.detail}>
+                                  {st.detail}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1278,8 +1453,21 @@ export const Doc2MolPage: React.FC<Props> = ({
               {/* INTERACTIVE UNPARSED ENTRIES REPAIR */}
               {unparsedList.length > 0 && (
                 <div className="bg-amber-500/10 border border-amber-500/35 rounded-lg p-3 text-[11px] text-amber-200 space-y-2">
-                  <div className="font-semibold">
-                    Unparsed Entries Requiring Inline Repair ({unparsedList.length})
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-semibold">
+                      Unparsed Entries Requiring Inline Repair ({unparsedList.length})
+                    </div>
+                    {extractRes.id && unparsedList.length > 1 && (
+                      <button
+                        type="button"
+                        disabled={repairBusy}
+                        onClick={() => void handleRetryAllUnparsed()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-100 text-[10.5px] font-semibold disabled:opacity-50"
+                      >
+                        <RotateCw className={`w-3 h-3 ${batchRetrying ? "animate-spin" : ""}`} />
+                        {batchRetrying ? "Retrying Lookups..." : "Retry All Unparsed"}
+                      </button>
+                    )}
                   </div>
                   {unparsedList.map((u, i) => (
                     <div
@@ -1308,7 +1496,17 @@ export const Doc2MolPage: React.FC<Props> = ({
                           <button
                             type="button"
                             disabled={repairBusy}
-                            onClick={() => void handleRepairUnparsed(i, u)}
+                            onClick={() => void handleRepairUnparsed(i, u, true)}
+                            title="Retry automated PubChem / ChEMBL name lookup for this row"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-200 text-[10.5px] font-semibold disabled:opacity-50"
+                          >
+                            <RotateCw className={`w-3 h-3 ${retryingIdx === i ? "animate-spin" : ""}`} />
+                            Retry Lookup
+                          </button>
+                          <button
+                            type="button"
+                            disabled={repairBusy}
+                            onClick={() => void handleRepairUnparsed(i, u, false)}
                             className="px-2.5 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-[10.5px]"
                           >
                             Repair &amp; Add

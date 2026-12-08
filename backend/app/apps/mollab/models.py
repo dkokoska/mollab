@@ -676,11 +676,21 @@ class ConformersResponse(BaseModel):
     conformers: List[ConformerEntry] = Field(default_factory=list)
 
 
+class ResistanceSiteItem(BaseModel):
+    residue: str
+    mutation: str
+    risk: str = "Moderate"
+    note: str = ""
+
+
 class DockingTargetItem(BaseModel):
     pdb_id: str
     name: str
     family: str
     domain: str = "pharma"
+    moa_code: Optional[str] = None
+    moa_group: Optional[str] = None
+    resistance_sites: List[ResistanceSiteItem] = Field(default_factory=list)
     description: str
     ligand_resname: Optional[str] = None
     default_center: List[float] = Field(default_factory=list)
@@ -742,6 +752,7 @@ class SelectivityTargetResult(BaseModel):
     pdb_id: str
     target_name: str
     family: str
+    moa_code: Optional[str] = None
     is_off_target: bool = False
     best_affinity_kcal_mol: Optional[float] = None
     ligand_efficiency: Optional[float] = None
@@ -971,6 +982,29 @@ class Doc2MolExtractResponse(BaseModel):
     model: str = ""
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
+
+
+class Doc2MolStageStatus(BaseModel):
+    id: str
+    label: str
+    status: str = "pending"  # pending | running | done | error
+    detail: str = ""
+
+
+class Doc2MolExtractJobStatus(BaseModel):
+    job_id: str
+    status: str = "running"  # running | completed | failed
+    stage: str = "fetch"
+    stage_index: int = 1
+    total_stages: int = 3
+    message: str = ""
+    stages: List[Doc2MolStageStatus] = Field(default_factory=list)
+    compounds_found: int = 0
+    resolved_count: int = 0
+    validated_count: int = 0
+    unparsed_count: int = 0
+    result: Optional[Doc2MolExtractResponse] = None
+    error: Optional[str] = None
 
 
 class Doc2MolExtractionSummary(BaseModel):

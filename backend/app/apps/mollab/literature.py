@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import re
 import sqlite3
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 import xml.etree.ElementTree as ET
 
 import requests
@@ -135,7 +135,47 @@ def extract_sar_from_document(
     patent_number: str = "",
     context_hint: str = "",
     use_deep_reasoning: bool = False,
+    progress_cb: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> Dict[str, Any]:
+    def _emit(
+        stage: str,
+        stage_index: int,
+        message: str,
+        *,
+        fetch_status: str = "done",
+        fetch_detail: str = "",
+        extract_status: str = "pending",
+        extract_detail: str = "",
+        validate_status: str = "pending",
+        validate_detail: str = "",
+        compounds_found: int = 0,
+        resolved_count: int = 0,
+        validated_count: int = 0,
+        unparsed_count: int = 0,
+    ) -> None:
+        if progress_cb is None:
+            return
+        try:
+            progress_cb(
+                {
+                    "stage": stage,
+                    "stage_index": stage_index,
+                    "total_stages": 3,
+                    "message": message,
+                    "stages": [
+                        {"id": "fetch", "label": "Fetch & Parse Source", "status": fetch_status, "detail": fetch_detail},
+                        {"id": "extract", "label": "AI SAR Extraction", "status": extract_status, "detail": extract_detail},
+                        {"id": "validate", "label": "Resolve & RDKit Validate", "status": validate_status, "detail": validate_detail},
+                    ],
+                    "compounds_found": compounds_found,
+                    "resolved_count": resolved_count,
+                    "validated_count": validated_count,
+                    "unparsed_count": unparsed_count,
+                }
+            )
+        except Exception:
+            pass
+
     clean_text = (raw_text or "").strip()
     clean_url = (source_url or "").strip()
     clean_patent = (patent_number or "").strip()
@@ -171,7 +211,41 @@ def extract_sar_from_document(
     else:
         extra_kw = {}
 
+    if file_bytes:
+        fetch_start_msg = f"Inspecting uploaded file ({len(file_bytes) / 1024:.1f} KB)..."
+    elif clean_url:
+        fetch_start_msg = f"Fetching source metadata/text for {clean_patent or clean_url[:60]}..."
+    else:
+        fetch_start_msg = f"Preparing raw text snippet ({len(clean_text)} chars)..."
+
+    _emit(
+        "fetch",
+        1,
+        fetch_start_msg,
+        fetch_status="running",
+        fetch_detail=fetch_start_msg,
+    )
+
     fetched_article_text = _fetch_pubmed_or_pmc_text(clean_url) if (clean_url and not file_bytes) else None
+    if file_bytes:
+        fetch_done_detail = f"Prepared {filename or 'upload'} ({len(file_bytes) / 1024:.1f} KB)"
+    elif fetched_article_text:
+        fetch_done_detail = f"Fetched {len(fetched_article_text):,} chars via NCBI E-utilities / PMC"
+    elif clean_url:
+        fetch_done_detail = f"Handing source URL to Gemini URL Context ({clean_patent or 'web source'})"
+    else:
+        fetch_done_detail = f"Loaded {len(clean_text):,} chars of pasted SAR text"
+
+    extract_mode_label = f"{active_model} ({'High Thinking' if use_deep_reasoning else 'Fast'})"
+    _emit(
+        "extract",
+        2,
+        f"Running {extract_mode_label} to extract compound candidates & SAR tables...",
+        fetch_status="done",
+        fetch_detail=fetch_done_detail,
+        extract_status="running",
+        extract_detail=extract_mode_label,
+    )
     hint_line = f"\nUser Extraction Focus: {context_hint.strip()}" if context_hint.strip() else ""
     url_line = f"\nSource Paper/Patent URL to inspect: {clean_url}\n" if (clean_url and not fetched_article_text) else ""
     prompt = (
@@ -250,6 +324,19 @@ def extract_sar_from_document(
         db_file = ""
 
     candidate_items = [item for item in raw_compounds[:50] if isinstance(item, dict)]
+    extract_done_detail = f"Extracted {len(candidate_items)} candidate row(s)"
+    _emit(
+        "validate",
+        3,
+        f"Extracted {len(candidate_items)} candidate(s); resolving names & validating SMILES...",
+        fetch_status="done",
+        fetch_detail=fetch_done_detail,
+        extract_status="done",
+        extract_detail=extract_done_detail,
+        validate_status="running",
+        validate_detail="Checking inline SMILES & queuing PubChem/ChEMBL lookups...",
+        compounds_found=len(candidate_items),
+    )
     terms_to_resolve: List[str] = []
     seen_terms: set[str] = set()
     for idx, item in enumerate(candidate_items, start=1):
@@ -297,6 +384,20 @@ def extract_sar_from_document(
                     pre_resolved[term.lower()] = can
             except Exception:
                 pass
+
+    _emit(
+        "validate",
+        3,
+        f"Resolved {len(pre_resolved)}/{len(terms_to_resolve)} named compounds; standardizing structures...",
+        fetch_status="done",
+        fetch_detail=fetch_done_detail,
+        extract_status="done",
+        extract_detail=extract_done_detail,
+        validate_status="running",
+        validate_detail=f"Name lookups: {len(pre_resolved)}/{len(terms_to_resolve)} resolved",
+        compounds_found=len(candidate_items),
+        resolved_count=len(pre_resolved),
+    )
 
     resolved_or_attempted_low = {t.lower() for t in terms_to_resolve}
     for idx, item in enumerate(candidate_items, start=1):
@@ -357,6 +458,22 @@ def extract_sar_from_document(
             continue
         seen_canon.add(canon)
         validated.append(built)
+        if len(validated) % 5 == 0 or idx == len(candidate_items):
+            _emit(
+                "validate",
+                3,
+                f"Validated {len(validated)} structure(s) ({len(unparsed_items)} unparsed)...",
+                fetch_status="done",
+                fetch_detail=fetch_done_detail,
+                extract_status="done",
+                extract_detail=extract_done_detail,
+                validate_status="running",
+                validate_detail=f"{len(validated)} validated · {len(unparsed_items)} unparsed",
+                compounds_found=len(candidate_items),
+                resolved_count=len(pre_resolved),
+                validated_count=len(validated),
+                unparsed_count=len(unparsed_items),
+            )
 
     core_smi = str(parsed.get("markush_core_smiles") or "").strip()
     default_src = "Uploaded File" if file_bytes else ("Patent" if clean_patent else ("Web URL" if clean_url else "Text Snippet"))
@@ -374,7 +491,23 @@ def extract_sar_from_document(
         "unparsed_items": unparsed_items,
         "model": active_model,
     }
-    return save_doc2mol_extraction(conn, result, source_ref=source_ref)
+    saved = save_doc2mol_extraction(conn, result, source_ref=source_ref)
+    _emit(
+        "validate",
+        3,
+        f"Completed: {len(validated)} validated structure(s), {len(unparsed_items)} unparsed.",
+        fetch_status="done",
+        fetch_detail=fetch_done_detail,
+        extract_status="done",
+        extract_detail=extract_done_detail,
+        validate_status="done",
+        validate_detail=f"{len(validated)} validated · {len(unparsed_items)} unparsed",
+        compounds_found=len(candidate_items),
+        resolved_count=len(pre_resolved),
+        validated_count=len(validated),
+        unparsed_count=len(unparsed_items),
+    )
+    return saved
 
 
 def fetch_pubmed_articles(conn: sqlite3.Connection, query: str, limit: int = 6) -> Tuple[List[Dict[str, Any]], Optional[str]]:

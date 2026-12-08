@@ -21,6 +21,7 @@ import type {
   DiscoveryRunSummary,
   DockingResponse,
   DockingTargetItem,
+  Doc2MolExtractJobStatus,
   Doc2MolExtractResponse,
   Doc2MolExtractionSummary,
   Doc2MolRepairRequest,
@@ -520,6 +521,31 @@ export const mollabApi = {
       timeoutMs: payload.useDeepReasoning ? 330_000 : 180_000,
     });
   },
+
+  startSarDocumentExtract: (payload: {
+    file?: File | null;
+    rawText?: string;
+    sourceUrl?: string;
+    patentNumber?: string;
+    contextHint?: string;
+    useDeepReasoning?: boolean;
+  }) => {
+    const fd = new FormData();
+    if (payload.file) fd.append("file", payload.file);
+    if (payload.rawText) fd.append("raw_text", payload.rawText);
+    if (payload.sourceUrl) fd.append("source_url", payload.sourceUrl);
+    if (payload.patentNumber) fd.append("patent_number", payload.patentNumber);
+    if (payload.contextHint) fd.append("context_hint", payload.contextHint);
+    if (payload.useDeepReasoning) fd.append("use_deep_reasoning", "true");
+    return request<Doc2MolExtractJobStatus>("/api/mollab/doc2mol/extract/start", {
+      method: "POST",
+      body: fd,
+      timeoutMs: 30_000,
+    });
+  },
+
+  getSarExtractJob: (jobId: string) =>
+    request<Doc2MolExtractJobStatus>(`/api/mollab/doc2mol/extract/jobs/${jobId}`),
 
   listDoc2MolExtractions: (limit = 30) =>
     request<Doc2MolExtractionSummary[]>(`/api/mollab/doc2mol/extractions?limit=${limit}`),

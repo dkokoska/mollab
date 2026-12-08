@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Box, Cpu, Download, FileUp, Layers, Play, RefreshCw, ShieldAlert, Sparkles } from "lucide-react";
+import { AlertTriangle, Box, Cpu, Download, FileUp, Layers, Play, RefreshCw, ShieldAlert, Sparkles } from "lucide-react";
 import { mollabApi } from "../api";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { PmiTriangleChart } from "../components/PmiTriangleChart";
@@ -13,8 +13,36 @@ import type {
   DockingTargetItem,
   DomainProfileId,
   GpuEnginesStatusResponse,
+  ResistanceSiteItem,
   SelectivityPanelResponse,
 } from "../types";
+
+const TSR_RISK_BADGE: Record<string, string> = {
+  High: "bg-rose-500/15 border-rose-500/45 text-rose-200",
+  Moderate: "bg-amber-500/15 border-amber-500/45 text-amber-200",
+  Catalytic: "bg-cyan-500/15 border-cyan-500/45 text-cyan-200",
+  Low: "bg-slate-800 border-slate-700 text-slate-300",
+};
+
+function normalizeResidueKey(raw: string): string {
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/^[A-Z]:/, "")
+    .replace(/[^A-Z0-9]/g, "");
+}
+
+function findMatchingTsrSite(
+  residue: string,
+  sites?: ResistanceSiteItem[]
+): ResistanceSiteItem | undefined {
+  if (!sites || sites.length === 0) return undefined;
+  const norm = normalizeResidueKey(residue);
+  return sites.find((s) => {
+    const key = normalizeResidueKey(s.residue);
+    return key.length >= 4 && (norm.includes(key) || key.includes(norm));
+  });
+}
 
 interface Props {
   activeSmiles: string;
@@ -503,6 +531,39 @@ export const DockingPage: React.FC<Props> = ({
                 {selectErr}
               </div>
             )}
+            {activeTarget && (activeTarget.moa_code || (activeTarget.resistance_sites?.length ?? 0) > 0) && (
+              <div className="bg-slate-900/70 border border-slate-800 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeTarget.moa_code && (
+                    <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/45 text-emerald-200 font-bold">
+                      {activeTarget.moa_code}
+                    </span>
+                  )}
+                  {activeTarget.moa_group && (
+                    <span className="text-slate-300">{activeTarget.moa_group}</span>
+                  )}
+                </div>
+                {activeTarget.resistance_sites && activeTarget.resistance_sites.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                      Known TSR Sites:
+                    </span>
+                    {activeTarget.resistance_sites.map((site) => (
+                      <span
+                        key={site.residue}
+                        title={`${site.mutation} (${site.risk} TSR) — ${site.note}`}
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono cursor-help ${
+                          TSR_RISK_BADGE[site.risk] ?? TSR_RISK_BADGE.Moderate
+                        }`}
+                      >
+                        <AlertTriangle className="w-2.5 h-2.5" />
+                        {site.residue}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </>
         ) : (
           <div className="space-y-3 pt-1 border-t border-slate-800/80">
@@ -770,6 +831,11 @@ export const DockingPage: React.FC<Props> = ({
                   <div className="md:col-span-4 min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="font-mono font-bold text-cyan-300">{r.pdb_id}</span>
+                      {r.moa_code && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-[9px] font-bold text-emerald-200 shrink-0">
+                          {r.moa_code}
+                        </span>
+                      )}
                       <span className="font-semibold text-slate-100 truncate">{r.target_name}</span>
                       {r.is_off_target && (
                         <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-[9px] font-bold text-rose-200 uppercase shrink-0">
@@ -943,6 +1009,26 @@ export const DockingPage: React.FC<Props> = ({
               </h4>
             </InfoTooltip>
 
+            {(() => {
+              const tsrHits = activePose.interactions
+                .map((inter) => ({
+                  inter,
+                  site: findMatchingTsrSite(inter.residue, activeTarget?.resistance_sites),
+                }))
+                .filter((x) => Boolean(x.site));
+              if (tsrHits.length === 0) return null;
+              const uniq = Array.from(new Set(tsrHits.map((x) => x.site!.residue)));
+              return (
+                <div className="bg-amber-500/10 border border-amber-500/35 rounded-lg px-2.5 py-1.5 text-[11px] text-amber-200 flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span>
+                    Pose contacts known resistance hotspot{uniq.length > 1 ? "s" : ""}:{" "}
+                    <strong className="font-mono text-amber-100">{uniq.join(", ")}</strong> — check mutation cross-resistance risk.
+                  </span>
+                </div>
+              );
+            })()}
+
             {activePose.interactions.length === 0 ? (
               <div className="text-xs text-slate-400 bg-slate-900/60 border border-slate-800 rounded-lg p-3">
                 No close H-bond, salt-bridge, or hydrophobic contacts detected within 4.5 Å for this pose.
@@ -959,9 +1045,25 @@ export const DockingPage: React.FC<Props> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800 tabular-nums">
-                    {activePose.interactions.map((inter, idx) => (
+                    {activePose.interactions.map((inter, idx) => {
+                      const tsrMatch = findMatchingTsrSite(inter.residue, activeTarget?.resistance_sites);
+                      return (
                       <tr key={idx} className="hover:bg-slate-900/50">
-                        <td className="px-2.5 py-2 font-semibold text-slate-100">{inter.residue}</td>
+                        <td className="px-2.5 py-2 font-semibold text-slate-100">
+                          <div className="flex items-center gap-1.5">
+                            <span>{inter.residue}</span>
+                            {tsrMatch && (
+                              <span
+                                title={`${tsrMatch.mutation} (${tsrMatch.risk}) — ${tsrMatch.note}`}
+                                className={`px-1 py-0.2 rounded border text-[9px] font-bold uppercase cursor-help ${
+                                  TSR_RISK_BADGE[tsrMatch.risk] ?? TSR_RISK_BADGE.Moderate
+                                }`}
+                              >
+                                TSR
+                              </span>
+                            )}
+                          </div>
+                        </td>
                         <td className="px-2.5 py-2">
                           <span
                             className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
@@ -976,7 +1078,8 @@ export const DockingPage: React.FC<Props> = ({
                         </td>
                         <td className="px-2.5 py-2 text-cyan-300">{inter.distance_angstrom} Å</td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

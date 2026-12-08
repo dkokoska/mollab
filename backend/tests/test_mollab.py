@@ -2182,3 +2182,90 @@ def test_mollab_agro_docking_compare_and_cache_ops(mollab_client, monkeypatch):
     assert r_stats_after.status_code == 200, r_stats_after.text
     assert r_stats_after.json()["total_cache_entries"] == 0
 
+
+def test_mollab_doc2mol_async_progress_and_hrac_targets(mollab_client, monkeypatch):
+    import time
+    from app.apps.mollab import literature
+
+    core_db, _, client, _ = mollab_client
+    c_conn = database.get_connection(core_db)
+    database.save_core_settings(c_conn, {"gemini_api_key": "fake-gem-key"})
+    c_conn.close()
+
+    r_tgts = client.get("/api/mollab/docking/targets")
+    assert r_tgts.status_code == 200, r_tgts.text
+    targets = {t["pdb_id"]: t for t in r_tgts.json()}
+    expected_moa = {
+        "6J63": "HRAC 27",
+        "1YHY": "HRAC 2",
+        "1SEZ": "HRAC 14",
+        "1G6S": "HRAC 9",
+        "2FBW": "FRAC 7",
+    }
+    for pid, moa in expected_moa.items():
+        assert targets[pid]["moa_code"] == moa
+        assert len(targets[pid]["resistance_sites"]) >= 3
+
+    monkeypatch.setattr(
+        literature,
+        "call_gemini_json",
+        lambda *_a, **_kw: {
+            "document_title": "Mock HPPD Triketone SAR",
+            "source_type": "Text Snippet",
+            "target_name": "HPPD",
+            "assay_summary": "Arabidopsis HPPD IC50",
+            "markush_core_smiles": "",
+            "compounds": [
+                {
+                    "compound_id": "Cmpd-1",
+                    "name": "Mesotrione",
+                    "smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+                    "assay_type": "IC50",
+                    "assay_value": "12",
+                    "assay_units": "nM",
+                    "pchembl_est": 7.92,
+                },
+                {
+                    "compound_id": "Cmpd-2",
+                    "name": "2,4-D",
+                    "smiles": "O=C(O)COc1ccc(Cl)cc1Cl",
+                    "assay_type": "IC50",
+                    "assay_value": "450",
+                    "assay_units": "nM",
+                    "pchembl_est": 6.35,
+                },
+            ],
+        },
+    )
+
+    r_start = client.post(
+        "/api/mollab/doc2mol/extract/start",
+        data={
+            "raw_text": "Mesotrione IC50 = 12 nM; 2,4-D IC50 = 450 nM",
+            "use_deep_reasoning": "false",
+        },
+    )
+    assert r_start.status_code == 200, r_start.text
+    job = r_start.json()
+    job_id = job["job_id"]
+
+    deadline = time.time() + 10.0
+    while job["status"] == "running" and time.time() < deadline:
+        time.sleep(0.05)
+        r_poll = client.get(f"/api/mollab/doc2mol/extract/jobs/{job_id}")
+        assert r_poll.status_code == 200, r_poll.text
+        job = r_poll.json()
+
+    assert job["status"] == "completed", job
+    assert [s["status"] for s in job["stages"]] == ["done", "done", "done"]
+    assert job["validated_count"] == 2
+    assert job["result"] is not None
+    assert job["result"]["validated_count"] == 2
+    ext_id = job["result"]["id"]
+    assert ext_id is not None
+    assert client.delete(f"/api/mollab/doc2mol/extractions/{ext_id}").json()["deleted"] is True
+
+    r_missing = client.get("/api/mollab/doc2mol/extract/jobs/nonexistent")
+    assert r_missing.status_code == 404
+
+

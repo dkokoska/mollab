@@ -32,7 +32,7 @@ interface Props {
   activeSmiles: string;
   activeName: string;
   domainProfile: DomainProfileId;
-  onChangeDomainProfile: (profile: DomainProfileId) => void;
+  onChangeDomainProfile?: (profile: DomainProfileId) => void;
   projects: ProjectRecord[];
   activeProjectId?: number | "";
   incomingHandOff?: { qsarExtractionId?: number; excludeExtractionId?: number } | null;
@@ -43,11 +43,49 @@ interface Props {
   onLibraryChanged: () => void;
 }
 
+const AGRO_MOA_PRESETS = [
+  {
+    code: "HRAC 27",
+    target: "HPPD",
+    query: "HPPD",
+    smiles: EXAMPLE_AGRO_ACTIVES[0]?.smiles || "",
+    tsrTip: "Fe(II) triad His226/His308 + Phe381/Phe424 clamp; metabolic CYP resistance is the main field risk.",
+  },
+  {
+    code: "HRAC 2",
+    target: "ALS",
+    query: "ALS",
+    smiles: "",
+    tsrTip: "Pro197Ser/Thr & Trp574Leu confer broad sulfonylurea TSR; favor scaffold hops clearing Pro197.",
+  },
+  {
+    code: "HRAC 14",
+    target: "PPO",
+    query: "PPO",
+    smiles: "",
+    tsrTip: "Arg98/128 salt-bridge, Delta-Gly210, & Gly399Ala drive Amaranthus PPO resistance.",
+  },
+  {
+    code: "HRAC 9",
+    target: "EPSPS",
+    query: "EPSPS",
+    smiles: "",
+    tsrTip: "Thr102Ile + Pro106Ser (TIPS) shifts active-site loop against phosphonate mimics.",
+  },
+  {
+    code: "FRAC 7",
+    target: "SDHI",
+    query: "SDHI",
+    smiles: EXAMPLE_AGRO_ACTIVES[3]?.smiles || "",
+    tsrTip: "SdhB His272Tyr/Arg & Pro225Phe modulate Complex II carboxamide Q-site cross-resistance.",
+  },
+];
+
 export const DiscoveryPage: React.FC<Props> = ({
   activeSmiles,
   activeName,
   domainProfile,
-  onChangeDomainProfile,
+  onChangeDomainProfile: _onChangeDomainProfile,
   projects,
   activeProjectId,
   incomingHandOff,
@@ -100,6 +138,7 @@ export const DiscoveryPage: React.FC<Props> = ({
   const [qsarLabeledText, setQsarLabeledText] = useState("");
   const [qsarBusy, setQsarBusy] = useState(false);
   const [qsarErr, setQsarErr] = useState<string | null>(null);
+  const [selectedMoaCode, setSelectedMoaCode] = useState<string>("");
   const screenElapsed = useElapsedSeconds(screening);
   const qsarElapsed = useElapsedSeconds(qsarBusy);
 
@@ -459,19 +498,48 @@ export const DiscoveryPage: React.FC<Props> = ({
               </InfoTooltip>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <select
-                value={domainProfile}
-                onChange={(e) => onChangeDomainProfile(e.target.value as DomainProfileId)}
-                className="px-2.5 py-1 rounded-lg bg-slate-900 border border-emerald-500/40 text-emerald-200 font-semibold text-[11px]"
-              >
-                {DOMAIN_PROFILES.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
+              <span className="px-2.5 py-1 rounded-lg bg-slate-900 border border-emerald-500/35 text-emerald-200 font-semibold text-[11px]">
+                {DOMAIN_PROFILES.find((p) => p.id === domainProfile)?.label ?? domainProfile}
+              </span>
             </div>
           </div>
+
+          {isAgro && (
+            <div className="bg-slate-900/60 border border-slate-800 rounded-lg px-3 py-2 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                <span className="font-semibold text-emerald-300 mr-1">Crop MoA Focus:</span>
+                {AGRO_MOA_PRESETS.map((moa) => {
+                  const sel = selectedMoaCode === moa.code;
+                  return (
+                    <button
+                      key={moa.code}
+                      type="button"
+                      onClick={() => {
+                        setSelectedMoaCode(sel ? "" : moa.code);
+                        if (!sel) {
+                          setPublicQuery(moa.query);
+                          if (moa.smiles) setReferenceSmiles(moa.smiles);
+                        }
+                      }}
+                      className={`px-2 py-0.5 rounded border transition font-medium ${
+                        sel
+                          ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-200"
+                          : "bg-slate-950 border-slate-800 text-slate-300 hover:border-emerald-500/40"
+                      }`}
+                    >
+                      {moa.code} · {moa.target}
+                    </button>
+                  );
+                })}
+              </div>
+              {selectedMoaCode && (
+                <div className="text-[10.5px] text-amber-200/90">
+                  <strong>{selectedMoaCode} TSR Context:</strong>{" "}
+                  {AGRO_MOA_PRESETS.find((m) => m.code === selectedMoaCode)?.tsrTip}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* 3-Column Funnel Config */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">

@@ -835,84 +835,86 @@ export const ComparePage: React.FC<Props> = ({
 
             <div className="overflow-x-auto border border-slate-800 rounded-lg">
               <table className="w-full text-xs text-left">
-                <thead className="bg-slate-900 text-slate-400 uppercase text-[10px]">
+                <thead className="bg-slate-900 text-slate-400 uppercase text-[10px] whitespace-nowrap">
                   <tr>
-                    <th className="px-2.5 py-2">Sel</th>
-                    <th className="px-2.5 py-2">Structure</th>
-                    <th className="px-2.5 py-2">Compound</th>
-                    <th className="px-2.5 py-2">
+                    <th className="px-2 py-1.5">Sel</th>
+                    <th className="px-2 py-1.5">Structure</th>
+                    <th className="px-2 py-1.5 sticky left-0 z-10 bg-slate-900 border-r border-slate-800">
+                      Compound
+                    </th>
+                    <th className="px-2 py-1.5">
                       <InfoTooltip term="tanimoto">Sim</InfoTooltip>
                     </th>
-                    <th className="px-2.5 py-2">
+                    <th className="px-2 py-1.5">
                       <InfoTooltip term="mw">MW</InfoTooltip>
                     </th>
-                    <th className="px-2.5 py-2">
+                    <th className="px-2 py-1.5">
                       <InfoTooltip term="clogp">cLogP</InfoTooltip>
                     </th>
-                    <th className="px-2.5 py-2">
+                    <th className="px-2 py-1.5">
                       <InfoTooltip term="tpsa">TPSA</InfoTooltip>
                     </th>
-                    <th className="px-2.5 py-2">
+                    <th className="px-2 py-1.5">
                       <InfoTooltip term="qed">QED</InfoTooltip> /{" "}
                       <InfoTooltip term="sa_score">SA</InfoTooltip>
                     </th>
-                    <th className="px-2.5 py-2">
+                    <th className="px-2 py-1.5">
                       <InfoTooltip term="esol">ESOL</InfoTooltip>
                     </th>
-                    <th className="px-2.5 py-2">
+                    <th className="px-2 py-1.5">
                       <InfoTooltip term="structural_alerts">Alerts</InfoTooltip>
                     </th>
                     {(isAgroMode || data.rows.some((row) => row.agro)) && (
                       <>
-                        <th className="px-2.5 py-2 text-emerald-300">
+                        <th className="px-2 py-1.5 text-emerald-300">
                           <InfoTooltip term="tice_agro">Agro</InfoTooltip>
                         </th>
-                        <th className="px-2.5 py-2 text-emerald-300">
+                        <th className="px-2 py-1.5 text-emerald-300">
                           <InfoTooltip term="plant_mobility">Mobility</InfoTooltip>
                         </th>
-                        <th className="px-2.5 py-2 text-emerald-300">
+                        <th className="px-2 py-1.5 text-emerald-300">
                           <InfoTooltip term="soil_koc">Koc / BCF</InfoTooltip>
                         </th>
-                        <th className="px-2.5 py-2 text-emerald-300">Mam Safe</th>
+                        <th className="px-2 py-1.5 text-emerald-300">Mam Safe</th>
                       </>
                     )}
                     {includeAdmet && (
                       <>
-                        <th className="px-2.5 py-2">
+                        <th className="px-2 py-1.5">
                           <InfoTooltip term="hia">HIA</InfoTooltip>
                         </th>
-                        <th className="px-2.5 py-2">
+                        <th className="px-2 py-1.5">
                           <InfoTooltip term="bbb">BBB</InfoTooltip>
                         </th>
-                        <th className="px-2.5 py-2">
+                        <th className="px-2 py-1.5">
                           <InfoTooltip term="herg">hERG</InfoTooltip>
                         </th>
-                        <th className="px-2.5 py-2">
+                        <th className="px-2 py-1.5">
                           <InfoTooltip term="dili">DILI</InfoTooltip>
                         </th>
                       </>
                     )}
                     {includePbpk && (
                       <>
-                        <th className="px-2.5 py-2">
+                        <th className="px-2 py-1.5">
                           <InfoTooltip term="cmax">Cmax</InfoTooltip>
                         </th>
-                        <th className="px-2.5 py-2">
+                        <th className="px-2 py-1.5">
                           <InfoTooltip term="half_life">t1/2</InfoTooltip>
                         </th>
-                        <th className="px-2.5 py-2">
+                        <th className="px-2 py-1.5">
                           <InfoTooltip term="bioavailability">F%</InfoTooltip>
                         </th>
                       </>
                     )}
                     {triageData && (
                       <>
-                        <th className="px-2.5 py-2 text-violet-300">Rank</th>
-                        <th className="px-2.5 py-2 text-violet-300">Adv P%</th>
-                        <th className="px-2.5 py-2 text-violet-300">Lead / Risk</th>
+                        <th className="px-2 py-1.5 text-violet-300">Rank</th>
+                        <th className="px-2 py-1.5 text-violet-300">Adv P%</th>
+                        <th className="px-2 py-1.5 text-violet-300">Lead / Risk</th>
                       </>
                     )}
-                    <th className="px-2.5 py-2">Actions</th>
+                    <th className="px-2 py-1.5">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800 tabular-nums">
@@ -923,7 +925,7 @@ export const ComparePage: React.FC<Props> = ({
                         key={`${r.index}-${r.canonical_smiles}`}
                         className={isRef ? "bg-emerald-500/5" : "hover:bg-slate-900/50"}
                       >
-                        <td className="px-2.5 py-2">
+                        <td className="px-2 py-1.5">
                           <input
                             type="checkbox"
                             checked={selectedIndices.includes(r.index)}
@@ -931,13 +933,17 @@ export const ComparePage: React.FC<Props> = ({
                             className="rounded border-slate-700 bg-slate-950"
                           />
                         </td>
-                        <td className="px-2.5 py-1.5">
+                        <td className="px-2 py-1.5">
                           <div
-                            className="w-20 h-14 rounded bg-white p-0.5 border border-slate-700 overflow-hidden [&>svg]:w-full [&>svg]:h-full"
+                            className="w-16 h-12 rounded bg-white p-0.5 border border-slate-700 overflow-hidden [&>svg]:w-full [&>svg]:h-full"
                             dangerouslySetInnerHTML={{ __html: r.svg }}
                           />
                         </td>
-                        <td className="px-2.5 py-2 max-w-[140px]">
+                        <td
+                          className={`px-2 py-1.5 max-w-[140px] sticky left-0 z-10 border-r border-slate-800 ${
+                            isRef ? "bg-[#0e1b29]" : "bg-[#0d1424]"
+                          }`}
+                        >
                           <div className="font-semibold text-slate-100 truncate">{r.name}</div>
                           <div className="text-[10px] text-slate-500 font-mono truncate">
                             {r.canonical_smiles}
@@ -959,33 +965,33 @@ export const ComparePage: React.FC<Props> = ({
                             </button>
                           )}
                         </td>
-                        <td className="px-2.5 py-2 font-mono text-emerald-300">
+                        <td className="px-2 py-1.5 font-mono text-emerald-300 whitespace-nowrap">
                           {(r.similarity_to_ref * 100).toFixed(0)}%
                         </td>
-                        <td className="px-2.5 py-2">
+                        <td className="px-2 py-1.5 whitespace-nowrap">
                           <div>{r.mw}</div>
                           {!isRef && (
                             <div className="text-[10px] text-slate-500">{fmtDelta(r.delta_mw)}</div>
                           )}
                         </td>
-                        <td className="px-2.5 py-2">
+                        <td className="px-2 py-1.5 whitespace-nowrap">
                           <div>{r.clogp}</div>
                           {!isRef && (
                             <div className="text-[10px] text-slate-500">{fmtDelta(r.delta_clogp)}</div>
                           )}
                         </td>
-                        <td className="px-2.5 py-2">
+                        <td className="px-2 py-1.5 whitespace-nowrap">
                           <div>{r.tpsa}</div>
                           {!isRef && (
                             <div className="text-[10px] text-slate-500">{fmtDelta(r.delta_tpsa)}</div>
                           )}
                         </td>
-                        <td className="px-2.5 py-2">
+                        <td className="px-2 py-1.5 whitespace-nowrap">
                           <div>{r.qed}</div>
                           <div className="text-[10px] text-slate-500">SA {r.sa_score}</div>
                         </td>
-                        <td className="px-2.5 py-2 text-cyan-300">{r.esol_logs}</td>
-                        <td className="px-2.5 py-2">
+                        <td className="px-2 py-1.5 text-cyan-300 whitespace-nowrap">{r.esol_logs}</td>
+                        <td className="px-2 py-1.5 whitespace-nowrap">
                           {(() => {
                             const totalAlerts = Math.max(
                               r.pains_count + r.brenk_count,

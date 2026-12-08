@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
   BookOpen,
@@ -13,13 +13,16 @@ import {
 } from "lucide-react";
 import { MolLabApp } from "./apps/mollab/MolLabApp";
 import { Sidebar } from "./core/components/Sidebar";
-import { SettingsPage } from "./core/pages/SettingsPage";
 import type { AppNavItem } from "./core/types";
 
+const SettingsPage = lazy(() =>
+  import("./core/pages/SettingsPage").then((m) => ({ default: m.SettingsPage }))
+);
+
 const MOLLAB_NAV_ITEMS: AppNavItem[] = [
-  { id: "mollab_literature", label: "Literature & Research", hash: "#/mollab/literature", icon: <BookOpen className="w-4 h-4" /> },
   { id: "mollab_doc2mol", label: "Doc2Mol & Patents", hash: "#/mollab/doc2mol", icon: <FileUp className="w-4 h-4" /> },
   { id: "mollab_discovery", label: "Hit Discovery (Wide Net)", hash: "#/mollab/discovery", icon: <Radar className="w-4 h-4" /> },
+  { id: "mollab_literature", label: "Literature & Research", hash: "#/mollab/literature", icon: <BookOpen className="w-4 h-4" /> },
   { id: "mollab_profiler", label: "Profiler & Read-Across", hash: "#/mollab/profiler", icon: <FlaskConical className="w-4 h-4" /> },
   { id: "mollab_docking", label: "3D & Docking", hash: "#/mollab/docking", icon: <Box className="w-4 h-4" /> },
   { id: "mollab_pbpk", label: "PBPK Simulator", hash: "#/mollab/pbpk", icon: <Activity className="w-4 h-4" /> },
@@ -87,7 +90,15 @@ export function App() {
       <div className="flex-1 flex flex-col min-w-0">
         {route.isSettings ? (
           <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto">
-            <SettingsPage />
+            <Suspense
+              fallback={
+                <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-8 text-center text-xs text-slate-400">
+                  Loading settings...
+                </div>
+              }
+            >
+              <SettingsPage />
+            </Suspense>
           </main>
         ) : (
           <MolLabApp activeTab={route.tab} hash={hash} onNavigateHash={navigateHash} />

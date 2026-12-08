@@ -3,6 +3,8 @@ from datetime import datetime, timezone
 import io
 import json
 import sqlite3
+import threading
+import uuid
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
@@ -100,6 +102,7 @@ from .models import (
     DeepResearchRequest,
     DiscoveryRunSummary,
     Doc2MolExportRequest,
+    Doc2MolExtractJobStatus,
     Doc2MolExtractionSummary,
     Doc2MolExtractResponse,
     Doc2MolRepairRequest,
@@ -1178,6 +1181,118 @@ async def extract_literature_sar(
         return await run_in_threadpool(_worker)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+_DOC2MOL_JOBS: Dict[str, Dict[str, Any]] = {}
+_DOC2MOL_JOBS_LOCK = threading.Lock()
+
+
+@router.post("/doc2mol/extract/start", response_model=Doc2MolExtractJobStatus)
+async def start_doc2mol_extract_job(
+    file: Optional[UploadFile] = File(None),
+    raw_text: str = Form(""),
+    source_url: str = Form(""),
+    patent_number: str = Form(""),
+    context_hint: str = Form(""),
+    use_deep_reasoning: bool = Form(False),
+):
+    file_bytes: Optional[bytes] = None
+    mime_type: Optional[str] = None
+    filename: Optional[str] = None
+    if file is not None and file.filename:
+        file_bytes = await file.read(_MAX_UPLOAD_BYTES + 1)
+        if len(file_bytes) > _MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Uploaded file exceeds 15 MB limit.")
+        mime_type = file.content_type or "application/pdf"
+        filename = file.filename
+
+    if not file_bytes and not raw_text.strip() and not source_url.strip() and not patent_number.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Upload a paper/patent PDF or image, enter a patent number or URL, or paste raw SAR text.",
+        )
+
+    job_id = uuid.uuid4().hex[:12]
+    init_state: Dict[str, Any] = {
+        "job_id": job_id,
+        "status": "running",
+        "stage": "fetch",
+        "stage_index": 1,
+        "total_stages": 3,
+        "message": "Queued extraction job...",
+        "stages": [
+            {"id": "fetch", "label": "Fetch & Parse Source", "status": "running", "detail": "Starting..."},
+            {"id": "extract", "label": "AI SAR Extraction", "status": "pending", "detail": ""},
+            {"id": "validate", "label": "Resolve & RDKit Validate", "status": "pending", "detail": ""},
+        ],
+        "compounds_found": 0,
+        "resolved_count": 0,
+        "validated_count": 0,
+        "unparsed_count": 0,
+        "result": None,
+        "error": None,
+    }
+    with _DOC2MOL_JOBS_LOCK:
+        _DOC2MOL_JOBS[job_id] = init_state
+        if len(_DOC2MOL_JOBS) > 50:
+            oldest_key = next(iter(_DOC2MOL_JOBS))
+            if oldest_key != job_id:
+                _DOC2MOL_JOBS.pop(oldest_key, None)
+
+    def _on_progress(update: Dict[str, Any]) -> None:
+        with _DOC2MOL_JOBS_LOCK:
+            job = _DOC2MOL_JOBS.get(job_id)
+            if job is not None and job.get("status") == "running":
+                job.update(update)
+
+    def _runner() -> None:
+        conn = get_mollab_connection()
+        try:
+            res = extract_sar_from_document(
+                conn,
+                file_bytes=file_bytes,
+                mime_type=mime_type,
+                filename=filename,
+                raw_text=raw_text,
+                source_url=source_url,
+                patent_number=patent_number,
+                context_hint=context_hint,
+                use_deep_reasoning=use_deep_reasoning,
+                progress_cb=_on_progress,
+            )
+            with _DOC2MOL_JOBS_LOCK:
+                job = _DOC2MOL_JOBS.get(job_id)
+                if job is not None:
+                    job["status"] = "completed"
+                    job["result"] = res
+                    job["validated_count"] = int(res.get("validated_count") or len(res.get("compounds") or []))
+                    job["unparsed_count"] = len(res.get("unparsed_items") or res.get("unparsed_entries") or [])
+        except Exception as exc:
+            with _DOC2MOL_JOBS_LOCK:
+                job = _DOC2MOL_JOBS.get(job_id)
+                if job is not None:
+                    job["status"] = "failed"
+                    job["error"] = str(exc)
+                    job["message"] = f"Extraction failed: {exc}"
+                    for st in job.get("stages") or []:
+                        if st.get("status") == "running":
+                            st["status"] = "error"
+                            st["detail"] = str(exc)[:120]
+        finally:
+            conn.close()
+
+    t = threading.Thread(target=_runner, daemon=True, name=f"doc2mol-{job_id}")
+    t.start()
+    return init_state
+
+
+@router.get("/doc2mol/extract/jobs/{job_id}", response_model=Doc2MolExtractJobStatus)
+def get_doc2mol_extract_job(job_id: str):
+    with _DOC2MOL_JOBS_LOCK:
+        job = _DOC2MOL_JOBS.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail=f"Doc2Mol extraction job '{job_id}' not found.")
+        return json.loads(json.dumps(job, default=str))
 
 
 # ── Doc2Mol History, Repair, SAR Analytics & Export Routes ───────────────────

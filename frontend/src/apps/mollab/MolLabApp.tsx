@@ -1,17 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Cpu, Database } from "lucide-react";
 import type { AppShellProps } from "../../core/types";
 import { DOMAIN_PROFILES, EXAMPLE_AGRO_ACTIVES, EXAMPLE_DRUGS, mollabApi } from "./api";
-import { ComparePage } from "./pages/ComparePage";
-import { DiscoveryPage } from "./pages/DiscoveryPage";
-import { Doc2MolPage } from "./pages/Doc2MolPage";
-import { DockingPage } from "./pages/DockingPage";
-import { LeadLabPage } from "./pages/LeadLabPage";
-import { LibraryPage } from "./pages/LibraryPage";
-import { LiteraturePage } from "./pages/LiteraturePage";
-import { PbpkPage } from "./pages/PbpkPage";
-import { ProfilerPage } from "./pages/ProfilerPage";
-import { AgentPage } from "./pages/AgentPage";
 import type {
   Doc2MolExtractResponse,
   DomainProfileId,
@@ -20,11 +10,21 @@ import type {
   ProjectRecord,
 } from "./types";
 
+const ComparePage = lazy(() => import("./pages/ComparePage").then((m) => ({ default: m.ComparePage })));
+const DiscoveryPage = lazy(() => import("./pages/DiscoveryPage").then((m) => ({ default: m.DiscoveryPage })));
+const Doc2MolPage = lazy(() => import("./pages/Doc2MolPage").then((m) => ({ default: m.Doc2MolPage })));
+const DockingPage = lazy(() => import("./pages/DockingPage").then((m) => ({ default: m.DockingPage })));
+const LeadLabPage = lazy(() => import("./pages/LeadLabPage").then((m) => ({ default: m.LeadLabPage })));
+const LibraryPage = lazy(() => import("./pages/LibraryPage").then((m) => ({ default: m.LibraryPage })));
+const LiteraturePage = lazy(() => import("./pages/LiteraturePage").then((m) => ({ default: m.LiteraturePage })));
+const PbpkPage = lazy(() => import("./pages/PbpkPage").then((m) => ({ default: m.PbpkPage })));
+const ProfilerPage = lazy(() => import("./pages/ProfilerPage").then((m) => ({ default: m.ProfilerPage })));
+const AgentPage = lazy(() => import("./pages/AgentPage").then((m) => ({ default: m.AgentPage })));
+
 const COMPOUND_TABS = new Set([
   "mollab_profiler",
   "mollab_docking",
   "mollab_pbpk",
-  "mollab_discovery",
   "mollab_leadlab",
   "mollab_agent",
   "mollab_literature",
@@ -212,12 +212,22 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
     onNavigateHash("#/mollab/pbpk");
   };
 
+  const isDoc2MolTab = activeTab === "mollab_doc2mol";
+  const isDiscoveryTab = activeTab === "mollab_discovery";
+  const isCompactWorkspace = isDoc2MolTab || isDiscoveryTab;
+
   return (
     <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto space-y-5">
       {/* Compact Compute & Data Store Telemetry Banner */}
       <div className="bg-[#0d1424] border border-slate-800 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex flex-wrap items-center gap-2.5">
-          <span className="font-semibold text-emerald-300">MolLab In Silico Discovery</span>
+          <span className="font-semibold text-emerald-300">
+            {isDoc2MolTab
+              ? "MolLab · Doc2Mol & Patent SAR Extractor"
+              : isDiscoveryTab
+              ? "MolLab · Wide-Net Hit Discovery"
+              : "MolLab In Silico Discovery"}
+          </span>
           {status && (
             <span
               className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-medium ${
@@ -232,10 +242,12 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
                 : "CPU Mode · RDKit + SciPy PBPK"}
             </span>
           )}
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-900 border border-slate-800 text-[11px] text-slate-400">
-            <Database className="w-3 h-3 text-teal-400" />
-            Dedicated Store: <code className="text-slate-200">mollab.db</code>
-          </span>
+          {!isCompactWorkspace && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-900 border border-slate-800 text-[11px] text-slate-400">
+              <Database className="w-3 h-3 text-teal-400" />
+              Dedicated Store: <code className="text-slate-200">mollab.db</code>
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -253,34 +265,38 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
               ))}
             </select>
           )}
-          <div className="inline-flex items-center rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-[11px]">
-            {DOMAIN_PROFILES.map((dp) => {
-              const active = domainProfile === dp.id;
-              return (
-                <button
-                  key={dp.id}
-                  type="button"
-                  onClick={() => handleSelectDomainProfile(dp.id)}
-                  className={`px-2 py-0.5 rounded-md font-semibold transition ${
-                    active
-                      ? dp.id === "pharma"
-                        ? "bg-cyan-500/20 text-cyan-200"
-                        : "bg-emerald-500/25 text-emerald-200"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  {dp.shortLabel}
-                </button>
-              );
-            })}
-          </div>
-          <div className="text-[11px] text-slate-400 truncate max-w-md">
-            Active: <strong className="text-slate-200">{activeName}</strong>{" "}
-            <span className="font-mono text-slate-500">({activeSmiles.slice(0, 24)})</span>
-          </div>
+          {!isDoc2MolTab && (
+            <div className="inline-flex items-center rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-[11px]">
+              {DOMAIN_PROFILES.map((dp) => {
+                const active = domainProfile === dp.id;
+                return (
+                  <button
+                    key={dp.id}
+                    type="button"
+                    onClick={() => handleSelectDomainProfile(dp.id)}
+                    className={`px-2 py-0.5 rounded-md font-semibold transition ${
+                      active
+                        ? dp.id === "pharma"
+                          ? "bg-cyan-500/20 text-cyan-200"
+                          : "bg-emerald-500/25 text-emerald-200"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    {dp.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {!isCompactWorkspace && (
+            <div className="text-[11px] text-slate-400 truncate max-w-md">
+              Active: <strong className="text-slate-200">{activeName}</strong>{" "}
+              <span className="font-mono text-slate-500">({activeSmiles.slice(0, 24)})</span>
+            </div>
+          )}
         </div>
 
-        {domainProfile.startsWith("agro_") && (
+        {!isCompactWorkspace && domainProfile.startsWith("agro_") && (
           <div className="w-full pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-1.5 text-[10.5px]">
             <span className="text-emerald-300 font-semibold mr-1">Crop Actives:</span>
             {EXAMPLE_AGRO_ACTIVES.map((ag) => (
@@ -304,7 +320,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
           </div>
         )}
 
-        {recentCompounds.length > 1 && (
+        {!isCompactWorkspace && recentCompounds.length > 1 && (
           <div className="w-full pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-1.5 text-[10.5px]">
             <span className="text-slate-500 font-medium mr-1">Session Trail:</span>
             {recentCompounds.map((rc) => {
@@ -335,6 +351,14 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
           </div>
         )}
       </div>
+
+      <Suspense
+        fallback={
+          <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-8 text-center text-xs text-slate-400">
+            Loading workbench tab...
+          </div>
+        }
+      >
 
       {activeTab === "mollab_profiler" && (
         <ProfilerPage
@@ -497,6 +521,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
           }}
         />
       )}
+      </Suspense>
     </main>
   );
 };

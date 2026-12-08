@@ -533,11 +533,21 @@ export interface ConformersResponse {
   conformers: ConformerEntry[];
 }
 
+export interface ResistanceSiteItem {
+  residue: string;
+  mutation: string;
+  risk: string;
+  note: string;
+}
+
 export interface DockingTargetItem {
   pdb_id: string;
   name: string;
   family: string;
   domain?: string;
+  moa_code?: string | null;
+  moa_group?: string | null;
+  resistance_sites?: ResistanceSiteItem[];
   description: string;
   ligand_resname?: string | null;
   default_center: number[];
@@ -581,6 +591,7 @@ export interface SelectivityTargetResult {
   pdb_id: string;
   target_name: string;
   family: string;
+  moa_code?: string | null;
   is_off_target: boolean;
   best_affinity_kcal_mol?: number | null;
   ligand_efficiency?: number | null;
@@ -770,6 +781,29 @@ export interface Doc2MolExtractResponse {
   model?: string;
   created_at?: string | null;
   updated_at?: string | null;
+}
+
+export interface Doc2MolStageStatus {
+  id: string;
+  label: string;
+  status: "pending" | "running" | "done" | "error" | string;
+  detail: string;
+}
+
+export interface Doc2MolExtractJobStatus {
+  job_id: string;
+  status: "running" | "completed" | "failed" | string;
+  stage: string;
+  stage_index: number;
+  total_stages: number;
+  message: string;
+  stages: Doc2MolStageStatus[];
+  compounds_found: number;
+  resolved_count: number;
+  validated_count: number;
+  unparsed_count: number;
+  result?: Doc2MolExtractResponse | null;
+  error?: string | null;
 }
 
 export interface Doc2MolExtractionSummary {
