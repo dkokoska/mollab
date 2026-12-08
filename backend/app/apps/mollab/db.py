@@ -314,6 +314,40 @@ def init_mollab_db(db_path: Optional[Path] = None) -> None:
 
             conn.execute(
                 """
+                CREATE TABLE IF NOT EXISTS mollab_ecotox (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    cas_norm TEXT NOT NULL UNIQUE,
+                    cas_formatted TEXT NOT NULL DEFAULT '',
+                    chemical_name TEXT NOT NULL DEFAULT '',
+                    dtxsid TEXT NOT NULL DEFAULT '',
+                    canonical_smiles TEXT NOT NULL DEFAULT '',
+                    inchikey TEXT NOT NULL DEFAULT '',
+                    fish_acute_mg_l REAL,
+                    fish_summary TEXT NOT NULL DEFAULT '',
+                    invert_acute_mg_l REAL,
+                    invert_summary TEXT NOT NULL DEFAULT '',
+                    algae_acute_mg_l REAL,
+                    algae_summary TEXT NOT NULL DEFAULT '',
+                    bird_acute_mg_kg REAL,
+                    bird_summary TEXT NOT NULL DEFAULT '',
+                    worm_acute_mg_kg REAL,
+                    worm_summary TEXT NOT NULL DEFAULT '',
+                    min_aquatic_mg_l REAL,
+                    aquatic_hazard_level TEXT NOT NULL DEFAULT '',
+                    study_count INTEGER NOT NULL DEFAULT 0,
+                    morgan_fp BLOB
+                )
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_mollab_ecotox_inchikey ON mollab_ecotox(inchikey)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_mollab_ecotox_dtxsid ON mollab_ecotox(dtxsid)"
+            )
+
+            conn.execute(
+                """
                 CREATE TABLE IF NOT EXISTS mollab_dataset_syncs (
                     dataset_key TEXT PRIMARY KEY,
                     label TEXT NOT NULL DEFAULT '',

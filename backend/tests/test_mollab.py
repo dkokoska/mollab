@@ -2527,5 +2527,134 @@ def test_mollab_phase_b_apistox_efsa_and_eu_watchlist(mollab_client):
     assert rows["Atrazine"]["regulatory_flag"] == "EU Non-Approved"
 
 
+def test_mollab_epa_ecotox_ingestion_and_screening(mollab_client):
+    import io
+    import zipfile
+    from app.apps.mollab import db as mollab_db
+    from app.apps.mollab import hazard_datasets as hz
+
+    _, m_db, client, _ = mollab_client
+
+    # Build a synthetic EPA ECOTOX ASCII bulk zip matching official pipe-delimited headers
+    chemicals_txt = "\n".join(
+        [
+            "cas_number|chemical_name|ecotox_group|dtxsid",
+            "1912249|Atrazine||DTXSID9020112",
+            "138261413|Imidacloprid||DTXSID5032442",
+        ]
+    )
+    species_txt = "\n".join(
+        [
+            "species_number|common_name|latin_name|kingdom|phylum_division|subphylum_div|superclass|class|tax_order|family|genus|species|subspecies|variety|ecotox_group|ncbi_taxid",
+            "1|Rainbow Trout|Oncorhynchus mykiss|Animalia||||Actinopterygii|||||||Fish;Standard Test Species|8022",
+            "2|Water Flea|Daphnia magna|Animalia||||Branchiopoda|||||||Crustaceans;Standard Test Species|6669",
+            "3|Green Algae|Raphidocelis subcapitata|Plantae|||||||||||Algae|3077",
+            "4|Northern Bobwhite|Colinus virginianus|Animalia||||Aves|||||||Birds|9014",
+            "5|Earthworm|Eisenia fetida|Animalia||||Clitellata|||||||Worms|6396",
+        ]
+    )
+    tests_txt = "\n".join(
+        [
+            "test_id|test_cas|species_number|organism_habitat|media_type",
+            "101|1912249|1|Water|Fresh water",
+            "102|1912249|2|Water|Fresh water",
+            "103|1912249|3|Water|Fresh water",
+            "104|138261413|4|Terrestrial|Diet",
+            "105|138261413|5|Terrestrial|Soil",
+            "106|138261413|2|Water|Fresh water",
+        ]
+    )
+    results_txt = "\n".join(
+        [
+            "result_id|test_id|obs_duration_mean|obs_duration_unit|endpoint|conc1_mean_op|conc1_mean|conc1_unit|obs_duration_comments",
+            # Right-censored '>' should be ignored so it doesn't falsely produce High toxicity (0.001 mg/L)
+            "1001|101|96|h|LC50|>|0.001|mg/L|",
+            "1002|101|96|h|LC50|=|5.2|mg/L|",
+            "1003|102|48|h|EC50|=|6.9|ppm|",
+            # 50 ug/L algae -> 0.05 mg/L -> should drive min_aquatic_mg_l = 0.05 & High
+            "1004|103|72|h|EC50|=|50|ug/L|",
+            "1005|104|14|d|LD50|=|152|mg/kg bdwt|",
+            "1006|105|14|d|LC50|=|10.7|mg/kg soil|",
+            "1007|106|48|h|EC50|=|85.0|mg/L|",
+        ]
+    )
+
+    zbuf = io.BytesIO()
+    with zipfile.ZipFile(zbuf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("ecotox_ascii_12_15_2026/validation/chemicals.txt", chemicals_txt)
+        zf.writestr("ecotox_ascii_12_15_2026/validation/species.txt", species_txt)
+        zf.writestr("ecotox_ascii_12_15_2026/tests.txt", tests_txt)
+        zf.writestr("ecotox_ascii_12_15_2026/results.txt", results_txt)
+
+    conn = mollab_db.get_mollab_connection(m_db)
+    try:
+        eco_res = hz.sync_epa_ecotox_dataset(
+            conn,
+            zip_bytes=zbuf.getvalue(),
+            version_label="ecotox_ascii_12_15_2026.zip",
+        )
+        assert eco_res["row_count"] == 2
+        assert eco_res["structure_linked_count"] == 2
+        assert eco_res["high_aquatic_count"] == 1
+    finally:
+        conn.close()
+
+    r_st = client.get("/api/mollab/datasets/status")
+    assert r_st.status_code == 200
+    ds_map = {d["dataset_key"]: d for d in r_st.json()["datasets"]}
+    assert ds_map["epa_ecotox"]["row_count"] == 2
+    assert ds_map["epa_ecotox"]["status"] == "ready"
+
+    r_stats = client.get("/api/mollab/cache/stats")
+    assert r_stats.status_code == 200
+    assert r_stats.json()["table_counts"]["mollab_ecotox"] == 2
+
+    # Query Atrazine (matches exact CAS & SMILES via watchlist backfill)
+    r_atz = client.get("/api/mollab/hazards/datasets", params={"smiles": "CCNc1nc(Cl)nc(NC(C)C)n1"})
+    assert r_atz.status_code == 200, r_atz.text
+    eco_atz = r_atz.json()["epa_ecotox"]
+    assert eco_atz["dataset_synced"] is True
+    assert eco_atz["dtxsid"] == "DTXSID9020112"
+    assert eco_atz["comptox_url"] == "https://comptox.epa.gov/dashboard/chemical/details/DTXSID9020112"
+    assert eco_atz["genra_url"] == "https://comptox.epa.gov/genra/?chem_id=DTXSID9020112"
+    assert eco_atz["aquatic_risk_level"] == "High"
+    assert eco_atz["exact_match"]["min_aquatic_mg_l"] == 0.05
+    assert eco_atz["exact_match"]["fish_acute_mg_l"] == 5.2
+    assert "Rainbow Trout" in eco_atz["exact_match"]["fish_summary"]
+    assert "Green Algae" in eco_atz["exact_match"]["algae_summary"]
+
+    # Query Imidacloprid (bird + earthworm + moderate aquatic)
+    r_imi = client.get("/api/mollab/hazards/datasets", params={"smiles": "O=[N+]([O-])NC1=NCCN1Cc1ccc(Cl)nc1"})
+    assert r_imi.status_code == 200, r_imi.text
+    eco_imi = r_imi.json()["epa_ecotox"]
+    assert eco_imi["dtxsid"] == "DTXSID5032442"
+    assert eco_imi["aquatic_risk_level"] == "Moderate"
+    assert "Northern Bobwhite" in eco_imi["exact_match"]["bird_summary"]
+    assert "Earthworm" in eco_imi["exact_match"]["worm_summary"]
+
+    # Batch Compare endpoint returns aquatic_ecotox_level, min_aquatic_mg_l, and dtxsid
+    r_cmp = client.post(
+        "/api/mollab/compare",
+        json={
+            "compounds": [
+                {"name": "Atrazine", "smiles": "CCNc1nc(Cl)nc(NC(C)C)n1"},
+                {"name": "Imidacloprid", "smiles": "O=[N+]([O-])NC1=NCCN1Cc1ccc(Cl)nc1"},
+            ],
+            "reference_index": 0,
+            "include_admet": False,
+            "include_pbpk": False,
+            "domain_profile": "agro_herbicide",
+        },
+    )
+    assert r_cmp.status_code == 200, r_cmp.text
+    rows = {r["name"]: r for r in r_cmp.json()["rows"]}
+    assert rows["Atrazine"]["aquatic_ecotox_level"] == "High"
+    assert rows["Atrazine"]["min_aquatic_mg_l"] == 0.05
+    assert rows["Atrazine"]["dtxsid"] == "DTXSID9020112"
+    assert rows["Imidacloprid"]["aquatic_ecotox_level"] == "Moderate"
+    assert rows["Imidacloprid"]["dtxsid"] == "DTXSID5032442"
+
+
+
 
 

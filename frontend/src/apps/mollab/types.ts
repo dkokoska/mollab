@@ -282,6 +282,9 @@ export interface CompareRow {
   bee_tox_prob?: number | null;
   regulatory_flag?: string | null;
   regulatory_detail?: string | null;
+  aquatic_ecotox_level?: string | null;
+  min_aquatic_mg_l?: number | null;
+  dtxsid?: string | null;
   error?: string | null;
 }
 
@@ -1360,9 +1363,43 @@ export interface EfsaRegulatoryAssessment {
   neighbors: EfsaHazardNeighbor[];
 }
 
+export interface EcotoxNeighbor {
+  chemical_name: string;
+  cas: string;
+  dtxsid: string;
+  canonical_smiles: string;
+  tanimoto: number;
+  fish_acute_mg_l?: number | null;
+  fish_summary: string;
+  invert_acute_mg_l?: number | null;
+  invert_summary: string;
+  algae_acute_mg_l?: number | null;
+  algae_summary: string;
+  bird_summary: string;
+  worm_summary: string;
+  min_aquatic_mg_l?: number | null;
+  aquatic_hazard_level: string;
+  study_count: number;
+  comptox_url?: string | null;
+  genra_url?: string | null;
+}
+
+export interface EpaEcotoxAssessment {
+  dataset_synced: boolean;
+  total_chemicals: number;
+  structure_linked_count: number;
+  exact_match?: EcotoxNeighbor | null;
+  aquatic_risk_level: string;
+  dtxsid?: string | null;
+  comptox_url?: string | null;
+  genra_url?: string | null;
+  neighbors: EcotoxNeighbor[];
+}
+
 export interface CropHazardDatasetsResponse {
   canonical_smiles: string;
   inchikey: string;
   bee_toxicity: BeeToxAssessment;
   efsa_regulatory: EfsaRegulatoryAssessment;
+  epa_ecotox?: EpaEcotoxAssessment | null;
 }

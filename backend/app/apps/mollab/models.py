@@ -355,6 +355,9 @@ class CompareRow(BaseModel):
     bee_tox_prob: Optional[float] = None
     regulatory_flag: Optional[str] = None
     regulatory_detail: Optional[str] = None
+    aquatic_ecotox_level: Optional[str] = None
+    min_aquatic_mg_l: Optional[float] = None
+    dtxsid: Optional[str] = None
     error: Optional[str] = None
 
 
@@ -1672,11 +1675,45 @@ class EfsaRegulatoryAssessment(BaseModel):
     neighbors: List[EfsaHazardNeighbor] = Field(default_factory=list)
 
 
+class EcotoxNeighbor(BaseModel):
+    chemical_name: str
+    cas: str = ""
+    dtxsid: str = ""
+    canonical_smiles: str = ""
+    tanimoto: float = 0.0
+    fish_acute_mg_l: Optional[float] = None
+    fish_summary: str = ""
+    invert_acute_mg_l: Optional[float] = None
+    invert_summary: str = ""
+    algae_acute_mg_l: Optional[float] = None
+    algae_summary: str = ""
+    bird_summary: str = ""
+    worm_summary: str = ""
+    min_aquatic_mg_l: Optional[float] = None
+    aquatic_hazard_level: str = ""
+    study_count: int = 0
+    comptox_url: Optional[str] = None
+    genra_url: Optional[str] = None
+
+
+class EpaEcotoxAssessment(BaseModel):
+    dataset_synced: bool = False
+    total_chemicals: int = 0
+    structure_linked_count: int = 0
+    exact_match: Optional[EcotoxNeighbor] = None
+    aquatic_risk_level: str = "Not Synced"
+    dtxsid: Optional[str] = None
+    comptox_url: Optional[str] = None
+    genra_url: Optional[str] = None
+    neighbors: List[EcotoxNeighbor] = Field(default_factory=list)
+
+
 class CropHazardDatasetsResponse(BaseModel):
     canonical_smiles: str
     inchikey: str
     bee_toxicity: BeeToxAssessment
     efsa_regulatory: EfsaRegulatoryAssessment
+    epa_ecotox: Optional[EpaEcotoxAssessment] = None
 
 
 

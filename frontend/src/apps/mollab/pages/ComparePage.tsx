@@ -40,6 +40,7 @@ type MetricKey =
   | "mammalian_safety_score"
   | "endocrine_risk_score"
   | "bee_tox_prob"
+  | "min_aquatic_mg_l"
   | "log_koc"
   | "log_bcf";
 
@@ -47,6 +48,7 @@ const PARETO_METRICS: { key: MetricKey; label: string; higherIsBetter: boolean }
   { key: "herbicide_score", label: "Herbicide / Agro Score", higherIsBetter: true },
   { key: "mammalian_safety_score", label: "Mammalian Safety Score", higherIsBetter: true },
   { key: "bee_tox_prob", label: "Honeybee Toxicity Prob (ApisTox)", higherIsBetter: false },
+  { key: "min_aquatic_mg_l", label: "EPA ECOTOX Min Aquatic LC50/EC50 (mg/L)", higherIsBetter: true },
   { key: "endocrine_risk_score", label: "Endocrine Disruption (Tox21)", higherIsBetter: false },
   { key: "log_koc", label: "Soil Sorption log Koc", higherIsBetter: false },
   { key: "log_bcf", label: "Bioaccum log BCF", higherIsBetter: false },
@@ -73,6 +75,7 @@ function getRowMetric(r: CompareRow, key: MetricKey, domainProfile: DomainProfil
   if (key === "mammalian_safety_score") return r.agro?.mammalian_safety_score ?? null;
   if (key === "endocrine_risk_score") return r.agro?.endocrine_risk_score ?? null;
   if (key === "bee_tox_prob") return r.bee_tox_prob ?? null;
+  if (key === "min_aquatic_mg_l") return r.min_aquatic_mg_l ?? null;
   if (key === "log_koc") return r.agro?.log_koc ?? null;
   if (key === "log_bcf") return r.agro?.log_bcf ?? null;
   const val = r[key];
@@ -477,6 +480,11 @@ export const ComparePage: React.FC<Props> = ({
       "PBPK_Cmax_ng_mL",
       "PBPK_t1_2_hr",
       "PBPK_F_pct",
+      "Bee_Risk",
+      "EU_Reg_Flag",
+      "EPA_Aquatic_Risk",
+      "Min_Aquatic_mg_L",
+      "DTXSID",
     ];
     const lines = [headers.join(",")];
     for (const r of data.rows) {
@@ -503,6 +511,11 @@ export const ComparePage: React.FC<Props> = ({
           r.pbpk_cmax_ng_ml ?? "",
           r.pbpk_half_life_hr ?? "",
           r.pbpk_bioavail_pct ?? "",
+          `"${(r.bee_tox_risk ?? "").replace(/"/g, '""')}"`,
+          `"${(r.regulatory_flag ?? "").replace(/"/g, '""')}"`,
+          `"${(r.aquatic_ecotox_level ?? "").replace(/"/g, '""')}"`,
+          r.min_aquatic_mg_l ?? "",
+          `"${(r.dtxsid ?? "").replace(/"/g, '""')}"`,
         ].join(",")
       );
     }
@@ -882,7 +895,7 @@ export const ComparePage: React.FC<Props> = ({
                           <InfoTooltip term="soil_koc">Koc / BCF</InfoTooltip>
                         </th>
                         <th className="px-2 py-1.5 text-emerald-300">Mam Safe</th>
-                        <th className="px-2 py-1.5 text-amber-300">Bee / EU Reg</th>
+                        <th className="px-2 py-1.5 text-amber-300">Ecotox / Reg</th>
                       </>
                     )}
                     {includeAdmet && (
@@ -1106,6 +1119,31 @@ export const ComparePage: React.FC<Props> = ({
                                     </span>
                                   ) : (
                                     <span className="text-[10px] text-slate-500">—</span>
+                                  )}
+                                  {r.aquatic_ecotox_level && (
+                                    <div>
+                                      <span
+                                        title={[
+                                          `EPA ECOTOX Aquatic Risk: ${r.aquatic_ecotox_level}`,
+                                          r.min_aquatic_mg_l != null ? `Min LC50/EC50: ${r.min_aquatic_mg_l} mg/L` : "",
+                                          r.dtxsid ? `DTXSID: ${r.dtxsid}` : "",
+                                        ]
+                                          .filter(Boolean)
+                                          .join(" · ")}
+                                        className={`inline-block px-1.5 py-0.5 rounded border text-[9.5px] font-semibold cursor-help ${
+                                          r.aquatic_ecotox_level.includes("High")
+                                            ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                                            : r.aquatic_ecotox_level.includes("Moderate")
+                                            ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                                            : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                                        }`}
+                                      >
+                                        Aq {r.aquatic_ecotox_level.replace("Neighbor ", "~")}
+                                        {r.min_aquatic_mg_l != null
+                                          ? ` (${r.min_aquatic_mg_l < 0.01 ? r.min_aquatic_mg_l.toExponential(1) : r.min_aquatic_mg_l.toFixed(2)} mg/L)`
+                                          : ""}
+                                      </span>
+                                    </div>
                                   )}
                                   {r.regulatory_flag && (
                                     <div

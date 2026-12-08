@@ -1395,25 +1395,26 @@ export const ProfilerPage: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Pollinator (ApisTox) & EFSA OpenFoodTox / EU Regulatory Watchlist Read-Across */}
+      {/* Pollinator (ApisTox), EFSA OpenFoodTox / EU Regulatory & EPA ECOTOX Multi-Taxa Read-Across */}
       {profile &&
         (domainProfile.startsWith("agro_") ||
           hazardDs?.efsa_regulatory.banned_or_flagged_proximity ||
-          hazardDs?.bee_toxicity.risk_level === "High") && (
+          hazardDs?.bee_toxicity.risk_level === "High" ||
+          hazardDs?.epa_ecotox?.aquatic_risk_level === "High") && (
           <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <ShieldAlert className="w-4 h-4 text-amber-400" />
                 <h3 className="text-sm font-semibold text-slate-100">
-                  Pollinator (ApisTox) &amp; EFSA / EU Regulatory Read-Across
+                  Pollinator (ApisTox), EFSA / EU Regulatory &amp; EPA ECOTOX Read-Across
                 </h3>
               </div>
               {hazardDsLoading && !hazardDs && (
                 <span className="text-[11px] text-slate-400">Scanning local hazard databases...</span>
               )}
-              {hazardDs && !hazardDs.bee_toxicity.dataset_synced && (
+              {hazardDs && (!hazardDs.bee_toxicity.dataset_synced || !hazardDs.epa_ecotox?.dataset_synced) && (
                 <span className="text-[11px] text-amber-300">
-                  ApisTox / OpenFoodTox not synced yet — click Sync in{" "}
+                  Local hazard database(s) pending sync — click Sync in{" "}
                   <a href="#/settings" className="underline text-cyan-300 hover:text-cyan-200">
                     Settings
                   </a>
@@ -1601,6 +1602,162 @@ export const ProfilerPage: React.FC<Props> = ({
                     </div>
                   )}
                 </div>
+              </div>
+            )}
+
+            {hazardDs?.epa_ecotox && (
+              <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-emerald-300 uppercase text-[10.5px] tracking-wider">
+                      US EPA ECOTOX Multi-Taxa (Fish · Daphnia · Algae · Birds · Earthworms)
+                    </span>
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      {hazardDs.epa_ecotox.total_chemicals.toLocaleString()} chemicals ·{" "}
+                      {hazardDs.epa_ecotox.structure_linked_count.toLocaleString()} SMILES-linked
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {hazardDs.epa_ecotox.dtxsid && hazardDs.epa_ecotox.comptox_url && (
+                      <a
+                        href={hazardDs.epa_ecotox.comptox_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-200 hover:bg-cyan-500/25 text-[10px] font-semibold"
+                      >
+                        <span>CompTox ({hazardDs.epa_ecotox.dtxsid})</span>
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    )}
+                    {hazardDs.epa_ecotox.genra_url && (
+                      <a
+                        href={hazardDs.epa_ecotox.genra_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-violet-500/15 border border-violet-500/40 text-violet-200 hover:bg-violet-500/25 text-[10px] font-semibold"
+                      >
+                        <span>EPA GenRA</span>
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    )}
+                    <span
+                      className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${
+                        hazardDs.epa_ecotox.aquatic_risk_level.includes("High")
+                          ? "bg-rose-500/20 border-rose-500/45 text-rose-200"
+                          : hazardDs.epa_ecotox.aquatic_risk_level.includes("Moderate")
+                          ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                          : hazardDs.epa_ecotox.aquatic_risk_level.includes("Low")
+                          ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                          : "bg-slate-800 border-slate-700 text-slate-400"
+                      }`}
+                    >
+                      Aquatic: {hazardDs.epa_ecotox.aquatic_risk_level}
+                    </span>
+                  </div>
+                </div>
+
+                {!hazardDs.epa_ecotox.dataset_synced ? (
+                  <div className="text-[10.5px] text-slate-400">
+                    EPA ECOTOX archive not synced yet — click <strong>Sync EPA ECOTOX</strong> in{" "}
+                    <a href="#/settings" className="underline text-cyan-300 hover:text-cyan-200">
+                      Settings
+                    </a>{" "}
+                    to ingest quarterly multi-taxa ecotoxicity &amp; DTXSID mappings into <code>mollab.db</code>.
+                  </div>
+                ) : (
+                  <>
+                    {hazardDs.epa_ecotox.exact_match && (
+                      <div className="bg-slate-950/70 border border-slate-800 rounded p-2.5 space-y-1.5 text-[10.5px]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-100">
+                            Exact Match: {hazardDs.epa_ecotox.exact_match.chemical_name}
+                            {hazardDs.epa_ecotox.exact_match.cas ? ` (${hazardDs.epa_ecotox.exact_match.cas})` : ""}
+                          </span>
+                          <span className="text-[10px] text-slate-400 font-mono">
+                            {hazardDs.epa_ecotox.exact_match.study_count.toLocaleString()} ECOTOX test records
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 text-[10px]">
+                          <div className="p-1.5 rounded bg-slate-900/80 border border-slate-800">
+                            <div className="text-slate-400">Fish (Acute)</div>
+                            <div className="font-semibold text-slate-100 truncate" title={hazardDs.epa_ecotox.exact_match.fish_summary || "No numeric endpoint"}>
+                              {hazardDs.epa_ecotox.exact_match.fish_summary || "—"}
+                            </div>
+                          </div>
+                          <div className="p-1.5 rounded bg-slate-900/80 border border-slate-800">
+                            <div className="text-slate-400">Invert / Daphnia</div>
+                            <div className="font-semibold text-slate-100 truncate" title={hazardDs.epa_ecotox.exact_match.invert_summary || "No numeric endpoint"}>
+                              {hazardDs.epa_ecotox.exact_match.invert_summary || "—"}
+                            </div>
+                          </div>
+                          <div className="p-1.5 rounded bg-slate-900/80 border border-slate-800">
+                            <div className="text-slate-400">Algae / Aquatic Plant</div>
+                            <div className="font-semibold text-slate-100 truncate" title={hazardDs.epa_ecotox.exact_match.algae_summary || "No numeric endpoint"}>
+                              {hazardDs.epa_ecotox.exact_match.algae_summary || "—"}
+                            </div>
+                          </div>
+                          <div className="p-1.5 rounded bg-slate-900/80 border border-slate-800">
+                            <div className="text-slate-400">Avian / Bird</div>
+                            <div className="font-semibold text-slate-100 truncate" title={hazardDs.epa_ecotox.exact_match.bird_summary || "No numeric endpoint"}>
+                              {hazardDs.epa_ecotox.exact_match.bird_summary || "—"}
+                            </div>
+                          </div>
+                          <div className="p-1.5 rounded bg-slate-900/80 border border-slate-800">
+                            <div className="text-slate-400">Earthworm / Soil</div>
+                            <div className="font-semibold text-slate-100 truncate" title={hazardDs.epa_ecotox.exact_match.worm_summary || "No numeric endpoint"}>
+                              {hazardDs.epa_ecotox.exact_match.worm_summary || "—"}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {hazardDs.epa_ecotox.neighbors.length > 0 && (
+                      <div className="space-y-1">
+                        <div className="text-[10px] text-slate-400 font-medium">
+                          Nearest EPA ECOTOX Structural Analogs:
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {hazardDs.epa_ecotox.neighbors.map((nb) => {
+                            const isHigh = nb.aquatic_hazard_level === "High";
+                            const isMod = nb.aquatic_hazard_level === "Moderate";
+                            return (
+                              <button
+                                key={`${nb.cas}-${nb.canonical_smiles}`}
+                                type="button"
+                                onClick={() => void runProfile(nb.canonical_smiles, nb.chemical_name, false)}
+                                title={[
+                                  nb.dtxsid ? `DTXSID: ${nb.dtxsid}` : "",
+                                  nb.min_aquatic_mg_l != null ? `Min Aquatic: ${nb.min_aquatic_mg_l} mg/L (${nb.aquatic_hazard_level})` : "",
+                                  nb.fish_summary ? `Fish: ${nb.fish_summary}` : "",
+                                  nb.invert_summary ? `Invert: ${nb.invert_summary}` : "",
+                                  nb.algae_summary ? `Algae: ${nb.algae_summary}` : "",
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                                className={`px-2 py-1 rounded border text-[10px] transition hover:brightness-110 ${
+                                  isHigh
+                                    ? "bg-rose-500/12 border-rose-500/40 text-rose-200"
+                                    : isMod
+                                    ? "bg-amber-500/12 border-amber-500/40 text-amber-200"
+                                    : "bg-slate-950/70 border-slate-800 text-slate-300"
+                                }`}
+                              >
+                                <span className="font-semibold">{nb.chemical_name}</span>{" "}
+                                <span className="font-mono opacity-80">{(nb.tanimoto * 100).toFixed(0)}%</span>
+                                {nb.min_aquatic_mg_l != null && (
+                                  <span className="ml-1 font-mono text-[9px] opacity-90">
+                                    (Aq {nb.min_aquatic_mg_l <= 0.01 ? nb.min_aquatic_mg_l.toExponential(1) : nb.min_aquatic_mg_l.toFixed(2)} mg/L)
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             )}
           </div>

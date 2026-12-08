@@ -61,6 +61,7 @@ from .hazard_datasets import (
     seed_eu_watchlist,
     sync_apistox_dataset,
     sync_efsa_openfoodtox_dataset,
+    sync_epa_ecotox_dataset,
 )
 from .literature import (
     _MAX_UPLOAD_BYTES,
@@ -476,6 +477,9 @@ def compare_compounds(payload: CompareRequest):
                     "bee_tox_prob": hz_sum.get("bee_tox_prob"),
                     "regulatory_flag": hz_sum.get("regulatory_flag"),
                     "regulatory_detail": hz_sum.get("regulatory_detail"),
+                    "aquatic_ecotox_level": hz_sum.get("aquatic_ecotox_level"),
+                    "min_aquatic_mg_l": hz_sum.get("min_aquatic_mg_l"),
+                    "dtxsid": hz_sum.get("dtxsid"),
                     "error": admet_block.get("error") if payload.include_admet else None,
                 }
             )
@@ -2027,6 +2031,7 @@ def get_cache_stats():
             "mollab_custom_alerts",
             "mollab_apistox",
             "mollab_efsa_hazards",
+            "mollab_ecotox",
         ):
             try:
                 table_counts[tbl] = int(conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0])
@@ -2104,8 +2109,11 @@ def hazard_datasets_status():
 @router.post("/datasets/sync", response_model=HazardDatasetsStatusResponse)
 async def hazard_datasets_sync(dataset: str = Query("all")):
     clean = (dataset or "all").strip().lower()
-    if clean not in ("all", "apistox", "efsa", "watchlist"):
-        raise HTTPException(status_code=400, detail=f"Unknown dataset '{clean}'. Choose all, apistox, efsa, or watchlist.")
+    if clean not in ("all", "apistox", "efsa", "watchlist", "ecotox"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown dataset '{clean}'. Choose all, apistox, efsa, watchlist, or ecotox.",
+        )
 
     def _worker():
         conn = get_mollab_connection()
@@ -2116,6 +2124,8 @@ async def hazard_datasets_sync(dataset: str = Query("all")):
                 sync_apistox_dataset(conn)
             if clean in ("all", "efsa"):
                 sync_efsa_openfoodtox_dataset(conn)
+            if clean == "ecotox":
+                sync_epa_ecotox_dataset(conn)
             return get_hazard_datasets_status(conn)
         finally:
             conn.close()

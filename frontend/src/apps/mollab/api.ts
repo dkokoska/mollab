@@ -957,10 +957,10 @@ export const mollabApi = {
   getHazardDatasetsStatus: () =>
     request<HazardDatasetsStatusResponse>("/api/mollab/datasets/status"),
 
-  syncHazardDatasets: (dataset: "all" | "apistox" | "efsa" | "watchlist" = "all") =>
+  syncHazardDatasets: (dataset: "all" | "apistox" | "efsa" | "watchlist" | "ecotox" = "all") =>
     request<HazardDatasetsStatusResponse>(
       `/api/mollab/datasets/sync?dataset=${encodeURIComponent(dataset)}`,
-      { method: "POST", timeoutMs: 120_000 }
+      { method: "POST", timeoutMs: dataset === "ecotox" ? 300_000 : 120_000 }
     ),
 
   getCropHazardDatasets: (smiles: string, topK = 5) =>

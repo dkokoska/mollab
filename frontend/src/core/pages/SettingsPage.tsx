@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Cpu, Database, DownloadCloud, Eye, EyeOff, KeyRound, RefreshCw, Save, ShieldAlert, Trash2, Wrench } from "lucide-react";
 import { mollabApi } from "../../apps/mollab/api";
 import type { CacheStatsResponse, EngineStatusResponse, GpuEnginesStatusResponse, HazardDatasetStatusItem } from "../../apps/mollab/types";
+import { formatElapsed, useElapsedSeconds } from "../../apps/mollab/useElapsedSeconds";
 import { coreApi } from "../api";
 import type { SystemSettingsResponse } from "../types";
 
@@ -27,6 +28,7 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
   const [datasets, setDatasets] = useState<HazardDatasetStatusItem[]>([]);
   const [syncingDataset, setSyncingDataset] = useState<string | null>(null);
   const [datasetMsg, setDatasetMsg] = useState<string | null>(null);
+  const syncElapsedSec = useElapsedSeconds(syncingDataset !== null);
 
   const loadOpsTelemetry = useCallback(async () => {
     const [rSt, rGpu, rCache, rDs] = await Promise.allSettled([
@@ -73,14 +75,14 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
     }
   };
 
-  const handleSyncDataset = async (ds: "all" | "apistox" | "efsa" | "watchlist") => {
+  const handleSyncDataset = async (ds: "all" | "apistox" | "efsa" | "watchlist" | "ecotox") => {
     setSyncingDataset(ds);
     setDatasetMsg(null);
     setErrorMsg(null);
     try {
       const res = await mollabApi.syncHazardDatasets(ds);
       setDatasets(res.datasets);
-      const summary = res.datasets.map((d) => `${d.dataset_key}: ${d.row_count}`).join(" · ");
+      const summary = res.datasets.map((d) => `${d.dataset_key}: ${d.row_count.toLocaleString()}`).join(" · ");
       setDatasetMsg(`Synced crop-protection hazard databases (${summary}).`);
       await loadOpsTelemetry();
     } catch (err) {
@@ -380,6 +382,7 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
                 ["Custom Alerts", cacheStats.table_counts.mollab_custom_alerts ?? 0],
                 ["ApisTox Bees", cacheStats.table_counts.mollab_apistox ?? 0],
                 ["EFSA / EU Hazards", cacheStats.table_counts.mollab_efsa_hazards ?? 0],
+                ["EPA ECOTOX", cacheStats.table_counts.mollab_ecotox ?? 0],
               ].map(([lbl, cnt]) => (
                 <span key={String(lbl)} className="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 text-slate-300">
                   {lbl}: <strong className="text-slate-100">{cnt}</strong>
@@ -412,17 +415,17 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
         )}
       </div>
 
-      {/* Crop-Protection Hazard Datasets (ApisTox & EFSA OpenFoodTox) */}
+      {/* Crop-Protection Hazard Datasets (ApisTox, EFSA OpenFoodTox & US EPA ECOTOX) */}
       <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-4 h-4 text-amber-400" />
             <div>
               <h2 className="text-sm font-semibold text-slate-200">
-                Crop-Protection Hazard Datasets (ApisTox &amp; EFSA OpenFoodTox)
+                Crop-Protection Hazard Datasets (ApisTox, EFSA OpenFoodTox &amp; US EPA ECOTOX)
               </h2>
               <p className="text-[11px] text-slate-400">
-                Local SQLite + Morgan fingerprint read-across &amp; ML pollinator toxicity classifier stored in <code>mollab.db</code>.
+                Local SQLite + Morgan fingerprint read-across, CompTox/GenRA DTXSID links &amp; ML pollinator classifier stored in <code>mollab.db</code>.
               </p>
             </div>
           </div>
@@ -434,7 +437,7 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-200 text-xs font-semibold disabled:opacity-50"
             >
               <DownloadCloud className="w-3.5 h-3.5" />
-              {syncingDataset === "apistox" ? "Syncing ApisTox..." : "Sync ApisTox"}
+              {syncingDataset === "apistox" ? `Syncing ApisTox (${formatElapsed(syncElapsedSec)})...` : "Sync ApisTox"}
             </button>
             <button
               type="button"
@@ -443,7 +446,18 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-200 text-xs font-semibold disabled:opacity-50"
             >
               <DownloadCloud className="w-3.5 h-3.5" />
-              {syncingDataset === "efsa" ? "Syncing EFSA..." : "Sync EFSA OpenFoodTox"}
+              {syncingDataset === "efsa" ? `Syncing EFSA (${formatElapsed(syncElapsedSec)})...` : "Sync EFSA OpenFoodTox"}
+            </button>
+            <button
+              type="button"
+              disabled={syncingDataset !== null}
+              onClick={() => void handleSyncDataset("ecotox")}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 text-xs font-semibold disabled:opacity-50"
+            >
+              <DownloadCloud className="w-3.5 h-3.5" />
+              {syncingDataset === "ecotox"
+                ? `Syncing ECOTOX (${formatElapsed(syncElapsedSec)})...`
+                : "Sync EPA ECOTOX (~137 MB)"}
             </button>
             <button
               type="button"
@@ -452,7 +466,7 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncingDataset === "all" ? "animate-spin" : ""}`} />
-              {syncingDataset === "all" ? "Syncing All..." : "Sync All Datasets"}
+              {syncingDataset === "all" ? `Syncing Core (${formatElapsed(syncElapsedSec)})...` : "Sync Core Datasets"}
             </button>
           </div>
         </div>
@@ -463,7 +477,7 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
           {datasets.map((ds) => {
             const isReady = ds.status === "ready" && ds.row_count > 0;
             const meta = ds.metadata || {};
@@ -487,9 +501,17 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
                   {ds.row_count.toLocaleString()} chemicals indexed
                   {meta.cv_roc_auc != null ? ` · Bee ML CV AUC ${Number(meta.cv_roc_auc).toFixed(3)}` : ""}
                   {meta.toxic_count != null ? ` (${meta.toxic_count} bee-toxic)` : ""}
+                  {meta.structure_linked_count != null
+                    ? ` · ${Number(meta.structure_linked_count).toLocaleString()} SMILES-linked`
+                    : ""}
+                  {meta.high_aquatic_count != null
+                    ? ` (${Number(meta.high_aquatic_count).toLocaleString()} high aquatic)`
+                    : ""}
                 </div>
-                <div className="text-[10px] text-slate-500 truncate">
-                  {ds.synced_at ? `Updated ${ds.synced_at.slice(0, 16).replace("T", " ")} UTC` : "Click Sync above to download into mollab.db"}
+                <div className="text-[10px] text-slate-500 truncate" title={meta.archive ? String(meta.archive) : undefined}>
+                  {ds.synced_at
+                    ? `Updated ${ds.synced_at.slice(0, 16).replace("T", " ")} UTC${meta.archive ? ` · ${meta.archive}` : ""}`
+                    : "Click Sync above to download into mollab.db"}
                 </div>
               </div>
             );

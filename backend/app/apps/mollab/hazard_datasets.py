@@ -7,6 +7,7 @@ import re
 import sqlite3
 import threading
 from typing import Any, Dict, List, Optional, Tuple
+import zipfile
 
 import joblib
 import numpy as np
@@ -29,6 +30,8 @@ EFSA_FILES = (
     "Genotoxicity_KJ_2023.xlsx",
     "ReferencePoints_KJ_2023.xlsx",
 )
+EPA_ECOTOX_DIR_URL = "https://gaftp.epa.gov/ecotox/"
+EPA_ECOTOX_ZIP_RE = re.compile(r"ecotox_ascii_(\d{2})_(\d{2})_(\d{4})\.zip", re.IGNORECASE)
 
 _HEADERS = {"User-Agent": "MolLab/1.0 (Crop Protection Discovery)"}
 _EXCEL_HEX_RE = re.compile(r"_x([0-9A-Fa-f]{4})_")
@@ -126,8 +129,90 @@ def _model_path_for_db(db_key: str) -> Optional[Path]:
 
 def _invalidate_cache_for_db(db_key: str) -> None:
     with _CACHE_LOCK:
-        for tbl in ("apistox", "efsa"):
+        for tbl in ("apistox", "efsa", "ecotox"):
             _INDEX_CACHE.pop((db_key, tbl), None)
+
+
+def _normalize_cas(cas: Any) -> str:
+    if cas is None:
+        return ""
+    digits = re.sub(r"[^0-9]", "", str(cas))
+    return digits.lstrip("0")
+
+
+def _format_cas(cas_norm: str) -> str:
+    if not cas_norm:
+        return ""
+    if len(cas_norm) >= 4:
+        return f"{cas_norm[:-3]}-{cas_norm[-3:-1]}-{cas_norm[-1]}"
+    return cas_norm
+
+
+def _comptox_url(dtxsid: str) -> Optional[str]:
+    clean = (dtxsid or "").strip()
+    return f"https://comptox.epa.gov/dashboard/chemical/details/{clean}" if clean else None
+
+
+def _genra_url(dtxsid: str) -> Optional[str]:
+    clean = (dtxsid or "").strip()
+    return f"https://comptox.epa.gov/genra/?chem_id={clean}" if clean else None
+
+
+def _build_cas_structure_map(conn: sqlite3.Connection) -> Dict[str, Tuple[str, str, bytes]]:
+    _ensure_watchlist_seeded(conn)
+    cas_map: Dict[str, Tuple[str, str, bytes]] = {}
+    for tbl in ("mollab_efsa_hazards", "mollab_apistox"):
+        rows = conn.execute(
+            f"SELECT cas, canonical_smiles, inchikey, morgan_fp FROM {tbl} "
+            "WHERE cas != '' AND canonical_smiles != '' AND morgan_fp IS NOT NULL"
+        ).fetchall()
+        for r in rows:
+            cn = _normalize_cas(r["cas"])
+            if cn and cn not in cas_map:
+                cas_map[cn] = (r["canonical_smiles"], r["inchikey"], bytes(r["morgan_fp"]))
+    return cas_map
+
+
+def _backfill_ecotox_structures(conn: sqlite3.Connection) -> int:
+    """Link existing mollab_ecotox rows without structures against known ApisTox / EFSA CAS->SMILES."""
+    has_ecotox = conn.execute("SELECT 1 FROM mollab_ecotox LIMIT 1").fetchone()
+    if not has_ecotox:
+        return 0
+    cas_map = _build_cas_structure_map(conn)
+    if not cas_map:
+        return 0
+    rows = conn.execute(
+        "SELECT id, cas_norm FROM mollab_ecotox WHERE canonical_smiles = '' OR morgan_fp IS NULL"
+    ).fetchall()
+    updates: List[Tuple[str, str, bytes, int]] = []
+    for r in rows:
+        hit = cas_map.get(r["cas_norm"])
+        if hit:
+            updates.append((hit[0], hit[1], hit[2], int(r["id"])))
+    if updates:
+        conn.executemany(
+            "UPDATE mollab_ecotox SET canonical_smiles = ?, inchikey = ?, morgan_fp = ? WHERE id = ?",
+            updates,
+        )
+        linked_total = int(
+            conn.execute("SELECT COUNT(*) FROM mollab_ecotox WHERE canonical_smiles != ''").fetchone()[0]
+        )
+        sync_r = conn.execute(
+            "SELECT metadata_json FROM mollab_dataset_syncs WHERE dataset_key = 'epa_ecotox'"
+        ).fetchone()
+        if sync_r:
+            try:
+                meta = json.loads(sync_r["metadata_json"] or "{}")
+            except Exception:
+                meta = {}
+            meta["structure_linked_count"] = linked_total
+            conn.execute(
+                "UPDATE mollab_dataset_syncs SET metadata_json = ? WHERE dataset_key = 'epa_ecotox'",
+                (json.dumps(meta),),
+            )
+        conn.commit()
+        _invalidate_cache_for_db(_resolve_db_key(conn))
+    return len(updates)
 
 
 def _upsert_sync_meta(
@@ -449,6 +534,7 @@ def sync_apistox_dataset(conn: sqlite3.Connection, csv_text: Optional[str] = Non
     )
     conn.commit()
     _invalidate_cache_for_db(_resolve_db_key(conn))
+    _backfill_ecotox_structures(conn)
     return {"row_count": len(records), "toxic_count": toxic_count, **ml_info}
 
 
@@ -625,7 +711,408 @@ def sync_efsa_openfoodtox_dataset(
     )
     conn.commit()
     _invalidate_cache_for_db(_resolve_db_key(conn))
+    _backfill_ecotox_structures(conn)
     return {"row_count": len(rows_list), "watchlist_merged": watchlist_count}
+
+
+def _discover_latest_ecotox_zip_url() -> Tuple[str, str]:
+    resp = requests.get(EPA_ECOTOX_DIR_URL, headers=_HEADERS, timeout=30)
+    if resp.status_code != 200:
+        raise ValueError(f"Failed to list EPA ECOTOX directory (HTTP {resp.status_code}).")
+    matches = EPA_ECOTOX_ZIP_RE.findall(resp.text)
+    if not matches:
+        raise ValueError("No ecotox_ascii_MM_DD_YYYY.zip archive found on EPA ECOTOX server.")
+    ranked = sorted(
+        matches,
+        key=lambda m: (int(m[2]), int(m[0]), int(m[1])),
+        reverse=True,
+    )
+    mm, dd, yyyy = ranked[0]
+    filename = f"ecotox_ascii_{mm}_{dd}_{yyyy}.zip"
+    return f"{EPA_ECOTOX_DIR_URL}{filename}", filename
+
+
+def _convert_aquatic_to_mg_l(val: float, unit: str) -> Optional[float]:
+    if val <= 0:
+        return None
+    u = re.sub(r"\s+", " ", (unit or "").strip().lower())
+    for prefix in ("ai ", "ae ", "active ingredient "):
+        if u.startswith(prefix):
+            u = u[len(prefix):].strip()
+    if u in ("mg/l", "mg/dm3", "ppm", "ug/ml", "mg/l water", "g/m3"):
+        return val
+    if u in ("ug/l", "µg/l", "ppb", "ng/ml"):
+        return val / 1000.0
+    if u in ("ng/l", "pg/ml", "ppt"):
+        return val / 1_000_000.0
+    if u in ("g/l", "mg/ml"):
+        return val * 1000.0
+    return None
+
+
+def _convert_terrestrial_to_mg_kg(val: float, unit: str) -> Optional[float]:
+    if val <= 0:
+        return None
+    u = re.sub(r"\s+", " ", (unit or "").strip().lower())
+    for prefix in ("ai ", "ae ", "active ingredient "):
+        if u.startswith(prefix):
+            u = u[len(prefix):].strip()
+    if u in ("mg/kg", "mg/kg bdwt", "mg/kg bw", "mg/kg diet", "mg/kg soil", "mg/kg dw", "mg/kg ww", "ug/g", "ppm"):
+        return val
+    if u in ("ug/kg", "µg/kg", "ppb"):
+        return val / 1000.0
+    if u in ("g/kg", "mg/g"):
+        return val * 1000.0
+    return None
+
+
+def _classify_aquatic_hazard(min_mg_l: Optional[float]) -> str:
+    if min_mg_l is None:
+        return ""
+    if min_mg_l <= 1.0:
+        return "High"
+    if min_mg_l <= 100.0:
+        return "Moderate"
+    return "Low"
+
+
+def _classify_ecotox_species(ecotox_group: str, tax_class: str, latin: str, common: str) -> Optional[Tuple[str, str]]:
+    grp = (ecotox_group or "").lower()
+    cls = (tax_class or "").lower()
+    lat = (latin or "").lower()
+    com = (common or "").lower()
+    display = common.strip() or latin.strip() or "Species"
+
+    if "fish" in grp or cls in ("actinopterygii", "osteichthyes", "chondrichthyes"):
+        return "fish", display
+    if "bird" in grp or cls == "aves":
+        return "bird", display
+    if "worm" in grp or "eisenia" in lat or "lumbricus" in lat:
+        return "worm", display
+    if (
+        "algae" in grp
+        or "moss" in grp
+        or ("plant" in grp and ("lemna" in lat or "duckweed" in com or "aquatic" in grp or "macrophyte" in grp))
+    ):
+        return "algae", display
+    if (
+        "crustacean" in grp
+        or "mollusc" in grp
+        or "invertebrate" in grp
+        or "daphnia" in lat
+        or "ceriodaphnia" in lat
+        or "hyalella" in lat
+        or "ameri" in lat and "mysid" in com
+    ):
+        return "invert", display
+    return None
+
+
+def sync_epa_ecotox_dataset(
+    conn: sqlite3.Connection,
+    zip_bytes: Optional[bytes] = None,
+    version_label: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Download/ingest US EPA ECOTOX bulk ASCII knowledgebase into mollab_ecotox."""
+    cas_struct_map = _build_cas_structure_map(conn)
+
+    tmp_zip_path: Optional[Path] = None
+    try:
+        if zip_bytes is not None:
+            zf = zipfile.ZipFile(io.BytesIO(zip_bytes), "r")
+            archive_name = version_label or "offline_bundle.zip"
+        else:
+            zip_url, filename = _discover_latest_ecotox_zip_url()
+            archive_name = version_label or filename
+            MOLLAB_DATA_DIR.mkdir(parents=True, exist_ok=True)
+            tmp_zip_path = MOLLAB_DATA_DIR / "ecotox_download_tmp.zip"
+            with requests.get(zip_url, headers=_HEADERS, stream=True, timeout=(25, 240)) as r:
+                if r.status_code != 200:
+                    raise ValueError(f"Failed to download EPA ECOTOX archive {filename} (HTTP {r.status_code}).")
+                with open(tmp_zip_path, "wb") as f:
+                    for chunk in r.iter_content(chunk_size=1024 * 1024):
+                        if chunk:
+                            f.write(chunk)
+            zf = zipfile.ZipFile(tmp_zip_path, "r")
+
+        with zf:
+            names_lower = {n.replace("\\", "/").lower(): n for n in zf.namelist()}
+
+            def _find_member(suffix: str) -> str:
+                s = suffix.lower()
+                for low_n, orig_n in names_lower.items():
+                    if low_n.endswith(s):
+                        return orig_n
+                raise ValueError(f"EPA ECOTOX archive missing expected member '{suffix}'.")
+
+            chem_member = _find_member("validation/chemicals.txt")
+            species_member = _find_member("validation/species.txt")
+            tests_member = _find_member("tests.txt")
+            results_member = _find_member("results.txt")
+
+            # 1. Chemicals lookup (cas_norm -> (chemical_name, dtxsid))
+            chem_map: Dict[str, Tuple[str, str]] = {}
+            with zf.open(chem_member, "r") as bf:
+                txt = io.TextIOWrapper(bf, encoding="utf-8", errors="replace", newline="")
+                header_line = txt.readline()
+                if header_line:
+                    cols = [c.strip().strip('"').lower() for c in header_line.rstrip("\r\n").split("|")]
+                    idx_cas = cols.index("cas_number")
+                    idx_name = cols.index("chemical_name")
+                    idx_dtx = cols.index("dtxsid")
+                    for line in txt:
+                        parts = line.rstrip("\r\n").split("|")
+                        if len(parts) <= max(idx_cas, idx_name, idx_dtx):
+                            continue
+                        cn = _normalize_cas(parts[idx_cas])
+                        if not cn:
+                            continue
+                        cname = parts[idx_name].strip().strip('"')
+                        dtx = parts[idx_dtx].strip().strip('"')
+                        chem_map[cn] = (cname, dtx)
+
+            # 2. Species lookup (species_number -> (bucket, display_name))
+            species_map: Dict[str, Tuple[str, str]] = {}
+            with zf.open(species_member, "r") as bf:
+                txt = io.TextIOWrapper(bf, encoding="utf-8", errors="replace", newline="")
+                header_line = txt.readline()
+                if header_line:
+                    cols = [c.strip().strip('"').lower() for c in header_line.rstrip("\r\n").split("|")]
+                    idx_num = cols.index("species_number")
+                    idx_com = cols.index("common_name")
+                    idx_lat = cols.index("latin_name")
+                    idx_cls = cols.index("class")
+                    idx_grp = cols.index("ecotox_group")
+                    for line in txt:
+                        parts = line.rstrip("\r\n").split("|")
+                        if len(parts) <= max(idx_num, idx_grp):
+                            continue
+                        sp_num = parts[idx_num].strip().strip('"')
+                        if not sp_num:
+                            continue
+                        classified = _classify_ecotox_species(
+                            parts[idx_grp].strip(),
+                            parts[idx_cls].strip() if idx_cls < len(parts) else "",
+                            parts[idx_lat].strip() if idx_lat < len(parts) else "",
+                            parts[idx_com].strip() if idx_com < len(parts) else "",
+                        )
+                        if classified:
+                            species_map[sp_num] = classified
+
+            # 3. Tests mapping (test_id -> (cas_norm, bucket, species_display)) + study counts
+            study_counts: Dict[str, int] = {}
+            test_map: Dict[str, Tuple[str, str, str]] = {}
+            with zf.open(tests_member, "r") as bf:
+                txt = io.TextIOWrapper(bf, encoding="utf-8", errors="replace", newline="")
+                header_line = txt.readline()
+                if header_line:
+                    cols = [c.strip().strip('"').lower() for c in header_line.rstrip("\r\n").split("|")]
+                    idx_tid = cols.index("test_id")
+                    idx_tcas = cols.index("test_cas")
+                    idx_sp = cols.index("species_number")
+                    idx_hab = cols.index("organism_habitat") if "organism_habitat" in cols else -1
+                    req_len = max(idx_tid, idx_tcas, idx_sp, idx_hab)
+                    for line in txt:
+                        parts = line.rstrip("\r\n").split("|")
+                        if len(parts) <= req_len:
+                            continue
+                        cn = _normalize_cas(parts[idx_tcas])
+                        if not cn:
+                            continue
+                        study_counts[cn] = study_counts.get(cn, 0) + 1
+                        sp_info = species_map.get(parts[idx_sp].strip().strip('"'))
+                        if not sp_info:
+                            continue
+                        bucket, sp_disp = sp_info
+                        if idx_hab >= 0 and bucket in ("invert", "algae"):
+                            hab = parts[idx_hab].strip().lower()
+                            if "terrestrial" in hab or hab == "soil":
+                                continue
+                        tid = parts[idx_tid].strip().strip('"')
+                        if tid:
+                            test_map[tid] = (cn, bucket, sp_disp)
+
+            # 4. Results stream: aggregate lowest acute LC50/EC50/IC50/LD50 per (cas_norm, bucket)
+            best_endpoints: Dict[str, Dict[str, Tuple[float, str]]] = {}
+            with zf.open(results_member, "r") as bf:
+                txt = io.TextIOWrapper(bf, encoding="utf-8", errors="replace", newline="")
+                header_line = txt.readline()
+                if header_line:
+                    cols = [c.strip().strip('"').lower() for c in header_line.rstrip("\r\n").split("|")]
+                    idx_tid = cols.index("test_id")
+                    idx_ep = cols.index("endpoint")
+                    idx_op = cols.index("conc1_mean_op")
+                    idx_val = cols.index("conc1_mean")
+                    idx_unit = cols.index("conc1_unit")
+                    idx_dur = cols.index("obs_duration_mean") if "obs_duration_mean" in cols else -1
+                    idx_duru = cols.index("obs_duration_unit") if "obs_duration_unit" in cols else -1
+                    req_len = max(idx_tid, idx_ep, idx_op, idx_val, idx_unit)
+                    for line in txt:
+                        parts = line.rstrip("\r\n").split("|")
+                        if len(parts) <= req_len:
+                            continue
+                        tinfo = test_map.get(parts[idx_tid].strip().strip('"'))
+                        if not tinfo:
+                            continue
+                        op = parts[idx_op].strip().strip('"')
+                        if ">" in op:
+                            # Skip right-censored limit tests (e.g. > solubility)
+                            continue
+                        ep_raw = parts[idx_ep].strip().strip('"').rstrip("*").upper()
+                        cn, bucket, sp_disp = tinfo
+                        if bucket in ("fish", "invert", "algae"):
+                            if not ep_raw.startswith(("LC50", "EC50", "IC50")):
+                                continue
+                        elif bucket == "bird":
+                            if not ep_raw.startswith(("LD50", "LC50")):
+                                continue
+                        elif bucket == "worm":
+                            if not ep_raw.startswith(("LC50", "EC50")):
+                                continue
+
+                        val_str = parts[idx_val].strip().strip('"').rstrip("*")
+                        if not val_str:
+                            continue
+                        try:
+                            num = float(val_str)
+                        except ValueError:
+                            continue
+                        if not np.isfinite(num) or num <= 0:
+                            continue
+
+                        unit_raw = parts[idx_unit].strip().strip('"')
+                        if bucket in ("fish", "invert", "algae"):
+                            std_val = _convert_aquatic_to_mg_l(num, unit_raw)
+                            std_unit = "mg/L"
+                        else:
+                            std_val = _convert_terrestrial_to_mg_kg(num, unit_raw)
+                            std_unit = "mg/kg"
+                        if std_val is None:
+                            continue
+
+                        dur_txt = ""
+                        if idx_dur >= 0 and idx_dur < len(parts):
+                            dv = parts[idx_dur].strip().strip('"').rstrip("*")
+                            du = parts[idx_duru].strip().strip('"') if idx_duru >= 0 and idx_duru < len(parts) else ""
+                            if dv and dv.upper() not in ("NR", "NC"):
+                                try:
+                                    dnum = float(dv)
+                                    dur_txt = f" {dnum:g}{du}" if du else f" {dnum:g}"
+                                except ValueError:
+                                    pass
+
+                        ep_short = ep_raw[:4]
+                        summary_txt = f"{ep_short} {std_val:g} {std_unit} ({sp_disp}{dur_txt})"
+                        cas_buckets = best_endpoints.setdefault(cn, {})
+                        prev = cas_buckets.get(bucket)
+                        if prev is None or std_val < prev[0]:
+                            cas_buckets[bucket] = (round(std_val, 6), summary_txt)
+    finally:
+        if tmp_zip_path is not None and tmp_zip_path.exists():
+            try:
+                tmp_zip_path.unlink()
+            except Exception:
+                pass
+
+    records: List[Tuple[Any, ...]] = []
+    linked_count = 0
+    endpoints_count = 0
+    high_aquatic_count = 0
+
+    all_cas = set(chem_map.keys()) | set(study_counts.keys())
+    for cn in all_cas:
+        cname, dtx = chem_map.get(cn, ("", ""))
+        scount = int(study_counts.get(cn, 0))
+        eps = best_endpoints.get(cn, {})
+        struct = cas_struct_map.get(cn)
+        if scount == 0 and not dtx and not struct:
+            continue
+
+        canon_smi = struct[0] if struct else ""
+        ik = struct[1] if struct else ""
+        fp_b = struct[2] if struct else None
+        if canon_smi:
+            linked_count += 1
+
+        fish = eps.get("fish")
+        invert = eps.get("invert")
+        algae = eps.get("algae")
+        bird = eps.get("bird")
+        worm = eps.get("worm")
+        aq_vals = [x[0] for x in (fish, invert, algae) if x is not None]
+        min_aq = min(aq_vals) if aq_vals else None
+        aq_lvl = _classify_aquatic_hazard(min_aq)
+
+        if eps:
+            endpoints_count += 1
+        if aq_lvl == "High":
+            high_aquatic_count += 1
+
+        records.append(
+            (
+                cn,
+                _format_cas(cn),
+                cname or _format_cas(cn),
+                dtx,
+                canon_smi,
+                ik,
+                fish[0] if fish else None,
+                fish[1] if fish else "",
+                invert[0] if invert else None,
+                invert[1] if invert else "",
+                algae[0] if algae else None,
+                algae[1] if algae else "",
+                bird[0] if bird else None,
+                bird[1] if bird else "",
+                worm[0] if worm else None,
+                worm[1] if worm else "",
+                min_aq,
+                aq_lvl,
+                scount,
+                fp_b,
+            )
+        )
+
+    conn.execute("DELETE FROM mollab_ecotox")
+    conn.executemany(
+        """
+        INSERT INTO mollab_ecotox (
+            cas_norm, cas_formatted, chemical_name, dtxsid,
+            canonical_smiles, inchikey,
+            fish_acute_mg_l, fish_summary,
+            invert_acute_mg_l, invert_summary,
+            algae_acute_mg_l, algae_summary,
+            bird_acute_mg_kg, bird_summary,
+            worm_acute_mg_kg, worm_summary,
+            min_aquatic_mg_l, aquatic_hazard_level, study_count, morgan_fp
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        records,
+    )
+    _upsert_sync_meta(
+        conn,
+        "epa_ecotox",
+        "US EPA ECOTOX Knowledgebase (Multi-Taxa)",
+        "ready",
+        len(records),
+        {
+            "archive": archive_name,
+            "structure_linked_count": linked_count,
+            "with_endpoints_count": endpoints_count,
+            "high_aquatic_count": high_aquatic_count,
+            "source_url": EPA_ECOTOX_DIR_URL,
+        },
+    )
+    conn.commit()
+    _invalidate_cache_for_db(_resolve_db_key(conn))
+    return {
+        "row_count": len(records),
+        "archive": archive_name,
+        "structure_linked_count": linked_count,
+        "with_endpoints_count": endpoints_count,
+        "high_aquatic_count": high_aquatic_count,
+    }
 
 
 def _load_apistox_index(conn: sqlite3.Connection) -> Tuple[List[Any], List[Dict[str, Any]]]:
@@ -728,6 +1215,109 @@ def _load_efsa_index(conn: sqlite3.Connection) -> Tuple[List[Any], List[Dict[str
     return fps, meta
 
 
+def _load_ecotox_index(conn: sqlite3.Connection) -> Tuple[List[Any], List[Dict[str, Any]]]:
+    db_key = _resolve_db_key(conn)
+    row_cnt = int(conn.execute("SELECT COUNT(*) FROM mollab_ecotox WHERE morgan_fp IS NOT NULL").fetchone()[0])
+    sync_r = conn.execute(
+        "SELECT synced_at FROM mollab_dataset_syncs WHERE dataset_key = 'epa_ecotox'"
+    ).fetchone()
+    sig = f"{row_cnt}:{sync_r['synced_at'] if sync_r else ''}"
+
+    with _CACHE_LOCK:
+        cached = _INDEX_CACHE.get((db_key, "ecotox"))
+        if cached is not None and cached[0] == sig:
+            return cached[1], cached[2]
+
+    fps: List[Any] = []
+    meta: List[Dict[str, Any]] = []
+    for r in conn.execute(
+        """
+        SELECT cas_norm, cas_formatted, chemical_name, dtxsid, canonical_smiles, inchikey,
+               fish_acute_mg_l, fish_summary, invert_acute_mg_l, invert_summary,
+               algae_acute_mg_l, algae_summary, bird_summary, worm_summary,
+               min_aquatic_mg_l, aquatic_hazard_level, study_count, morgan_fp
+        FROM mollab_ecotox
+        WHERE morgan_fp IS NOT NULL AND canonical_smiles != ''
+        """
+    ).fetchall():
+        try:
+            fp = DataStructs.CreateFromBitString(r["morgan_fp"].decode("ascii"))
+        except Exception:
+            continue
+        fps.append(fp)
+        meta.append(
+            {
+                "cas_norm": r["cas_norm"],
+                "cas": r["cas_formatted"],
+                "chemical_name": r["chemical_name"],
+                "dtxsid": r["dtxsid"],
+                "canonical_smiles": r["canonical_smiles"],
+                "inchikey": r["inchikey"],
+                "fish_acute_mg_l": r["fish_acute_mg_l"],
+                "fish_summary": r["fish_summary"],
+                "invert_acute_mg_l": r["invert_acute_mg_l"],
+                "invert_summary": r["invert_summary"],
+                "algae_acute_mg_l": r["algae_acute_mg_l"],
+                "algae_summary": r["algae_summary"],
+                "bird_summary": r["bird_summary"],
+                "worm_summary": r["worm_summary"],
+                "min_aquatic_mg_l": r["min_aquatic_mg_l"],
+                "aquatic_hazard_level": r["aquatic_hazard_level"],
+                "study_count": int(r["study_count"] or 0),
+            }
+        )
+
+    with _CACHE_LOCK:
+        _INDEX_CACHE[(db_key, "ecotox")] = (sig, fps, meta)
+    return fps, meta
+
+
+def _ecotox_row_to_out(m: Dict[str, Any], sim: float) -> Dict[str, Any]:
+    dtx = str(m.get("dtxsid") or "").strip()
+    return {
+        "chemical_name": m["chemical_name"],
+        "cas": m.get("cas") or m.get("cas_formatted") or "",
+        "dtxsid": dtx,
+        "canonical_smiles": m.get("canonical_smiles") or "",
+        "tanimoto": round(float(sim), 3),
+        "fish_acute_mg_l": m.get("fish_acute_mg_l"),
+        "fish_summary": m.get("fish_summary") or "",
+        "invert_acute_mg_l": m.get("invert_acute_mg_l"),
+        "invert_summary": m.get("invert_summary") or "",
+        "algae_acute_mg_l": m.get("algae_acute_mg_l"),
+        "algae_summary": m.get("algae_summary") or "",
+        "bird_summary": m.get("bird_summary") or "",
+        "worm_summary": m.get("worm_summary") or "",
+        "min_aquatic_mg_l": m.get("min_aquatic_mg_l"),
+        "aquatic_hazard_level": m.get("aquatic_hazard_level") or "",
+        "study_count": int(m.get("study_count") or 0),
+        "comptox_url": _comptox_url(dtx),
+        "genra_url": _genra_url(dtx),
+    }
+
+
+def _lookup_ecotox_by_cas(conn: sqlite3.Connection, cas_candidates: List[str]) -> Optional[Dict[str, Any]]:
+    for raw_cas in cas_candidates:
+        cn = _normalize_cas(raw_cas)
+        if not cn:
+            continue
+        r = conn.execute(
+            """
+            SELECT cas_norm, cas_formatted, chemical_name, dtxsid, canonical_smiles, inchikey,
+                   fish_acute_mg_l, fish_summary, invert_acute_mg_l, invert_summary,
+                   algae_acute_mg_l, algae_summary, bird_summary, worm_summary,
+                   min_aquatic_mg_l, aquatic_hazard_level, study_count
+            FROM mollab_ecotox
+            WHERE cas_norm = ?
+            LIMIT 1
+            """,
+            (cn,),
+        ).fetchone()
+        if r:
+            return dict(r)
+    return None
+
+
 def get_hazard_datasets_status(conn: sqlite3.Connection) -> Dict[str, Any]:
     _ensure_watchlist_seeded(conn)
     rows = {
@@ -741,6 +1331,7 @@ def get_hazard_datasets_status(conn: sqlite3.Connection) -> Dict[str, Any]:
             "SELECT COUNT(*) FROM mollab_efsa_hazards WHERE regulatory_status IN ('EU Non-Approved', 'Candidate for Substitution', 'Stockholm POP / Banned')"
         ).fetchone()[0]
     )
+    ecotox_cnt = int(conn.execute("SELECT COUNT(*) FROM mollab_ecotox").fetchone()[0])
 
     def _item(key: str, default_label: str, live_count: int) -> Dict[str, Any]:
         rec = rows.get(key)
@@ -764,6 +1355,7 @@ def get_hazard_datasets_status(conn: sqlite3.Connection) -> Dict[str, Any]:
             _item("apistox", "ApisTox Honeybee (Apis mellifera) Acute Toxicity", apistox_cnt),
             _item("efsa_openfoodtox", "EFSA OpenFoodTox 2023 (Zenodo 8120114)", max(0, efsa_total)),
             _item("eu_watchlist", "EU Non-Approved / CfS / Stockholm POPs Watchlist", watchlist_cnt),
+            _item("epa_ecotox", "US EPA ECOTOX Knowledgebase (Multi-Taxa)", ecotox_cnt),
         ]
     }
 
@@ -951,11 +1543,64 @@ def screen_crop_hazard_datasets(
         "neighbors": efsa_neighbors,
     }
 
+    # ── 3. US EPA ECOTOX Knowledgebase Multi-Taxa Read-Across & CompTox/GenRA ──
+    ecotox_total = int(conn.execute("SELECT COUNT(*) FROM mollab_ecotox").fetchone()[0])
+    eco_fps, eco_meta = _load_ecotox_index(conn)
+    eco_exact: Optional[Dict[str, Any]] = None
+    eco_neighbors: List[Dict[str, Any]] = []
+    if eco_fps:
+        sims_ec = DataStructs.BulkTanimotoSimilarity(q_fp, eco_fps)
+        scored_ec: List[Tuple[float, Dict[str, Any]]] = []
+        for idx, sim in enumerate(sims_ec):
+            m = eco_meta[idx]
+            is_exact = (m["canonical_smiles"] == canon) or (m["inchikey"] == ik)
+            if is_exact and eco_exact is None:
+                eco_exact = m
+            elif float(sim) >= 0.30:
+                scored_ec.append((float(sim), m))
+        scored_ec.sort(key=lambda item: item[0], reverse=True)
+        for sim, m in scored_ec[:top_k]:
+            eco_neighbors.append(_ecotox_row_to_out(m, sim))
+
+    if eco_exact is None and ecotox_total > 0:
+        cas_cands = []
+        if efsa_exact and efsa_exact.get("cas"):
+            cas_cands.append(str(efsa_exact["cas"]))
+        if api_exact and api_exact.get("cas"):
+            cas_cands.append(str(api_exact["cas"]))
+        if cas_cands:
+            eco_exact = _lookup_ecotox_by_cas(conn, cas_cands)
+
+    if ecotox_total == 0:
+        aq_risk = "Not Synced"
+    elif eco_exact is not None:
+        aq_risk = eco_exact.get("aquatic_hazard_level") or "No Data"
+    else:
+        aq_risk = "No Data"
+        for nb in eco_neighbors:
+            if nb["tanimoto"] >= 0.55 and nb.get("aquatic_hazard_level"):
+                aq_risk = f"Neighbor {nb['aquatic_hazard_level']}"
+                break
+
+    exact_dtxsid = str(eco_exact.get("dtxsid") or "").strip() if eco_exact else ""
+    ecotox_block = {
+        "dataset_synced": ecotox_total > 0,
+        "total_chemicals": ecotox_total,
+        "structure_linked_count": len(eco_fps),
+        "exact_match": _ecotox_row_to_out(eco_exact, 1.0) if eco_exact else None,
+        "aquatic_risk_level": aq_risk,
+        "dtxsid": exact_dtxsid or None,
+        "comptox_url": _comptox_url(exact_dtxsid),
+        "genra_url": _genra_url(exact_dtxsid),
+        "neighbors": eco_neighbors,
+    }
+
     return {
         "canonical_smiles": canon,
         "inchikey": ik,
         "bee_toxicity": bee_block,
         "efsa_regulatory": efsa_block,
+        "epa_ecotox": ecotox_block,
     }
 
 
@@ -970,6 +1615,7 @@ def screen_crop_hazard_summary_batch(
 
     api_fps, api_meta = _load_apistox_index(conn)
     efsa_fps, efsa_meta = _load_efsa_index(conn)
+    eco_fps, eco_meta = _load_ecotox_index(conn)
     bundle = _load_bee_model(conn)
 
     for raw in smiles_list:
@@ -982,10 +1628,10 @@ def screen_crop_hazard_summary_batch(
         q_fp, _ = compute_morgan_and_maccs(mol)
         bee_prob = _predict_bee_prob(bundle, q_fp)
 
+        exact_api = None
         bee_risk: Optional[str] = None
         if api_fps:
             sims = DataStructs.BulkTanimotoSimilarity(q_fp, api_fps)
-            exact_api = None
             best_toxic_sim = 0.0
             for idx, sim in enumerate(sims):
                 m = api_meta[idx]
@@ -1007,11 +1653,11 @@ def screen_crop_hazard_summary_batch(
             else:
                 bee_risk = "Low"
 
+        exact_e = None
         reg_flag: Optional[str] = None
         reg_detail: Optional[str] = None
         if efsa_fps:
             esims = DataStructs.BulkTanimotoSimilarity(q_fp, efsa_fps)
-            exact_e = None
             best_flag: Optional[Tuple[float, Dict[str, Any]]] = None
             for idx, sim in enumerate(esims):
                 m = efsa_meta[idx]
@@ -1028,10 +1674,44 @@ def screen_crop_hazard_summary_batch(
                 reg_flag = f"Near {fm['regulatory_status'] or 'EFSA Flag'}"
                 reg_detail = f"{sim_v:.2f} sim to {fm['substance_name']} ({fm['regulatory_status'] or fm['genotoxicity']})"
 
+        aq_level: Optional[str] = None
+        min_aq_mg_l: Optional[float] = None
+        dtxsid_val: Optional[str] = None
+        exact_eco: Optional[Dict[str, Any]] = None
+        if eco_fps:
+            ec_sims = DataStructs.BulkTanimotoSimilarity(q_fp, eco_fps)
+            best_nb: Optional[Tuple[float, Dict[str, Any]]] = None
+            for idx, sim in enumerate(ec_sims):
+                m = eco_meta[idx]
+                if (m["canonical_smiles"] == canon or m["inchikey"] == ik) and exact_eco is None:
+                    exact_eco = m
+                if float(sim) >= 0.55 and m.get("aquatic_hazard_level"):
+                    if best_nb is None or float(sim) > best_nb[0]:
+                        best_nb = (float(sim), m)
+            if exact_eco is None:
+                cas_cands = []
+                if exact_e and exact_e.get("cas"):
+                    cas_cands.append(str(exact_e["cas"]))
+                if exact_api and exact_api.get("cas"):
+                    cas_cands.append(str(exact_api["cas"]))
+                if cas_cands:
+                    exact_eco = _lookup_ecotox_by_cas(conn, cas_cands)
+
+            if exact_eco is not None:
+                aq_level = exact_eco.get("aquatic_hazard_level") or None
+                min_aq_mg_l = exact_eco.get("min_aquatic_mg_l")
+                dtxsid_val = (exact_eco.get("dtxsid") or "").strip() or None
+            elif best_nb is not None:
+                aq_level = f"Near {best_nb[1]['aquatic_hazard_level']}"
+                min_aq_mg_l = best_nb[1].get("min_aquatic_mg_l")
+
         out[canon] = {
             "bee_tox_risk": bee_risk,
             "bee_tox_prob": bee_prob,
             "regulatory_flag": reg_flag,
             "regulatory_detail": reg_detail,
+            "aquatic_ecotox_level": aq_level,
+            "min_aquatic_mg_l": min_aq_mg_l,
+            "dtxsid": dtxsid_val,
         }
     return out
