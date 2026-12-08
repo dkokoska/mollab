@@ -1,0 +1,1064 @@
+from datetime import datetime, timezone
+import json
+import sqlite3
+import time
+from typing import Any, Dict, List, Optional
+
+from ...core.database import get_connection
+from ...core.llm import DEFAULT_GEMINI_MODEL, call_gemini_tool_turn, get_active_gemini_model, require_gemini_key
+from .admet import predict_admet, predict_admet_batch
+from .agro import compute_agro_profile, normalize_domain_profile
+from .chem import compute_full_rdkit_profile, morgan_fp_bytes
+from .docking import dock_ligand_cached, run_selectivity_panel
+from .explain import compute_atom_attribution
+from .external import resolve_compound_name, run_read_across
+from .literature import build_literature_dossier, start_mollab_deep_research
+from .memory import search_lab_memory
+from .metabolism import predict_metabolites
+from .mmp import discover_mmps
+from .pbpk import simulate_pbpk
+from .retrosynthesis import plan_retrosynthesis
+from .triage import triage_analogs_calibrated
+
+MAX_AGENT_TOOL_STEPS = 8
+MAX_MOLECULE_CARDS = 12
+
+
+AGENT_TOOL_DECLARATIONS: List[Dict[str, Any]] = [
+    {
+        "name": "resolve_drug_name",
+        "description": "Resolve a drug, generic compound name, PubChem CID, or ChEMBL ID into its canonical SMILES structure.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "query": {"type": "STRING", "description": "Drug name, synonym, PubChem CID, or ChEMBL ID (e.g. 'Atorvastatin', 'CHEMBL1487')."},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "profile_molecule",
+        "description": "Compute exact RDKit physicochemical descriptors, Lipinski/Veber/BBB rules, ESOL solubility, pH 7.4 ionization, PAINS/Brenk alerts, and RTX 5090 ADMET-AI probabilities for any SMILES string.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "smiles": {"type": "STRING", "description": "Valid SMILES string (no E/Z backslashes preferred)."},
+                "name": {"type": "STRING", "description": "Optional short display label for the molecule."},
+            },
+            "required": ["smiles"],
+        },
+    },
+    {
+        "name": "explain_liability_atoms",
+        "description": "Identify which specific atoms/functional groups drive a property or toxicity prediction using Crippen maps or GPU ADMET-AI atom occlusion.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "smiles": {"type": "STRING", "description": "Molecule SMILES."},
+                "mode": {"type": "STRING", "description": "Explanation mode: 'admet', 'clogp', 'tpsa', or 'alerts'."},
+                "endpoint": {"type": "STRING", "description": "ADMET endpoint when mode='admet': e.g. 'hERG', 'DILI', 'AMES', 'CYP3A4_Veith', 'ClinTox', 'HIA_Hou', 'BBB_Martins'."},
+            },
+            "required": ["smiles", "mode"],
+        },
+    },
+    {
+        "name": "predict_phase1_metabolites",
+        "description": "Predict human CYP3A4/CYP2D6/CYP2C9 and Phase I metabolites, soft-spot lability, reactive metabolite alerts, and metabolite DILI/hERG toxicity shifts.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "smiles": {"type": "STRING", "description": "Parent molecule SMILES."},
+                "max_metabolites": {"type": "INTEGER", "description": "Max metabolites to evaluate (1-8)."},
+            },
+            "required": ["smiles"],
+        },
+    },
+    {
+        "name": "simulate_human_pbpk",
+        "description": "Run whole-body human Rodgers-Rowland PBPK ODE pharmacokinetic simulation (oral, iv_bolus, iv_infusion; QD/BID/TID; clinical DDI, hepatic impairment, renal CKD, food effect, and therapeutic MEC/MTC window).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "smiles": {"type": "STRING", "description": "Molecule SMILES."},
+                "name": {"type": "STRING", "description": "Optional compound name."},
+                "dose_mg": {"type": "NUMBER", "description": "Dose in mg (default 100)."},
+                "route": {"type": "STRING", "description": "'oral', 'iv_bolus', or 'iv_infusion'."},
+                "num_doses": {"type": "INTEGER", "description": "Number of doses (default 1)."},
+                "interval_hours": {"type": "NUMBER", "description": "Dosing interval in hours (default 24)."},
+                "sim_hours": {"type": "NUMBER", "description": "Simulation duration in hours (default 24)."},
+                "ddi_mode": {"type": "STRING", "description": "'none', 'cyp_strong_inhibitor', 'cyp_moderate_inhibitor', or 'cyp_inducer'."},
+                "hepatic_impairment": {"type": "STRING", "description": "'normal', 'child_pugh_a', 'child_pugh_b', or 'child_pugh_c'."},
+                "renal_impairment": {"type": "STRING", "description": "'normal', 'mild', 'moderate', or 'severe'."},
+                "food_state": {"type": "STRING", "description": "'fasted' or 'fed_high_fat'."},
+                "mec_ng_ml": {"type": "NUMBER", "description": "Optional Minimum Effective Concentration (ng/mL)."},
+                "mtc_ng_ml": {"type": "NUMBER", "description": "Optional Minimum Toxic Concentration (ng/mL)."},
+            },
+            "required": ["smiles"],
+        },
+    },
+    {
+        "name": "compare_analogs_batch",
+        "description": "Validate, score, and rank a list of candidate analogs alongside a parent compound using RDKit, GPU ADMET-AI, 100 mg oral PBPK bioavailability, and Matched Molecular Pair (MMP) analysis.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "compounds": {
+                    "type": "ARRAY",
+                    "description": "List of {name, smiles} objects (put parent first at index 0).",
+                    "items": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "name": {"type": "STRING"},
+                            "smiles": {"type": "STRING"},
+                        },
+                        "required": ["name", "smiles"],
+                    },
+                },
+                "dose_mg": {"type": "NUMBER", "description": "Oral dose in mg for PBPK comparison (default 100)."},
+            },
+            "required": ["compounds"],
+        },
+    },
+    {
+        "name": "dock_molecule_3d",
+        "description": "Run PyTorch GPU 3D Vina docking into a crystal structure PDB pocket (e.g. '3LN1' COX-2, '1M17' EGFR, '1UDT' PDE5A, '2RH1' beta2-AR, '6LU7' Mpro, '5VA2' hERG off-target, '1TQN' CYP3A4) and return binding affinity & protein-ligand interactions.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "smiles": {"type": "STRING", "description": "Ligand SMILES."},
+                "pdb_id": {"type": "STRING", "description": "4-character PDB ID (default '3LN1')."},
+                "num_poses": {"type": "INTEGER", "description": "Number of poses (default 3)."},
+            },
+            "required": ["smiles"],
+        },
+    },
+    {
+        "name": "run_selectivity_sweep",
+        "description": "Dock a ligand across MolLab's 8-target panel including hERG (5VA2) and CYP3A4 (1TQN) off-targets to flag selectivity liabilities.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "smiles": {"type": "STRING", "description": "Ligand SMILES."},
+            },
+            "required": ["smiles"],
+        },
+    },
+    {
+        "name": "search_chembl_read_across",
+        "description": "Find nearest known experimental drugs/bioactives in ChEMBL & MolLab Library by Morgan Tanimoto similarity with pChEMBL target bioactivities.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "smiles": {"type": "STRING", "description": "Query SMILES."},
+                "limit": {"type": "INTEGER", "description": "Max analogs (default 6)."},
+            },
+            "required": ["smiles"],
+        },
+    },
+    {
+        "name": "plan_synthesis_route",
+        "description": "Design an RDKit-validated multi-step forward lab synthesis route from commercial building blocks and screen all intermediates for ICH M7 mutagenic / Brenk alerts.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "smiles": {"type": "STRING", "description": "Target molecule SMILES."},
+                "name": {"type": "STRING", "description": "Optional target name."},
+                "max_steps": {"type": "INTEGER", "description": "Max synthesis steps (2-6, default 4)."},
+            },
+            "required": ["smiles"],
+        },
+    },
+    {
+        "name": "search_literature_dossier",
+        "description": "Query PubMed and OpenAlex for peer-reviewed papers on a drug, scaffold, or biological target and synthesize class liabilities.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "query": {"type": "STRING", "description": "Literature search query (e.g. 'COX-2 cardiovascular risk', 'EGFR T790M')."},
+                "smiles": {"type": "STRING", "description": "Optional active compound SMILES to cross-check ADMET flags."},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "library_action",
+        "description": "Read or write saved discovery projects and compounds in mollab.db.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "'list_projects', 'list_compounds', or 'save_compound'."},
+                "project_id": {"type": "INTEGER", "description": "Target project ID."},
+                "query": {"type": "STRING", "description": "Optional text filter for list_compounds."},
+                "smiles": {"type": "STRING", "description": "SMILES to save when action='save_compound'."},
+                "name": {"type": "STRING", "description": "Compound name when action='save_compound'."},
+                    "notes": {"type": "STRING", "description": "Optional medchem notes when saving."},
+                    "tags": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Optional tags when saving."},
+                },
+                "required": ["action"],
+            },
+        },
+        {
+            "name": "search_lab_memory",
+            "description": "Search MolLab's multimodal gemini-embedding-2 semantic lab memory across saved compounds and Deep Research dossiers by text concept and/or SMILES structure.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "query": {"type": "STRING", "description": "Semantic search query (e.g. 'low hERG orally bioavailable kinase inhibitor')."},
+                    "smiles": {"type": "STRING", "description": "Optional query molecule SMILES for multimodal structure+text similarity."},
+                    "limit": {"type": "INTEGER", "description": "Max hits to return (default 6)."},
+                },
+                "required": ["query"],
+            },
+        },
+        {
+            "name": "triage_analogs_calibrated",
+            "description": "Run zero-output-token calibrated probability triage (gemini-decision-1) across candidate analogs to score synthesis readiness, tractability, desirability, and risk class.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "compounds": {
+                        "type": "ARRAY",
+                        "description": "List of {name, smiles} candidates to triage.",
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "name": {"type": "STRING"},
+                                "smiles": {"type": "STRING"},
+                            },
+                            "required": ["name", "smiles"],
+                        },
+                    },
+                    "objective": {"type": "STRING", "description": "Discovery target / medchem objective."},
+                },
+                "required": ["compounds"],
+            },
+        },
+        {
+            "name": "start_deep_research_dossier",
+            "description": "Start a background autonomous Gemini Deep Research investigation (deep-research-preview-04-2026) on a target, scaffold, or safety question; returns a job ID trackable in Literature -> Deep Research.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "query": {"type": "STRING", "description": "Research topic or target question."},
+                    "smiles": {"type": "STRING", "description": "Optional active compound SMILES to cross-reference."},
+                    "mode": {"type": "STRING", "description": "'standard' or 'max'."},
+                },
+                "required": ["query"],
+            },
+        },
+]
+
+
+def _upsert_card(cards: Dict[str, Dict[str, Any]], new_card: Dict[str, Any]) -> None:
+    canon = new_card.get("canonical_smiles")
+    if not canon:
+        return
+    if canon in cards:
+        existing = cards[canon]
+        for k, v in new_card.items():
+            if v is not None and v != "":
+                existing[k] = v
+    else:
+        cards[canon] = new_card
+
+
+def _card_from_profile(
+    prof: Dict[str, Any],
+    admet_blk: Optional[Dict[str, Any]] = None,
+    badge: str = "",
+    pbpk_f: Optional[float] = None,
+    dock_aff: Optional[float] = None,
+) -> Dict[str, Any]:
+    d = prof["descriptors"]
+    raw = (admet_blk or {}).get("raw") or {}
+    return {
+        "name": prof["name"],
+        "canonical_smiles": prof["canonical_smiles"],
+        "svg": prof.get("svg") or "",
+        "badge": badge,
+        "mw": d.get("mw"),
+        "clogp": d.get("clogp"),
+        "tpsa": d.get("tpsa"),
+        "qed": d.get("qed"),
+        "herg_prob": round(float(raw["hERG"]), 3) if "hERG" in raw else None,
+        "dili_prob": round(float(raw["DILI"]), 3) if "DILI" in raw else None,
+        "pbpk_bioavail_pct": float(pbpk_f) if pbpk_f is not None else None,
+        "docking_affinity_kcal": float(dock_aff) if dock_aff is not None else None,
+    }
+
+
+def _execute_agent_tool(
+    conn: sqlite3.Connection,
+    tool_name: str,
+    args: Dict[str, Any],
+    cards: Dict[str, Dict[str, Any]],
+) -> tuple[Dict[str, Any], str]:
+    if tool_name == "resolve_drug_name":
+        q = str(args.get("query") or "").strip()
+        res = resolve_compound_name(conn, q)
+        return res, f"Resolved '{q}' -> {res['name']} ({res['canonical_smiles'][:28]})"
+
+    if tool_name == "profile_molecule":
+        smi = str(args.get("smiles") or "").strip()
+        nm = str(args.get("name") or "").strip() or None
+        prof = compute_full_rdkit_profile(smi, name=nm)
+        prof.pop("mol", None)
+        admet_blk = predict_admet(conn, prof["canonical_smiles"], prof, force=False)
+        _upsert_card(cards, _card_from_profile(prof, admet_blk, badge="Profiled"))
+        raw = admet_blk.get("raw") or {}
+        agro_blk = compute_agro_profile(prof, raw)
+        flagged = [
+            {"endpoint": ep["label"], "value": ep["value"], "units": ep["units"], "status": ep["status"]}
+            for ep in (admet_blk.get("endpoints") or [])
+            if ep.get("status") in ("caution", "moderate")
+        ]
+        summary_obj = {
+            "name": prof["name"],
+            "canonical_smiles": prof["canonical_smiles"],
+            "formula": prof["formula"],
+            "descriptors": prof["descriptors"],
+            "rules": prof["rules"],
+            "agro": agro_blk,
+            "ionization": prof["ionization"],
+            "solubility": prof["solubility"],
+            "boiled_egg": prof["boiled_egg"],
+            "alerts": [f"{a['catalog']}: {a['description']}" for a in (prof.get("alerts") or [])],
+            "key_admet": {
+                k: raw[k]
+                for k in (
+                    "HIA_Hou",
+                    "Bioavailability_Ma",
+                    "Caco2_Wang",
+                    "Pgp_Broccatelli",
+                    "Solubility_AqSolDB",
+                    "BBB_Martins",
+                    "PPBR_AZ",
+                    "CYP3A4_Veith",
+                    "Clearance_Hepatocyte_AZ",
+                    "hERG",
+                    "DILI",
+                    "AMES",
+                    "ClinTox",
+                )
+                if k in raw
+            },
+            "flagged_admet": flagged[:8],
+            "admet_available": bool(admet_blk.get("available")),
+        }
+        return summary_obj, f"Profiled {prof['name']} (QED={prof['descriptors']['qed']}, hERG={raw.get('hERG', '—')}, DILI={raw.get('DILI', '—')})"
+
+    if tool_name == "explain_liability_atoms":
+        smi = str(args.get("smiles") or "").strip()
+        mode = str(args.get("mode") or "admet").strip()
+        endpoint = str(args.get("endpoint") or "hERG").strip()
+        res = compute_atom_attribution(conn, smi, mode=mode, endpoint=endpoint)
+        return {
+            "canonical_smiles": res["canonical_smiles"],
+            "mode": res["mode"],
+            "endpoint": res["endpoint"],
+            "baseline_value": res["baseline_value"],
+            "summary": res["summary"],
+            "top_atoms": res["top_atoms"][:6],
+        }, f"Attributed {res['endpoint']} atoms (baseline={res['baseline_value']})"
+
+    if tool_name == "predict_phase1_metabolites":
+        smi = str(args.get("smiles") or "").strip()
+        max_m = int(args.get("max_metabolites") or 6)
+        res = predict_metabolites(conn, smi, include_admet=True, max_metabolites=max_m, force=False)
+        for m in (res.get("metabolites") or [])[:4]:
+            _upsert_card(
+                cards,
+                {
+                    "name": f"Metab: {m['pathway']}",
+                    "canonical_smiles": m["canonical_smiles"],
+                    "svg": m.get("svg") or "",
+                    "badge": "Reactive Alert" if m.get("reactive_alert") else m["enzyme"],
+                    "mw": m.get("mw"),
+                    "clogp": m.get("clogp"),
+                    "tpsa": m.get("tpsa"),
+                    "qed": m.get("qed"),
+                    "herg_prob": m.get("herg_prob"),
+                    "dili_prob": m.get("dili_prob"),
+                },
+            )
+        compact = [
+            {
+                "pathway": m["pathway"],
+                "enzyme": m["enzyme"],
+                "lability": m["lability"],
+                "reactive_alert": m["reactive_alert"],
+                "canonical_smiles": m["canonical_smiles"],
+                "dili_prob": m.get("dili_prob"),
+                "delta_dili": m.get("delta_dili"),
+                "herg_prob": m.get("herg_prob"),
+                "delta_herg": m.get("delta_herg"),
+            }
+            for m in (res.get("metabolites") or [])
+        ]
+        return {"soft_spot_count": res["soft_spot_count"], "metabolites": compact}, f"Found {res['soft_spot_count']} soft spots, {len(compact)} Phase I metabolites"
+
+    if tool_name == "simulate_human_pbpk":
+        smi = str(args.get("smiles") or "").strip()
+        nm = str(args.get("name") or "").strip() or None
+        prof = compute_full_rdkit_profile(smi, name=nm)
+        prof.pop("mol", None)
+        admet_blk = predict_admet(conn, prof["canonical_smiles"], prof, force=False)
+        params = {
+            "dose_mg": float(args.get("dose_mg") or 100.0),
+            "route": str(args.get("route") or "oral"),
+            "num_doses": int(args.get("num_doses") or 1),
+            "interval_hours": float(args.get("interval_hours") or 24.0),
+            "sim_hours": float(args.get("sim_hours") or 24.0),
+            "ddi_mode": str(args.get("ddi_mode") or "none"),
+            "hepatic_impairment": str(args.get("hepatic_impairment") or "normal"),
+            "renal_impairment": str(args.get("renal_impairment") or "normal"),
+            "food_state": str(args.get("food_state") or "fasted"),
+            "mec_ng_ml": args.get("mec_ng_ml"),
+            "mtc_ng_ml": args.get("mtc_ng_ml"),
+            "use_admet_priors": True,
+        }
+        pk = simulate_pbpk(params, prof, admet_blk.get("pbpk_priors"))
+        nca = {k: float(v) if isinstance(v, (int, float)) else v for k, v in (pk.get("nca") or {}).items()}
+        # Handle numpy scalars safely via json roundtrip
+        nca = json.loads(json.dumps(pk["nca"], default=float))
+        base_cmp = pk.get("baseline_comparison")
+        if isinstance(base_cmp, dict):
+            base_cmp = {
+                "auc_fold_change": base_cmp.get("auc_fold_change"),
+                "cmax_fold_change": base_cmp.get("cmax_fold_change"),
+                "half_life_fold_change": base_cmp.get("half_life_fold_change"),
+            }
+        _upsert_card(
+            cards,
+            _card_from_profile(prof, admet_blk, badge="PBPK Simulated", pbpk_f=nca.get("bioavailability_pct")),
+        )
+        return {
+            "name": prof["name"],
+            "canonical_smiles": prof["canonical_smiles"],
+            "scenario_tags": pk.get("scenario_tags") or [],
+            "nca": nca,
+            "baseline_comparison": base_cmp,
+            "therapeutic_window": pk.get("therapeutic_window"),
+        }, f"Simulated PBPK for {prof['name']} (Cmax={nca.get('cmax_ng_ml')} ng/mL, F={nca.get('bioavailability_pct')}%, t1/2={nca.get('half_life_hr')}h)"
+
+    if tool_name == "compare_analogs_batch":
+        raw_items = args.get("compounds") or []
+        if not isinstance(raw_items, list) or not raw_items:
+            raise ValueError("Provide a non-empty list of {name, smiles} compounds.")
+        dose_mg = float(args.get("dose_mg") or 100.0)
+        parsed = []
+        canon_list = []
+        invalid_notes = []
+        for idx, item in enumerate(raw_items[:15]):
+            if not isinstance(item, dict):
+                continue
+            try:
+                p = compute_full_rdkit_profile(str(item.get("smiles") or ""), name=str(item.get("name") or f"Analog-{idx}"))
+                p.pop("mol", None)
+                parsed.append(p)
+                canon_list.append(p["canonical_smiles"])
+            except ValueError as exc:
+                invalid_notes.append(f"{item.get('name', idx)}: {exc}")
+        if not parsed:
+            raise ValueError(f"All supplied SMILES were invalid: {'; '.join(invalid_notes)}")
+
+        prof_map = {p["canonical_smiles"]: p for p in parsed}
+        admet_map = predict_admet_batch(conn, canon_list, profiles_by_smiles=prof_map)
+        rows = []
+        for idx, p in enumerate(parsed):
+            cs = p["canonical_smiles"]
+            d = p["descriptors"]
+            ablk = admet_map.get(cs) or {}
+            raw = ablk.get("raw") or {}
+            pk_nca = simulate_pbpk({"dose_mg": dose_mg, "route": "oral", "sim_hours": 24.0, "_skip_baseline": True}, p, ablk.get("pbpk_priors"))["nca"]
+            bio_pct = float(pk_nca["bioavailability_pct"]) if pk_nca.get("bioavailability_pct") is not None else None
+            _upsert_card(
+                cards,
+                _card_from_profile(p, ablk, badge="Parent" if idx == 0 else "Analog", pbpk_f=bio_pct),
+            )
+            rows.append(
+                {
+                    "name": p["name"],
+                    "canonical_smiles": cs,
+                    "mw": d["mw"],
+                    "clogp": d["clogp"],
+                    "tpsa": d["tpsa"],
+                    "qed": d["qed"],
+                    "sa_score": d["sa_score"],
+                    "cns_mpo": d["cns_mpo"],
+                    "lipinski_pass": p["rules"]["lipinski_pass"],
+                    "alerts_count": len(p.get("alerts") or []),
+                    "herg_prob": raw.get("hERG"),
+                    "dili_prob": raw.get("DILI"),
+                    "ames_prob": raw.get("AMES"),
+                    "hia_prob": raw.get("HIA_Hou"),
+                    "pbpk_bioavail_pct": bio_pct,
+                    "pbpk_cmax_ng_ml": float(pk_nca["cmax_ng_ml"]) if pk_nca.get("cmax_ng_ml") is not None else None,
+                    "pbpk_half_life_hr": float(pk_nca["half_life_hr"]) if pk_nca.get("half_life_hr") is not None else None,
+                }
+            )
+        mmps = discover_mmps(rows)
+        return {
+            "rows": rows,
+            "mmps": mmps[:10],
+            "invalid_smiles": invalid_notes,
+        }, f"Screened {len(rows)} validated analogs & found {len(mmps)} MMP transforms"
+
+    if tool_name == "dock_molecule_3d":
+        smi = str(args.get("smiles") or "").strip()
+        pdb_id = str(args.get("pdb_id") or "3LN1").strip().upper()
+        n_poses = int(args.get("num_poses") or 3)
+        res = dock_ligand_cached(conn, smiles=smi, pdb_id=pdb_id, num_poses=n_poses, conformer_count=8)
+        top = (res.get("poses") or [None])[0]
+        aff = float(top["affinity_kcal_mol"]) if top else None
+        prof = compute_full_rdkit_profile(res["ligand_smiles"])
+        prof.pop("mol", None)
+        _upsert_card(cards, _card_from_profile(prof, badge=f"Dock {res['pdb_id']}", dock_aff=aff))
+        return {
+            "pdb_id": res["pdb_id"],
+            "target_name": res["target_name"],
+            "ligand_smiles": res["ligand_smiles"],
+            "best_affinity_kcal": aff,
+            "best_pose": {
+                "affinity_kcal_mol": top["affinity_kcal_mol"],
+                "ligand_efficiency": top["ligand_efficiency"],
+                "strain_kcal_mol": top["strain_kcal_mol"],
+                "hbond_count": top["hbond_count"],
+                "interactions": top["interactions"][:8],
+            } if top else None,
+        }, f"Docked into {res['pdb_id']} ({res['target_name']}): best {aff} kcal/mol"
+
+    if tool_name == "run_selectivity_sweep":
+        smi = str(args.get("smiles") or "").strip()
+        res = run_selectivity_panel(conn, smiles=smi, conformer_count=6)
+        compact = [
+            {
+                "pdb_id": r["pdb_id"],
+                "target_name": r["target_name"],
+                "best_affinity_kcal_mol": r.get("best_affinity_kcal_mol"),
+                "hbond_count": r.get("hbond_count"),
+                "is_off_target": r.get("is_off_target"),
+            }
+            for r in (res.get("results") or [])
+        ]
+        return {"ligand_smiles": res["ligand_smiles"], "panel": compact}, f"Completed 8-target selectivity sweep for {res['ligand_smiles'][:24]}"
+
+    if tool_name == "search_chembl_read_across":
+        smi = str(args.get("smiles") or "").strip()
+        lim = max(1, min(10, int(args.get("limit") or 6)))
+        res = run_read_across(conn, smi, limit=lim, include_chembl=True)
+        compact = [
+            {
+                "source": a["source"],
+                "external_id": a["external_id"],
+                "name": a["name"],
+                "canonical_smiles": a["canonical_smiles"],
+                "morgan_tanimoto": a["morgan_tanimoto"],
+                "max_phase": a.get("max_phase"),
+                "activities": (a.get("activities") or [])[:4],
+            }
+            for a in (res.get("analogs") or [])
+        ]
+        return {"confidence": res.get("confidence"), "analogs": compact}, f"ChEMBL Read-Across ({res.get('confidence')} confidence, {len(compact)} neighbors)"
+
+    if tool_name == "plan_synthesis_route":
+        smi = str(args.get("smiles") or "").strip()
+        nm = str(args.get("name") or "").strip() or None
+        steps = int(args.get("max_steps") or 4)
+        res = plan_retrosynthesis(conn, smi, name=nm, max_steps=steps)
+        return {
+            "target_smiles": res["target_smiles"],
+            "strategy_summary": res["strategy_summary"],
+            "estimated_difficulty": res["estimated_difficulty"],
+            "overall_yield_est": res["overall_yield_est"],
+            "target_match": res["target_match"],
+            "key_risks": res["key_risks"],
+            "starting_materials": [
+                {"name": m["name"], "smiles": m["smiles"], "commercial_availability": m["commercial_availability"], "safety_alerts": m["safety_alerts"]}
+                for m in (res.get("starting_materials") or [])
+            ],
+            "steps": [
+                {
+                    "step_number": s["step_number"],
+                    "reaction_name": s["reaction_name"],
+                    "reagents": s["reagents"],
+                    "solvent": s["solvent"],
+                    "expected_yield": s["expected_yield"],
+                    "safety_alerts": s["safety_alerts"],
+                }
+                for s in (res.get("steps") or [])
+            ],
+        }, f"Planned {len(res.get('steps') or [])}-step route ({res['overall_yield_est']} est. yield, target_match={res['target_match']})"
+
+    if tool_name == "search_literature_dossier":
+        q = str(args.get("query") or "").strip()
+        smi = str(args.get("smiles") or "").strip() or None
+        res = build_literature_dossier(conn, query=q, smiles=smi)
+        return {
+            "executive_brief": res.get("executive_brief"),
+            "mechanism_and_indications": res.get("mechanism_and_indications"),
+            "known_class_liabilities": res.get("known_class_liabilities"),
+            "candidate_cross_check": res.get("candidate_cross_check"),
+            "pubmed_papers": [{"paper_id": p["paper_id"], "year": p["year"], "title": p["title"]} for p in (res.get("pubmed_papers") or [])[:4]],
+            "openalex_works": [{"paper_id": p["paper_id"], "year": p["year"], "title": p["title"]} for p in (res.get("openalex_works") or [])[:4]],
+        }, f"Retrieved {len(res.get('pubmed_papers') or [])} PubMed & {len(res.get('openalex_works') or [])} OpenAlex papers"
+
+    if tool_name == "library_action":
+        act = str(args.get("action") or "").strip().lower()
+        if act == "list_projects":
+            rows = conn.execute(
+                "SELECT p.id, p.name, p.target_name, COUNT(c.id) AS compound_count FROM mollab_projects p LEFT JOIN mollab_compounds c ON c.project_id = p.id GROUP BY p.id ORDER BY p.id ASC"
+            ).fetchall()
+            out = [dict(r) for r in rows]
+            return {"projects": out}, f"Listed {len(out)} Library projects"
+
+        if act == "list_compounds":
+            pid = args.get("project_id")
+            q = str(args.get("query") or "").strip().lower()
+            sql = "SELECT id, project_id, name, canonical_smiles, mw, clogp, tpsa, qed, sa_score, notes, tags_json, pbpk_summary_json FROM mollab_compounds"
+            clauses, params = [], []
+            if pid is not None:
+                clauses.append("project_id = ?")
+                params.append(int(pid))
+            if q:
+                clauses.append("(LOWER(name) LIKE ? OR LOWER(canonical_smiles) LIKE ? OR LOWER(notes) LIKE ?)")
+                params.extend([f"%{q}%", f"%{q}%", f"%{q}%"])
+            if clauses:
+                sql += " WHERE " + " AND ".join(clauses)
+            sql += " ORDER BY updated_at DESC LIMIT 20"
+            rows = conn.execute(sql, params).fetchall()
+            out = []
+            for r in rows:
+                pb = json.loads(r["pbpk_summary_json"] or "{}")
+                out.append(
+                    {
+                        "id": r["id"],
+                        "project_id": r["project_id"],
+                        "name": r["name"],
+                        "canonical_smiles": r["canonical_smiles"],
+                        "mw": r["mw"],
+                        "clogp": r["clogp"],
+                        "tpsa": r["tpsa"],
+                        "qed": r["qed"],
+                        "pbpk_bioavail_pct": pb.get("bioavailability_pct"),
+                        "notes": r["notes"],
+                    }
+                )
+            return {"compounds": out}, f"Loaded {len(out)} saved compounds from Library"
+
+        if act == "save_compound":
+            smi = str(args.get("smiles") or "").strip()
+            nm = str(args.get("name") or "").strip() or None
+            notes = str(args.get("notes") or "").strip()
+            tags = [str(t).strip() for t in (args.get("tags") or []) if str(t).strip()]
+            pid = args.get("project_id")
+            if pid is None:
+                first = conn.execute("SELECT id FROM mollab_projects ORDER BY id ASC LIMIT 1").fetchone()
+                pid = int(first["id"])
+            else:
+                exists = conn.execute("SELECT 1 FROM mollab_projects WHERE id = ?", (int(pid),)).fetchone()
+                if not exists:
+                    raise ValueError("Target project not found.")
+                pid = int(pid)
+            prof = compute_full_rdkit_profile(smi, name=nm)
+            mol = prof.pop("mol")
+            fp_blob = morgan_fp_bytes(mol)
+            admet_blk = predict_admet(conn, prof["canonical_smiles"], prof, force=False)
+            pb_nca = simulate_pbpk({"dose_mg": 100.0, "route": "oral", "sim_hours": 24.0, "_skip_baseline": True}, prof, admet_blk.get("pbpk_priors"))["nca"]
+            pb_nca = json.loads(json.dumps(pb_nca, default=float))
+            d = prof["descriptors"]
+            pains_cnt = sum(1 for a in prof["alerts"] if a["catalog"] == "PAINS")
+            now = datetime.now(timezone.utc).isoformat()
+            conn.execute(
+                """
+                INSERT INTO mollab_compounds (
+                    project_id, name, smiles, canonical_smiles, inchikey, formula,
+                    mw, clogp, tpsa, qed, sa_score, pains_count, morgan_fp,
+                    profile_json, admet_json, pbpk_summary_json, experimental_json,
+                    notes, tags_json, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?, ?, ?)
+                ON CONFLICT(project_id, canonical_smiles) DO UPDATE SET
+                    name = excluded.name,
+                    profile_json = excluded.profile_json,
+                    admet_json = excluded.admet_json,
+                    pbpk_summary_json = excluded.pbpk_summary_json,
+                    notes = CASE WHEN excluded.notes != '' THEN excluded.notes ELSE mollab_compounds.notes END,
+                    tags_json = CASE WHEN excluded.tags_json != '[]' THEN excluded.tags_json ELSE mollab_compounds.tags_json END,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    pid,
+                    prof["name"],
+                    smi,
+                    prof["canonical_smiles"],
+                    prof["inchikey"],
+                    prof["formula"],
+                    d["mw"],
+                    d["clogp"],
+                    d["tpsa"],
+                    d["qed"],
+                    d["sa_score"],
+                    pains_cnt,
+                    fp_blob,
+                    json.dumps(prof),
+                    json.dumps(admet_blk),
+                    json.dumps(pb_nca),
+                    notes,
+                    json.dumps(tags),
+                    now,
+                    now,
+                ),
+            )
+            conn.commit()
+            _upsert_card(cards, _card_from_profile(prof, admet_blk, badge="Saved to Library", pbpk_f=pb_nca.get("bioavailability_pct")))
+            return {"saved": True, "name": prof["name"], "project_id": pid, "canonical_smiles": prof["canonical_smiles"]}, f"Saved '{prof['name']}' to Library project #{pid}"
+
+        raise ValueError(f"Unsupported library_action '{act}'.")
+
+    if tool_name == "search_lab_memory":
+        q = str(args.get("query") or "").strip()
+        smi = str(args.get("smiles") or "").strip() or None
+        lim = int(args.get("limit") or 6)
+        res = search_lab_memory(conn, query=q, smiles=smi, limit=lim, auto_index=True)
+        for h in (res.get("hits") or [])[:4]:
+            if h.get("entity_type") == "compound" and h.get("canonical_smiles"):
+                try:
+                    prof = compute_full_rdkit_profile(h["canonical_smiles"], name=h["title"])
+                    prof.pop("mol", None)
+                    _upsert_card(cards, _card_from_profile(prof, badge=f"Sim {int(h['similarity']*100)}%"))
+                except Exception:
+                    pass
+        compact = [
+            {
+                "entity_type": h["entity_type"],
+                "title": h["title"],
+                "canonical_smiles": h["canonical_smiles"],
+                "similarity": h["similarity"],
+                "snippet": h["snippet"],
+            }
+            for h in (res.get("hits") or [])
+        ]
+        return {"total_indexed": res["total_indexed"], "hits": compact}, f"Found {len(compact)} semantic Lab Memory hits ({res['total_indexed']} indexed)"
+
+    if tool_name == "triage_analogs_calibrated":
+        cmpds = args.get("compounds") or []
+        obj = str(args.get("objective") or "Balanced oral lead discovery").strip()
+        res = triage_analogs_calibrated(conn, compounds=cmpds, objective=obj)
+        for it in (res.get("items") or [])[:6]:
+            _upsert_card(
+                cards,
+                {
+                    "name": it["name"],
+                    "canonical_smiles": it["canonical_smiles"],
+                    "svg": it.get("svg") or "",
+                    "badge": f"Rank #{it['rank']} · P(Adv) {int(it['advance_prob']*100)}%",
+                },
+            )
+        compact = [
+            {
+                "rank": it["rank"],
+                "name": it["name"],
+                "canonical_smiles": it["canonical_smiles"],
+                "advance_prob": it["advance_prob"],
+                "desirability_score": it["desirability_score"],
+                "tractability_score": it["tractability_score"],
+                "risk_class": it["risk_class"],
+            }
+            for it in (res.get("items") or [])
+        ]
+        return {"model": res["model"], "ranked": compact}, f"Calibrated triage ranked {len(compact)} analogs (0 output tokens)"
+
+    if tool_name == "start_deep_research_dossier":
+        q = str(args.get("query") or "").strip()
+        smi = str(args.get("smiles") or "").strip() or None
+        md = str(args.get("mode") or "standard").strip()
+        job = start_mollab_deep_research(conn, query=q, smiles=smi, mode=md)
+        return {
+            "job_id": job["id"],
+            "interaction_id": job["interaction_id"],
+            "status": job["status"],
+            "agent": job["agent"],
+            "note": "Poll or view the full cited report in MolLab -> Literature -> Deep Research Agent.",
+        }, f"Launched Deep Research job #{job['id']} ({job['status']})"
+
+    raise ValueError(f"Unknown agent tool '{tool_name}'.")
+
+
+def _row_to_thread(r: sqlite3.Row) -> Dict[str, Any]:
+    return {
+        "id": int(r["id"]),
+        "title": str(r["title"]),
+        "active_smiles": str(r["active_smiles"] or ""),
+        "active_name": str(r["active_name"] or ""),
+        "message_count": int(r["message_count"]) if "message_count" in r.keys() else 0,
+        "created_at": str(r["created_at"]),
+        "updated_at": str(r["updated_at"]),
+    }
+
+
+def _row_to_message(r: sqlite3.Row) -> Dict[str, Any]:
+    return {
+        "id": int(r["id"]),
+        "thread_id": int(r["thread_id"]),
+        "role": str(r["role"]),
+        "content": str(r["content"]),
+        "tool_steps": json.loads(r["tool_steps_json"] or "[]"),
+        "molecules": json.loads(r["molecules_json"] or "[]"),
+        "model": str(r["model"] or ""),
+        "created_at": str(r["created_at"]),
+    }
+
+
+def list_agent_threads(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
+    rows = conn.execute(
+        """
+        SELECT t.*, COUNT(m.id) AS message_count
+        FROM mollab_agent_threads t
+        LEFT JOIN mollab_agent_messages m ON m.thread_id = t.id
+        GROUP BY t.id
+        ORDER BY t.updated_at DESC, t.id DESC
+        LIMIT 40
+        """
+    ).fetchall()
+    return [_row_to_thread(r) for r in rows]
+
+
+def get_agent_thread(conn: sqlite3.Connection, thread_id: int) -> Dict[str, Any]:
+    row = conn.execute(
+        """
+        SELECT t.*, COUNT(m.id) AS message_count
+        FROM mollab_agent_threads t
+        LEFT JOIN mollab_agent_messages m ON m.thread_id = t.id
+        WHERE t.id = ?
+        GROUP BY t.id
+        """,
+        (thread_id,),
+    ).fetchone()
+    if not row:
+        raise ValueError("Agent thread not found.")
+    msgs = conn.execute(
+        "SELECT * FROM mollab_agent_messages WHERE thread_id = ? ORDER BY id ASC",
+        (thread_id,),
+    ).fetchall()
+    return {
+        "thread": _row_to_thread(row),
+        "messages": [_row_to_message(m) for m in msgs],
+    }
+
+
+def delete_agent_thread(conn: sqlite3.Connection, thread_id: int) -> bool:
+    cur = conn.execute("DELETE FROM mollab_agent_threads WHERE id = ?", (thread_id,))
+    conn.commit()
+    return cur.rowcount > 0
+
+
+def run_agent_chat(
+    conn: sqlite3.Connection,
+    message: str,
+    thread_id: Optional[int] = None,
+    active_smiles: Optional[str] = None,
+    active_name: Optional[str] = None,
+    learning_mode: bool = True,
+    domain_profile: str = "agro_herbicide",
+) -> Dict[str, Any]:
+    clean_msg = (message or "").strip()
+    if not clean_msg:
+        raise ValueError("Message cannot be empty.")
+
+    core_conn = get_connection()
+    try:
+        api_key = require_gemini_key(core_conn)
+    finally:
+        core_conn.close()
+
+    now = datetime.now(timezone.utc).isoformat()
+    clean_smi = (active_smiles or "").strip()
+    clean_nm = (active_name or "").strip()
+
+    if thread_id is None:
+        title = clean_msg[:64] + ("..." if len(clean_msg) > 64 else "")
+        cur = conn.execute(
+            """
+            INSERT INTO mollab_agent_threads (title, active_smiles, active_name, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (title, clean_smi, clean_nm, now, now),
+        )
+        conn.commit()
+        tid = int(cur.lastrowid)
+        history_rows: List[sqlite3.Row] = []
+    else:
+        exists = conn.execute("SELECT id FROM mollab_agent_threads WHERE id = ?", (thread_id,)).fetchone()
+        if not exists:
+            raise ValueError("Agent thread not found.")
+        tid = int(thread_id)
+        history_rows = conn.execute(
+            "SELECT * FROM mollab_agent_messages WHERE thread_id = ? ORDER BY id DESC LIMIT 10",
+            (tid,),
+        ).fetchall()
+        history_rows.reverse()
+
+    # Build conversation history for Gemini
+    contents: List[Dict[str, Any]] = []
+    for hr in history_rows:
+        role = "user" if hr["role"] == "user" else "model"
+        m_text = str(hr["content"] or "")
+        # Append compact molecule context from prior assistant turns so follow-ups retain exact SMILES
+        if role == "model":
+            mols = json.loads(hr["molecules_json"] or "[]")
+            if mols:
+                mol_lines = ", ".join(f"{m['name']}={m['canonical_smiles']}" for m in mols[:6])
+                m_text += f"\n[Evaluated structures in prior turn: {mol_lines}]"
+        contents.append({"role": role, "parts": [{"text": m_text}]})
+
+    dom = normalize_domain_profile(domain_profile)
+    context_prefix = ""
+    if clean_smi or dom != "pharma":
+        context_prefix = (
+            f"[Workspace Active Compound: {clean_nm or 'Active'} | SMILES: {clean_smi} | Discovery Mode: {dom}]\n\n"
+        )
+    contents.append({"role": "user", "parts": [{"text": context_prefix + clean_msg}]})
+
+    domain_guidance = (
+        f"\n6. ACTIVE DOMAIN MODE IS '{dom}': prioritize crop-protection criteria returned in `profile_molecule.agro` "
+        "(Tice Herbicide/Fungicide/Insecticide rules, Briggs phloem/xylem plant translocation mobility, soil log Koc leaching vs persistence, aquatic log BCF, and mammalian safety via LD50_Zhu/AMES/DILI/hERG) instead of human oral drug-likeness rules."
+        if dom.startswith("agro_")
+        else ""
+    )
+    teaching_note = (
+        "The user is learning medicinal chemistry & DMPK: briefly explain *why* key metrics (like TPSA, cLogP, hERG, DILI, F%, CLint, Vss, or ICH M7 alerts) matter in 1 short sentence alongside the exact numbers."
+        if learning_mode
+        else "Keep explanations crisp and technical for an experienced medicinal chemist."
+    )
+    system_instruction = (
+        "You are MolLab's autonomous Medicinal Chemistry & DMPK Research Agent.\n"
+        "You have direct tool access to local RDKit, RTX 5090 GPU ADMET-AI, Atom Attribution, Phase I Metabolites, Rodgers-Rowland PBPK, PyTorch CUDA Vina Docking, ChEMBL Read-Across, Retrosynthesis, PubMed/OpenAlex Literature, and the SQLite Library.\n"
+        "Rules:\n"
+        "1. NEVER invent or guess molecular descriptors, ADMET probabilities, PBPK numbers, docking scores, or citations — always invoke tools and cite only verified tool outputs.\n"
+        "2. Whenever you propose new analogs, ALWAYS run them through `compare_analogs_batch` or `profile_molecule` before recommending them, so every analog SMILES is RDKit-validated and scored.\n"
+        "3. Avoid E/Z backslash stereochemistry (\\) when generating SMILES strings.\n"
+        "4. Chain multiple tools logically when diagnosing or redesigning a lead, then synthesize a clear, well-structured final recommendation.\n"
+        f"5. {teaching_note}"
+        + domain_guidance
+    )
+
+    tool_steps: List[Dict[str, Any]] = []
+    cards: Dict[str, Dict[str, Any]] = {}
+    final_text = ""
+
+    for _step in range(MAX_AGENT_TOOL_STEPS):
+        turn = call_gemini_tool_turn(
+            api_key,
+            contents=contents,
+            function_declarations=AGENT_TOOL_DECLARATIONS,
+            system_instruction=system_instruction,
+            temperature=0.25,
+            timeout=65,
+        )
+        fcalls = turn["function_calls"]
+        if not fcalls:
+            final_text = turn["text"] or "Completed analysis."
+            break
+
+        contents.append(turn["content"])
+        response_parts: List[Dict[str, Any]] = []
+        for fc in fcalls:
+            fn_name = fc["name"]
+            fn_args = fc.get("args") or {}
+            t0 = time.perf_counter()
+            args_preview = json.dumps(fn_args)[:140]
+            try:
+                out_obj, summary_txt = _execute_agent_tool(conn, fn_name, fn_args, cards)
+                elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+                tool_steps.append(
+                    {
+                        "tool": fn_name,
+                        "status": "ok",
+                        "summary": summary_txt,
+                        "duration_ms": elapsed_ms,
+                        "args_preview": args_preview,
+                    }
+                )
+                response_parts.append(
+                    {
+                        "functionResponse": {
+                            "name": fn_name,
+                            "response": out_obj,
+                        }
+                    }
+                )
+            except Exception as exc:
+                elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+                tool_steps.append(
+                    {
+                        "tool": fn_name,
+                        "status": "error",
+                        "summary": f"Error: {exc}",
+                        "duration_ms": elapsed_ms,
+                        "args_preview": args_preview,
+                    }
+                )
+                response_parts.append(
+                    {
+                        "functionResponse": {
+                            "name": fn_name,
+                            "response": {"error": str(exc)},
+                        }
+                    }
+                )
+        contents.append({"role": "user", "parts": response_parts})
+
+    if not final_text:
+        synth = call_gemini_tool_turn(
+            api_key,
+            contents=contents + [{"role": "user", "parts": [{"text": "Summarize your findings clearly based on the tool outputs above."}]}],
+            function_declarations=[],
+            system_instruction=system_instruction,
+            temperature=0.2,
+            timeout=45,
+        )
+        final_text = synth["text"] or "Completed tool workflow."
+
+    mol_list = list(cards.values())[:MAX_MOLECULE_CARDS]
+    msg_ts = datetime.now(timezone.utc).isoformat()
+    conn.execute(
+        """
+        INSERT INTO mollab_agent_messages (thread_id, role, content, tool_steps_json, molecules_json, model, created_at)
+        VALUES (?, 'user', ?, '[]', '[]', '', ?)
+        """,
+        (tid, clean_msg, msg_ts),
+    )
+    cur_asst = conn.execute(
+        """
+        INSERT INTO mollab_agent_messages (thread_id, role, content, tool_steps_json, molecules_json, model, created_at)
+        VALUES (?, 'assistant', ?, ?, ?, ?, ?)
+        """,
+        (
+            tid,
+            final_text,
+            json.dumps(tool_steps),
+            json.dumps(mol_list),
+            DEFAULT_GEMINI_MODEL if not tid else get_active_gemini_model(),
+            msg_ts,
+        ),
+    )
+    asst_id = int(cur_asst.lastrowid)
+    conn.execute(
+        """
+        UPDATE mollab_agent_threads
+        SET active_smiles = CASE WHEN ? != '' THEN ? ELSE active_smiles END,
+            active_name = CASE WHEN ? != '' THEN ? ELSE active_name END,
+            updated_at = ?
+        WHERE id = ?
+        """,
+        (clean_smi, clean_smi, clean_nm, clean_nm, msg_ts, tid),
+    )
+    conn.commit()
+
+    detail = get_agent_thread(conn, tid)
+    asst_msg = next((m for m in detail["messages"] if m["id"] == asst_id), detail["messages"][-1])
+    return {
+        "thread": detail["thread"],
+        "message": asst_msg,
+    }

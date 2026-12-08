@@ -1,0 +1,2099 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Activity,
+  AlertTriangle,
+  Bookmark,
+  Bot,
+  Box,
+  CheckCircle2,
+  Cpu,
+  Download,
+  Flame,
+  FlaskConical,
+  GitCompare,
+  Network,
+  Printer,
+  RefreshCw,
+  Search,
+  Sparkles,
+} from "lucide-react";
+import { EXAMPLE_DRUGS, mollabApi } from "../api";
+import { AdmetScorecard } from "../components/AdmetScorecard";
+import { BoiledEggChart } from "../components/BoiledEggChart";
+import { InfoTooltip } from "../components/InfoTooltip";
+import { MoleculeSketcher } from "../components/MoleculeSketcher";
+import { PhLogDCurve } from "../components/PhLogDCurve";
+import { Viewer3D } from "../components/Viewer3D";
+import { openPrintableDossier } from "../dossierPrint";
+import type {
+  AdmetEndpointItem,
+  CellGemmaPerturbationResponse,
+  CompoundProfileResponse,
+  ConformersResponse,
+  DomainProfileId,
+  ExplainResponse,
+  GpuEnginesStatusResponse,
+  MedChemCopilotResponse,
+  MetabolitesResponse,
+  ProjectRecord,
+  ReadAcrossResponse,
+  TxGemmaConsensusResponse,
+} from "../types";
+
+interface Props {
+  activeSmiles: string;
+  activeName: string;
+  domainProfile?: DomainProfileId;
+  projects: ProjectRecord[];
+  onChangeActive: (smiles: string, name: string) => void;
+  onOpenInPbpk: (smiles: string, name: string) => void;
+  onOpenInDocking: (smiles: string, name: string) => void;
+  onOpenInLeadLab: (smiles: string, name: string) => void;
+  onOpenInAgent: (smiles: string, name: string) => void;
+  onAddToCompare: (smiles: string, name: string) => void;
+  onOpenPbpkOverlay: (compounds: { name: string; smiles: string }[]) => void;
+  onLibraryChanged: () => void;
+}
+
+const ADMET_CATS = [
+  "All",
+  "Absorption",
+  "Distribution",
+  "Metabolism",
+  "Excretion",
+  "Toxicity",
+  "Physicochemical",
+] as const;
+
+const STATUS_BADGE: Record<string, string> = {
+  favorable: "bg-emerald-500/15 border-emerald-500/40 text-emerald-300",
+  moderate: "bg-amber-500/15 border-amber-500/40 text-amber-200",
+  caution: "bg-rose-500/15 border-rose-500/40 text-rose-300",
+  info: "bg-slate-800 border-slate-700 text-slate-300",
+};
+
+const ADMET_CAT_TERM: Record<string, string> = {
+  Absorption: "admet_absorption",
+  Distribution: "admet_distribution",
+  Metabolism: "admet_metabolism",
+  Excretion: "admet_excretion",
+  Toxicity: "admet_toxicity",
+  Physicochemical: "admet_physchem",
+};
+
+const CONF_BADGE: Record<string, string> = {
+  High: "bg-emerald-500/20 border-emerald-500/45 text-emerald-200",
+  Moderate: "bg-amber-500/20 border-amber-500/45 text-amber-200",
+  Low: "bg-rose-500/20 border-rose-500/45 text-rose-200",
+};
+
+export const ProfilerPage: React.FC<Props> = ({
+  activeSmiles,
+  activeName,
+  domainProfile = "agro_herbicide",
+  projects,
+  onChangeActive,
+  onOpenInPbpk,
+  onOpenInDocking,
+  onOpenInLeadLab,
+  onOpenInAgent,
+  onAddToCompare,
+  onOpenPbpkOverlay,
+  onLibraryChanged,
+}) => {
+  const [smilesInput, setSmilesInput] = useState(activeSmiles);
+  const [nameInput, setNameInput] = useState(activeName);
+  const [lookupInput, setLookupInput] = useState("");
+  const [highlightAlerts, setHighlightAlerts] = useState(true);
+  const [strictAlerts, setStrictAlerts] = useState(false);
+  const [selectedAlertIdx, setSelectedAlertIdx] = useState<number | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = useState<number | "">(
+    projects[0]?.id ?? ""
+  );
+
+  const [profile, setProfile] = useState<CompoundProfileResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [resolving, setResolving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [saveMsg, setSaveMsg] = useState<string | null>(null);
+
+  const [admetCat, setAdmetCat] = useState<string>("All");
+  const [admetFilter, setAdmetFilter] = useState<string>("all"); // all | flagged
+
+  const [raData, setRaData] = useState<ReadAcrossResponse | null>(null);
+  const [raLoading, setRaLoading] = useState(false);
+  const [raErr, setRaErr] = useState<string | null>(null);
+
+  const [aiData, setAiData] = useState<MedChemCopilotResponse | null>(null);
+  const [aiObjective, setAiObjective] = useState(
+    "Improve oral bioavailability, solubility, and hERG/DILI safety margin while maintaining drug-likeness"
+  );
+  const [aiDeepReasoning, setAiDeepReasoning] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiErr, setAiErr] = useState<string | null>(null);
+
+  const [gpuStatus, setGpuStatus] = useState<GpuEnginesStatusResponse | null>(null);
+  const [txData, setTxData] = useState<TxGemmaConsensusResponse | null>(null);
+  const [txAllowLlm, setTxAllowLlm] = useState(true);
+  const [txLoading, setTxLoading] = useState(false);
+  const [txErr, setTxErr] = useState<string | null>(null);
+
+  const [cellLine, setCellLine] = useState("HepG2");
+  const [cellDose, setCellDose] = useState(10);
+  const [cellAllowLlm, setCellAllowLlm] = useState(true);
+  const [cellData, setCellData] = useState<CellGemmaPerturbationResponse | null>(null);
+  const [cellLoading, setCellLoading] = useState(false);
+  const [cellErr, setCellErr] = useState<string | null>(null);
+
+  const [structureView, setStructureView] = useState<"2d" | "explain" | "sketch" | "3d">("2d");
+  const [explainMode, setExplainMode] = useState<"clogp" | "tpsa" | "alerts" | "admet">("clogp");
+  const [explainEndpoint, setExplainEndpoint] = useState("hERG");
+  const [explainData, setExplainData] = useState<ExplainResponse | null>(null);
+  const [explainLoading, setExplainLoading] = useState(false);
+  const [explainErr, setExplainErr] = useState<string | null>(null);
+
+  const [confData, setConfData] = useState<ConformersResponse | null>(null);
+  const [confLoading, setConfLoading] = useState(false);
+  const [confErr, setConfErr] = useState<string | null>(null);
+  const [selectedConfIdx, setSelectedConfIdx] = useState(0);
+
+  const [metabData, setMetabData] = useState<MetabolitesResponse | null>(null);
+  const [metabLoading, setMetabLoading] = useState(false);
+  const [metabErr, setMetabErr] = useState<string | null>(null);
+  const profileSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (!selectedProjectId && projects.length > 0) {
+      setSelectedProjectId(projects[0].id);
+    }
+  }, [projects, selectedProjectId]);
+
+  useEffect(() => {
+    mollabApi
+      .getGpuEnginesStatus()
+      .then(setGpuStatus)
+      .catch(() => {
+        // non-fatal
+      });
+  }, []);
+
+  const runProfile = useCallback(
+    async (smi: string, nm?: string, forceAdmet = false) => {
+      const cleanSmi = smi.trim();
+      if (!cleanSmi) return;
+      const seq = ++profileSeqRef.current;
+      setLoading(true);
+      setErr(null);
+      setSaveMsg(null);
+      setSelectedAlertIdx(null);
+      setRaData(null);
+      setRaLoading(false);
+      setRaErr(null);
+      setAiData(null);
+      setAiLoading(false);
+      setAiErr(null);
+      setExplainData(null);
+      setExplainErr(null);
+      setConfData(null);
+      setConfErr(null);
+      setMetabData(null);
+      setMetabLoading(false);
+      setMetabErr(null);
+      setTxData(null);
+      setTxErr(null);
+      setCellData(null);
+      setCellErr(null);
+      try {
+        const res = await mollabApi.profileCompound({
+          smiles: cleanSmi,
+          name: nm?.trim() || undefined,
+          include_admet: true,
+          force_admet: forceAdmet,
+          domain_profile: domainProfile,
+          alert_suites: strictAlerts
+            ? ["pains", "brenk", "ich_m7", "reactive_dili", "agro_ecotox", "custom", "nih", "chembl"]
+            : undefined,
+        });
+        if (seq !== profileSeqRef.current) return;
+        setProfile(res);
+        setSmilesInput(res.canonical_smiles);
+        setNameInput(res.name);
+        onChangeActive(res.canonical_smiles, res.name);
+
+        // Restore previously computed Read-Across / Copilot / Metabolites / TxGemma / CellGemma results from cache
+        mollabApi
+          .getCachedPanels(res.canonical_smiles)
+          .then((cached) => {
+            if (seq !== profileSeqRef.current) return;
+            if (cached.read_across) setRaData(cached.read_across);
+            if (cached.copilot) setAiData(cached.copilot);
+            if (cached.metabolites) setMetabData(cached.metabolites);
+            if (cached.txgemma) setTxData(cached.txgemma);
+            if (cached.cellgemma) {
+              setCellData(cached.cellgemma);
+              if (cached.cellgemma.cell_line) setCellLine(cached.cellgemma.cell_line);
+              if (cached.cellgemma.dose_um) setCellDose(cached.cellgemma.dose_um);
+            }
+          })
+          .catch(() => {
+            // non-fatal
+          });
+      } catch (e) {
+        if (seq === profileSeqRef.current) {
+          setErr(e instanceof Error ? e.message : "Failed to profile SMILES");
+        }
+      } finally {
+        if (seq === profileSeqRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [onChangeActive, domainProfile, strictAlerts]
+  );
+
+  useEffect(() => {
+    setSmilesInput(activeSmiles);
+    setNameInput(activeName);
+    if (!profile || profile.canonical_smiles !== activeSmiles) {
+      void runProfile(activeSmiles, activeName, false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSmiles, activeName]);
+
+  const handleResolveName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = lookupInput.trim();
+    if (!q) return;
+    setResolving(true);
+    setErr(null);
+    try {
+      const resolved = await mollabApi.resolveName(q);
+      setSmilesInput(resolved.canonical_smiles);
+      setNameInput(resolved.name);
+      await runProfile(resolved.canonical_smiles, resolved.name, false);
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : "Could not resolve compound name");
+    } finally {
+      setResolving(false);
+    }
+  };
+
+  const handleSaveToLibrary = async () => {
+    if (!profile) return;
+    setSaveMsg(null);
+    try {
+      const saved = await mollabApi.saveCompound({
+        project_id: selectedProjectId === "" ? null : Number(selectedProjectId),
+        name: profile.name,
+        smiles: profile.canonical_smiles,
+        include_admet: true,
+      });
+      setSaveMsg(`Saved '${saved.name}' to ${saved.project_name || "Library"}.`);
+      onLibraryChanged();
+    } catch (e) {
+      setSaveMsg(e instanceof Error ? e.message : "Save failed");
+    }
+  };
+
+  const handleRunReadAcross = async (force = false) => {
+    if (!profile) return;
+    const reqSeq = profileSeqRef.current;
+    setRaLoading(true);
+    setRaErr(null);
+    try {
+      const res = await mollabApi.readAcross({
+        smiles: profile.canonical_smiles,
+        min_similarity: 0.45,
+        limit: 8,
+        include_chembl: true,
+        force,
+      });
+      if (reqSeq === profileSeqRef.current) {
+        setRaData(res);
+      }
+    } catch (e) {
+      if (reqSeq === profileSeqRef.current) {
+        setRaErr(e instanceof Error ? e.message : "Read-Across lookup failed");
+      }
+    } finally {
+      if (reqSeq === profileSeqRef.current) {
+        setRaLoading(false);
+      }
+    }
+  };
+
+  const handleRunCopilot = async (force = false) => {
+    if (!profile) return;
+    const reqSeq = profileSeqRef.current;
+    setAiLoading(true);
+    setAiErr(null);
+    try {
+      const res = await mollabApi.optimizeWithAi({
+        smiles: profile.canonical_smiles,
+        objective: aiObjective,
+        use_deep_reasoning: aiDeepReasoning,
+        force,
+      });
+      if (reqSeq === profileSeqRef.current) {
+        setAiData(res);
+      }
+    } catch (e) {
+      if (reqSeq === profileSeqRef.current) {
+        setAiErr(e instanceof Error ? e.message : "Gemini MedChem Copilot failed");
+      }
+    } finally {
+      if (reqSeq === profileSeqRef.current) {
+        setAiLoading(false);
+      }
+    }
+  };
+
+  const handleRunTxConsensus = async (force = false) => {
+    if (!profile) return;
+    setTxLoading(true);
+    setTxErr(null);
+    try {
+      const res = await mollabApi.runTxGemmaConsensus({
+        smiles: profile.canonical_smiles,
+        allow_gemini_second_opinion: txAllowLlm,
+        force,
+      });
+      setTxData(res);
+    } catch (e) {
+      setTxErr(e instanceof Error ? e.message : "TxGemma consensus evaluation failed");
+    } finally {
+      setTxLoading(false);
+    }
+  };
+
+  const handleRunCellGemma = async (force = false) => {
+    if (!profile) return;
+    setCellLoading(true);
+    setCellErr(null);
+    try {
+      const res = await mollabApi.runCellGemmaPerturbation({
+        smiles: profile.canonical_smiles,
+        cell_line: cellLine,
+        dose_um: cellDose,
+        allow_gemini_estimate: cellAllowLlm,
+        force,
+      });
+      setCellData(res);
+    } catch (e) {
+      setCellErr(e instanceof Error ? e.message : "CellGemma perturbation failed");
+    } finally {
+      setCellLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!profile || structureView !== "explain") return;
+    let cancelled = false;
+    setExplainLoading(true);
+    setExplainErr(null);
+    mollabApi
+      .explainCompound({
+        smiles: profile.canonical_smiles,
+        mode: explainMode,
+        endpoint: explainEndpoint,
+      })
+      .then((res) => {
+        if (!cancelled) setExplainData(res);
+      })
+      .catch((e) => {
+        if (!cancelled) setExplainErr(e instanceof Error ? e.message : "Explainability failed");
+      })
+      .finally(() => {
+        if (!cancelled) setExplainLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [profile, structureView, explainMode, explainEndpoint]);
+
+  useEffect(() => {
+    if (!profile || structureView !== "3d") return;
+    if (confData && confData.canonical_smiles === profile.canonical_smiles) return;
+    let cancelled = false;
+    setConfLoading(true);
+    setConfErr(null);
+    mollabApi
+      .generateConformers({ smiles: profile.canonical_smiles, num_confs: 6 })
+      .then((res) => {
+        if (!cancelled) {
+          setConfData(res);
+          setSelectedConfIdx(0);
+        }
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          setConfErr(e instanceof Error ? e.message : "Could not generate 3D conformers.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setConfLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [profile, structureView, confData]);
+
+  const handleRunMetabolites = async (force = false) => {
+    if (!profile) return;
+    const reqSeq = profileSeqRef.current;
+    setMetabLoading(true);
+    setMetabErr(null);
+    try {
+      const res = await mollabApi.predictMetabolites({
+        smiles: profile.canonical_smiles,
+        include_admet: true,
+        max_metabolites: 8,
+        force,
+      });
+      if (reqSeq === profileSeqRef.current) {
+        setMetabData(res);
+      }
+    } catch (e) {
+      if (reqSeq === profileSeqRef.current) {
+        setMetabErr(e instanceof Error ? e.message : "Metabolite prediction failed");
+      }
+    } finally {
+      if (reqSeq === profileSeqRef.current) {
+        setMetabLoading(false);
+      }
+    }
+  };
+
+  const filteredEndpoints: AdmetEndpointItem[] = useMemo(() => {
+    const eps = profile?.admet?.endpoints ?? [];
+    return eps.filter((ep) => {
+      if (admetCat !== "All" && ep.category !== admetCat) return false;
+      if (admetFilter === "flagged" && ep.status !== "caution" && ep.status !== "moderate") {
+        return false;
+      }
+      return true;
+    });
+  }, [profile?.admet?.endpoints, admetCat, admetFilter]);
+
+  const d = profile?.descriptors;
+
+  return (
+    <div className="space-y-5">
+      {/* Input & Lookup Controls */}
+      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 text-xs">
+          <form onSubmit={handleResolveName} className="lg:col-span-4 flex gap-2">
+            <div className="relative flex-1">
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={lookupInput}
+                onChange={(e) => setLookupInput(e.target.value)}
+                placeholder="Lookup drug name, CID, or CHEMBL ID..."
+                className="w-full pl-8 pr-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={resolving}
+              className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-200 font-semibold shrink-0 disabled:opacity-50"
+            >
+              {resolving ? "..." : "Resolve"}
+            </button>
+          </form>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void runProfile(smilesInput, nameInput, false);
+            }}
+            className="lg:col-span-8 flex flex-wrap gap-2"
+          >
+            <input
+              type="text"
+              value={nameInput}
+              onChange={(e) => setNameInput(e.target.value)}
+              placeholder="Name"
+              className="w-36 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
+            />
+            <input
+              type="text"
+              value={smilesInput}
+              onChange={(e) => setSmilesInput(e.target.value)}
+              placeholder="Enter SMILES (e.g. CN1C=NC2=C1C(=O)N(C(=O)N2C)C)"
+              className="flex-1 min-w-[220px] px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 font-mono text-emerald-200 placeholder:text-slate-500"
+            />
+            <button
+              type="submit"
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold disabled:opacity-50"
+            >
+              <FlaskConical className="w-3.5 h-3.5" />
+              {loading ? "Predicting..." : "Profile SMILES"}
+            </button>
+          </form>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-slate-500 mr-1">Examples:</span>
+            {EXAMPLE_DRUGS.map((ex) => (
+              <button
+                key={ex.name}
+                type="button"
+                onClick={() => void runProfile(ex.smiles, ex.name, false)}
+                className="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-emerald-500/40 text-slate-300 transition"
+                title={ex.tag}
+              >
+                {ex.name}
+              </button>
+            ))}
+          </div>
+
+          {profile && (
+            <div className="flex flex-wrap items-center gap-2">
+              {projects.length > 0 && (
+                <select
+                  value={selectedProjectId}
+                  onChange={(e) => setSelectedProjectId(Number(e.target.value))}
+                  className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-slate-200"
+                >
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                type="button"
+                onClick={() => void handleSaveToLibrary()}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 font-semibold"
+              >
+                <Bookmark className="w-3.5 h-3.5" />
+                Save
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenInPbpk(profile.canonical_smiles, profile.name)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 font-semibold"
+              >
+                <Activity className="w-3.5 h-3.5" />
+                Simulate PBPK
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenInDocking(profile.canonical_smiles, profile.name)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/40 text-violet-200 font-semibold"
+              >
+                <Box className="w-3.5 h-3.5" />
+                3D Dock
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenInLeadLab(profile.canonical_smiles, profile.name)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 font-semibold"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Lead Lab
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenInAgent(profile.canonical_smiles, profile.name)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/40 text-teal-200 font-semibold"
+              >
+                <Bot className="w-3.5 h-3.5" />
+                Ask Agent
+              </button>
+              <button
+                type="button"
+                onClick={() => onAddToCompare(profile.canonical_smiles, profile.name)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium"
+              >
+                <GitCompare className="w-3.5 h-3.5" />
+                + Compare
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await mollabApi.downloadSdf([
+                      { name: profile.name, smiles: profile.canonical_smiles },
+                    ]);
+                  } catch (e) {
+                    setErr(e instanceof Error ? e.message : "SDF export failed");
+                  }
+                }}
+                title="Download 3D SDF"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300"
+              >
+                <Download className="w-3.5 h-3.5" />
+                SDF
+              </button>
+              <button
+                type="button"
+                onClick={() => openPrintableDossier(profile, metabData, raData, aiData)}
+                title="Print MedChem Dossier"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Dossier
+              </button>
+            </div>
+          )}
+        </div>
+
+        {err && (
+          <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-xs text-rose-300">
+            {err}
+          </div>
+        )}
+        {saveMsg && <div className="text-xs text-emerald-300">{saveMsg}</div>}
+      </div>
+
+      {/* Main Profile Overview: Structure + Core Descriptors + BOILED-Egg */}
+      {profile && d && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* 2D Structure Card */}
+          <div className="lg:col-span-4 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-slate-100 truncate">{profile.name}</h2>
+                <div className="text-[11px] text-slate-400">
+                  {profile.formula} ·{" "}
+                  <InfoTooltip term="inchikey">
+                    <span>
+                      InChIKey:{" "}
+                      <span className="font-mono text-slate-300">{profile.inchikey.slice(0, 14)}</span>
+                    </span>
+                  </InfoTooltip>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-[10px]">
+                {[
+                  { id: "2d", label: "2D" },
+                  { id: "explain", label: "Explain" },
+                  { id: "sketch", label: "2D Sketch" },
+                  { id: "3d", label: "3D" },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setStructureView(tab.id as any)}
+                    className={`px-2.5 py-1 rounded font-semibold transition ${
+                      structureView === tab.id
+                        ? "bg-emerald-500/20 text-emerald-200"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              {structureView === "2d" && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextStrict = !strictAlerts;
+                      setStrictAlerts(nextStrict);
+                      if (profile) {
+                        void mollabApi
+                          .profileCompound({
+                            smiles: profile.canonical_smiles,
+                            name: profile.name,
+                            include_admet: false,
+                            domain_profile: domainProfile,
+                            alert_suites: nextStrict
+                              ? ["pains", "brenk", "ich_m7", "reactive_dili", "agro_ecotox", "custom", "nih", "chembl"]
+                              : undefined,
+                          })
+                          .then((updated) => {
+                            setSelectedAlertIdx(null);
+                            setProfile((prev) =>
+                              prev
+                                ? { ...updated, admet: prev.admet, agro: updated.agro ?? prev.agro }
+                                : updated
+                            );
+                          })
+                          .catch(() => {});
+                      }
+                    }}
+                    className={`px-2 py-1 rounded-lg border text-[10px] font-semibold ${
+                      strictAlerts
+                        ? "bg-violet-500/20 border-violet-500/45 text-violet-200"
+                        : "bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    {strictAlerts ? "+NIH/ChEMBL On" : "+Strict Suites"}
+                  </button>
+                  {profile.alerts.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedAlertIdx(null);
+                        setHighlightAlerts((v) => !v);
+                      }}
+                      className={`px-2 py-1 rounded-lg border text-[10px] font-semibold ${
+                        highlightAlerts || selectedAlertIdx !== null
+                          ? "bg-rose-500/20 border-rose-500/45 text-rose-200"
+                          : "bg-slate-900 border-slate-700 text-slate-400"
+                      }`}
+                    >
+                      {selectedAlertIdx !== null
+                        ? "Reset Focus"
+                        : highlightAlerts
+                        ? "Alerts Highlighted"
+                        : "Highlight Alerts"}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {structureView === "2d" && (
+              <div className="space-y-1">
+                {selectedAlertIdx !== null && profile.alerts[selectedAlertIdx] && (
+                  <div className="flex items-center justify-between text-[10.5px] bg-rose-500/10 border border-rose-500/35 text-rose-200 px-2 py-1 rounded">
+                    <span className="truncate">
+                      Focused: <strong>{profile.alerts[selectedAlertIdx].catalog}</strong> —{" "}
+                      {profile.alerts[selectedAlertIdx].description}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedAlertIdx(null)}
+                      className="text-slate-300 hover:text-white underline ml-2 shrink-0"
+                    >
+                      Show All
+                    </button>
+                  </div>
+                )}
+                <div
+                  className="rounded-lg bg-white p-2 flex items-center justify-center overflow-hidden border border-slate-700"
+                  dangerouslySetInnerHTML={{
+                    __html:
+                      selectedAlertIdx !== null && profile.alerts[selectedAlertIdx]?.svg
+                        ? (profile.alerts[selectedAlertIdx].svg as string)
+                        : highlightAlerts && profile.alerts.length > 0
+                        ? profile.svg_alerts
+                        : profile.svg,
+                  }}
+                />
+              </div>
+            )}
+
+            {structureView === "explain" && (
+              <div className="space-y-2 text-xs">
+                <div className="flex flex-wrap items-center gap-1">
+                  {[
+                    { id: "clogp", label: "LogP Map" },
+                    { id: "tpsa", label: "TPSA Map" },
+                    { id: "alerts", label: "Alerts" },
+                    { id: "admet", label: "GPU Tox" },
+                  ].map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setExplainMode(m.id as any)}
+                      className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${
+                        explainMode === m.id
+                          ? "bg-cyan-500/20 border-cyan-500/45 text-cyan-200"
+                          : "bg-slate-900 border-slate-800 text-slate-400"
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                  {explainMode === "admet" && (
+                    <select
+                      value={explainEndpoint}
+                      onChange={(e) => setExplainEndpoint(e.target.value)}
+                      className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-[10px] text-amber-200"
+                    >
+                      <option value="hERG">hERG</option>
+                      <option value="DILI">DILI</option>
+                      <option value="AMES">AMES</option>
+                      <option value="CYP3A4_Veith">CYP3A4</option>
+                      <option value="ClinTox">ClinTox</option>
+                      <option value="BBB_Martins">BBB</option>
+                      <option value="HIA_Hou">HIA</option>
+                    </select>
+                  )}
+                </div>
+
+                {explainLoading ? (
+                  <div className="h-[220px] rounded-lg bg-slate-900/70 border border-slate-800 flex items-center justify-center text-cyan-300">
+                    Computing atom-level attribution...
+                  </div>
+                ) : explainErr ? (
+                  <div className="text-rose-300 text-[11px]">{explainErr}</div>
+                ) : (
+                  explainData && (
+                    <div className="space-y-1.5">
+                      <div
+                        className="rounded-lg bg-white p-2 flex items-center justify-center overflow-hidden border border-slate-700"
+                        dangerouslySetInnerHTML={{ __html: explainData.svg }}
+                      />
+                      <div className="text-[10px] text-slate-300">
+                        <InfoTooltip term={explainMode === "admet" ? "gpu_occlusion" : "crippen_map"}>
+                          <span>{explainData.summary}</span>
+                        </InfoTooltip>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 text-[9.5px]">
+                        <span className="text-rose-300">{explainData.legend_positive}</span>
+                        <span className="text-slate-600">·</span>
+                        <span className="text-cyan-300">{explainData.legend_negative}</span>
+                      </div>
+                    </div>
+                  )
+                )}
+              </div>
+            )}
+
+            {structureView === "sketch" && (
+              <MoleculeSketcher
+                smiles={profile.canonical_smiles}
+                onApply={(newSmi) => {
+                  setStructureView("2d");
+                  void runProfile(newSmi, `${profile.name}-edit`, false);
+                }}
+              />
+            )}
+
+            {structureView === "3d" && (
+              <div className="space-y-2 text-xs">
+                {confLoading ? (
+                  <div className="h-[220px] rounded-lg bg-slate-900/70 border border-slate-800 flex items-center justify-center text-cyan-300">
+                    Generating ETKDGv3 3D conformers...
+                  </div>
+                ) : confErr ? (
+                  <div className="h-[220px] rounded-lg bg-rose-500/10 border border-rose-500/35 flex items-center justify-center p-3 text-center text-rose-300">
+                    {confErr}
+                  </div>
+                ) : confData && confData.conformers.length > 0 ? (
+                  <>
+                    <Viewer3D
+                      ligandMolblock={confData.conformers[selectedConfIdx]?.molblock}
+                      height={220}
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
+                      <div className="flex flex-wrap gap-1">
+                        {confData.conformers.slice(0, 5).map((c, idx) => (
+                          <button
+                            key={c.conf_id}
+                            type="button"
+                            onClick={() => setSelectedConfIdx(idx)}
+                            className={`px-1.5 py-0.5 rounded border font-mono ${
+                              selectedConfIdx === idx
+                                ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
+                                : "bg-slate-900 border-slate-800 text-slate-400"
+                            }`}
+                          >
+                            #{c.rank}
+                          </button>
+                        ))}
+                      </div>
+                      <InfoTooltip term="pmi_shape">
+                        <span className="px-2 py-0.5 rounded bg-slate-800 text-cyan-300 font-semibold">
+                          3D: {confData.shape_class} (Rg {confData.radius_of_gyration}Å)
+                        </span>
+                      </InfoTooltip>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenInDocking(profile.canonical_smiles, profile.name)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/45 text-violet-200 font-semibold text-xs"
+                    >
+                      <Box className="w-3.5 h-3.5" />
+                      Open in 3D &amp; GPU Docking Studio
+                    </button>
+                  </>
+                ) : null}
+              </div>
+            )}
+
+            <div className="text-[10px] font-mono text-slate-400 break-all bg-slate-900/80 border border-slate-800 rounded-lg px-2.5 py-1.5">
+              <InfoTooltip term="smiles">
+                <span className="text-slate-500 mr-1.5 font-sans">SMILES:</span>
+              </InfoTooltip>
+              {profile.canonical_smiles}
+            </div>
+
+            {/* Rules & Structural Alerts */}
+            <div className="flex flex-wrap gap-1.5 text-[10px]">
+              <InfoTooltip term="lipinski">
+                <span
+                  className={`px-2 py-0.5 rounded border font-semibold ${
+                    profile.rules.lipinski_pass
+                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                      : "bg-rose-500/15 border-rose-500/40 text-rose-300"
+                  }`}
+                >
+                  Lipinski ({4 - profile.rules.lipinski_violations}/4)
+                </span>
+              </InfoTooltip>
+              <InfoTooltip term="veber">
+                <span
+                  className={`px-2 py-0.5 rounded border font-semibold ${
+                    profile.rules.veber_pass
+                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                      : "bg-amber-500/15 border-amber-500/40 text-amber-200"
+                  }`}
+                >
+                  Veber {profile.rules.veber_pass ? "Pass" : "Fail"}
+                </span>
+              </InfoTooltip>
+              <InfoTooltip term="egan">
+                <span
+                  className={`px-2 py-0.5 rounded border font-semibold ${
+                    profile.rules.egan_pass
+                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                      : "bg-amber-500/15 border-amber-500/40 text-amber-200"
+                  }`}
+                >
+                  Egan {profile.rules.egan_pass ? "Pass" : "Fail"}
+                </span>
+              </InfoTooltip>
+              <InfoTooltip term="pains_brenk">
+                <span
+                  className={`px-2 py-0.5 rounded border font-semibold ${
+                    profile.alerts.length === 0
+                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                      : "bg-rose-500/15 border-rose-500/40 text-rose-300"
+                  }`}
+                >
+                  {profile.alerts.length === 0 ? "0 PAINS/Brenk" : `${profile.alerts.length} Alerts`}
+                </span>
+              </InfoTooltip>
+            </div>
+
+            {profile.alerts.length > 0 && (
+              <div className="space-y-1.5">
+                {profile.alerts.map((al, i) => {
+                  const sev = al.severity || "medium";
+                  const focused = selectedAlertIdx === i;
+                  const cls =
+                    sev === "high"
+                      ? "bg-rose-500/12 border-rose-500/40 text-rose-200"
+                      : sev === "info"
+                      ? "bg-violet-500/12 border-violet-500/40 text-violet-200"
+                      : "bg-amber-500/12 border-amber-500/40 text-amber-200";
+                  return (
+                    <div
+                      key={`${al.catalog}-${al.description}-${i}`}
+                      onClick={() => {
+                        setStructureView("2d");
+                        setSelectedAlertIdx(focused ? null : i);
+                      }}
+                      className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-[11px] space-y-0.5 transition ${cls} ${
+                        focused ? "ring-1 ring-white/50" : "hover:brightness-110"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                          <span className="font-semibold uppercase text-[9.5px] px-1 py-0.5 rounded bg-slate-950/60">
+                            {sev}
+                          </span>
+                          <span className="truncate">
+                            <strong>{al.catalog}:</strong> {al.description}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenInLeadLab(profile.canonical_smiles, profile.name);
+                          }}
+                          className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-slate-950/70 hover:bg-slate-900 border border-slate-700 text-emerald-300"
+                        >
+                          Fix in Lead Lab
+                        </button>
+                      </div>
+                      {al.remediation && (
+                        <div className="text-[10px] text-slate-300/90 pl-5">
+                          Fix: {al.remediation}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Agrochemical & Crop Protection Envelope */}
+            {profile.agro && (
+              <div
+                className={`rounded-lg border p-2.5 space-y-1.5 text-[11px] ${
+                  domainProfile.startsWith("agro_")
+                    ? "bg-emerald-500/10 border-emerald-500/45"
+                    : "bg-slate-900/60 border-slate-800"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-emerald-300 uppercase text-[10px] tracking-wider">
+                    Crop Protection / Agrochemical Envelope
+                  </span>
+                  <span className="text-[10px] text-cyan-200 font-semibold">
+                    {profile.agro.mobility_class}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1 text-[10px]">
+                  {[
+                    { label: "Tice Herb", ok: profile.agro.tice_herbicide_pass, score: profile.agro.herbicide_score },
+                    { label: "Tice Fung", ok: profile.agro.tice_fungicide_pass, score: profile.agro.fungicide_score },
+                    { label: "Tice Insect", ok: profile.agro.tice_insecticide_pass, score: profile.agro.insecticide_score },
+                  ].map((t) => (
+                    <span
+                      key={t.label}
+                      className={`px-1.5 py-0.5 rounded border font-semibold ${
+                        t.ok
+                          ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                          : "bg-slate-800 border-slate-700 text-slate-400"
+                      }`}
+                    >
+                      {t.label}: {t.score}/100
+                    </span>
+                  ))}
+                </div>
+                <div className="flex flex-wrap gap-3 text-[10px] text-slate-300">
+                  <span>
+                    Soil log Koc: <strong>{profile.agro.log_koc}</strong> ({profile.agro.leaching_risk} leach)
+                  </span>
+                  <span>
+                    Aquatic log BCF: <strong>{profile.agro.log_bcf}</strong> ({profile.agro.aquatic_bioaccum_risk})
+                  </span>
+                  {profile.agro.mammalian_safety_score != null && (
+                    <span>
+                      Mammalian Safety: <strong className="text-emerald-300">{profile.agro.mammalian_safety_score}/100</strong>
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Physicochemical & MedChem Metrics */}
+          <div className="lg:col-span-4 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+              Physicochemical &amp; MedChem Profile
+            </h3>
+
+            <div className="grid grid-cols-3 gap-2 text-xs">
+              {[
+                { label: "MW", val: `${d.mw} g/mol`, term: "mw" },
+                { label: "cLogP", val: `${d.clogp}`, term: "clogp" },
+                { label: "LogD7.4", val: `${d.logd_74}`, term: "logd_74" },
+                { label: "TPSA", val: `${d.tpsa} Å²`, term: "tpsa" },
+                { label: "HBD / HBA", val: `${d.hbd} / ${d.hba}`, term: "hbd_hba" },
+                { label: "Rot Bonds", val: `${d.rotb}`, term: "rotb" },
+                { label: "QED", val: `${d.qed}`, term: "qed" },
+                { label: "SA Score", val: `${d.sa_score} / 10`, term: "sa_score" },
+                { label: "CNS MPO", val: `${d.cns_mpo} / 6`, term: "cns_mpo" },
+                { label: "Fsp3", val: `${d.fsp3}`, term: "fsp3" },
+                { label: "Rings (Ar)", val: `${d.rings} (${d.aromatic_rings})`, term: "rings" },
+                { label: "Charge", val: `${d.formal_charge}`, term: "charge" },
+              ].map((m) => (
+                <div
+                  key={m.label}
+                  className="bg-slate-900/70 border border-slate-800 rounded-lg px-2.5 py-2"
+                >
+                  <div className="text-[10px] text-slate-500">
+                    <InfoTooltip term={m.term}>{m.label}</InfoTooltip>
+                  </div>
+                  <div className="font-semibold text-slate-100 tabular-nums">{m.val}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="bg-slate-900/70 border border-slate-800 rounded-lg p-3 space-y-1.5 text-xs">
+              <div className="flex items-center justify-between">
+                <InfoTooltip term="esol">
+                  <span className="text-slate-400">ESOL Aqueous Solubility</span>
+                </InfoTooltip>
+                <span className="font-semibold text-cyan-300">
+                  logS {profile.solubility.esol_logs} · {profile.solubility.esol_mg_ml} mg/mL
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <InfoTooltip term="solubility_class">
+                  <span className="text-slate-400">Solubility Class</span>
+                </InfoTooltip>
+                <span className="text-slate-200 font-medium">{profile.solubility.solubility_class}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <InfoTooltip term="ionization">
+                  <span className="text-slate-400">Ionization (pH 7.4)</span>
+                </InfoTooltip>
+                <span className="text-slate-200 capitalize font-medium">
+                  {profile.ionization.ionization_type}
+                  {profile.ionization.dominant_pka != null
+                    ? ` (est. pKa ${profile.ionization.dominant_pka})`
+                    : ""}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* BOILED-Egg Permeation Chart */}
+          <div className="lg:col-span-4 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+            <div className="flex items-center justify-between text-xs">
+              <InfoTooltip term="boiled_egg" showIcon>
+                <span className="font-semibold uppercase tracking-wider text-slate-300">
+                  BOILED-Egg Permeation
+                </span>
+              </InfoTooltip>
+              <span
+                className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${
+                  profile.boiled_egg.bbb_in_yolk
+                    ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                    : profile.boiled_egg.hia_in_egg
+                    ? "bg-emerald-500/20 border-emerald-500/45 text-emerald-200"
+                    : "bg-rose-500/20 border-rose-500/45 text-rose-200"
+                }`}
+              >
+                {profile.boiled_egg.region}
+              </span>
+            </div>
+
+            <BoiledEggChart
+              points={[
+                {
+                  name: profile.name,
+                  tpsa: profile.boiled_egg.tpsa,
+                  wlogp: profile.boiled_egg.wlogp,
+                  region: profile.boiled_egg.region,
+                },
+              ]}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Physiological pH-LogD Explorer */}
+      {profile && d && (
+        <PhLogDCurve
+          clogp={d.clogp}
+          acidicPka={profile.ionization.acidic_pka}
+          basicPka={profile.ionization.basic_pka}
+          ionizationType={profile.ionization.ionization_type}
+        />
+      )}
+
+      {/* Read-Across (GenRA / Experimental Neighbor Consensus) */}
+      {profile && (
+        <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <Network className="w-4 h-4 text-cyan-400" />
+                <InfoTooltip term="read_across" showIcon>
+                  <h3 className="text-sm font-semibold text-slate-100">
+                    Experimental Read-Across (ChEMBL + Library Source Analogs)
+                  </h3>
+                </InfoTooltip>
+                {raData && (
+                  <>
+                    <InfoTooltip term="applicability_confidence">
+                      <span
+                        className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${
+                          CONF_BADGE[raData.applicability_confidence] ?? CONF_BADGE.Low
+                        }`}
+                      >
+                        {raData.applicability_confidence} Confidence
+                      </span>
+                    </InfoTooltip>
+                    {raData.cached && (
+                      <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] text-slate-300 font-medium">
+                        Cached
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Nearest experimental neighbors with Maximum Common Substructure (MCS) diffs, concordance checks, and similarity-weighted estimates
+              </p>
+            </div>
+
+            <button
+              type="button"
+              disabled={raLoading}
+              onClick={() => void handleRunReadAcross(Boolean(raData))}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-200 text-xs font-semibold disabled:opacity-50"
+            >
+              <Network className="w-3.5 h-3.5" />
+              {raLoading ? "Searching ChEMBL & Library..." : raData ? "Refresh Read-Across" : "Run Read-Across"}
+            </button>
+          </div>
+
+          {raErr && (
+            <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/35 rounded-lg p-2.5">
+              {raErr}
+            </div>
+          )}
+
+          {raData && (
+            <div className="space-y-4">
+              <div className="text-xs text-slate-300 bg-slate-900/60 border border-slate-800 rounded-lg px-3 py-2 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" />
+                <span>{raData.confidence_reason}</span>
+              </div>
+
+              {raData.consensus.length > 0 && (
+                <div className="overflow-x-auto border border-slate-800 rounded-lg">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-900/90 text-slate-400 uppercase text-[10px]">
+                      <tr>
+                        <th className="px-3 py-2">Read-Across Endpoint</th>
+                        <th className="px-3 py-2">Source</th>
+                        <th className="px-3 py-2">N</th>
+                        <th className="px-3 py-2">
+                          <InfoTooltip term="similarity_weighted">Similarity-Weighted</InfoTooltip>
+                        </th>
+                        <th className="px-3 py-2">Analog Range</th>
+                        <th className="px-3 py-2">ADMET-AI</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800">
+                      {raData.consensus.map((c, idx) => (
+                        <tr key={idx} className="hover:bg-slate-900/40">
+                          <td className="px-3 py-2 font-medium text-slate-200">{c.metric}</td>
+                          <td className="px-3 py-2 text-slate-400">{c.source}</td>
+                          <td className="px-3 py-2 tabular-nums text-slate-300">{c.n_analogs}</td>
+                          <td className="px-3 py-2 font-semibold text-cyan-200">{c.weighted_estimate}</td>
+                          <td className="px-3 py-2 text-slate-400">{c.range_summary}</td>
+                          <td className="px-3 py-2 font-mono text-emerald-300">
+                            {c.admet_ai_value || "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {raData.analogs.length > 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {raData.analogs.map((an) => (
+                    <div
+                      key={`${an.source}-${an.external_id}`}
+                      className="bg-slate-900/70 border border-slate-800 rounded-xl p-3 space-y-2 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-100 truncate">{an.name}</div>
+                          <div className="text-[10px] text-slate-400">
+                            {an.source} · {an.external_id}
+                            {an.max_phase != null ? ` · Phase ${an.max_phase}` : ""}
+                          </div>
+                        </div>
+                        <InfoTooltip term="tanimoto">
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-200 font-mono text-[10px] font-bold shrink-0">
+                            {(an.morgan_tanimoto * 100).toFixed(0)}%
+                          </span>
+                        </InfoTooltip>
+                      </div>
+
+                      <div className="space-y-1">
+                        <div
+                          className="rounded-lg bg-white p-1.5 border border-slate-700 overflow-hidden"
+                          dangerouslySetInnerHTML={{ __html: an.mcs_diff_svg }}
+                        />
+                        <div className="text-[9.5px] text-slate-400">
+                          <InfoTooltip term="mcs_diff">
+                            <span>MCS {an.mcs_atom_count} atoms (green shared / amber diff)</span>
+                          </InfoTooltip>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1 text-[10px]">
+                        <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                          ΔMW {an.delta_mw > 0 ? `+${an.delta_mw}` : an.delta_mw}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                          ΔlogP {an.delta_clogp > 0 ? `+${an.delta_clogp}` : an.delta_clogp}
+                        </span>
+                        <InfoTooltip term="ion_concordance">
+                          <span
+                            className={`px-1.5 py-0.5 rounded ${
+                              an.ionization_match
+                                ? "bg-emerald-500/15 text-emerald-300"
+                                : "bg-amber-500/15 text-amber-200"
+                            }`}
+                          >
+                            {an.ionization_match ? "Ion Match" : "Ion Diff"}
+                          </span>
+                        </InfoTooltip>
+                      </div>
+
+                      {an.activities.length > 0 && (
+                        <div className="space-y-1 border-t border-slate-800 pt-1.5">
+                          {an.activities.slice(0, 2).map((act, idx) => (
+                            <div key={idx} className="text-[10px] text-slate-300 truncate">
+                              {act.pchembl_value != null ? (
+                                <InfoTooltip term="pchembl">
+                                  <span className="text-cyan-300 font-semibold">
+                                    pChEMBL {act.pchembl_value.toFixed(1)}
+                                  </span>
+                                </InfoTooltip>
+                              ) : (
+                                <span className="text-cyan-300 font-semibold">
+                                  {act.standard_type} {act.standard_value ?? ""}
+                                  {act.standard_units ?? ""}
+                                </span>
+                              )}{" "}
+                              · {act.target_name}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => void runProfile(an.canonical_smiles, an.name, false)}
+                          className="flex-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-medium"
+                        >
+                          Profile
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onAddToCompare(an.canonical_smiles, an.name)}
+                          className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 text-[10px] font-medium"
+                        >
+                          + Compare
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* RTX 5090 Bio-Models Hub: TxGemma Consensus ADMET & CellGemma Perturbation */}
+      {profile && (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 text-xs">
+          {/* TxGemma Consensus ADMET */}
+          <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Cpu className="w-4 h-4 text-emerald-400" />
+                  <h3 className="text-sm font-semibold text-slate-100">
+                    TxGemma Consensus ADMET
+                  </h3>
+                  {gpuStatus && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${
+                        gpuStatus.engines.find((e) => e.id === "txgemma")?.ready
+                          ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+                          : "bg-slate-800 border-slate-700 text-slate-300"
+                      }`}
+                    >
+                      {gpuStatus.engines.find((e) => e.id === "txgemma")?.ready
+                        ? "Local RTX 5090 Ready"
+                        : "Local Weights Not Cached"}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Cross-checks ADMET-AI GNN predictions against Therapeutics Data Commons (TDC) binary tasks
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={txLoading}
+                onClick={() => void handleRunTxConsensus(Boolean(txData))}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-200 font-semibold disabled:opacity-50"
+              >
+                <Activity className="w-3.5 h-3.5" />
+                {txLoading ? "Evaluating..." : txData ? "Refresh Consensus" : "Run TxGemma Check"}
+              </button>
+            </div>
+
+            <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={txAllowLlm}
+                onChange={(e) => setTxAllowLlm(e.target.checked)}
+                className="rounded border-slate-700 bg-slate-950"
+              />
+              <span>
+                Allow Gemini 4 Carbon TDC Second Opinion when local TxGemma weights are not installed (clearly labeled)
+              </span>
+            </label>
+
+            {txErr && (
+              <div className="p-2 rounded bg-rose-500/10 border border-rose-500/35 text-rose-300">
+                {txErr}
+              </div>
+            )}
+
+            {txData && (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/70 border border-slate-800 rounded-lg px-3 py-2 text-[11px]">
+                  <span className="text-slate-300">
+                    Engine: <strong className="text-cyan-200">{txData.engine_used}</strong>
+                  </span>
+                  {txData.agreement_pct != null && (
+                    <span className="font-bold text-emerald-300">
+                      Consensus Agreement: {txData.agreement_pct}%
+                    </span>
+                  )}
+                </div>
+
+                {!txData.local_txgemma_ready && (
+                  <div className="text-[10.5px] bg-slate-900/60 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-400 font-mono">
+                    Setup local RTX 5090 TxGemma: <span className="text-slate-200">{txData.setup_command}</span>
+                  </div>
+                )}
+
+                <div className="overflow-x-auto border border-slate-800 rounded-lg">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-900 text-slate-400 uppercase text-[10px]">
+                      <tr>
+                        <th className="px-2.5 py-2">TDC Task</th>
+                        <th className="px-2.5 py-2">ADMET-AI</th>
+                        <th className="px-2.5 py-2">2nd Opinion</th>
+                        <th className="px-2.5 py-2">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800 tabular-nums">
+                      {txData.comparisons.map((c) => (
+                        <tr key={c.key} title={c.rationale} className="hover:bg-slate-900/50">
+                          <td className="px-2.5 py-2">
+                            <div className="font-medium text-slate-100">{c.label}</div>
+                            <div className="text-[10px] text-slate-500">{c.rationale}</div>
+                          </td>
+                          <td className="px-2.5 py-2 font-mono text-slate-200">
+                            {c.admet_ai_prob != null ? c.admet_ai_prob.toFixed(2) : "—"}
+                          </td>
+                          <td className="px-2.5 py-2 font-mono text-cyan-200">
+                            {c.secondary_prob != null ? `${c.secondary_prob.toFixed(2)} (${c.secondary_label})` : "—"}
+                          </td>
+                          <td className="px-2.5 py-2">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                c.agreement === "Agree"
+                                  ? "bg-emerald-500/20 text-emerald-300"
+                                  : c.agreement === "Discordant"
+                                  ? "bg-rose-500/20 text-rose-300"
+                                  : "bg-slate-800 text-slate-300"
+                              }`}
+                            >
+                              {c.agreement}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* CellGemma Cellular Perturbation */}
+          <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2">
+                  <FlaskConical className="w-4 h-4 text-cyan-400" />
+                  <h3 className="text-sm font-semibold text-slate-100">
+                    CellGemma Cellular Perturbation
+                  </h3>
+                  {gpuStatus && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${
+                        gpuStatus.engines.find((e) => e.id === "cellgemma")?.ready
+                          ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+                          : "bg-slate-800 border-slate-700 text-slate-300"
+                      }`}
+                    >
+                      {gpuStatus.engines.find((e) => e.id === "cellgemma")?.ready
+                        ? "Local RTX 5090 Ready"
+                        : "Local Weights Not Cached"}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Predicts cell-line transcriptional stress pathways (Nrf2, UPR, p53, mitochondrial, AhR) &amp; marker genes
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={cellLoading}
+                onClick={() => void handleRunCellGemma(Boolean(cellData))}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-200 font-semibold disabled:opacity-50"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {cellLoading ? "Simulating..." : "Predict Response"}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <select
+                value={cellLine}
+                onChange={(e) => setCellLine(e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
+              >
+                {["HepG2", "A549", "MCF7", "Primary Hepatocytes", "iPSC Cardiomyocytes"].map((cl) => (
+                  <option key={cl} value={cl}>
+                    {cl}
+                  </option>
+                ))}
+              </select>
+              <label className="inline-flex items-center gap-1.5 text-slate-300">
+                <span>Dose (µM):</span>
+                <input
+                  type="number"
+                  min={0.1}
+                  max={500}
+                  step={1}
+                  value={cellDose}
+                  onChange={(e) => setCellDose(Number(e.target.value))}
+                  className="w-16 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100"
+                />
+              </label>
+              <label className="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={cellAllowLlm}
+                  onChange={(e) => setCellAllowLlm(e.target.checked)}
+                  className="rounded border-slate-700 bg-slate-950"
+                />
+                <span>Gemini 4 Carbon Estimate if local weights absent</span>
+              </label>
+            </div>
+
+            {cellErr && (
+              <div className="p-2 rounded bg-rose-500/10 border border-rose-500/35 text-rose-300">
+                {cellErr}
+              </div>
+            )}
+
+            {cellData && (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/70 border border-slate-800 rounded-lg px-3 py-2 text-[11px]">
+                  <span className="text-slate-300">
+                    Engine: <strong className="text-cyan-200">{cellData.engine_used}</strong>
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded font-semibold ${
+                      cellData.cytotoxicity_risk === "Low"
+                        ? "bg-emerald-500/20 text-emerald-300"
+                        : cellData.cytotoxicity_risk === "Elevated"
+                        ? "bg-rose-500/20 text-rose-300"
+                        : "bg-amber-500/20 text-amber-200"
+                    }`}
+                  >
+                    Cytotoxicity: {cellData.cytotoxicity_risk}
+                  </span>
+                </div>
+
+                <p className="text-slate-200 leading-relaxed">{cellData.summary}</p>
+
+                {cellData.pathways.length > 0 && (
+                  <div className="space-y-1.5">
+                    {cellData.pathways.map((pw, idx) => (
+                      <div
+                        key={idx}
+                        className="bg-slate-900/60 border border-slate-800 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-100 truncate">{pw.pathway}</div>
+                          <div className="text-[10px] text-slate-400 truncate">{pw.mechanism}</div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded bg-slate-800 text-cyan-300 font-mono text-[10px] shrink-0">
+                          {pw.direction} ({pw.score > 0 ? `+${pw.score}` : pw.score})
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {(cellData.upregulated_genes.length > 0 || cellData.downregulated_genes.length > 0) && (
+                  <div className="flex flex-wrap gap-1.5 text-[10px]">
+                    {cellData.upregulated_genes.map((g) => (
+                      <span key={`up-${g}`} className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-mono">
+                        ↑ {g}
+                      </span>
+                    ))}
+                    {cellData.downregulated_genes.map((g) => (
+                      <span key={`dn-${g}`} className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/35 text-rose-300 font-mono">
+                        ↓ {g}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Gemini MedChem Copilot */}
+      {profile && (
+        <div className="bg-[#0d1424] border border-violet-500/30 rounded-xl p-4 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-violet-400" />
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-semibold text-slate-100">
+                    Gemini MedChem Optimization Copilot
+                  </h3>
+                  {aiData?.cached && (
+                    <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] text-slate-300 font-medium">
+                      Cached
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Generates RDKit-validated R-group &amp; bioisostere modifications tuned to your parent ADME/PBPK profile
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-2 text-xs">
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="text"
+                value={aiObjective}
+                onChange={(e) => setAiObjective(e.target.value)}
+                className="flex-1 min-w-[260px] px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
+                placeholder="Optimization goal (e.g. lower hERG & cLogP while preserving CNS MPO)"
+              />
+              <button
+                type="button"
+                disabled={aiLoading}
+                onClick={() => void handleRunCopilot(Boolean(aiData))}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 font-semibold disabled:opacity-50"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {aiLoading ? "Designing Analogs..." : aiData ? "Regenerate Ideas" : "Suggest Analogs"}
+              </button>
+            </div>
+            <label className="inline-flex items-center gap-2 text-[11px] text-violet-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={aiDeepReasoning}
+                onChange={(e) => setAiDeepReasoning(e.target.checked)}
+                className="rounded border-slate-700 bg-slate-950"
+              />
+              <span>Escalate to Gemini 4 Carbon (High Thinking)</span>
+            </label>
+          </div>
+
+          {aiErr && (
+            <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/35 rounded-lg p-2.5">
+              {aiErr}
+            </div>
+          )}
+
+          {aiData && (
+            <div className="space-y-3">
+              <p className="text-xs text-slate-200 leading-relaxed">{aiData.executive_summary}</p>
+              {aiData.key_liabilities.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                  {aiData.key_liabilities.map((liab, idx) => (
+                    <span
+                      key={idx}
+                      className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-200"
+                    >
+                      {liab}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                {aiData.proposals.map((prop, idx) => (
+                  <div
+                    key={`${prop.canonical_smiles}-${idx}`}
+                    className="bg-slate-900/70 border border-slate-800 rounded-xl p-3 flex flex-col justify-between gap-2.5 text-xs"
+                  >
+                    <div className="space-y-2">
+                      <div>
+                        <div className="font-semibold text-violet-200">{prop.name}</div>
+                        <div className="text-[10px] text-slate-400">{prop.modification}</div>
+                      </div>
+                      <div
+                        className="rounded-lg bg-white p-1.5 border border-slate-700 overflow-hidden"
+                        dangerouslySetInnerHTML={{ __html: prop.svg }}
+                      />
+                      <div className="flex flex-wrap gap-1 text-[10px]">
+                        <InfoTooltip term="clogp">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                            ΔcLogP {prop.delta_clogp > 0 ? `+${prop.delta_clogp}` : prop.delta_clogp}
+                          </span>
+                        </InfoTooltip>
+                        <InfoTooltip term="tpsa">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                            ΔTPSA {prop.delta_tpsa > 0 ? `+${prop.delta_tpsa}` : prop.delta_tpsa}
+                          </span>
+                        </InfoTooltip>
+                        <InfoTooltip term="qed">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300">
+                            QED {prop.qed}
+                          </span>
+                        </InfoTooltip>
+                      </div>
+                      {(prop.herg_prob != null || prop.dili_prob != null || prop.pbpk_bioavail_pct != null) && (
+                        <div className="flex flex-wrap gap-1 text-[10px] tabular-nums">
+                          {prop.herg_prob != null && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded ${
+                                (prop.delta_herg ?? 0) < -0.02
+                                  ? "bg-emerald-500/20 text-emerald-200"
+                                  : (prop.delta_herg ?? 0) > 0.02
+                                  ? "bg-rose-500/20 text-rose-200"
+                                  : "bg-slate-800 text-slate-300"
+                              }`}
+                            >
+                              hERG {prop.herg_prob.toFixed(2)}
+                              {prop.delta_herg != null
+                                ? ` (${prop.delta_herg > 0 ? "+" : ""}${prop.delta_herg.toFixed(2)})`
+                                : ""}
+                            </span>
+                          )}
+                          {prop.dili_prob != null && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded ${
+                                (prop.delta_dili ?? 0) < -0.02
+                                  ? "bg-emerald-500/20 text-emerald-200"
+                                  : (prop.delta_dili ?? 0) > 0.02
+                                  ? "bg-rose-500/20 text-rose-200"
+                                  : "bg-slate-800 text-slate-300"
+                              }`}
+                            >
+                              DILI {prop.dili_prob.toFixed(2)}
+                              {prop.delta_dili != null
+                                ? ` (${prop.delta_dili > 0 ? "+" : ""}${prop.delta_dili.toFixed(2)})`
+                                : ""}
+                            </span>
+                          )}
+                          {prop.pbpk_bioavail_pct != null && (
+                            <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-200">
+                              F {prop.pbpk_bioavail_pct}%
+                              {prop.delta_bioavail_pct != null
+                                ? ` (${prop.delta_bioavail_pct > 0 ? "+" : ""}${prop.delta_bioavail_pct}%)`
+                                : ""}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <p className="text-[11px] text-slate-300 leading-snug">{prop.rationale}</p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => void runProfile(prop.canonical_smiles, prop.name, false)}
+                        className="flex-1 px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 text-[10px] font-semibold"
+                      >
+                        Profile
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenPbpkOverlay([
+                            { name: profile.name, smiles: profile.canonical_smiles },
+                            { name: prop.name, smiles: prop.canonical_smiles },
+                          ])
+                        }
+                        className="flex-1 px-2 py-1 rounded bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-[10px] font-semibold"
+                      >
+                        PBPK vs Parent
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Metabolic Soft-Spots & Phase I Metabolite Explorer */}
+      {profile && (
+        <div className="bg-[#0d1424] border border-amber-500/25 rounded-xl p-4 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <Flame className="w-4 h-4 text-amber-400" />
+                <InfoTooltip term="som_metabolism" showIcon>
+                  <h3 className="text-sm font-semibold text-slate-100">
+                    Phase I Metabolic Soft-Spots &amp; Putative Metabolite Explorer
+                  </h3>
+                </InfoTooltip>
+                {metabData?.cached && (
+                  <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] text-slate-300 font-medium">
+                    Cached
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Identifies CYP450/esterase transformation sites, screens reactive metabolite alerts, and scores metabolites on GPU ADMET-AI
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={metabLoading}
+              onClick={() => void handleRunMetabolites(Boolean(metabData))}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-200 text-xs font-semibold disabled:opacity-50"
+            >
+              <Flame className="w-3.5 h-3.5" />
+              {metabLoading ? "Predicting Metabolites..." : metabData ? "Re-run Metabolites" : "Predict Metabolites"}
+            </button>
+          </div>
+
+          {metabErr && (
+            <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/35 rounded-lg p-2.5">
+              {metabErr}
+            </div>
+          )}
+
+          {metabData && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="lg:col-span-3 space-y-2 text-xs">
+                <div className="text-[11px] font-semibold text-slate-300">
+                  Parent Soft Spots ({metabData.soft_spot_count} atoms)
+                </div>
+                <div
+                  className="rounded-lg bg-white p-2 border border-slate-700 overflow-hidden"
+                  dangerouslySetInnerHTML={{ __html: metabData.parent_som_svg }}
+                />
+                <div className="text-[10px] text-slate-400">
+                  Red = high-lability N/O-dealkylation, benzylic or ester site · Amber = moderate aromatic/aliphatic oxidation
+                </div>
+              </div>
+
+              <div className="lg:col-span-9">
+                {metabData.metabolites.length === 0 ? (
+                  <div className="text-xs text-slate-300 bg-slate-900/60 border border-slate-800 rounded-lg p-3">
+                    No common Phase I soft-spot transformations generated ≥5 heavy-atom metabolites.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    {metabData.metabolites.map((m) => (
+                      <div
+                        key={`${m.pathway}-${m.canonical_smiles}`}
+                        className="bg-slate-900/70 border border-slate-800 rounded-xl p-3 flex flex-col justify-between gap-2 text-xs"
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-start justify-between gap-1">
+                            <div>
+                              <div className="font-semibold text-amber-200 leading-tight">
+                                {m.pathway}
+                              </div>
+                              <div className="text-[10px] text-slate-400">{m.enzyme}</div>
+                            </div>
+                            <span
+                              className={`px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase shrink-0 ${
+                                m.lability === "High"
+                                  ? "bg-rose-500/20 border-rose-500/40 text-rose-200"
+                                  : "bg-amber-500/20 border-amber-500/40 text-amber-200"
+                              }`}
+                            >
+                              {m.lability}
+                            </span>
+                          </div>
+
+                          {m.reactive_alert && (
+                            <InfoTooltip term="reactive_metabolite">
+                              <span className="inline-block px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/45 text-rose-200 text-[9.5px] font-semibold">
+                                Reactive Metabolite Risk
+                              </span>
+                            </InfoTooltip>
+                          )}
+
+                          <div
+                            className="rounded-lg bg-white p-1 border border-slate-700 overflow-hidden"
+                            dangerouslySetInnerHTML={{ __html: m.svg }}
+                          />
+
+                          <div className="flex flex-wrap gap-1 text-[10px] tabular-nums">
+                            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                              ΔlogP {m.delta_clogp > 0 ? `+${m.delta_clogp}` : m.delta_clogp}
+                            </span>
+                            {m.dili_prob != null && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded ${
+                                  m.dili_prob >= 0.6
+                                    ? "bg-rose-500/20 text-rose-200"
+                                    : "bg-slate-800 text-slate-300"
+                                }`}
+                              >
+                                DILI {m.dili_prob.toFixed(2)}
+                              </span>
+                            )}
+                            {m.herg_prob != null && (
+                              <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                                hERG {m.herg_prob.toFixed(2)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 pt-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void runProfile(m.canonical_smiles, `${profile.name} (${m.pathway})`, false)
+                            }
+                            className="flex-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-medium"
+                          >
+                            Profile
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onAddToCompare(m.canonical_smiles, `${profile.name}-${m.pathway}`)
+                            }
+                            className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 text-[10px] font-medium"
+                          >
+                            + Compare
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ADMET-AI Deep Learning Panel */}
+      {profile?.admet && (
+        <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Cpu className="w-4 h-4 text-emerald-400" />
+              <h3 className="text-sm font-semibold text-slate-100">
+                ADMET-AI Deep Learning Predictions ({profile.admet.endpoints.length} Endpoints)
+              </h3>
+              <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-[10px] text-emerald-200 font-semibold">
+                {profile.admet.device}
+                {profile.admet.cached
+                  ? " · Cached"
+                  : profile.admet.runtime_ms != null
+                  ? ` · ${(profile.admet.runtime_ms / 1000).toFixed(2)}s`
+                  : ""}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setAdmetFilter((f) => (f === "all" ? "flagged" : "all"))}
+                className={`px-2.5 py-1 rounded-lg border font-medium ${
+                  admetFilter === "flagged"
+                    ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                    : "bg-slate-900 border-slate-700 text-slate-300"
+                }`}
+              >
+                {admetFilter === "flagged" ? "Showing Flagged Only" : "Show Flagged Only"}
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void runProfile(profile.canonical_smiles, profile.name, true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300"
+              >
+                <RefreshCw className={`w-3 h-3 ${loading ? "animate-spin" : ""}`} />
+                Re-run GPU
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 text-xs">
+            {ADMET_CATS.map((cat) => {
+              const termKey = ADMET_CAT_TERM[cat];
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setAdmetCat(cat)}
+                  className={`px-2.5 py-1 rounded-lg border font-medium transition ${
+                    admetCat === cat
+                      ? "bg-emerald-500/20 border-emerald-500/45 text-emerald-200"
+                      : "bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {termKey ? <InfoTooltip term={termKey}>{cat}</InfoTooltip> : cat}
+                </button>
+              );
+            })}
+          </div>
+
+          {profile.admet.error ? (
+            <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/35 rounded-lg p-3">
+              {profile.admet.error}
+            </div>
+          ) : (
+            <div className="space-y-3.5">
+              <AdmetScorecard profile={profile} />
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {filteredEndpoints.map((ep) => (
+                <div
+                  key={ep.key}
+                  className="bg-slate-900/70 border border-slate-800 rounded-lg p-2.5 space-y-1.5 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <InfoTooltip
+                      title={ep.label}
+                      summary={ep.description}
+                      why={`Category: ${ep.category}. Status '${ep.status}' indicates relative ADMET desirability.`}
+                    >
+                      <span className="font-medium text-slate-200 leading-tight">{ep.label}</span>
+                    </InfoTooltip>
+                    <span
+                      className={`px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase shrink-0 ${
+                        STATUS_BADGE[ep.status] ?? STATUS_BADGE.info
+                      }`}
+                    >
+                      {ep.status}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between text-xs tabular-nums">
+                    <span className="font-mono font-bold text-slate-100">
+                      {ep.value.toFixed(ep.units === "prob" ? 3 : 2)}
+                      <span className="text-[10px] font-normal text-slate-500 ml-1">{ep.units}</span>
+                    </span>
+                    {ep.drugbank_percentile != null && (
+                      <InfoTooltip term="drugbank_percentile">
+                        <span className="text-[10px] text-cyan-300">
+                          DrugBank p{ep.drugbank_percentile.toFixed(0)}
+                        </span>
+                      </InfoTooltip>
+                    )}
+                  </div>
+                  {ep.drugbank_percentile != null && (
+                    <div className="h-1 bg-slate-800 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-cyan-500/80"
+                        style={{ width: `${Math.min(100, Math.max(0, ep.drugbank_percentile))}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+              ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};

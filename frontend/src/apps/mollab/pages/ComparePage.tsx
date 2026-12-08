@@ -1,0 +1,1188 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Activity, Download, GitCompare, Layers, Play, Sparkles, Upload } from "lucide-react";
+import {
+  CartesianGrid,
+  Cell,
+  ResponsiveContainer,
+  Scatter,
+  ScatterChart,
+  Tooltip as RechartsTooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { mollabApi } from "../api";
+import { BoiledEggChart } from "../components/BoiledEggChart";
+import { InfoTooltip } from "../components/InfoTooltip";
+import type {
+  CalibratedTriageResponse,
+  CompareResponse,
+  CompareRow,
+  EnumerationPresetsResponse,
+  ProjectRecord,
+} from "../types";
+
+type MetricKey =
+  | "clogp"
+  | "mw"
+  | "tpsa"
+  | "qed"
+  | "sa_score"
+  | "cns_mpo"
+  | "esol_logs"
+  | "herg_prob"
+  | "dili_prob"
+  | "hia_prob"
+  | "bbb_prob"
+  | "pbpk_bioavail_pct";
+
+const PARETO_METRICS: { key: MetricKey; label: string; higherIsBetter: boolean }[] = [
+  { key: "qed", label: "QED Drug-likeness", higherIsBetter: true },
+  { key: "pbpk_bioavail_pct", label: "PBPK Oral F%", higherIsBetter: true },
+  { key: "herg_prob", label: "hERG Cardiotox Risk", higherIsBetter: false },
+  { key: "dili_prob", label: "DILI Hepatotox Risk", higherIsBetter: false },
+  { key: "clogp", label: "cLogP", higherIsBetter: false },
+  { key: "tpsa", label: "TPSA (Å²)", higherIsBetter: false },
+  { key: "mw", label: "Molecular Weight", higherIsBetter: false },
+  { key: "hia_prob", label: "HIA Prob", higherIsBetter: true },
+  { key: "bbb_prob", label: "BBB Prob", higherIsBetter: true },
+  { key: "cns_mpo", label: "CNS MPO", higherIsBetter: true },
+  { key: "sa_score", label: "SA Score", higherIsBetter: false },
+];
+
+interface Props {
+  initialCompounds: { name: string; smiles: string }[];
+  projects: ProjectRecord[];
+  onUpdateSeeds: (items: { name: string; smiles: string }[]) => void;
+  onOpenProfiler: (smiles: string, name: string) => void;
+  onOpenPbpkOverlay: (compounds: { name: string; smiles: string }[]) => void;
+}
+
+export const ComparePage: React.FC<Props> = ({
+  initialCompounds,
+  projects,
+  onUpdateSeeds,
+  onOpenProfiler,
+  onOpenPbpkOverlay,
+}) => {
+  const [batchText, setBatchText] = useState(() =>
+    initialCompounds.map((c) => `${c.name},${c.smiles}`).join("\n")
+  );
+  const [referenceIdx, setReferenceIdx] = useState(0);
+  const [includeAdmet, setIncludeAdmet] = useState(true);
+  const [includePbpk, setIncludePbpk] = useState(true);
+  const [doseMg, setDoseMg] = useState(100);
+  const [selectedProjectId, setSelectedProjectId] = useState<string>("");
+
+  const [data, setData] = useState<CompareResponse | null>(null);
+  const [selectedIndices, setSelectedIndices] = useState<number[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const [triageData, setTriageData] = useState<CalibratedTriageResponse | null>(null);
+  const [triageLoading, setTriageLoading] = useState(false);
+  const [triageObjective, setTriageObjective] = useState(
+    "Balanced oral small-molecule lead with clean hERG/DILI safety and good oral F%"
+  );
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [showEnum, setShowEnum] = useState(false);
+  const [presets, setPresets] = useState<EnumerationPresetsResponse | null>(null);
+  const [coreSmiles, setCoreSmiles] = useState("O=C(Nc1ccc([*:1])cc1)c1ccccc1");
+  const [selectedR1, setSelectedR1] = useState<string[]>([
+    "[*:1][H]",
+    "[*:1]C",
+    "[*:1]F",
+    "[*:1]C(F)(F)F",
+    "[*:1]O",
+    "[*:1]OC",
+    "[*:1]C#N",
+    "[*:1]C(=O)N",
+  ]);
+  const [selectedR2, setSelectedR2] = useState<string[]>(["[*:1][H]", "[*:1]F", "[*:1]C", "[*:1]OC"]);
+  const hasDualVector = coreSmiles.includes("[*:2]");
+  const [enumLoading, setEnumLoading] = useState(false);
+  const [enumErr, setEnumErr] = useState<string | null>(null);
+
+  const [paretoX, setParetoX] = useState<MetricKey>("herg_prob");
+  const [paretoY, setParetoY] = useState<MetricKey>("pbpk_bioavail_pct");
+  const runSeqRef = useRef(0);
+
+  const parseLines = (raw: string) => {
+    return raw
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .slice(0, 50)
+      .map((line, i) => {
+        const comma = line.lastIndexOf(",");
+        if (comma > 0) {
+          return {
+            name: line.slice(0, comma).trim(),
+            smiles: line.slice(comma + 1).trim(),
+          };
+        }
+        return { name: `Analog ${i + 1}`, smiles: line };
+      });
+  };
+
+  useEffect(() => {
+    setBatchText(initialCompounds.map((c) => `${c.name},${c.smiles}`).join("\n"));
+  }, [initialCompounds]);
+
+  const runScreen = useCallback(
+    async (refOverride?: number) => {
+      const list = parseLines(batchText);
+      if (list.length === 0) {
+        setErr("Paste one SMILES or Name,SMILES per line.");
+        return;
+      }
+      const seq = ++runSeqRef.current;
+      onUpdateSeeds(list);
+      setLoading(true);
+      setErr(null);
+      try {
+        const res = await mollabApi.compare({
+          compounds: list,
+          reference_index: refOverride ?? referenceIdx,
+          include_admet: includeAdmet,
+          include_pbpk: includePbpk,
+          dose_mg: doseMg,
+          route: "oral",
+        });
+        if (seq !== runSeqRef.current) return;
+        setData(res);
+        setSelectedIndices(res.rows.slice(0, 5).map((r) => r.index));
+        const refRow = res.rows.find((r) => r.canonical_smiles === res.reference_smiles);
+        if (refRow) setReferenceIdx(refRow.index);
+      } catch (e) {
+        if (seq === runSeqRef.current) {
+          setErr(e instanceof Error ? e.message : "Analog screening failed");
+        }
+      } finally {
+        if (seq === runSeqRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [batchText, referenceIdx, includeAdmet, includePbpk, doseMg, onUpdateSeeds]
+  );
+
+  useEffect(() => {
+    if (!data && initialCompounds.length > 0) {
+      void runScreen(0);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    mollabApi
+      .getEnumerationPresets()
+      .then(setPresets)
+      .catch(() => {
+        // non-fatal
+      });
+  }, []);
+
+  const handleToggleR1 = (rSmiles: string) => {
+    setSelectedR1((prev) =>
+      prev.includes(rSmiles) ? prev.filter((x) => x !== rSmiles) : [...prev, rSmiles]
+    );
+  };
+
+  const handleToggleR2 = (rSmiles: string) => {
+    setSelectedR2((prev) =>
+      prev.includes(rSmiles) ? prev.filter((x) => x !== rSmiles) : [...prev, rSmiles]
+    );
+  };
+
+  const handleEnumerateAndScreen = async () => {
+    if (selectedR1.length === 0) {
+      setEnumErr("Select at least one R-group substituent.");
+      return;
+    }
+    if (hasDualVector && selectedR2.length === 0) {
+      setEnumErr("Select at least one R2 substituent for dual-vector enumeration.");
+      return;
+    }
+    setEnumLoading(true);
+    setEnumErr(null);
+    let enumeratedList: { name: string; smiles: string }[] = [];
+    try {
+      const res = await mollabApi.enumerateRGroups({
+        core_smiles: coreSmiles.trim(),
+        r1_groups: selectedR1,
+        r2_groups: hasDualVector ? selectedR2 : undefined,
+        max_compounds: 48,
+      });
+      enumeratedList = res.compounds.map((c) => ({ name: c.name, smiles: c.smiles }));
+      const text = enumeratedList.map((c) => `${c.name},${c.smiles}`).join("\n");
+      setBatchText(text);
+      onUpdateSeeds(enumeratedList);
+      setReferenceIdx(0);
+      setShowEnum(false);
+    } catch (e) {
+      setEnumErr(e instanceof Error ? e.message : "Enumeration failed");
+      setEnumLoading(false);
+      return;
+    } finally {
+      setEnumLoading(false);
+    }
+
+    const seq = ++runSeqRef.current;
+    setLoading(true);
+    setErr(null);
+    try {
+      const cmpRes = await mollabApi.compare({
+        compounds: enumeratedList,
+        reference_index: 0,
+        include_admet: includeAdmet,
+        include_pbpk: includePbpk,
+        dose_mg: doseMg,
+        route: "oral",
+      });
+      if (seq !== runSeqRef.current) return;
+      setData(cmpRes);
+      setSelectedIndices(cmpRes.rows.slice(0, 5).map((r) => r.index));
+    } catch (e) {
+      if (seq === runSeqRef.current) {
+        setErr(e instanceof Error ? e.message : "Analog screening failed");
+      }
+    } finally {
+      if (seq === runSeqRef.current) {
+        setLoading(false);
+      }
+    }
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const parsed: string[] = [];
+    if (file.name.toLowerCase().endsWith(".sdf") || text.includes("$$$$")) {
+      const records = text.split("$$$$").map((r) => r.trim()).filter(Boolean);
+      for (const rec of records) {
+        const lines = rec.split(/\r?\n/);
+        const name = lines[0]?.trim() || `SDF_${parsed.length + 1}`;
+        const smiMatch = rec.match(/>\s*<.*SMILES.*>\s*\r?\n([^\r\n]+)/i);
+        if (smiMatch && smiMatch[1]) {
+          parsed.push(`${name},${smiMatch[1].trim()}`);
+        }
+      }
+    } else {
+      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      for (const line of lines) {
+        if (line.toLowerCase().startsWith("name,smiles") || line.toLowerCase().startsWith("smiles")) {
+          continue;
+        }
+        parsed.push(line);
+      }
+    }
+    if (parsed.length > 0) {
+      setBatchText((prev) => {
+        const prevLines = prev
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean);
+        return [...prevLines, ...parsed].slice(0, 50).join("\n");
+      });
+    } else {
+      setErr("Could not find SMILES entries inside uploaded file (CSV lines or SDF <SMILES> tags).");
+    }
+    e.target.value = "";
+  };
+
+  const paretoPoints = useMemo(() => {
+    if (!data || data.rows.length === 0) return [];
+    const xMeta = PARETO_METRICS.find((m) => m.key === paretoX) ?? PARETO_METRICS[0];
+    const yMeta = PARETO_METRICS.find((m) => m.key === paretoY) ?? PARETO_METRICS[1];
+    const pts = data.rows
+      .map((r) => {
+        const xVal = r[paretoX];
+        const yVal = r[paretoY];
+        if (typeof xVal !== "number" || typeof yVal !== "number") return null;
+        return {
+          row: r,
+          name: r.name,
+          x: xVal,
+          y: yVal,
+          isPareto: false,
+        };
+      })
+      .filter((p): p is NonNullable<typeof p> => p !== null);
+
+    for (let i = 0; i < pts.length; i++) {
+      let dominated = false;
+      for (let j = 0; j < pts.length; j++) {
+        if (i === j) continue;
+        const xBetterOrEq = xMeta.higherIsBetter ? pts[j].x >= pts[i].x : pts[j].x <= pts[i].x;
+        const yBetterOrEq = yMeta.higherIsBetter ? pts[j].y >= pts[i].y : pts[j].y <= pts[i].y;
+        const strictlyBetter =
+          (xMeta.higherIsBetter ? pts[j].x > pts[i].x : pts[j].x < pts[i].x) ||
+          (yMeta.higherIsBetter ? pts[j].y > pts[i].y : pts[j].y < pts[i].y);
+        if (xBetterOrEq && yBetterOrEq && strictlyBetter) {
+          dominated = true;
+          break;
+        }
+      }
+      pts[i].isPareto = !dominated;
+    }
+    return pts;
+  }, [data, paretoX, paretoY]);
+
+  const handleLoadProject = async (pidStr: string) => {
+    setSelectedProjectId(pidStr);
+    if (!pidStr) return;
+    try {
+      const cmpds = await mollabApi.listCompounds(Number(pidStr));
+      if (cmpds.length > 0) {
+        const items = cmpds.slice(0, 50).map((c) => ({ name: c.name, smiles: c.canonical_smiles }));
+        onUpdateSeeds(items);
+        setBatchText(items.map((c) => `${c.name},${c.smiles}`).join("\n"));
+      }
+    } catch {
+      // non-fatal
+    }
+  };
+
+  const toggleSelect = (idx: number) => {
+    setSelectedIndices((prev) =>
+      prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx]
+    );
+  };
+
+  const handleRunCalibratedTriage = async (force = false) => {
+    const list = parseLines(batchText);
+    if (list.length === 0) {
+      setErr("Add at least one compound to run calibrated triage.");
+      return;
+    }
+    setTriageLoading(true);
+    setErr(null);
+    try {
+      const res = await mollabApi.runCalibratedTriage({
+        compounds: list,
+        objective: triageObjective.trim(),
+        reference_smiles: data?.reference_smiles || list[0].smiles,
+        force,
+      });
+      setTriageData(res);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Calibrated triage failed");
+    } finally {
+      setTriageLoading(false);
+    }
+  };
+
+  const triageBySmiles = useMemo(() => {
+    const map = new Map<string, CalibratedTriageResponse["items"][number]>();
+    for (const it of triageData?.items ?? []) {
+      map.set(it.canonical_smiles, it);
+    }
+    return map;
+  }, [triageData]);
+
+  const handleDownloadCsv = () => {
+    if (!data || data.rows.length === 0) return;
+    const headers = [
+      "Name",
+      "Canonical_SMILES",
+      "Tanimoto_to_Ref",
+      "MW",
+      "cLogP",
+      "LogD74",
+      "TPSA",
+      "QED",
+      "SA_Score",
+      "CNS_MPO",
+      "ESOL_LogS",
+      "BOILED_Egg",
+      "HIA_Prob",
+      "BBB_Prob",
+      "hERG_Prob",
+      "AMES_Prob",
+      "DILI_Prob",
+      "PPBR_Pct",
+      "PBPK_Cmax_ng_mL",
+      "PBPK_t1_2_hr",
+      "PBPK_F_pct",
+    ];
+    const lines = [headers.join(",")];
+    for (const r of data.rows) {
+      lines.push(
+        [
+          `"${r.name.replace(/"/g, '""')}"`,
+          `"${r.canonical_smiles}"`,
+          r.similarity_to_ref,
+          r.mw,
+          r.clogp,
+          r.logd_74,
+          r.tpsa,
+          r.qed,
+          r.sa_score,
+          r.cns_mpo,
+          r.esol_logs,
+          `"${r.boiled_egg.region}"`,
+          r.hia_prob ?? "",
+          r.bbb_prob ?? "",
+          r.herg_prob ?? "",
+          r.ames_prob ?? "",
+          r.dili_prob ?? "",
+          r.ppbr_pct ?? "",
+          r.pbpk_cmax_ng_ml ?? "",
+          r.pbpk_half_life_hr ?? "",
+          r.pbpk_bioavail_pct ?? "",
+        ].join(",")
+      );
+    }
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "mollab_analog_screen.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const fmtDelta = (v?: number | null) => {
+    if (v == null || v === 0) return "";
+    return v > 0 ? `+${v}` : `${v}`;
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Batch Input & Controls */}
+      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <GitCompare className="w-4 h-4 text-emerald-400" />
+            <div>
+              <h2 className="text-sm font-semibold text-slate-100">
+                Side-by-Side Analog Matrix &amp; Batch Screener
+              </h2>
+              <p className="text-[11px] text-slate-400">
+                Compare up to 50 analogs against a parent reference with RDKit deltas, GPU ADMET-AI, BOILED-Egg, and PBPK exposure
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowEnum((v) => !v)}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border font-semibold ${
+                showEnum
+                  ? "bg-violet-500/20 border-violet-500/50 text-violet-200"
+                  : "bg-slate-900 hover:bg-slate-800 border-slate-700 text-violet-300"
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              R-Group Enumerator
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv,.smi,.txt,.sdf"
+              onChange={(e) => void handleFileUpload(e)}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Import CSV/SDF
+            </button>
+            {projects.length > 0 && (
+              <select
+                value={selectedProjectId}
+                onChange={(e) => void handleLoadProject(e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200"
+              >
+                <option value="">Load Saved Project...</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.compound_count})
+                  </option>
+                ))}
+              </select>
+            )}
+            {data && data.rows.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleDownloadCsv}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await mollabApi.downloadSdf(
+                        data.rows.map((r) => ({ name: r.name, smiles: r.canonical_smiles }))
+                      );
+                    } catch (e) {
+                      setErr(e instanceof Error ? e.message : "SDF export failed");
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-200"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  3D SDF
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {showEnum && (
+          <div className="bg-slate-900/80 border border-violet-500/35 rounded-xl p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <InfoTooltip term="r_group_enum" showIcon>
+                <span className="font-semibold text-violet-200">
+                  Combinatorial R-Group Enumerator ([*:1] Scaffold → GPU Screen)
+                </span>
+              </InfoTooltip>
+              {presets && (
+                <div className="flex flex-wrap gap-1">
+                  {presets.templates.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setCoreSmiles(t.core_smiles)}
+                      title={t.description}
+                      className={`px-2 py-0.5 rounded border text-[10px] ${
+                        coreSmiles === t.core_smiles
+                          ? "bg-violet-500/25 border-violet-400 text-violet-100"
+                          : "bg-slate-950 border-slate-700 text-slate-300"
+                      }`}
+                    >
+                      {t.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="text"
+                value={coreSmiles}
+                onChange={(e) => setCoreSmiles(e.target.value)}
+                placeholder="Core SMILES containing [*:1] attachment point"
+                className="flex-1 min-w-[260px] px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 font-mono text-emerald-200"
+              />
+              <button
+                type="button"
+                disabled={enumLoading}
+                onClick={() => void handleEnumerateAndScreen()}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 font-semibold disabled:opacity-50"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {enumLoading
+                  ? "Enumerating..."
+                  : `Enumerate & Screen (${hasDualVector ? Math.min(48, selectedR1.length * selectedR2.length) : selectedR1.length})`}
+              </button>
+            </div>
+
+            {presets && (
+              <div className="space-y-2">
+                <div>
+                  <div className="text-[10px] text-slate-400 mb-1 font-semibold">
+                    {hasDualVector ? "R1 Substituents ([*:1])" : "Substituents ([*:1])"}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {presets.r_groups.map((rg) => {
+                      const active = selectedR1.includes(rg.smiles);
+                      return (
+                        <button
+                          key={`r1-${rg.smiles}`}
+                          type="button"
+                          onClick={() => handleToggleR1(rg.smiles)}
+                          className={`px-2 py-0.5 rounded border text-[10px] font-mono ${
+                            active
+                              ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
+                              : "bg-slate-950 border-slate-800 text-slate-400"
+                          }`}
+                        >
+                          {rg.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {hasDualVector && (
+                  <div>
+                    <div className="text-[10px] text-cyan-300 mb-1 font-semibold">
+                      R2 Substituents ([*:2]) — Dual-Vector Matrix
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {presets.r_groups.map((rg) => {
+                        const active = selectedR2.includes(rg.smiles);
+                        return (
+                          <button
+                            key={`r2-${rg.smiles}`}
+                            type="button"
+                            onClick={() => handleToggleR2(rg.smiles)}
+                            className={`px-2 py-0.5 rounded border text-[10px] font-mono ${
+                              active
+                                ? "bg-cyan-500/20 border-cyan-400 text-cyan-200"
+                                : "bg-slate-950 border-slate-800 text-slate-400"
+                            }`}
+                          >
+                            {rg.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {enumErr && <div className="text-rose-300 text-[11px]">{enumErr}</div>}
+          </div>
+        )}
+
+        <textarea
+          rows={4}
+          value={batchText}
+          onChange={(e) => setBatchText(e.target.value)}
+          placeholder={"One Name,SMILES (or bare SMILES) per line, e.g.\nCaffeine,CN1C=NC2=C1C(=O)N(C(=O)N2C)C\nIbuprofen,CC(C)Cc1ccc(C(C)C(=O)O)cc1"}
+          className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 font-mono text-emerald-200 placeholder:text-slate-500"
+        />
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeAdmet}
+                onChange={(e) => setIncludeAdmet(e.target.checked)}
+                className="rounded border-slate-700 bg-slate-950"
+              />
+              <span>GPU ADMET-AI</span>
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includePbpk}
+                onChange={(e) => setIncludePbpk(e.target.checked)}
+                className="rounded border-slate-700 bg-slate-950"
+              />
+              <span>PBPK (Oral mg):</span>
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={5000}
+              disabled={!includePbpk}
+              value={doseMg}
+              onChange={(e) => setDoseMg(Number(e.target.value))}
+              className="w-20 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 disabled:opacity-50"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {data && selectedIndices.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const chosen = data.rows
+                    .filter((r) => selectedIndices.includes(r.index))
+                    .slice(0, 5)
+                    .map((r) => ({ name: r.name, smiles: r.canonical_smiles }));
+                  if (chosen.length > 0) onOpenPbpkOverlay(chosen);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-200 font-semibold"
+              >
+                <Layers className="w-3.5 h-3.5" />
+                Overlay {Math.min(5, selectedIndices.length)} in PBPK
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={triageLoading}
+              onClick={() => void handleRunCalibratedTriage(Boolean(triageData))}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/45 text-violet-200 font-semibold disabled:opacity-50"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              {triageLoading ? "Calibrated Triage..." : "Calibrated Triage (gemini-decision-1)"}
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void runScreen()}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold disabled:opacity-50"
+            >
+              <Play className="w-3.5 h-3.5" />
+              {loading ? "Screening Batch..." : "Run Screen"}
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+          <span>Triage Objective:</span>
+          <input
+            type="text"
+            value={triageObjective}
+            onChange={(e) => setTriageObjective(e.target.value)}
+            className="flex-1 min-w-[240px] px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200"
+          />
+          {triageData && (
+            <span className="px-2 py-0.5 rounded bg-violet-500/15 border border-violet-500/35 text-violet-200 font-mono">
+              {triageData.model} · 0 output tokens · {triageData.evaluated_count} ranked
+            </span>
+          )}
+        </div>
+
+        {err && (
+          <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-rose-300">
+            {err}
+          </div>
+        )}
+        {data && data.errors.length > 0 && (
+          <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/35 text-amber-200">
+            {data.errors.join(" | ")}
+          </div>
+        )}
+      </div>
+
+      {/* Results Matrix + Multi-Compound BOILED-Egg */}
+      {data && data.rows.length > 0 && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          <div className="xl:col-span-9 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-slate-200">
+                Analog Matrix ({data.rows.length} compounds · Parent: {data.reference_name})
+              </span>
+              <span className="text-[11px] text-slate-400">
+                Click any Ref badge to swap parent baseline · Check up to 5 rows for PBPK overlay
+              </span>
+            </div>
+
+            <div className="overflow-x-auto border border-slate-800 rounded-lg">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-900 text-slate-400 uppercase text-[10px]">
+                  <tr>
+                    <th className="px-2.5 py-2">Sel</th>
+                    <th className="px-2.5 py-2">Structure</th>
+                    <th className="px-2.5 py-2">Compound</th>
+                    <th className="px-2.5 py-2">
+                      <InfoTooltip term="tanimoto">Sim</InfoTooltip>
+                    </th>
+                    <th className="px-2.5 py-2">
+                      <InfoTooltip term="mw">MW</InfoTooltip>
+                    </th>
+                    <th className="px-2.5 py-2">
+                      <InfoTooltip term="clogp">cLogP</InfoTooltip>
+                    </th>
+                    <th className="px-2.5 py-2">
+                      <InfoTooltip term="tpsa">TPSA</InfoTooltip>
+                    </th>
+                    <th className="px-2.5 py-2">
+                      <InfoTooltip term="qed">QED</InfoTooltip> /{" "}
+                      <InfoTooltip term="sa_score">SA</InfoTooltip>
+                    </th>
+                    <th className="px-2.5 py-2">
+                      <InfoTooltip term="esol">ESOL</InfoTooltip>
+                    </th>
+                    {includeAdmet && (
+                      <>
+                        <th className="px-2.5 py-2">
+                          <InfoTooltip term="hia">HIA</InfoTooltip>
+                        </th>
+                        <th className="px-2.5 py-2">
+                          <InfoTooltip term="bbb">BBB</InfoTooltip>
+                        </th>
+                        <th className="px-2.5 py-2">
+                          <InfoTooltip term="herg">hERG</InfoTooltip>
+                        </th>
+                        <th className="px-2.5 py-2">
+                          <InfoTooltip term="dili">DILI</InfoTooltip>
+                        </th>
+                      </>
+                    )}
+                    {includePbpk && (
+                      <>
+                        <th className="px-2.5 py-2">
+                          <InfoTooltip term="cmax">Cmax</InfoTooltip>
+                        </th>
+                        <th className="px-2.5 py-2">
+                          <InfoTooltip term="half_life">t1/2</InfoTooltip>
+                        </th>
+                        <th className="px-2.5 py-2">
+                          <InfoTooltip term="bioavailability">F%</InfoTooltip>
+                        </th>
+                      </>
+                    )}
+                    {triageData && (
+                      <>
+                        <th className="px-2.5 py-2 text-violet-300">Rank</th>
+                        <th className="px-2.5 py-2 text-violet-300">Adv P%</th>
+                        <th className="px-2.5 py-2 text-violet-300">Lead / Risk</th>
+                      </>
+                    )}
+                    <th className="px-2.5 py-2">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800 tabular-nums">
+                  {data.rows.map((r: CompareRow) => {
+                    const isRef = r.index === referenceIdx;
+                    return (
+                      <tr
+                        key={`${r.index}-${r.canonical_smiles}`}
+                        className={isRef ? "bg-emerald-500/5" : "hover:bg-slate-900/50"}
+                      >
+                        <td className="px-2.5 py-2">
+                          <input
+                            type="checkbox"
+                            checked={selectedIndices.includes(r.index)}
+                            onChange={() => toggleSelect(r.index)}
+                            className="rounded border-slate-700 bg-slate-950"
+                          />
+                        </td>
+                        <td className="px-2.5 py-1.5">
+                          <div
+                            className="w-20 h-14 rounded bg-white p-0.5 border border-slate-700 overflow-hidden [&>svg]:w-full [&>svg]:h-full"
+                            dangerouslySetInnerHTML={{ __html: r.svg }}
+                          />
+                        </td>
+                        <td className="px-2.5 py-2 max-w-[140px]">
+                          <div className="font-semibold text-slate-100 truncate">{r.name}</div>
+                          <div className="text-[10px] text-slate-500 font-mono truncate">
+                            {r.canonical_smiles}
+                          </div>
+                          {isRef ? (
+                            <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-[9px] font-bold text-emerald-200 uppercase">
+                              Parent Ref
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReferenceIdx(r.index);
+                                void runScreen(r.index);
+                              }}
+                              className="mt-0.5 text-[10px] text-cyan-300 hover:underline"
+                            >
+                              Set Ref
+                            </button>
+                          )}
+                        </td>
+                        <td className="px-2.5 py-2 font-mono text-emerald-300">
+                          {(r.similarity_to_ref * 100).toFixed(0)}%
+                        </td>
+                        <td className="px-2.5 py-2">
+                          <div>{r.mw}</div>
+                          {!isRef && (
+                            <div className="text-[10px] text-slate-500">{fmtDelta(r.delta_mw)}</div>
+                          )}
+                        </td>
+                        <td className="px-2.5 py-2">
+                          <div>{r.clogp}</div>
+                          {!isRef && (
+                            <div className="text-[10px] text-slate-500">{fmtDelta(r.delta_clogp)}</div>
+                          )}
+                        </td>
+                        <td className="px-2.5 py-2">
+                          <div>{r.tpsa}</div>
+                          {!isRef && (
+                            <div className="text-[10px] text-slate-500">{fmtDelta(r.delta_tpsa)}</div>
+                          )}
+                        </td>
+                        <td className="px-2.5 py-2">
+                          <div>{r.qed}</div>
+                          <div className="text-[10px] text-slate-500">SA {r.sa_score}</div>
+                        </td>
+                        <td className="px-2.5 py-2 text-cyan-300">{r.esol_logs}</td>
+                        {includeAdmet && (
+                          <>
+                            <td className="px-2.5 py-2">
+                              {r.hia_prob != null ? r.hia_prob.toFixed(2) : "—"}
+                            </td>
+                            <td className="px-2.5 py-2">
+                              {r.bbb_prob != null ? r.bbb_prob.toFixed(2) : "—"}
+                            </td>
+                            <td
+                              className={`px-2.5 py-2 font-semibold ${
+                                r.herg_prob == null
+                                  ? "text-slate-500"
+                                  : r.herg_prob >= 0.6
+                                  ? "text-rose-300"
+                                  : r.herg_prob >= 0.35
+                                  ? "text-amber-200"
+                                  : "text-emerald-300"
+                              }`}
+                            >
+                              {r.herg_prob != null ? r.herg_prob.toFixed(2) : "—"}
+                            </td>
+                            <td
+                              className={`px-2.5 py-2 ${
+                                r.dili_prob == null
+                                  ? "text-slate-500"
+                                  : r.dili_prob >= 0.65
+                                  ? "text-rose-300"
+                                  : r.dili_prob >= 0.4
+                                  ? "text-amber-200"
+                                  : "text-emerald-300"
+                              }`}
+                            >
+                              {r.dili_prob != null ? r.dili_prob.toFixed(2) : "—"}
+                            </td>
+                          </>
+                        )}
+                        {includePbpk && (
+                          <>
+                            <td className="px-2.5 py-2 text-slate-200">
+                              {r.pbpk_cmax_ng_ml ?? "—"}
+                            </td>
+                            <td className="px-2.5 py-2 text-slate-300">
+                              {r.pbpk_half_life_hr != null ? `${r.pbpk_half_life_hr}h` : "—"}
+                            </td>
+                            <td className="px-2.5 py-2 text-emerald-300">
+                              {r.pbpk_bioavail_pct != null ? `${r.pbpk_bioavail_pct}%` : "—"}
+                            </td>
+                          </>
+                        )}
+                        {triageData && (() => {
+                          const tri = triageBySmiles.get(r.canonical_smiles);
+                          return tri ? (
+                            <>
+                              <td className="px-2.5 py-2 font-bold text-violet-200">#{tri.rank}</td>
+                              <td className="px-2.5 py-2 font-semibold text-emerald-300">
+                                {Math.round(tri.advance_prob * 100)}%
+                              </td>
+                              <td className="px-2.5 py-2 text-[10.5px]">
+                                <div className="text-slate-100">{tri.desirability_score}/100</div>
+                                <div className="text-violet-300">{tri.risk_class}</div>
+                              </td>
+                            </>
+                          ) : (
+                            <>
+                              <td className="px-2.5 py-2 text-slate-500">—</td>
+                              <td className="px-2.5 py-2 text-slate-500">—</td>
+                              <td className="px-2.5 py-2 text-slate-500">—</td>
+                            </>
+                          );
+                        })()}
+                        <td className="px-2.5 py-2">
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => onOpenProfiler(r.canonical_smiles, r.name)}
+                              className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px]"
+                            >
+                              Profile
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenPbpkOverlay([{ name: r.name, smiles: r.canonical_smiles }])
+                              }
+                              title="Simulate in PBPK"
+                              className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300"
+                            >
+                              <Activity className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="xl:col-span-3 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+            <InfoTooltip term="boiled_egg" showIcon>
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                Series BOILED-Egg Overlay
+              </h3>
+            </InfoTooltip>
+            <BoiledEggChart
+              points={data.rows.map((r) => ({
+                name: r.name,
+                tpsa: r.boiled_egg.tpsa,
+                wlogp: r.boiled_egg.wlogp,
+                region: r.boiled_egg.region,
+              }))}
+              height={260}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Pareto Optimization Frontier & Matched Molecular Pairs (MMP) */}
+      {data && data.rows.length > 1 && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          <div className="xl:col-span-5 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <InfoTooltip term="pareto_frontier" showIcon>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                  Pareto Frontier Explorer
+                </h3>
+              </InfoTooltip>
+              <div className="flex items-center gap-1.5 text-[10px]">
+                <select
+                  value={paretoX}
+                  onChange={(e) => setParetoX(e.target.value as MetricKey)}
+                  className="px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-200"
+                >
+                  {PARETO_METRICS.map((m) => (
+                    <option key={m.key} value={m.key}>
+                      X: {m.label} ({m.higherIsBetter ? "Max" : "Min"})
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={paretoY}
+                  onChange={(e) => setParetoY(e.target.value as MetricKey)}
+                  className="px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-200"
+                >
+                  {PARETO_METRICS.map((m) => (
+                    <option key={m.key} value={m.key}>
+                      Y: {m.label} ({m.higherIsBetter ? "Max" : "Min"})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {paretoPoints.length > 0 ? (
+              <div className="h-[250px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ScatterChart margin={{ top: 10, right: 14, bottom: 16, left: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                    <XAxis type="number" dataKey="x" name={paretoX} stroke="#94a3b8" fontSize={10} />
+                    <YAxis type="number" dataKey="y" name={paretoY} stroke="#94a3b8" fontSize={10} />
+                    <RechartsTooltip
+                      cursor={{ strokeDasharray: "3 3" }}
+                      contentStyle={{ backgroundColor: "#0b1120", borderColor: "#334155", fontSize: "11px" }}
+                      formatter={(val: any, name: any) => [typeof val === "number" ? val.toFixed(2) : val, name]}
+                      labelFormatter={(_lbl, payload) => payload?.[0]?.payload?.name ?? ""}
+                    />
+                    <Scatter
+                      data={paretoPoints}
+                      onClick={(entry: any) => {
+                        const row = entry?.row ?? entry?.payload?.row;
+                        if (row) {
+                          onOpenProfiler(row.canonical_smiles, row.name);
+                        }
+                      }}
+                    >
+                      {paretoPoints.map((pt, i) => (
+                        <Cell
+                          key={i}
+                          fill={pt.isPareto ? "#34d399" : "#38bdf8"}
+                          stroke={pt.isPareto ? "#a7f3d0" : "#0f172a"}
+                          strokeWidth={pt.isPareto ? 2 : 1}
+                        />
+                      ))}
+                    </Scatter>
+                  </ScatterChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <div className="h-[250px] flex items-center justify-center text-slate-500">
+                Enable GPU ADMET-AI or PBPK columns to plot these Pareto objectives.
+              </div>
+            )}
+            <div className="text-[10px] text-slate-400">
+              <span className="text-emerald-300 font-semibold">Emerald dots</span> = Pareto-optimal trade-offs · Click any dot to open in Profiler
+            </div>
+          </div>
+
+          <div className="xl:col-span-7 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
+            <InfoTooltip term="mmp" showIcon>
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                Matched Molecular Pairs (MMP) SAR Transforms ({data.mmps?.length ?? 0})
+              </h3>
+            </InfoTooltip>
+
+            {!data.mmps || data.mmps.length === 0 ? (
+              <div className="text-slate-400 bg-slate-900/60 border border-slate-800 rounded-lg p-3">
+                No shared single-cut Matched Molecular Pairs found yet. Use the{" "}
+                <strong className="text-violet-300">R-Group Enumerator</strong> or add congeneric analogs differing by one substituent!
+              </div>
+            ) : (
+              <div className="overflow-x-auto max-h-[275px] overflow-y-auto border border-slate-800 rounded-lg">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-900 text-slate-400 uppercase text-[10px] sticky top-0">
+                    <tr>
+                      <th className="px-2.5 py-2">Transform (From &gt;&gt; To)</th>
+                      <th className="px-2.5 py-2">N</th>
+                      <th className="px-2.5 py-2">ΔcLogP</th>
+                      <th className="px-2.5 py-2">ΔTPSA</th>
+                      <th className="px-2.5 py-2">ΔQED</th>
+                      <th className="px-2.5 py-2">ΔhERG</th>
+                      <th className="px-2.5 py-2">ΔF%</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800 tabular-nums">
+                    {data.mmps.map((mmp) => (
+                      <tr key={mmp.transform} className="hover:bg-slate-900/50">
+                        <td className="px-2.5 py-2">
+                          <div className="font-mono font-semibold text-cyan-200">{mmp.transform}</div>
+                          {mmp.example_pairs.length > 0 && (
+                            <div className="text-[10px] text-slate-500 truncate max-w-[230px]">
+                              {mmp.example_pairs[0]}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-2.5 py-2 text-slate-300">{mmp.pair_count}</td>
+                        <td className="px-2.5 py-2 text-slate-200">
+                          {mmp.mean_delta_clogp > 0 ? `+${mmp.mean_delta_clogp}` : mmp.mean_delta_clogp}
+                        </td>
+                        <td className="px-2.5 py-2 text-slate-200">
+                          {mmp.mean_delta_tpsa > 0 ? `+${mmp.mean_delta_tpsa}` : mmp.mean_delta_tpsa}
+                        </td>
+                        <td
+                          className={`px-2.5 py-2 font-semibold ${
+                            mmp.mean_delta_qed > 0 ? "text-emerald-300" : "text-amber-200"
+                          }`}
+                        >
+                          {mmp.mean_delta_qed > 0 ? `+${mmp.mean_delta_qed}` : mmp.mean_delta_qed}
+                        </td>
+                        <td
+                          className={`px-2.5 py-2 font-semibold ${
+                            mmp.mean_delta_herg == null
+                              ? "text-slate-500"
+                              : mmp.mean_delta_herg < 0
+                              ? "text-emerald-300"
+                              : mmp.mean_delta_herg > 0
+                              ? "text-rose-300"
+                              : "text-slate-300"
+                          }`}
+                        >
+                          {mmp.mean_delta_herg != null
+                            ? mmp.mean_delta_herg > 0
+                              ? `+${mmp.mean_delta_herg}`
+                              : mmp.mean_delta_herg
+                            : "—"}
+                        </td>
+                        <td className="px-2.5 py-2 text-emerald-300">
+                          {mmp.mean_delta_bioavail_pct != null
+                            ? mmp.mean_delta_bioavail_pct > 0
+                              ? `+${mmp.mean_delta_bioavail_pct}%`
+                              : `${mmp.mean_delta_bioavail_pct}%`
+                            : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

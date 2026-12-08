@@ -1,0 +1,1824 @@
+import csv
+from datetime import datetime, timezone
+import io
+import json
+import sqlite3
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import Response
+from rdkit import Chem, DataStructs
+from rdkit.Chem import AllChem
+
+from .admet import get_engine_status, predict_admet, predict_admet_batch
+from .agent import delete_agent_thread, get_agent_thread, list_agent_threads, run_agent_chat
+from .agro import AGRO_REFERENCE_ACTIVES, DOMAIN_PROFILE_META, compute_agro_profile
+from .ai_copilot import generate_medchem_optimization
+from .alerts import (
+    ALERT_SUITES_META,
+    create_custom_alert,
+    delete_custom_alert,
+    evaluate_structural_alerts,
+    list_custom_alerts,
+    screen_molecule_alerts,
+    update_custom_alert,
+)
+from .chem import compute_full_rdkit_profile, compute_morgan_and_maccs, morgan_fp_bytes, render_svg, standardize_smiles
+from .cofolding import import_cofolded_complex, list_cofolding_jobs, prepare_cofolding_inputs, run_cofolding_job
+from .db import get_mollab_connection, load_cache
+from .discovery import (
+    AGRO_NP_STARTER_LIBRARY,
+    delete_discovery_run,
+    delete_qsar_model,
+    generate_brics_scaffold_hops,
+    get_discovery_run,
+    list_discovery_runs,
+    list_qsar_models,
+    parse_uploaded_library,
+    run_wide_net_screen,
+    train_local_qsar,
+)
+from .doc2mol import (
+    analyze_doc2mol_series,
+    build_doc2mol_csv,
+    build_doc2mol_sdf,
+    delete_doc2mol_extraction,
+    get_doc2mol_extraction,
+    list_doc2mol_extractions,
+    repair_doc2mol_extraction,
+)
+from .docking import dock_ligand_cached, get_docking_targets, run_selectivity_panel
+from .explain import compute_atom_attribution
+from .external import _library_signature, resolve_compound_name, run_read_across
+from .gpu_models import get_local_gpu_engines_status, run_cellgemma_perturbation, run_txgemma_consensus
+from .literature import (
+    _MAX_UPLOAD_BYTES,
+    build_literature_dossier,
+    extract_sar_from_document,
+    get_latest_literature_dossier,
+    list_mollab_deep_research_jobs,
+    poll_mollab_deep_research_job,
+    start_mollab_deep_research,
+)
+from .memory import get_memory_status, index_all_lab_memory, search_lab_memory
+from .metabolism import predict_metabolites
+from .mmp import ENUMERATION_TEMPLATES, R_GROUP_LIBRARY, discover_mmps, enumerate_r_groups
+from .models import (
+    AgentChatRequest,
+    AgentChatResponse,
+    AgentThreadDetailResponse,
+    AgentThreadSummary,
+    AlertScreenRequest,
+    AlertScreenResponse,
+    BricsHopRequest,
+    BricsHopResponse,
+    CachedPanelsResponse,
+    CalibratedTriageRequest,
+    CalibratedTriageResponse,
+    CellGemmaPerturbationRequest,
+    CellGemmaPerturbationResponse,
+    CofoldingJobResponse,
+    CofoldingPrepareRequest,
+    CofoldingPrepareResponse,
+    CofoldingRunRequest,
+    CompareRequest,
+    CompareResponse,
+    CompoundProfileRequest,
+    CompoundProfileResponse,
+    CompoundRecord,
+    CompoundSaveRequest,
+    CompoundUpdateRequest,
+    ConformersRequest,
+    ConformersResponse,
+    CustomAlertCreateRequest,
+    CustomAlertRecord,
+    CustomAlertUpdateRequest,
+    DeepResearchJobResponse,
+    DeepResearchRequest,
+    DiscoveryRunSummary,
+    Doc2MolExportRequest,
+    Doc2MolExtractionSummary,
+    Doc2MolExtractResponse,
+    Doc2MolRepairRequest,
+    Doc2MolSarAnalyticsResponse,
+    DockingRequest,
+    DockingResponse,
+    DockingTargetItem,
+    EngineStatusResponse,
+    EnumerateRequest,
+    EnumerateResponse,
+    ExplainRequest,
+    ExplainResponse,
+    GpuEnginesStatusResponse,
+    LeadOptLoopRequest,
+    LeadOptLoopResponse,
+    LiteratureDossierRequest,
+    LiteratureDossierResponse,
+    MedChemCopilotRequest,
+    MedChemCopilotResponse,
+    MemoryReindexResponse,
+    MemorySearchRequest,
+    MemorySearchResponse,
+    MemoryStatusResponse,
+    MetabolitesRequest,
+    MetabolitesResponse,
+    PbpkOverlayRequest,
+    PbpkOverlayResponse,
+    PbpkRequest,
+    PbpkResponse,
+    ProjectCreateRequest,
+    ProjectRecord,
+    QsarModelSummary,
+    QsarTrainRequest,
+    ReadAcrossRequest,
+    ReadAcrossResponse,
+    ResolveNameResponse,
+    RetrosynthesisRequest,
+    RetrosynthesisResponse,
+    SdfExportRequest,
+    SelectivityPanelRequest,
+    SelectivityPanelResponse,
+    SketchGraphRequest,
+    SketchGraphResponse,
+    SketchMutationRequest,
+    TxGemmaConsensusRequest,
+    TxGemmaConsensusResponse,
+    WideNetScreenResponse,
+)
+from .optimizer import run_lead_optimization_loop
+from .pbpk import simulate_pbpk, simulate_pbpk_overlay
+from .retrosynthesis import plan_retrosynthesis
+from .sketch import apply_sketch_mutation, get_2d_graph
+from .structure3d import generate_conformers
+from .triage import triage_analogs_calibrated
+
+router = APIRouter(prefix="/api/mollab", tags=["mollab"])
+
+
+def _row_to_project(row: sqlite3.Row) -> Dict[str, Any]:
+    return {
+        "id": int(row["id"]),
+        "name": row["name"],
+        "target_name": row["target_name"],
+        "description": row["description"],
+        "compound_count": int(row["compound_count"]) if "compound_count" in row.keys() else 0,
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _safe_json(raw: Optional[str], fallback: Any) -> Any:
+    if not raw:
+        return fallback
+    try:
+        return json.loads(raw)
+    except Exception:
+        return fallback
+
+
+def _row_to_compound(row: sqlite3.Row) -> Dict[str, Any]:
+    prof = _safe_json(row["profile_json"], {})
+    admet = _safe_json(row["admet_json"], {})
+    pbpk_sum = _safe_json(row["pbpk_summary_json"], {})
+    exp = _safe_json(row["experimental_json"], {})
+    tags = _safe_json(row["tags_json"], [])
+    return {
+        "id": int(row["id"]),
+        "project_id": int(row["project_id"]),
+        "project_name": row["project_name"] if "project_name" in row.keys() else "",
+        "name": row["name"],
+        "smiles": row["smiles"],
+        "canonical_smiles": row["canonical_smiles"],
+        "inchikey": row["inchikey"],
+        "formula": row["formula"],
+        "svg": prof.get("svg") or "",
+        "mw": row["mw"],
+        "clogp": row["clogp"],
+        "tpsa": row["tpsa"],
+        "qed": row["qed"],
+        "sa_score": row["sa_score"],
+        "pains_count": int(row["pains_count"] or 0),
+        "profile": prof,
+        "admet": admet,
+        "pbpk_summary": pbpk_sum,
+        "experimental": exp,
+        "notes": row["notes"] or "",
+        "tags": tags if isinstance(tags, list) else [],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+@router.get("/status", response_model=EngineStatusResponse)
+def read_engine_status():
+    return get_engine_status()
+
+
+@router.get("/resolve", response_model=ResolveNameResponse)
+def resolve_name(q: str = Query("")):
+    conn = get_mollab_connection()
+    try:
+        return resolve_compound_name(conn, q)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/profile", response_model=CompoundProfileResponse)
+def profile_compound(payload: CompoundProfileRequest):
+    conn = get_mollab_connection()
+    try:
+        prof = compute_full_rdkit_profile(payload.smiles, name=payload.name)
+        mol = prof.pop("mol")
+        alerts, alert_atoms, atom_colors = evaluate_structural_alerts(
+            mol,
+            conn=conn,
+            suites=payload.alert_suites,
+            domain_profile=payload.domain_profile,
+            include_per_alert_svg=True,
+        )
+        prof["alerts"] = alerts
+        prof["svg_alerts"] = (
+            render_svg(mol, highlight_atoms=alert_atoms, highlight_atom_colors=atom_colors)
+            if alert_atoms
+            else prof["svg"]
+        )
+        admet_block = (
+            predict_admet(conn, prof["canonical_smiles"], prof, force=payload.force_admet)
+            if payload.include_admet
+            else None
+        )
+        prof["admet"] = admet_block
+        prof["agro"] = compute_agro_profile(prof, (admet_block or {}).get("raw"))
+        return prof
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/pbpk", response_model=PbpkResponse)
+def run_pbpk(payload: PbpkRequest):
+    conn = get_mollab_connection()
+    try:
+        prof = compute_full_rdkit_profile(payload.smiles, name=payload.name)
+        prof.pop("mol", None)
+        priors: Optional[Dict[str, Any]] = None
+        if payload.use_admet_priors:
+            admet_res = predict_admet(conn, prof["canonical_smiles"], prof, force=False)
+            priors = admet_res.get("pbpk_priors")
+        res = simulate_pbpk(payload.model_dump(), prof, priors)
+
+        run_id: Optional[int] = None
+        if payload.save_run:
+            if payload.compound_id is not None:
+                exists_cmpd = conn.execute(
+                    "SELECT 1 FROM mollab_compounds WHERE id = ?",
+                    (payload.compound_id,),
+                ).fetchone()
+                if not exists_cmpd:
+                    raise HTTPException(status_code=404, detail="Referenced compound not found.")
+            now = datetime.now(timezone.utc).isoformat()
+            summary = {k: v for k, v in res.items() if k not in ("time_hr", "plasma_ng_ml", "plasma_uM", "organ_ng_ml")}
+            try:
+                cur = conn.execute(
+                    """
+                    INSERT INTO mollab_pbpk_runs (compound_id, name, canonical_smiles, params_json, result_json, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        payload.compound_id,
+                        res["name"],
+                        res["canonical_smiles"],
+                        json.dumps(payload.model_dump()),
+                        json.dumps(summary),
+                        now,
+                    ),
+                )
+                run_id = int(cur.lastrowid)
+                if payload.compound_id is not None:
+                    conn.execute(
+                        "UPDATE mollab_compounds SET pbpk_summary_json = ?, updated_at = ? WHERE id = ?",
+                        (json.dumps(res["nca"]), now, payload.compound_id),
+                    )
+                conn.commit()
+            except sqlite3.IntegrityError as exc:
+                raise HTTPException(status_code=400, detail="Could not save PBPK run due to compound reference error.") from exc
+        res["run_id"] = run_id
+        return res
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/pbpk/overlay", response_model=PbpkOverlayResponse)
+def run_pbpk_overlay(payload: PbpkOverlayRequest):
+    conn = get_mollab_connection()
+    try:
+        profs: List[Dict[str, Any]] = []
+        canon_list: List[str] = []
+        for item in payload.compounds:
+            p = compute_full_rdkit_profile(item.smiles, name=item.name)
+            p.pop("mol", None)
+            profs.append(p)
+            canon_list.append(p["canonical_smiles"])
+
+        profiles_map = {p["canonical_smiles"]: p for p in profs}
+        admet_map = (
+            predict_admet_batch(conn, canon_list, profiles_by_smiles=profiles_map)
+            if payload.use_admet_priors
+            else {}
+        )
+        items_with_priors = [
+            (p, (admet_map.get(p["canonical_smiles"]) or {}).get("pbpk_priors"))
+            for p in profs
+        ]
+        return simulate_pbpk_overlay(items_with_priors, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/compare", response_model=CompareResponse)
+def compare_compounds(payload: CompareRequest):
+    conn = get_mollab_connection()
+    try:
+        parsed_entries: List[Dict[str, Any]] = []
+        errors: List[str] = []
+        canon_smiles_list: List[str] = []
+
+        for idx, item in enumerate(payload.compounds):
+            try:
+                p = compute_full_rdkit_profile(item.smiles, name=item.name or f"Cmpd {idx + 1}")
+                morgan_fp, _ = compute_morgan_and_maccs(p["mol"])
+                p["morgan_fp"] = morgan_fp
+                p.pop("mol", None)
+                parsed_entries.append({"index": idx, "profile": p})
+                canon_smiles_list.append(p["canonical_smiles"])
+            except ValueError as exc:
+                errors.append(f"Row {idx + 1} ({item.smiles[:24]}): {exc}")
+
+        if not parsed_entries:
+            raise HTTPException(status_code=400, detail=errors[0] if errors else "No valid SMILES supplied.")
+
+        ref_entry = next(
+            (e for e in parsed_entries if e["index"] == payload.reference_index),
+            parsed_entries[0],
+        )
+        ref_prof = ref_entry["profile"]
+        ref_desc = ref_prof["descriptors"]
+        ref_fp = ref_prof["morgan_fp"]
+
+        profiles_map = {e["profile"]["canonical_smiles"]: e["profile"] for e in parsed_entries}
+        admet_map = (
+            predict_admet_batch(conn, canon_smiles_list, profiles_by_smiles=profiles_map)
+            if (payload.include_admet or payload.include_pbpk)
+            else {}
+        )
+
+        rows: List[Dict[str, Any]] = []
+        for e in parsed_entries:
+            p = e["profile"]
+            d = p["descriptors"]
+            c_smi = p["canonical_smiles"]
+            sim = round(float(DataStructs.TanimotoSimilarity(ref_fp, p["morgan_fp"])), 3)
+            admet_block = admet_map.get(c_smi) or {}
+            raw_admet = admet_block.get("raw") or {}
+
+            pbpk_nca: Dict[str, Any] = {}
+            if payload.include_pbpk:
+                pbpk_res = simulate_pbpk(
+                    {"dose_mg": payload.dose_mg, "route": payload.route, "sim_hours": 24.0},
+                    p,
+                    admet_block.get("pbpk_priors"),
+                )
+                pbpk_nca = pbpk_res["nca"]
+
+            pains_cnt = sum(1 for a in p["alerts"] if a["catalog"] == "PAINS")
+            brenk_cnt = sum(1 for a in p["alerts"] if a["catalog"] == "Brenk")
+            rows.append(
+                {
+                    "index": e["index"],
+                    "name": p["name"],
+                    "canonical_smiles": c_smi,
+                    "inchikey": p["inchikey"],
+                    "svg": p["svg"],
+                    "mw": d["mw"],
+                    "clogp": d["clogp"],
+                    "logd_74": d["logd_74"],
+                    "tpsa": d["tpsa"],
+                    "hbd": d["hbd"],
+                    "hba": d["hba"],
+                    "rotb": d["rotb"],
+                    "fsp3": d["fsp3"],
+                    "qed": d["qed"],
+                    "sa_score": d["sa_score"],
+                    "cns_mpo": d["cns_mpo"],
+                    "esol_logs": p["solubility"]["esol_logs"],
+                    "boiled_egg": p["boiled_egg"],
+                    "lipinski_pass": p["rules"]["lipinski_pass"],
+                    "pains_count": pains_cnt,
+                    "brenk_count": brenk_cnt,
+                    "similarity_to_ref": sim,
+                    "delta_mw": round(d["mw"] - ref_desc["mw"], 2),
+                    "delta_clogp": round(d["clogp"] - ref_desc["clogp"], 2),
+                    "delta_tpsa": round(d["tpsa"] - ref_desc["tpsa"], 2),
+                    "delta_qed": round(d["qed"] - ref_desc["qed"], 3),
+                    "hia_prob": raw_admet.get("HIA_Hou") if payload.include_admet else None,
+                    "bbb_prob": raw_admet.get("BBB_Martins") if payload.include_admet else None,
+                    "herg_prob": raw_admet.get("hERG") if payload.include_admet else None,
+                    "ames_prob": raw_admet.get("AMES") if payload.include_admet else None,
+                    "dili_prob": raw_admet.get("DILI") if payload.include_admet else None,
+                    "ppbr_pct": raw_admet.get("PPBR_AZ") if payload.include_admet else None,
+                    "clearance_hep": raw_admet.get("Clearance_Hepatocyte_AZ") if payload.include_admet else None,
+                    "cyp3a4_inh": raw_admet.get("CYP3A4_Veith") if payload.include_admet else None,
+                    "pbpk_cmax_ng_ml": pbpk_nca.get("cmax_ng_ml"),
+                    "pbpk_tmax_hr": pbpk_nca.get("tmax_hr"),
+                    "pbpk_auc_inf": pbpk_nca.get("auc_0_inf_ng_hr_ml"),
+                    "pbpk_half_life_hr": pbpk_nca.get("half_life_hr"),
+                    "pbpk_bioavail_pct": pbpk_nca.get("bioavailability_pct"),
+                    "error": admet_block.get("error") if payload.include_admet else None,
+                }
+            )
+
+        mmps = discover_mmps(rows)
+        return {
+            "reference_name": ref_prof["name"],
+            "reference_smiles": ref_prof["canonical_smiles"],
+            "rows": rows,
+            "mmps": mmps,
+            "errors": errors,
+        }
+    finally:
+        conn.close()
+
+
+@router.get("/cached-panels", response_model=CachedPanelsResponse)
+def get_cached_panels(smiles: str = Query("")):
+    conn = get_mollab_connection()
+    try:
+        _, canon, _, _ = standardize_smiles(smiles)
+        ra_payload: Optional[Dict[str, Any]] = None
+        ra_wrap = load_cache(conn, f"ra:v1:latest:{canon}", ttl_seconds=604800)
+        if isinstance(ra_wrap, dict) and ra_wrap.get("lib_sig") == _library_signature(conn):
+            inner = ra_wrap.get("payload")
+            if isinstance(inner, dict) and "analogs" in inner:
+                ra_payload = {**inner, "cached": True}
+
+        ai_payload: Optional[Dict[str, Any]] = None
+        ai_cached = load_cache(conn, f"ai_opt:v2:latest:{canon}", ttl_seconds=604800)
+        if isinstance(ai_cached, dict) and ai_cached.get("proposals") is not None:
+            ai_payload = {**ai_cached, "cached": True}
+
+        metab_payload: Optional[Dict[str, Any]] = None
+        metab_cached = load_cache(conn, f"metab:v1:latest:{canon}", ttl_seconds=0)
+        if isinstance(metab_cached, dict) and "metabolites" in metab_cached:
+            metab_payload = {**metab_cached, "cached": True}
+
+        tx_payload: Optional[Dict[str, Any]] = None
+        tx_cached = load_cache(conn, f"txgemma_cons:v2:latest:{canon}", ttl_seconds=604800)
+        if isinstance(tx_cached, dict) and "comparisons" in tx_cached:
+            tx_payload = {**tx_cached, "cached": True}
+
+        cg_payload: Optional[Dict[str, Any]] = None
+        cg_cached = load_cache(conn, f"cellgemma:v2:latest:{canon}", ttl_seconds=604800)
+        if isinstance(cg_cached, dict) and "pathways" in cg_cached:
+            cg_payload = {**cg_cached, "cached": True}
+
+        return {
+            "canonical_smiles": canon,
+            "read_across": ra_payload,
+            "copilot": ai_payload,
+            "metabolites": metab_payload,
+            "txgemma": tx_payload,
+            "cellgemma": cg_payload,
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/read-across", response_model=ReadAcrossResponse)
+def read_across(payload: ReadAcrossRequest):
+    conn = get_mollab_connection()
+    try:
+        return run_read_across(
+            conn,
+            smiles=payload.smiles,
+            min_similarity=payload.min_similarity,
+            limit=payload.limit,
+            include_chembl=payload.include_chembl,
+            force=payload.force,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/ai/optimize", response_model=MedChemCopilotResponse)
+def optimize_compound(payload: MedChemCopilotRequest):
+    conn = get_mollab_connection()
+    try:
+        return generate_medchem_optimization(
+            conn,
+            smiles=payload.smiles,
+            objective=payload.objective,
+            use_deep_reasoning=payload.use_deep_reasoning,
+            force=payload.force,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.get("/projects", response_model=List[ProjectRecord])
+def list_projects():
+    conn = get_mollab_connection()
+    try:
+        rows = conn.execute(
+            """
+            SELECT p.*, COUNT(c.id) AS compound_count
+            FROM mollab_projects p
+            LEFT JOIN mollab_compounds c ON c.project_id = p.id
+            GROUP BY p.id
+            ORDER BY p.id ASC
+            """
+        ).fetchall()
+        return [_row_to_project(r) for r in rows]
+    finally:
+        conn.close()
+
+
+@router.post("/projects", response_model=ProjectRecord)
+def create_project(payload: ProjectCreateRequest):
+    clean_name = (payload.name or "").strip()
+    if not clean_name:
+        raise HTTPException(status_code=400, detail="Project name is required.")
+    conn = get_mollab_connection()
+    try:
+        now = datetime.now(timezone.utc).isoformat()
+        try:
+            cur = conn.execute(
+                """
+                INSERT INTO mollab_projects (name, target_name, description, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (clean_name, payload.target_name.strip(), payload.description.strip(), now, now),
+            )
+            conn.commit()
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(status_code=400, detail=f"Project '{clean_name}' already exists.") from exc
+        row = conn.execute(
+            """
+            SELECT p.*, 0 AS compound_count
+            FROM mollab_projects p
+            WHERE p.id = ?
+            """,
+            (cur.lastrowid,),
+        ).fetchone()
+        return _row_to_project(row)
+    finally:
+        conn.close()
+
+
+@router.delete("/projects/{project_id}")
+def delete_project(project_id: int):
+    conn = get_mollab_connection()
+    try:
+        count_row = conn.execute("SELECT COUNT(*) AS cnt FROM mollab_projects").fetchone()
+        if count_row and int(count_row["cnt"]) <= 1:
+            raise HTTPException(status_code=400, detail="Cannot delete the last remaining MolLab project.")
+        cur = conn.execute("DELETE FROM mollab_projects WHERE id = ?", (project_id,))
+        conn.commit()
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Project not found.")
+        return {"deleted": True, "id": project_id}
+    finally:
+        conn.close()
+
+
+@router.get("/compounds", response_model=List[CompoundRecord])
+def list_compounds(project_id: Optional[int] = Query(None), q: str = Query("")):
+    conn = get_mollab_connection()
+    try:
+        sql = """
+            SELECT c.*, p.name AS project_name
+            FROM mollab_compounds c
+            JOIN mollab_projects p ON p.id = c.project_id
+        """
+        args: List[Any] = []
+        clauses: List[str] = []
+        if project_id is not None:
+            clauses.append("c.project_id = ?")
+            args.append(project_id)
+        clean_q = (q or "").strip().lower()
+        if clean_q:
+            clauses.append("(LOWER(c.name) LIKE ? OR LOWER(c.canonical_smiles) LIKE ? OR LOWER(c.notes) LIKE ?)")
+            like = f"%{clean_q}%"
+            args.extend([like, like, like])
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY c.updated_at DESC, c.id DESC"
+        rows = conn.execute(sql, args).fetchall()
+        return [_row_to_compound(r) for r in rows]
+    finally:
+        conn.close()
+
+
+@router.post("/compounds", response_model=CompoundRecord)
+def save_compound(payload: CompoundSaveRequest):
+    conn = get_mollab_connection()
+    try:
+        proj_id = payload.project_id
+        if proj_id is None:
+            first = conn.execute("SELECT id FROM mollab_projects ORDER BY id ASC LIMIT 1").fetchone()
+            proj_id = int(first["id"])
+        else:
+            exists = conn.execute("SELECT 1 FROM mollab_projects WHERE id = ?", (proj_id,)).fetchone()
+            if not exists:
+                raise HTTPException(status_code=404, detail="Target project not found.")
+
+        prof = compute_full_rdkit_profile(payload.smiles, name=payload.name)
+        mol = prof.pop("mol")
+        fp_blob = morgan_fp_bytes(mol)
+        admet_block = (
+            predict_admet(conn, prof["canonical_smiles"], prof, force=False)
+            if payload.include_admet
+            else {}
+        )
+        pbpk_res = simulate_pbpk(
+            {"dose_mg": 100.0, "route": "oral", "sim_hours": 24.0},
+            prof,
+            admet_block.get("pbpk_priors") if isinstance(admet_block, dict) else None,
+        )
+        pbpk_nca = pbpk_res["nca"]
+
+        d = prof["descriptors"]
+        pains_cnt = sum(1 for a in prof["alerts"] if a["catalog"] == "PAINS")
+        now = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            """
+            INSERT INTO mollab_compounds (
+                project_id, name, smiles, canonical_smiles, inchikey, formula,
+                mw, clogp, tpsa, qed, sa_score, pains_count, morgan_fp,
+                profile_json, admet_json, pbpk_summary_json, experimental_json,
+                notes, tags_json, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(project_id, canonical_smiles) DO UPDATE SET
+                name = excluded.name,
+                smiles = excluded.smiles,
+                mw = excluded.mw,
+                clogp = excluded.clogp,
+                tpsa = excluded.tpsa,
+                qed = excluded.qed,
+                sa_score = excluded.sa_score,
+                pains_count = excluded.pains_count,
+                morgan_fp = excluded.morgan_fp,
+                profile_json = excluded.profile_json,
+                admet_json = excluded.admet_json,
+                pbpk_summary_json = excluded.pbpk_summary_json,
+                experimental_json = CASE WHEN excluded.experimental_json != '{}' THEN excluded.experimental_json ELSE mollab_compounds.experimental_json END,
+                notes = CASE WHEN excluded.notes != '' THEN excluded.notes ELSE mollab_compounds.notes END,
+                tags_json = CASE WHEN excluded.tags_json != '[]' THEN excluded.tags_json ELSE mollab_compounds.tags_json END,
+                updated_at = excluded.updated_at
+            """,
+            (
+                proj_id,
+                prof["name"],
+                payload.smiles.strip(),
+                prof["canonical_smiles"],
+                prof["inchikey"],
+                prof["formula"],
+                d["mw"],
+                d["clogp"],
+                d["tpsa"],
+                d["qed"],
+                d["sa_score"],
+                pains_cnt,
+                fp_blob,
+                json.dumps(prof),
+                json.dumps(admet_block),
+                json.dumps(pbpk_nca),
+                json.dumps(payload.experimental or {}),
+                payload.notes.strip(),
+                json.dumps(payload.tags or []),
+                now,
+                now,
+            ),
+        )
+        conn.commit()
+        row = conn.execute(
+            """
+            SELECT c.*, p.name AS project_name
+            FROM mollab_compounds c
+            JOIN mollab_projects p ON p.id = c.project_id
+            WHERE c.project_id = ? AND c.canonical_smiles = ?
+            """,
+            (proj_id, prof["canonical_smiles"]),
+        ).fetchone()
+        return _row_to_compound(row)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.patch("/compounds/{compound_id}", response_model=CompoundRecord)
+def update_compound(compound_id: int, payload: CompoundUpdateRequest):
+    conn = get_mollab_connection()
+    try:
+        row = conn.execute("SELECT * FROM mollab_compounds WHERE id = ?", (compound_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Compound not found.")
+        fields: List[str] = []
+        vals: List[Any] = []
+        if payload.name is not None and payload.name.strip():
+            fields.append("name = ?")
+            vals.append(payload.name.strip())
+        if payload.project_id is not None:
+            proj_exists = conn.execute(
+                "SELECT 1 FROM mollab_projects WHERE id = ?",
+                (payload.project_id,),
+            ).fetchone()
+            if not proj_exists:
+                raise HTTPException(status_code=404, detail="Target project not found.")
+            fields.append("project_id = ?")
+            vals.append(payload.project_id)
+        if payload.notes is not None:
+            fields.append("notes = ?")
+            vals.append(payload.notes)
+        if payload.tags is not None:
+            fields.append("tags_json = ?")
+            vals.append(json.dumps(payload.tags))
+        if payload.experimental is not None:
+            fields.append("experimental_json = ?")
+            vals.append(json.dumps(payload.experimental))
+        if fields:
+            fields.append("updated_at = ?")
+            vals.append(datetime.now(timezone.utc).isoformat())
+            vals.append(compound_id)
+            try:
+                conn.execute(f"UPDATE mollab_compounds SET {', '.join(fields)} WHERE id = ?", vals)
+                conn.commit()
+            except sqlite3.IntegrityError as exc:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Compound already exists in the target project.",
+                ) from exc
+        updated = conn.execute(
+            """
+            SELECT c.*, p.name AS project_name
+            FROM mollab_compounds c
+            JOIN mollab_projects p ON p.id = c.project_id
+            WHERE c.id = ?
+            """,
+            (compound_id,),
+        ).fetchone()
+        return _row_to_compound(updated)
+    finally:
+        conn.close()
+
+
+@router.delete("/compounds/{compound_id}")
+def delete_compound(compound_id: int):
+    conn = get_mollab_connection()
+    try:
+        cur = conn.execute("DELETE FROM mollab_compounds WHERE id = ?", (compound_id,))
+        conn.commit()
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Compound not found.")
+        return {"deleted": True, "id": compound_id}
+    finally:
+        conn.close()
+
+
+@router.get("/compounds/export.csv")
+def export_compounds_csv(project_id: Optional[int] = Query(None)):
+    conn = get_mollab_connection()
+    try:
+        sql = """
+            SELECT c.*, p.name AS project_name
+            FROM mollab_compounds c
+            JOIN mollab_projects p ON p.id = c.project_id
+        """
+        args: List[Any] = []
+        if project_id is not None:
+            sql += " WHERE c.project_id = ?"
+            args.append(project_id)
+        sql += " ORDER BY c.id ASC"
+        rows = conn.execute(sql, args).fetchall()
+
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(
+            [
+                "id",
+                "project",
+                "name",
+                "canonical_smiles",
+                "inchikey",
+                "formula",
+                "mw",
+                "clogp",
+                "tpsa",
+                "qed",
+                "sa_score",
+                "pains_count",
+                "hia_prob",
+                "bbb_prob",
+                "herg_prob",
+                "dili_prob",
+                "pbpk_100mg_cmax_ng_ml",
+                "pbpk_100mg_bioavail_pct",
+                "notes",
+            ]
+        )
+        for r in rows:
+            item = _row_to_compound(r)
+            raw_admet = (item["admet"] or {}).get("raw") or {}
+            pbpk = item["pbpk_summary"] or {}
+            writer.writerow(
+                [
+                    item["id"],
+                    item["project_name"],
+                    item["name"],
+                    item["canonical_smiles"],
+                    item["inchikey"],
+                    item["formula"],
+                    item["mw"],
+                    item["clogp"],
+                    item["tpsa"],
+                    item["qed"],
+                    item["sa_score"],
+                    item["pains_count"],
+                    raw_admet.get("HIA_Hou"),
+                    raw_admet.get("BBB_Martins"),
+                    raw_admet.get("hERG"),
+                    raw_admet.get("DILI"),
+                    pbpk.get("cmax_ng_ml"),
+                    pbpk.get("bioavailability_pct"),
+                    item["notes"],
+                ]
+            )
+
+        return Response(
+            content=buf.getvalue(),
+            media_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="mollab_compounds.csv"'},
+        )
+    finally:
+        conn.close()
+
+
+# ── Phase 2 Routes ─────────────────────────────────────────────────────────────
+
+
+@router.post("/sketch/graph", response_model=SketchGraphResponse)
+def sketch_graph(payload: SketchGraphRequest):
+    try:
+        return get_2d_graph(payload.smiles)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/sketch/mutate", response_model=SketchGraphResponse)
+def sketch_mutate(payload: SketchMutationRequest):
+    try:
+        return apply_sketch_mutation(
+            payload.smiles,
+            action=payload.action,
+            atom_idx=payload.atom_idx,
+            target_atom_idx=payload.target_atom_idx,
+            value=payload.value,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/explain", response_model=ExplainResponse)
+def explain_compound(payload: ExplainRequest):
+    conn = get_mollab_connection()
+    try:
+        return compute_atom_attribution(
+            conn,
+            smiles=payload.smiles,
+            mode=payload.mode,
+            endpoint=payload.endpoint,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/metabolites", response_model=MetabolitesResponse)
+def analyze_metabolites(payload: MetabolitesRequest):
+    conn = get_mollab_connection()
+    try:
+        return predict_metabolites(
+            conn,
+            smiles=payload.smiles,
+            include_admet=payload.include_admet,
+            max_metabolites=payload.max_metabolites,
+            force=payload.force,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/conformers", response_model=ConformersResponse)
+def build_conformers(payload: ConformersRequest):
+    try:
+        return generate_conformers(payload.smiles, num_confs=payload.num_confs)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/docking/targets", response_model=List[DockingTargetItem])
+def list_docking_targets():
+    return get_docking_targets()
+
+
+@router.post("/docking/run", response_model=DockingResponse)
+def run_docking(payload: DockingRequest):
+    conn = get_mollab_connection()
+    try:
+        return dock_ligand_cached(
+            conn,
+            smiles=payload.smiles,
+            pdb_id=payload.pdb_id,
+            num_poses=payload.num_poses,
+            conformer_count=payload.conformer_count,
+            box_size=payload.box_size,
+            center_override=payload.center,
+            force=payload.force,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/docking/selectivity", response_model=SelectivityPanelResponse)
+def docking_selectivity_panel(payload: SelectivityPanelRequest):
+    conn = get_mollab_connection()
+    try:
+        return run_selectivity_panel(
+            conn,
+            smiles=payload.smiles,
+            conformer_count=payload.conformer_count,
+            box_size=payload.box_size,
+            force=payload.force,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.get("/enumerate/presets")
+def get_enumeration_presets():
+    return {"templates": ENUMERATION_TEMPLATES, "r_groups": R_GROUP_LIBRARY}
+
+
+@router.post("/enumerate", response_model=EnumerateResponse)
+def run_enumeration(payload: EnumerateRequest):
+    try:
+        return enumerate_r_groups(
+            core_smiles=payload.core_smiles,
+            r1_groups=payload.r1_groups,
+            r2_groups=payload.r2_groups,
+            max_compounds=payload.max_compounds,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/export/sdf")
+def export_sdf(payload: SdfExportRequest):
+    if not payload.compounds:
+        raise HTTPException(status_code=400, detail="Supply at least one compound to export.")
+    sdf_blocks: List[str] = []
+    for idx, item in enumerate(payload.compounds[:50]):
+        try:
+            mol, canon, inchikey, _ = standardize_smiles(item.smiles)
+            out_mol = Chem.AddHs(mol) if payload.include_3d else Chem.Mol(mol)
+            if payload.include_3d:
+                params = AllChem.ETKDGv3()
+                params.randomSeed = 42
+                cid = AllChem.EmbedMolecule(out_mol, params)
+                if cid >= 0:
+                    try:
+                        AllChem.MMFFOptimizeMolecule(out_mol, confId=cid, maxIters=200)
+                    except Exception:
+                        pass
+            out_mol.SetProp("_Name", (item.name or canon)[:60])
+            out_mol.SetProp("Canonical_SMILES", canon)
+            if inchikey:
+                out_mol.SetProp("InChIKey", inchikey)
+            mb = Chem.MolToMolBlock(out_mol)
+            props = f">  <Canonical_SMILES>\n{canon}\n\n>  <Name>\n{(item.name or canon)}\n\n"
+            sdf_blocks.append(f"{mb}{props}$$$$\n")
+        except Exception as exc:
+            if idx == 0 and len(payload.compounds) == 1:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            continue
+    if not sdf_blocks:
+        raise HTTPException(status_code=400, detail="No valid structures to export.")
+    return Response(
+        content="".join(sdf_blocks),
+        media_type="chemical/x-mdl-sdfile",
+        headers={"Content-Disposition": 'attachment; filename="mollab_export.sdf"'},
+    )
+
+
+# ── Phase 4 Routes (Lead Opt Loop, Retrosynthesis, Doc2Mol & Literature) ─────
+
+
+@router.post("/optimize/loop", response_model=LeadOptLoopResponse)
+def optimize_lead_loop(payload: LeadOptLoopRequest):
+    conn = get_mollab_connection()
+    try:
+        return run_lead_optimization_loop(
+            conn,
+            smiles=payload.smiles,
+            name=payload.name,
+            objective=payload.objective,
+            generations=payload.generations,
+            candidates_per_gen=payload.candidates_per_gen,
+            include_docking=payload.include_docking,
+            docking_pdb_id=payload.docking_pdb_id,
+            target_herg_max=payload.target_herg_max,
+            target_dili_max=payload.target_dili_max,
+            target_f_min=payload.target_f_min,
+            target_cns_mpo_min=payload.target_cns_mpo_min,
+            use_deep_reasoning=payload.use_deep_reasoning,
+            force=payload.force,
+            domain_profile=payload.domain_profile,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.get("/optimize/latest", response_model=Optional[LeadOptLoopResponse])
+def get_latest_lead_opt(smiles: str = Query("")):
+    conn = get_mollab_connection()
+    try:
+        _, canon, _, _ = standardize_smiles(smiles)
+        cached = load_cache(conn, f"lead_opt:v1:latest:{canon}", ttl_seconds=604800)
+        if isinstance(cached, dict) and cached.get("generations"):
+            return {**cached, "cached": True}
+        return None
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/retrosynthesis", response_model=RetrosynthesisResponse)
+def generate_retrosynthesis(payload: RetrosynthesisRequest):
+    conn = get_mollab_connection()
+    try:
+        return plan_retrosynthesis(
+            conn,
+            smiles=payload.smiles,
+            name=payload.name,
+            max_steps=payload.max_steps,
+            use_deep_reasoning=payload.use_deep_reasoning,
+            force=payload.force,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.get("/retrosynthesis/latest", response_model=Optional[RetrosynthesisResponse])
+def get_latest_retrosynthesis(smiles: str = Query("")):
+    conn = get_mollab_connection()
+    try:
+        _, canon, _, _ = standardize_smiles(smiles)
+        cached = load_cache(conn, f"retro:v1:latest:{canon}", ttl_seconds=604800)
+        if isinstance(cached, dict) and cached.get("steps") is not None:
+            return {**cached, "cached": True}
+        return None
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/literature/extract", response_model=Doc2MolExtractResponse)
+async def extract_literature_sar(
+    file: Optional[UploadFile] = File(None),
+    raw_text: str = Form(""),
+    source_url: str = Form(""),
+    patent_number: str = Form(""),
+    context_hint: str = Form(""),
+    use_deep_reasoning: bool = Form(False),
+):
+    file_bytes: Optional[bytes] = None
+    mime_type: Optional[str] = None
+    filename: Optional[str] = None
+    if file is not None and file.filename:
+        file_bytes = await file.read(_MAX_UPLOAD_BYTES + 1)
+        if len(file_bytes) > _MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Uploaded file exceeds 15 MB limit.")
+        mime_type = file.content_type or "application/pdf"
+        filename = file.filename
+
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return extract_sar_from_document(
+                conn,
+                file_bytes=file_bytes,
+                mime_type=mime_type,
+                filename=filename,
+                raw_text=raw_text,
+                source_url=source_url,
+                patent_number=patent_number,
+                context_hint=context_hint,
+                use_deep_reasoning=use_deep_reasoning,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# ── Doc2Mol History, Repair, SAR Analytics & Export Routes ───────────────────
+
+
+@router.get("/doc2mol/extractions", response_model=List[Doc2MolExtractionSummary])
+def list_doc2mol_runs(limit: int = Query(30, ge=1, le=100)):
+    conn = get_mollab_connection()
+    try:
+        return list_doc2mol_extractions(conn, limit=limit)
+    finally:
+        conn.close()
+
+
+@router.get("/doc2mol/extractions/{extraction_id}", response_model=Doc2MolExtractResponse)
+def get_doc2mol_run(extraction_id: int):
+    conn = get_mollab_connection()
+    try:
+        row = get_doc2mol_extraction(conn, extraction_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail=f"Extraction #{extraction_id} not found.")
+        return row
+    finally:
+        conn.close()
+
+
+@router.delete("/doc2mol/extractions/{extraction_id}")
+def delete_doc2mol_run(extraction_id: int):
+    conn = get_mollab_connection()
+    try:
+        deleted = delete_doc2mol_extraction(conn, extraction_id)
+        return {"deleted": deleted, "id": extraction_id}
+    finally:
+        conn.close()
+
+
+@router.post("/doc2mol/extractions/{extraction_id}/repair", response_model=Doc2MolExtractResponse)
+def repair_doc2mol_run(extraction_id: int, payload: Doc2MolRepairRequest):
+    conn = get_mollab_connection()
+    try:
+        return repair_doc2mol_extraction(conn, extraction_id, payload.model_dump())
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/doc2mol/extractions/{extraction_id}/analyze", response_model=Doc2MolSarAnalyticsResponse)
+async def analyze_doc2mol_run(extraction_id: int, force_admet: bool = Query(False)):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return analyze_doc2mol_series(conn, extraction_id, force_admet=force_admet)
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/doc2mol/extractions/{extraction_id}/export")
+def export_doc2mol_run(
+    extraction_id: int,
+    format: str = Query("sdf"),
+    include_3d: bool = Query(False),
+):
+    conn = get_mollab_connection()
+    try:
+        row = get_doc2mol_extraction(conn, extraction_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail=f"Extraction #{extraction_id} not found.")
+        compounds = row.get("compounds") or []
+        safe_slug = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in (row.get("document_title") or "doc2mol"))[:40].strip("_") or "doc2mol"
+        fmt = (format or "sdf").strip().lower()
+        if fmt == "csv":
+            csv_text = build_doc2mol_csv(compounds)
+            return Response(
+                content=csv_text,
+                media_type="text/csv; charset=utf-8",
+                headers={"Content-Disposition": f'attachment; filename="{safe_slug}.csv"'},
+            )
+        sdf_text = build_doc2mol_sdf(compounds, include_3d=include_3d)
+        return Response(
+            content=sdf_text,
+            media_type="chemical/x-mdl-sdfile",
+            headers={"Content-Disposition": f'attachment; filename="{safe_slug}.sdf"'},
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/doc2mol/export/sdf")
+def export_doc2mol_sdf_direct(payload: Doc2MolExportRequest):
+    try:
+        sdf_text = build_doc2mol_sdf([c.model_dump() for c in payload.compounds], include_3d=payload.include_3d)
+        return Response(
+            content=sdf_text,
+            media_type="chemical/x-mdl-sdfile",
+            headers={"Content-Disposition": 'attachment; filename="doc2mol_series.sdf"'},
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/doc2mol/export/csv")
+def export_doc2mol_csv_direct(payload: Doc2MolExportRequest):
+    try:
+        csv_text = build_doc2mol_csv([c.model_dump() for c in payload.compounds])
+        return Response(
+            content=csv_text,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="doc2mol_series.csv"'},
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/literature/dossier", response_model=LiteratureDossierResponse)
+def generate_literature_dossier(payload: LiteratureDossierRequest):
+    conn = get_mollab_connection()
+    try:
+        return build_literature_dossier(
+            conn,
+            query=payload.query,
+            smiles=payload.smiles,
+            force=payload.force,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.get("/literature/dossier/latest", response_model=Optional[LiteratureDossierResponse])
+def get_latest_dossier(smiles: str = Query(""), query: str = Query("")):
+    conn = get_mollab_connection()
+    try:
+        return get_latest_literature_dossier(conn, smiles=smiles, query=query)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+# ── MedChem Agent Routes ─────────────────────────────────────────────────────
+
+
+@router.get("/agent/threads", response_model=List[AgentThreadSummary])
+def get_mollab_agent_threads():
+    conn = get_mollab_connection()
+    try:
+        return list_agent_threads(conn)
+    finally:
+        conn.close()
+
+
+@router.get("/agent/threads/{thread_id}", response_model=AgentThreadDetailResponse)
+def get_mollab_agent_thread(thread_id: int):
+    conn = get_mollab_connection()
+    try:
+        return get_agent_thread(conn, thread_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.delete("/agent/threads/{thread_id}")
+def delete_mollab_agent_thread(thread_id: int):
+    conn = get_mollab_connection()
+    try:
+        deleted = delete_agent_thread(conn, thread_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Agent thread not found.")
+        return {"deleted": True, "id": thread_id}
+    finally:
+        conn.close()
+
+
+@router.post("/agent/chat", response_model=AgentChatResponse)
+def post_mollab_agent_chat(payload: AgentChatRequest):
+    conn = get_mollab_connection()
+    try:
+        return run_agent_chat(
+            conn,
+            message=payload.message,
+            thread_id=payload.thread_id,
+            active_smiles=payload.active_smiles,
+            active_name=payload.active_name,
+            learning_mode=payload.learning_mode,
+            domain_profile=payload.domain_profile,
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        status_code = 404 if "not found" in msg.lower() else 400
+        raise HTTPException(status_code=status_code, detail=msg) from exc
+    finally:
+        conn.close()
+
+
+# ── Phase 5 Routes (Deep Research, Decisions API, Embedding 2, GPU Bio-Models & Co-Folding) ──
+
+
+@router.post("/literature/deep-research", response_model=DeepResearchJobResponse)
+def create_deep_research_job(payload: DeepResearchRequest):
+    conn = get_mollab_connection()
+    try:
+        return start_mollab_deep_research(
+            conn,
+            query=payload.query,
+            smiles=payload.smiles,
+            mode=payload.mode,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.get("/literature/deep-research", response_model=List[DeepResearchJobResponse])
+def list_deep_research_jobs(limit: int = Query(20, ge=1, le=50)):
+    conn = get_mollab_connection()
+    try:
+        return list_mollab_deep_research_jobs(conn, limit=limit)
+    finally:
+        conn.close()
+
+
+@router.get("/literature/deep-research/{job_id}", response_model=DeepResearchJobResponse)
+def get_deep_research_job(job_id: int):
+    conn = get_mollab_connection()
+    try:
+        return poll_mollab_deep_research_job(conn, job_id)
+    except ValueError as exc:
+        msg = str(exc)
+        status_code = 404 if "not found" in msg.lower() else 400
+        raise HTTPException(status_code=status_code, detail=msg) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/triage/calibrated", response_model=CalibratedTriageResponse)
+def run_calibrated_triage(payload: CalibratedTriageRequest):
+    conn = get_mollab_connection()
+    try:
+        return triage_analogs_calibrated(
+            conn,
+            compounds=[c.model_dump() for c in payload.compounds],
+            objective=payload.objective,
+            reference_smiles=payload.reference_smiles,
+            force=payload.force,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.get("/memory/status", response_model=MemoryStatusResponse)
+def read_memory_status():
+    conn = get_mollab_connection()
+    try:
+        return get_memory_status(conn)
+    finally:
+        conn.close()
+
+
+@router.post("/memory/reindex", response_model=MemoryReindexResponse)
+def reindex_lab_memory(force: bool = Query(False)):
+    conn = get_mollab_connection()
+    try:
+        return index_all_lab_memory(conn, force=force)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/memory/search", response_model=MemorySearchResponse)
+def search_lab_semantic_memory(payload: MemorySearchRequest):
+    conn = get_mollab_connection()
+    try:
+        return search_lab_memory(
+            conn,
+            query=payload.query,
+            smiles=payload.smiles,
+            limit=payload.limit,
+            auto_index=payload.auto_index,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.get("/gpu-engines/status", response_model=GpuEnginesStatusResponse)
+def read_gpu_engines_status():
+    return get_local_gpu_engines_status()
+
+
+@router.post("/txgemma/consensus", response_model=TxGemmaConsensusResponse)
+def txgemma_consensus_admet(payload: TxGemmaConsensusRequest):
+    conn = get_mollab_connection()
+    try:
+        return run_txgemma_consensus(
+            conn,
+            smiles=payload.smiles,
+            endpoints=payload.endpoints,
+            allow_gemini_second_opinion=payload.allow_gemini_second_opinion,
+            force=payload.force,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/cellgemma/perturbation", response_model=CellGemmaPerturbationResponse)
+def cellgemma_perturbation(payload: CellGemmaPerturbationRequest):
+    conn = get_mollab_connection()
+    try:
+        return run_cellgemma_perturbation(
+            conn,
+            smiles=payload.smiles,
+            cell_line=payload.cell_line,
+            dose_um=payload.dose_um,
+            allow_gemini_estimate=payload.allow_gemini_estimate,
+            force=payload.force,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/cofolding/prepare", response_model=CofoldingPrepareResponse)
+def prepare_cofolding(payload: CofoldingPrepareRequest):
+    try:
+        return prepare_cofolding_inputs(
+            pdb_id=payload.pdb_id,
+            protein_sequence=payload.protein_sequence,
+            ligand_smiles=payload.ligand_smiles,
+            ligand_name=payload.ligand_name,
+            target_name=payload.target_name,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/cofolding/run", response_model=CofoldingJobResponse)
+def execute_cofolding(payload: CofoldingRunRequest):
+    conn = get_mollab_connection()
+    try:
+        return run_cofolding_job(
+            conn,
+            pdb_id=payload.pdb_id,
+            protein_sequence=payload.protein_sequence,
+            ligand_smiles=payload.ligand_smiles,
+            ligand_name=payload.ligand_name,
+            target_name=payload.target_name,
+            engine=payload.engine,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/cofolding/import", response_model=CofoldingJobResponse)
+async def import_cofolding_result(
+    file: UploadFile = File(...),
+    ligand_smiles: str = Form(...),
+    target_name: str = Form(""),
+    engine: str = Form("boltz2"),
+    pdb_id: str = Form(""),
+    ligand_name: str = Form(""),
+    iptm: Optional[float] = Form(None),
+    plddt: Optional[float] = Form(None),
+    affinity_pred: Optional[float] = Form(None),
+):
+    raw_bytes = await file.read(_MAX_UPLOAD_BYTES + 1)
+    if len(raw_bytes) > _MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Complex file exceeds 15 MB limit.")
+    complex_text = raw_bytes.decode("utf-8", errors="ignore")
+    fname = (file.filename or "").lower()
+    fmt = "cif" if fname.endswith(".cif") or fname.endswith(".mmcif") else "pdb"
+
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return import_cofolded_complex(
+                conn,
+                complex_text=complex_text,
+                complex_format=fmt,
+                ligand_smiles=ligand_smiles,
+                target_name=target_name,
+                engine=engine,
+                pdb_id=pdb_id,
+                ligand_name=ligand_name,
+                iptm=iptm,
+                plddt=plddt,
+                affinity_pred=affinity_pred,
+                notes=f"Imported {file.filename or 'complex'} into MolLab 3D viewer.",
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/cofolding/jobs", response_model=List[CofoldingJobResponse])
+def list_cofolding_history(limit: int = Query(20, ge=1, le=50)):
+    conn = get_mollab_connection()
+    try:
+        return list_cofolding_jobs(conn, limit=limit)
+    finally:
+        conn.close()
+
+
+# ── Agro Mode & Wide-Net Hit Discovery Funnel Routes ─────────────────────────
+
+
+@router.get("/discovery/profiles")
+def get_discovery_profiles():
+    return {
+        "profiles": list(DOMAIN_PROFILE_META.values()),
+        "agro_reference_actives": AGRO_REFERENCE_ACTIVES,
+        "starter_library_count": len(AGRO_NP_STARTER_LIBRARY),
+    }
+
+
+@router.post("/discovery/brics", response_model=BricsHopResponse)
+def build_brics_hops(payload: BricsHopRequest):
+    try:
+        return generate_brics_scaffold_hops(payload.seed_smiles, max_generated=payload.max_generated)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/discovery/qsar/train", response_model=QsarModelSummary)
+def train_qsar_endpoint(payload: QsarTrainRequest):
+    conn = get_mollab_connection()
+    try:
+        return train_local_qsar(
+            conn,
+            name=payload.name,
+            target_name=payload.target_name,
+            domain_profile=payload.domain_profile,
+            doc2mol_extraction_ids=payload.doc2mol_extraction_ids,
+            project_id=payload.project_id,
+            labeled_text=payload.labeled_text,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.get("/discovery/qsar/models", response_model=List[QsarModelSummary])
+def get_qsar_models():
+    conn = get_mollab_connection()
+    try:
+        return list_qsar_models(conn)
+    finally:
+        conn.close()
+
+
+@router.delete("/discovery/qsar/models/{model_id}")
+def remove_qsar_model(model_id: int):
+    conn = get_mollab_connection()
+    try:
+        return {"deleted": delete_qsar_model(conn, model_id), "id": model_id}
+    finally:
+        conn.close()
+
+
+@router.post("/discovery/screen", response_model=WideNetScreenResponse)
+async def execute_wide_net_screen(
+    file: Optional[UploadFile] = File(None),
+    run_name: str = Form(""),
+    domain_profile: str = Form("agro_herbicide"),
+    include_starter_library: bool = Form(True),
+    raw_smiles_text: str = Form(""),
+    public_query: str = Form(""),
+    public_limit: int = Form(60),
+    brics_seed_smiles: str = Form(""),
+    brics_max_generated: int = Form(50),
+    reference_smiles: str = Form(""),
+    use_3d_usrcat: bool = Form(True),
+    exclude_doc2mol_ids: str = Form(""),
+    exclude_smiles: str = Form(""),
+    filter_patent_overlaps: bool = Form(False),
+    patent_tanimoto_cutoff: float = Form(0.60),
+    qsar_model_id: Optional[int] = Form(None),
+    run_admet: bool = Form(True),
+    top_n: int = Form(30),
+    alert_suites: str = Form(""),
+    prune_high_alerts: bool = Form(False),
+):
+    file_bytes: Optional[bytes] = None
+    filename = ""
+    if file is not None and file.filename:
+        file_bytes = await file.read(_MAX_UPLOAD_BYTES + 1)
+        if len(file_bytes) > _MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Uploaded library exceeds 15 MB limit.")
+        filename = file.filename
+
+    uploaded_cands, _ = parse_uploaded_library(file_bytes, filename, raw_smiles_text)
+    seed_list = [s.strip() for s in brics_seed_smiles.replace(",", "\n").splitlines() if s.strip()]
+    excl_smi_list = [s.strip() for s in exclude_smiles.replace(",", "\n").splitlines() if s.strip()]
+    excl_id_list: List[int] = []
+    for tok in exclude_doc2mol_ids.replace(" ", ",").split(","):
+        if tok.strip().isdigit():
+            excl_id_list.append(int(tok.strip()))
+    suite_list = [s.strip() for s in alert_suites.replace(" ", ",").split(",") if s.strip()]
+
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return run_wide_net_screen(
+                conn,
+                run_name=run_name,
+                domain_profile=domain_profile,
+                include_starter_library=include_starter_library,
+                uploaded_candidates=uploaded_cands,
+                public_query=public_query,
+                public_limit=public_limit,
+                brics_seed_smiles=seed_list,
+                brics_max_generated=brics_max_generated,
+                reference_smiles=reference_smiles,
+                use_3d_usrcat=use_3d_usrcat,
+                exclude_doc2mol_ids=excl_id_list,
+                exclude_smiles=excl_smi_list,
+                filter_patent_overlaps=filter_patent_overlaps,
+                patent_tanimoto_cutoff=patent_tanimoto_cutoff,
+                qsar_model_id=qsar_model_id,
+                run_admet=run_admet,
+                top_n=top_n,
+                alert_suites=suite_list or None,
+                prune_high_alerts=prune_high_alerts,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/discovery/runs", response_model=List[DiscoveryRunSummary])
+def get_discovery_runs_list(limit: int = Query(30, ge=1, le=100)):
+    conn = get_mollab_connection()
+    try:
+        return list_discovery_runs(conn, limit=limit)
+    finally:
+        conn.close()
+
+
+@router.get("/discovery/runs/{run_id}", response_model=WideNetScreenResponse)
+def get_discovery_run_detail(run_id: int):
+    conn = get_mollab_connection()
+    try:
+        row = get_discovery_run(conn, run_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail=f"Discovery run #{run_id} not found.")
+        return row
+    finally:
+        conn.close()
+
+
+@router.delete("/discovery/runs/{run_id}")
+def remove_discovery_run(run_id: int):
+    conn = get_mollab_connection()
+    try:
+        return {"deleted": delete_discovery_run(conn, run_id), "id": run_id}
+    finally:
+        conn.close()
+
+
+# ── Structural Alerts & Custom SMARTS Rules Routes ───────────────────────────
+
+
+@router.get("/alerts/suites")
+def get_alert_suites():
+    return {"suites": ALERT_SUITES_META}
+
+
+@router.post("/alerts/screen", response_model=AlertScreenResponse)
+def screen_alerts_endpoint(payload: AlertScreenRequest):
+    conn = get_mollab_connection()
+    try:
+        return screen_molecule_alerts(
+            conn,
+            smiles=payload.smiles,
+            suites=payload.suites,
+            domain_profile=payload.domain_profile,
+            test_smarts=payload.test_smarts,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.get("/alerts/custom", response_model=List[CustomAlertRecord])
+def get_custom_alerts():
+    conn = get_mollab_connection()
+    try:
+        return list_custom_alerts(conn)
+    finally:
+        conn.close()
+
+
+@router.post("/alerts/custom", response_model=CustomAlertRecord)
+def add_custom_alert(payload: CustomAlertCreateRequest):
+    conn = get_mollab_connection()
+    try:
+        return create_custom_alert(conn, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.patch("/alerts/custom/{alert_id}", response_model=CustomAlertRecord)
+def edit_custom_alert(alert_id: int, payload: CustomAlertUpdateRequest):
+    conn = get_mollab_connection()
+    try:
+        return update_custom_alert(conn, alert_id, payload.model_dump(exclude_unset=True))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.delete("/alerts/custom/{alert_id}")
+def remove_custom_alert(alert_id: int):
+    conn = get_mollab_connection()
+    try:
+        return {"deleted": delete_custom_alert(conn, alert_id), "id": alert_id}
+    finally:
+        conn.close()

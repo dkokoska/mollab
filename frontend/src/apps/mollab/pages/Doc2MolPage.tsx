@@ -1,0 +1,1308 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Activity,
+  Bookmark,
+  Check,
+  Download,
+  ExternalLink,
+  FileUp,
+  FlaskConical,
+  GitCompare,
+  Layers,
+  Pencil,
+  Plus,
+  Sparkles,
+  Trash2,
+  Wrench,
+  X,
+} from "lucide-react";
+import {
+  CartesianGrid,
+  Cell,
+  ReferenceLine,
+  ResponsiveContainer,
+  Scatter,
+  ScatterChart,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { mollabApi } from "../api";
+import { InfoTooltip } from "../components/InfoTooltip";
+import type {
+  Doc2MolCompound,
+  Doc2MolExtractResponse,
+  Doc2MolExtractionSummary,
+  Doc2MolSarAnalyticsResponse,
+  Doc2MolUnparsedItem,
+} from "../types";
+
+interface Props {
+  extractRes: Doc2MolExtractResponse | null;
+  onExtractResChange: (res: Doc2MolExtractResponse | null) => void;
+  onOpenProfiler: (smiles: string, name: string) => void;
+  onSendSeriesToCompare: (items: { name: string; smiles: string }[]) => void;
+  onLibraryChanged: () => void;
+}
+
+const CUSTOM_TOOLTIP = ({
+  active,
+  payload,
+}: {
+  active?: boolean;
+  payload?: Array<{ payload: Doc2MolCompound }>;
+}) => {
+  if (!active || !payload || !payload.length) return null;
+  const d = payload[0].payload;
+  return (
+    <div className="bg-slate-950/95 border border-slate-700 rounded-lg p-2.5 text-[11px] text-slate-200 shadow-xl space-y-0.5 max-w-[230px]">
+      <div className="font-bold text-emerald-300 truncate">
+        {d.compound_id}: {d.name}
+      </div>
+      {d.assay_value && (
+        <div className="text-cyan-300">
+          {d.assay_type} {d.assay_value} {d.assay_units}
+        </div>
+      )}
+      <div>
+        pChEMBL: <strong>{d.pchembl_est ?? "—"}</strong> · cLogP: <strong>{d.clogp}</strong> · LLE:{" "}
+        <strong className="text-emerald-300">{d.lle ?? "—"}</strong>
+      </div>
+      {(d.herg_prob != null || d.dili_prob != null) && (
+        <div className="text-[10px] text-slate-400">
+          hERG: {d.herg_prob != null ? d.herg_prob.toFixed(2) : "—"} · DILI:{" "}
+          {d.dili_prob != null ? d.dili_prob.toFixed(2) : "—"}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const Doc2MolPage: React.FC<Props> = ({
+  extractRes,
+  onExtractResChange: setExtractRes,
+  onOpenProfiler,
+  onSendSeriesToCompare,
+  onLibraryChanged,
+}) => {
+  // Extraction History Rail
+  const [history, setHistory] = useState<Doc2MolExtractionSummary[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+
+  // Document / Patent Ingest
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [patentNumber, setPatentNumber] = useState("");
+  const [sourceUrl, setSourceUrl] = useState("");
+  const [rawText, setRawText] = useState("");
+  const [contextHint, setContextHint] = useState("");
+  const [useDeepReasoning, setUseDeepReasoning] = useState(true);
+  const [showIngestForm, setShowIngestForm] = useState(true);
+  const [extractLoading, setExtractLoading] = useState(false);
+  const [extractElapsedSec, setExtractElapsedSec] = useState(0);
+  const [extractErr, setExtractErr] = useState<string | null>(null);
+
+  // Series Save & Exports
+  const [savingSeries, setSavingSeries] = useState(false);
+  const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  const [exportingFmt, setExportingFmt] = useState<string | null>(null);
+
+  // SAR Analytics
+  const [analytics, setAnalytics] = useState<Doc2MolSarAnalyticsResponse | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [analyticsErr, setAnalyticsErr] = useState<string | null>(null);
+
+  // Markush Core & R-group Attachment
+  const [coreSmilesInput, setCoreSmilesInput] = useState("");
+  const [coreSaving, setCoreSaving] = useState(false);
+  const [showRGroupForm, setShowRGroupForm] = useState(false);
+  const [newCid, setNewCid] = useState("");
+  const [newName, setNewName] = useState("");
+  const [newRSmiles, setNewRSmiles] = useState("");
+  const [newRLabel, setNewRLabel] = useState("");
+  const [newAssayType, setNewAssayType] = useState("IC50");
+  const [newAssayVal, setNewAssayVal] = useState("");
+  const [newAssayUnits, setNewAssayUnits] = useState("nM");
+  const [repairErr, setRepairErr] = useState<string | null>(null);
+  const [repairBusy, setRepairBusy] = useState(false);
+
+  // Inline Compound Row Editor
+  const [editingCanon, setEditingCanon] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState({
+    compound_id: "",
+    name: "",
+    smiles: "",
+    r_group_label: "",
+    assay_type: "",
+    assay_value: "",
+    assay_units: "",
+  });
+
+  // Unparsed Entry Quick Repair State keyed by index
+  const [unparsedInputs, setUnparsedInputs] = useState<Record<number, string>>({});
+
+  const refreshHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    try {
+      const list = await mollabApi.listDoc2MolExtractions(40);
+      setHistory(list);
+      return list;
+    } catch {
+      return [];
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshHistory().then((list) => {
+      if (!extractRes && list.length > 0) {
+        void mollabApi
+          .getDoc2MolExtraction(list[0].id)
+          .then((loaded) => setExtractRes(loaded))
+          .catch(() => {});
+      }
+    });
+  }, [refreshHistory, extractRes, setExtractRes]);
+
+  useEffect(() => {
+    setCoreSmilesInput(extractRes?.markush_core_smiles || "");
+    setEditingCanon(null);
+    setRepairErr(null);
+    setAnalyticsErr(null);
+    if (!extractRes || analytics?.extraction_id !== extractRes.id) {
+      setAnalytics(null);
+    }
+  }, [extractRes, analytics?.extraction_id]);
+
+  useEffect(() => {
+    if (!extractLoading) {
+      setExtractElapsedSec(0);
+      return;
+    }
+    setExtractElapsedSec(0);
+    const id = window.setInterval(() => {
+      setExtractElapsedSec((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [extractLoading]);
+
+  const handleLoadExtraction = async (id: number) => {
+    setExtractErr(null);
+    setSaveMsg(null);
+    try {
+      const res = await mollabApi.getDoc2MolExtraction(id);
+      setExtractRes(res);
+    } catch (e) {
+      setExtractErr(e instanceof Error ? e.message : "Could not load saved extraction.");
+    }
+  };
+
+  const handleDeleteExtraction = async (id: number, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      await mollabApi.deleteDoc2MolExtraction(id);
+      const list = await refreshHistory();
+      if (extractRes?.id === id) {
+        if (list.length > 0) {
+          const next = await mollabApi.getDoc2MolExtraction(list[0].id);
+          setExtractRes(next);
+        } else {
+          setExtractRes(null);
+          setShowIngestForm(true);
+        }
+      }
+    } catch {
+      // non-fatal
+    }
+  };
+
+  const handleExtractSar = async () => {
+    if (!selectedFile && !rawText.trim() && !sourceUrl.trim() && !patentNumber.trim()) {
+      setExtractErr("Upload a PDF/image file, enter a patent number or URL, or paste SAR text first.");
+      return;
+    }
+    setExtractLoading(true);
+    setExtractErr(null);
+    setSaveMsg(null);
+    try {
+      const res = await mollabApi.extractSarDocument({
+        file: selectedFile,
+        rawText: rawText.trim(),
+        sourceUrl: sourceUrl.trim(),
+        patentNumber: patentNumber.trim(),
+        contextHint: contextHint.trim(),
+        useDeepReasoning,
+      });
+      setExtractRes(res);
+      setAnalytics(null);
+      await refreshHistory();
+    } catch (e) {
+      setExtractErr(e instanceof Error ? e.message : "SAR extraction failed");
+    } finally {
+      setExtractLoading(false);
+    }
+  };
+
+  const handleRunAnalytics = async (forceAdmet = false) => {
+    if (!extractRes?.id) return;
+    setAnalyticsLoading(true);
+    setAnalyticsErr(null);
+    try {
+      const res = await mollabApi.analyzeDoc2MolExtraction(extractRes.id, forceAdmet);
+      setAnalytics(res);
+      setExtractRes({
+        ...extractRes,
+        compounds: res.compounds,
+      });
+    } catch (e) {
+      setAnalyticsErr(e instanceof Error ? e.message : "SAR analytics failed");
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  };
+
+  const handleExport = async (format: "sdf" | "csv", include3d = false) => {
+    if (!extractRes?.id) return;
+    const tag = `${format}${include3d ? "-3d" : ""}`;
+    setExportingFmt(tag);
+    try {
+      await mollabApi.downloadDoc2MolExport(extractRes.id, format, include3d, extractRes.document_title);
+    } catch (e) {
+      setExtractErr(e instanceof Error ? e.message : "Export failed");
+    } finally {
+      setExportingFmt(null);
+    }
+  };
+
+  const handleSaveExtractedSeries = async () => {
+    if (!extractRes || extractRes.compounds.length === 0) return;
+    setSavingSeries(true);
+    setSaveMsg(null);
+    try {
+      const baseTitle = (extractRes.target_name || extractRes.document_title || "Extracted SAR").slice(0, 40);
+      const projName = `${baseTitle} (${new Date().toISOString().slice(11, 16)})`;
+      const proj = await mollabApi.createProject({
+        name: projName,
+        target_name: extractRes.target_name || "",
+        description: extractRes.assay_summary || extractRes.document_title,
+      });
+
+      let savedCount = 0;
+      for (const cmpd of extractRes.compounds.slice(0, 30)) {
+        const exp: Record<string, any> = {};
+        if (cmpd.assay_value) {
+          exp.ic50_nm = `${cmpd.assay_value}${cmpd.assay_units ? " " + cmpd.assay_units : ""}`;
+        }
+        await mollabApi.saveCompound({
+          project_id: proj.id,
+          name: `${cmpd.compound_id}: ${cmpd.name}`.slice(0, 48),
+          smiles: cmpd.canonical_smiles,
+          notes: [cmpd.r_group_label, cmpd.notes].filter(Boolean).join(" · "),
+          tags: extractRes.source_type
+            ? [extractRes.source_type.split(" ")[0].toLowerCase()].filter(Boolean)
+            : [],
+          experimental: Object.keys(exp).length > 0 ? exp : undefined,
+          include_admet: true,
+        });
+        savedCount++;
+      }
+      onLibraryChanged();
+      setSaveMsg(`Saved ${savedCount} compounds into new Library project '${proj.name}'.`);
+    } catch (e) {
+      setSaveMsg(e instanceof Error ? e.message : "Could not save series to Library.");
+    } finally {
+      setSavingSeries(false);
+    }
+  };
+
+  const handleSaveCore = async () => {
+    if (!extractRes?.id) return;
+    setCoreSaving(true);
+    setRepairErr(null);
+    try {
+      const updated = await mollabApi.repairDoc2MolExtraction(extractRes.id, {
+        action: "update_core",
+        markush_core_smiles: coreSmilesInput.trim(),
+      });
+      setExtractRes(updated);
+      await refreshHistory();
+    } catch (e) {
+      setRepairErr(e instanceof Error ? e.message : "Could not update Markush core.");
+    } finally {
+      setCoreSaving(false);
+    }
+  };
+
+  const handleAttachRGroup = async () => {
+    if (!extractRes?.id) return;
+    if (!newRSmiles.trim()) {
+      setRepairErr("Enter an R-group SMILES substituent (e.g. c1ccc(F)cc1 or CF3).");
+      return;
+    }
+    setRepairBusy(true);
+    setRepairErr(null);
+    try {
+      const updated = await mollabApi.repairDoc2MolExtraction(extractRes.id, {
+        action: "attach_markush",
+        compound_id: newCid.trim() || `Analogue-${extractRes.compounds.length + 1}`,
+        name: newName.trim() || newCid.trim() || `Analogue-${extractRes.compounds.length + 1}`,
+        markush_core_smiles: coreSmilesInput.trim() || extractRes.markush_core_smiles,
+        r_group_smiles: newRSmiles.trim(),
+        r_group_label: newRLabel.trim() || `R=${newRSmiles.trim()}`,
+        assay_type: newAssayType.trim(),
+        assay_value: newAssayVal.trim(),
+        assay_units: newAssayUnits.trim(),
+      });
+      setExtractRes(updated);
+      setNewCid("");
+      setNewName("");
+      setNewRSmiles("");
+      setNewRLabel("");
+      setNewAssayVal("");
+      setShowRGroupForm(false);
+      await refreshHistory();
+    } catch (e) {
+      setRepairErr(e instanceof Error ? e.message : "Markush R-group attachment failed.");
+    } finally {
+      setRepairBusy(false);
+    }
+  };
+
+  const startEditRow = (c: Doc2MolCompound) => {
+    setEditingCanon(c.canonical_smiles);
+    setEditForm({
+      compound_id: c.compound_id,
+      name: c.name,
+      smiles: c.canonical_smiles,
+      r_group_label: c.r_group_label,
+      assay_type: c.assay_type,
+      assay_value: c.assay_value,
+      assay_units: c.assay_units,
+    });
+    setRepairErr(null);
+  };
+
+  const handleSaveRowEdit = async () => {
+    if (!extractRes?.id || !editingCanon) return;
+    setRepairBusy(true);
+    setRepairErr(null);
+    try {
+      const updated = await mollabApi.repairDoc2MolExtraction(extractRes.id, {
+        action: "upsert",
+        replace_canonical_smiles: editingCanon,
+        compound_id: editForm.compound_id,
+        name: editForm.name,
+        smiles: editForm.smiles,
+        r_group_label: editForm.r_group_label,
+        assay_type: editForm.assay_type,
+        assay_value: editForm.assay_value,
+        assay_units: editForm.assay_units,
+      });
+      setExtractRes(updated);
+      setEditingCanon(null);
+      await refreshHistory();
+    } catch (e) {
+      setRepairErr(e instanceof Error ? e.message : "Could not save compound edit.");
+    } finally {
+      setRepairBusy(false);
+    }
+  };
+
+  const handleRemoveCompound = async (canon: string) => {
+    if (!extractRes?.id) return;
+    setRepairErr(null);
+    try {
+      const updated = await mollabApi.repairDoc2MolExtraction(extractRes.id, {
+        action: "remove_compound",
+        replace_canonical_smiles: canon,
+      });
+      setExtractRes(updated);
+      await refreshHistory();
+    } catch (e) {
+      setRepairErr(e instanceof Error ? e.message : "Could not remove compound.");
+    }
+  };
+
+  const handleRepairUnparsed = async (idx: number, item: Doc2MolUnparsedItem) => {
+    if (!extractRes?.id) return;
+    const fix = (unparsedInputs[idx] ?? item.raw_smiles ?? "").trim();
+    if (!fix) {
+      setRepairErr("Enter a corrected SMILES or compound name to repair.");
+      return;
+    }
+    setRepairBusy(true);
+    setRepairErr(null);
+    try {
+      const updated = await mollabApi.repairDoc2MolExtraction(extractRes.id, {
+        action: "upsert",
+        compound_id: item.compound_id || `Repair-${idx + 1}`,
+        name: item.name || item.compound_id || `Repair-${idx + 1}`,
+        smiles: fix,
+        r_group_label: item.r_group_label,
+        assay_type: item.assay_type,
+        assay_value: item.assay_value,
+        assay_units: item.assay_units,
+        notes: item.notes,
+        unparsed_index: idx,
+      });
+      setExtractRes(updated);
+      setUnparsedInputs((prev) => {
+        const next = { ...prev };
+        delete next[idx];
+        return next;
+      });
+      await refreshHistory();
+    } catch (e) {
+      setRepairErr(e instanceof Error ? e.message : "Repair failed — check SMILES or compound name.");
+    } finally {
+      setRepairBusy(false);
+    }
+  };
+
+  const handleDismissUnparsed = async (idx: number) => {
+    if (!extractRes?.id) return;
+    try {
+      const updated = await mollabApi.repairDoc2MolExtraction(extractRes.id, {
+        action: "dismiss_unparsed",
+        unparsed_index: idx,
+      });
+      setExtractRes(updated);
+      await refreshHistory();
+    } catch {
+      // non-fatal
+    }
+  };
+
+  const scatterPoints = (analytics?.compounds || extractRes?.compounds || []).filter(
+    (c) => c.pchembl_est != null
+  );
+
+  const unparsedList: Doc2MolUnparsedItem[] =
+    extractRes?.unparsed_items && extractRes.unparsed_items.length > 0
+      ? extractRes.unparsed_items
+      : (extractRes?.unparsed_entries || []).map((entry, idx) => ({
+          compound_id: `Unparsed-${idx + 1}`,
+          name: entry,
+          raw_smiles: "",
+          r_group_label: "",
+          assay_type: "",
+          assay_value: "",
+          assay_units: "",
+          notes: "",
+          reason: entry,
+        }));
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
+      {/* LEFT RAIL: PERSISTENT EXTRACTION HISTORY */}
+      <aside className="lg:col-span-3 bg-[#0d1424] border border-slate-800 rounded-xl p-3.5 space-y-3 h-fit">
+        <div className="flex items-center justify-between gap-2">
+          <div className="font-semibold text-slate-200 uppercase text-[11px] tracking-wider flex items-center gap-1.5">
+            <Layers className="w-3.5 h-3.5 text-emerald-400" />
+            Saved Extractions ({history.length})
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setShowIngestForm(true);
+              setExtractErr(null);
+            }}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 font-semibold text-[10.5px]"
+          >
+            <Plus className="w-3 h-3" />
+            New
+          </button>
+        </div>
+
+        {historyLoading && history.length === 0 ? (
+          <div className="text-slate-500 py-4 text-center">Loading saved series...</div>
+        ) : history.length === 0 ? (
+          <div className="text-slate-500 py-4 text-center">
+            Extracted papers, patents, and Markush tables are saved automatically here.
+          </div>
+        ) : (
+          <div className="space-y-1.5 max-h-[620px] overflow-y-auto pr-0.5">
+            {history.map((h) => {
+              const active = extractRes?.id === h.id;
+              return (
+                <div
+                  key={h.id}
+                  onClick={() => void handleLoadExtraction(h.id)}
+                  className={`group cursor-pointer p-2.5 rounded-lg border transition space-y-1 ${
+                    active
+                      ? "bg-emerald-500/15 border-emerald-500/50 text-slate-100"
+                      : "bg-slate-900/70 border-slate-800 text-slate-300 hover:bg-slate-800/80"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-1.5">
+                    <div className="font-semibold leading-snug line-clamp-2">{h.document_title}</div>
+                    <button
+                      type="button"
+                      title="Delete extraction"
+                      onClick={(e) => void handleDeleteExtraction(h.id, e)}
+                      className="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-rose-400 p-0.5 transition shrink-0"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400">
+                    <span>
+                      {h.source_type || "Document"}
+                      {h.target_name ? ` · ${h.target_name}` : ""}
+                    </span>
+                    <span className="text-emerald-300 font-semibold">
+                      {h.validated_count} mols
+                      {h.unparsed_count > 0 ? ` · ${h.unparsed_count} err` : ""}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </aside>
+
+      {/* MAIN DOC2MOL WORKSPACE */}
+      <section className="lg:col-span-9 space-y-4">
+        {/* DOCUMENT / PATENT INGEST CARD */}
+        <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <FileUp className="w-4 h-4 text-emerald-400" />
+              <h2 className="text-sm font-bold text-slate-100">
+                Doc2Mol &amp; Patent SAR Extractor
+              </h2>
+              <InfoTooltip term="doc2mol" showIcon>
+                <span className="text-[11px] text-slate-400">
+                  PDF, patent number, URL, or Markush R-group table → RDKit + GPU ADMET + SAR
+                </span>
+              </InfoTooltip>
+            </div>
+            {extractRes && (
+              <button
+                type="button"
+                onClick={() => setShowIngestForm((v) => !v)}
+                className="text-[11px] text-slate-400 hover:text-slate-200 underline"
+              >
+                {showIngestForm ? "Hide Ingest Form" : "Show Ingest Form"}
+              </button>
+            )}
+          </div>
+
+          {showIngestForm && (
+            <div className="space-y-3 pt-1">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+                <div
+                  onClick={() => fileInputRef.current?.click()}
+                  className="lg:col-span-5 border-2 border-dashed border-slate-700 hover:border-emerald-500/60 bg-slate-900/50 rounded-xl p-4 flex flex-col items-center justify-center text-center gap-1.5 cursor-pointer transition"
+                >
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".pdf,.png,.jpg,.jpeg,.webp"
+                    onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+                    className="hidden"
+                  />
+                  <FileUp className="w-6 h-6 text-emerald-400" />
+                  {selectedFile ? (
+                    <>
+                      <div className="font-semibold text-emerald-200 truncate max-w-full">
+                        {selectedFile.name}
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        {(selectedFile.size / 1024).toFixed(1)} KB · Click to replace
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="font-semibold text-slate-200">
+                        Upload Paper PDF, Patent Claim, or Table Screenshot
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        Supports PDF, PNG, JPG, WEBP up to 15 MB
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <div className="lg:col-span-7 space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                    <input
+                      type="text"
+                      value={patentNumber}
+                      onChange={(e) => setPatentNumber(e.target.value)}
+                      placeholder="Patent ID (e.g. US11234567B2, WO2024...)"
+                      className="sm:col-span-5 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-amber-200 placeholder:text-slate-500"
+                    />
+                    <input
+                      type="url"
+                      value={sourceUrl}
+                      onChange={(e) => setSourceUrl(e.target.value)}
+                      placeholder="Or Paper/Patent URL (Google Patents, bioRxiv...)"
+                      className="sm:col-span-7 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-cyan-200 placeholder:text-slate-500"
+                    />
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={rawText}
+                    onChange={(e) => setRawText(e.target.value)}
+                    placeholder="Or paste raw patent examples, IUPAC names, R-group text, or experimental assay tables here..."
+                    className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500"
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={contextHint}
+                      onChange={(e) => setContextHint(e.target.value)}
+                      placeholder="Optional focus (e.g. 'Table 2 IC50s for EGFR T790M')"
+                      className="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
+                    />
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-violet-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={useDeepReasoning}
+                        onChange={(e) => setUseDeepReasoning(e.target.checked)}
+                        className="rounded border-slate-700 bg-slate-950"
+                      />
+                      <span>Gemini 4 Carbon (High Thinking)</span>
+                    </label>
+                    <button
+                      type="button"
+                      disabled={extractLoading}
+                      onClick={() => void handleExtractSar()}
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold disabled:opacity-50"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      {extractLoading
+                        ? `Extracting & Validating... (${extractElapsedSec}s)`
+                        : "Extract & Validate SAR"}
+                    </button>
+                  </div>
+                  {extractLoading && (
+                    <div className="text-[10.5px] text-slate-400">
+                      Vision + Gemini 4 Carbon (High Thinking) can take 1–3 min on dense tables/PDFs; uncheck High Thinking for faster Flash extraction.
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {extractErr && (
+                <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-rose-300">
+                  {extractErr}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* ACTIVE EXTRACTED SERIES CURATION & ANALYTICS */}
+        {extractRes && (
+          <div className="space-y-4">
+            {/* Series Header + Action Bar */}
+            <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-bold text-slate-100">{extractRes.document_title}</h3>
+                    {extractRes.id && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px] font-mono">
+                        #{extractRes.id}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    {extractRes.source_type}
+                    {extractRes.model ? ` · ${extractRes.model}` : ""}
+                    {extractRes.target_name ? ` · Target: ${extractRes.target_name}` : ""}
+                    {extractRes.assay_summary ? ` · ${extractRes.assay_summary}` : ""}
+                  </div>
+                  {extractRes.source_ref && extractRes.source_ref.includes("http") && (
+                    <a
+                      href={extractRes.source_ref.match(/https?:\/\/\S+/)?.[0]?.replace(/\)$/, "") || "#"}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-[10.5px] text-cyan-300 hover:underline"
+                    >
+                      <span>{extractRes.source_ref}</span>
+                      <ExternalLink className="w-2.5 h-2.5" />
+                    </a>
+                  )}
+                </div>
+
+                {extractRes.compounds.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {extractRes.id && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={analyticsLoading}
+                          onClick={() => void handleRunAnalytics(false)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 font-semibold disabled:opacity-50"
+                        >
+                          <Activity className="w-3.5 h-3.5" />
+                          {analyticsLoading ? "Analyzing..." : "GPU ADMET + SAR Analytics"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={exportingFmt !== null}
+                          onClick={() => void handleExport("csv")}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold"
+                        >
+                          <Download className="w-3 h-3" />
+                          {exportingFmt === "csv" ? "..." : "CSV"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={exportingFmt !== null}
+                          onClick={() => void handleExport("sdf", false)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold"
+                        >
+                          <Download className="w-3 h-3" />
+                          {exportingFmt === "sdf" ? "..." : "SDF (2D)"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={exportingFmt !== null}
+                          onClick={() => void handleExport("sdf", true)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold"
+                        >
+                          <Download className="w-3 h-3" />
+                          {exportingFmt === "sdf-3d" ? "..." : "SDF (3D)"}
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSendSeriesToCompare(
+                          extractRes.compounds.map((c) => ({
+                            name: c.assay_value
+                              ? `${c.compound_id} (${c.assay_value}${c.assay_units})`
+                              : c.compound_id,
+                            smiles: c.canonical_smiles,
+                          }))
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-200 font-semibold"
+                    >
+                      <GitCompare className="w-3.5 h-3.5" />
+                      Analog Matrix ({extractRes.compounds.length})
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingSeries}
+                      onClick={() => void handleSaveExtractedSeries()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-200 font-semibold disabled:opacity-50"
+                    >
+                      <Bookmark className="w-3.5 h-3.5" />
+                      {savingSeries ? "Saving..." : "Save Project"}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {saveMsg && <div className="text-emerald-300">{saveMsg}</div>}
+              {analyticsErr && (
+                <div className="p-2 rounded bg-rose-500/10 border border-rose-500/35 text-rose-300">
+                  {analyticsErr}
+                </div>
+              )}
+              {repairErr && (
+                <div className="p-2 rounded bg-rose-500/10 border border-rose-500/35 text-rose-300">
+                  {repairErr}
+                </div>
+              )}
+
+              {/* MARKUSH CORE & R-GROUP BUILDER */}
+              {extractRes.id && (
+                <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[260px]">
+                      {extractRes.markush_core_svg && (
+                        <div
+                          className="w-28 h-16 rounded bg-white p-0.5 border border-slate-700 overflow-hidden shrink-0 [&>svg]:w-full [&>svg]:h-full"
+                          dangerouslySetInnerHTML={{ __html: extractRes.markush_core_svg }}
+                        />
+                      )}
+                      <div className="flex-1 min-w-[200px] space-y-1">
+                        <div className="text-[10.5px] uppercase tracking-wider text-violet-300 font-semibold">
+                          Markush Core Scaffold ([*:1] Attachment Vector)
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          <input
+                            type="text"
+                            value={coreSmilesInput}
+                            onChange={(e) => setCoreSmilesInput(e.target.value)}
+                            placeholder="Optional Markush core SMILES e.g. O=C(Nc1ccc([*:1])cc1)c1ccccc1"
+                            className="flex-1 min-w-[200px] px-2.5 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-violet-200 text-[11px]"
+                          />
+                          <button
+                            type="button"
+                            disabled={coreSaving}
+                            onClick={() => void handleSaveCore()}
+                            className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-[11px]"
+                          >
+                            {coreSaving ? "..." : "Save Core"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowRGroupForm((v) => !v)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/40 text-violet-200 font-semibold text-[11px]"
+                          >
+                            <Wrench className="w-3 h-3" />
+                            Attach R-Group
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {showRGroupForm && (
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-2 border-t border-slate-800">
+                      <input
+                        type="text"
+                        value={newCid}
+                        onChange={(e) => setNewCid(e.target.value)}
+                        placeholder="ID (e.g. 12b)"
+                        className="sm:col-span-2 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100"
+                      />
+                      <input
+                        type="text"
+                        value={newName}
+                        onChange={(e) => setNewName(e.target.value)}
+                        placeholder="Name"
+                        className="sm:col-span-2 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100"
+                      />
+                      <input
+                        type="text"
+                        value={newRSmiles}
+                        onChange={(e) => setNewRSmiles(e.target.value)}
+                        placeholder="R-group SMILES (e.g. [*:1]F or CF3)"
+                        className="sm:col-span-3 px-2 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-emerald-200"
+                      />
+                      <input
+                        type="text"
+                        value={newRLabel}
+                        onChange={(e) => setNewRLabel(e.target.value)}
+                        placeholder="Label (R=4-F)"
+                        className="sm:col-span-2 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-200"
+                      />
+                      <div className="sm:col-span-3 flex gap-1">
+                        <input
+                          type="text"
+                          value={newAssayType}
+                          onChange={(e) => setNewAssayType(e.target.value)}
+                          className="w-14 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-slate-200"
+                        />
+                        <input
+                          type="text"
+                          value={newAssayVal}
+                          onChange={(e) => setNewAssayVal(e.target.value)}
+                          placeholder="Val"
+                          className="w-16 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100"
+                        />
+                        <input
+                          type="text"
+                          value={newAssayUnits}
+                          onChange={(e) => setNewAssayUnits(e.target.value)}
+                          className="w-12 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-slate-200"
+                        />
+                        <button
+                          type="button"
+                          disabled={repairBusy}
+                          onClick={() => void handleAttachRGroup()}
+                          className="px-2.5 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold"
+                        >
+                          Add
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* INSTANT SAR ANALYTICS (LLE PLOT + CLIFFS + MMPS) */}
+              {(analytics || scatterPoints.length >= 2) && (
+                <div className="border border-slate-800 rounded-xl bg-slate-950/50 p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-semibold text-violet-300 uppercase text-[11px] tracking-wider">
+                      Series SAR Analytics · Potency vs. Lipophilicity (LLE)
+                      {analytics?.admet_device ? ` · ${analytics.admet_device}` : ""}
+                    </div>
+                    {analytics?.summary && (
+                      <div className="flex flex-wrap gap-2 text-[10.5px]">
+                        {analytics.summary.best_pchembl != null && (
+                          <span className="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-cyan-200">
+                            Best pChEMBL: <strong>{analytics.summary.best_pchembl}</strong>
+                          </span>
+                        )}
+                        {analytics.summary.best_lle != null && (
+                          <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-200">
+                            Best LLE: <strong>{analytics.summary.best_lle}</strong>
+                          </span>
+                        )}
+                        <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-200">
+                          Ro5 Pass: <strong>{analytics.summary.lipinski_pass_pct}%</strong>
+                        </span>
+                        {analytics.admet_available && (
+                          <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-200">
+                            Low hERG &amp; DILI: <strong>{analytics.summary.safe_admet_count}</strong>/
+                            {analytics.summary.total_compounds}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+                    {/* Scatter Plot: cLogP vs pChEMBL */}
+                    <div className="lg:col-span-6 h-56 bg-slate-900/60 border border-slate-800 rounded-lg p-2">
+                      {scatterPoints.length > 0 ? (
+                        <ResponsiveContainer width="100%" height="100%">
+                          <ScatterChart margin={{ top: 10, right: 14, bottom: 16, left: -10 }}>
+                            <CartesianGrid stroke="#1e293b" strokeDasharray="3 3" />
+                            <XAxis
+                              type="number"
+                              dataKey="clogp"
+                              name="cLogP"
+                              stroke="#94a3b8"
+                              tick={{ fontSize: 10 }}
+                              label={{ value: "cLogP", position: "insideBottom", offset: -8, fill: "#94a3b8", fontSize: 10 }}
+                            />
+                            <YAxis
+                              type="number"
+                              dataKey="pchembl_est"
+                              name="pChEMBL"
+                              stroke="#94a3b8"
+                              tick={{ fontSize: 10 }}
+                              domain={["auto", "auto"]}
+                              label={{ value: "pChEMBL", angle: -90, position: "insideLeft", offset: 18, fill: "#94a3b8", fontSize: 10 }}
+                            />
+                            <ReferenceLine x={3.5} stroke="#475569" strokeDasharray="4 4" />
+                            <ReferenceLine y={6.0} stroke="#0ea5e9" strokeDasharray="4 4" />
+                            <Tooltip content={<CUSTOM_TOOLTIP />} />
+                            <Scatter name="Compounds" data={scatterPoints}>
+                              {scatterPoints.map((pt, i) => {
+                                const color =
+                                  (pt.lle ?? 0) >= 4
+                                    ? "#34d399"
+                                    : (pt.herg_prob ?? 0) >= 0.5 || (pt.dili_prob ?? 0) >= 0.5
+                                    ? "#fb7185"
+                                    : "#38bdf8";
+                                return <Cell key={`${pt.canonical_smiles}-${i}`} fill={color} />;
+                              })}
+                            </Scatter>
+                          </ScatterChart>
+                        </ResponsiveContainer>
+                      ) : (
+                        <div className="h-full flex items-center justify-center text-slate-500">
+                          Add quantitative IC50/Ki/pChEMBL values to plot Potency vs. cLogP.
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Activity Cliffs + MMPs */}
+                    <div className="lg:col-span-6 grid grid-cols-1 gap-2 max-h-56 overflow-y-auto">
+                      <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-2.5 space-y-1.5">
+                        <div className="text-[10.5px] font-semibold uppercase text-amber-300">
+                          Activity Cliffs (Tanimoto &ge; 0.50, &Delta;pChEMBL &ge; 0.8)
+                        </div>
+                        {!analytics ? (
+                          <div className="text-slate-500">
+                            Click <strong>GPU ADMET + SAR Analytics</strong> to detect activity cliffs &amp; MMPs.
+                          </div>
+                        ) : analytics.activity_cliffs.length === 0 ? (
+                          <div className="text-slate-500">No sharp activity cliffs detected in this series.</div>
+                        ) : (
+                          analytics.activity_cliffs.slice(0, 5).map((cl, i) => (
+                            <div key={i} className="flex items-center justify-between gap-2 text-[11px] bg-slate-950/60 px-2 py-1 rounded">
+                              <span className="truncate">
+                                <strong className="text-slate-200">{cl.compound_a_id}</strong> ({cl.pchembl_a}) &rarr;{" "}
+                                <strong className="text-emerald-300">{cl.compound_b_id}</strong> ({cl.pchembl_b})
+                              </span>
+                              <span className="shrink-0 text-amber-200 font-semibold">
+                                &Delta;{cl.delta_pchembl} · Sim {cl.tanimoto}
+                              </span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+
+                      {analytics && analytics.mmps.length > 0 && (
+                        <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-2.5 space-y-1">
+                          <div className="text-[10.5px] font-semibold uppercase text-cyan-300">
+                            Matched Molecular Pairs ({analytics.mmps.length})
+                          </div>
+                          {analytics.mmps.slice(0, 4).map((m, i) => (
+                            <div key={i} className="flex items-center justify-between gap-2 text-[10.5px] text-slate-300">
+                              <span className="font-mono text-cyan-200 truncate">{m.transform}</span>
+                              <span className="shrink-0 text-slate-400">
+                                &Delta;cLogP {m.mean_delta_clogp >= 0 ? "+" : ""}
+                                {m.mean_delta_clogp} · &Delta;QED {m.mean_delta_qed >= 0 ? "+" : ""}
+                                {m.mean_delta_qed}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* CURATED COMPOUNDS TABLE */}
+              {extractRes.compounds.length > 0 && (
+                <div className="overflow-x-auto border border-slate-800 rounded-lg">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-900 text-slate-400 uppercase text-[10px]">
+                      <tr>
+                        <th className="px-2.5 py-2">Structure</th>
+                        <th className="px-2.5 py-2">ID / Name / SMILES</th>
+                        <th className="px-2.5 py-2">Bioassay / pChEMBL / LLE</th>
+                        <th className="px-2.5 py-2">MW / cLogP / TPSA</th>
+                        <th className="px-2.5 py-2">QED / SA / ADMET</th>
+                        <th className="px-2.5 py-2">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800 tabular-nums">
+                      {extractRes.compounds.map((c) => {
+                        const isEditing = editingCanon === c.canonical_smiles;
+                        if (isEditing) {
+                          return (
+                            <tr key={`edit-${c.canonical_smiles}`} className="bg-slate-900/90">
+                              <td className="px-2.5 py-2">
+                                <div
+                                  className="w-20 h-14 rounded bg-white p-0.5 border border-slate-700 overflow-hidden [&>svg]:w-full [&>svg]:h-full"
+                                  dangerouslySetInnerHTML={{ __html: c.svg }}
+                                />
+                              </td>
+                              <td colSpan={4} className="px-2.5 py-2 space-y-1.5">
+                                <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5">
+                                  <input
+                                    type="text"
+                                    value={editForm.compound_id}
+                                    onChange={(e) => setEditForm({ ...editForm, compound_id: e.target.value })}
+                                    placeholder="ID"
+                                    className="sm:col-span-2 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={editForm.name}
+                                    onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                                    placeholder="Name"
+                                    className="sm:col-span-3 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={editForm.r_group_label}
+                                    onChange={(e) => setEditForm({ ...editForm, r_group_label: e.target.value })}
+                                    placeholder="R-group"
+                                    className="sm:col-span-2 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-violet-200"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={editForm.assay_type}
+                                    onChange={(e) => setEditForm({ ...editForm, assay_type: e.target.value })}
+                                    placeholder="Type"
+                                    className="sm:col-span-1 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-slate-200"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={editForm.assay_value}
+                                    onChange={(e) => setEditForm({ ...editForm, assay_value: e.target.value })}
+                                    placeholder="Value"
+                                    className="sm:col-span-2 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-cyan-200"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={editForm.assay_units}
+                                    onChange={(e) => setEditForm({ ...editForm, assay_units: e.target.value })}
+                                    placeholder="Units"
+                                    className="sm:col-span-2 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-slate-200"
+                                  />
+                                </div>
+                                <input
+                                  type="text"
+                                  value={editForm.smiles}
+                                  onChange={(e) => setEditForm({ ...editForm, smiles: e.target.value })}
+                                  placeholder="SMILES or compound name"
+                                  className="w-full px-2 py-1 rounded bg-slate-950 border border-emerald-500/40 font-mono text-emerald-200 text-[11px]"
+                                />
+                              </td>
+                              <td className="px-2.5 py-2">
+                                <div className="flex gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={repairBusy}
+                                    onClick={() => void handleSaveRowEdit()}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-500 text-slate-950 font-semibold text-[10.5px]"
+                                  >
+                                    <Check className="w-3 h-3" />
+                                    Save
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingCanon(null)}
+                                    className="p-1 rounded bg-slate-800 text-slate-300"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        }
+
+                        return (
+                          <tr key={`${c.compound_id}-${c.canonical_smiles}`} className="hover:bg-slate-900/50">
+                            <td className="px-2.5 py-1.5">
+                              <div
+                                className="w-20 h-14 rounded bg-white p-0.5 border border-slate-700 overflow-hidden [&>svg]:w-full [&>svg]:h-full"
+                                dangerouslySetInnerHTML={{ __html: c.svg }}
+                              />
+                            </td>
+                            <td className="px-2.5 py-2 max-w-[200px]">
+                              <div className="font-semibold text-slate-100 truncate">
+                                {c.compound_id}: {c.name}
+                              </div>
+                              {c.r_group_label && (
+                                <div className="text-[10px] text-violet-300">{c.r_group_label}</div>
+                              )}
+                              <div className="text-[10px] text-slate-500 font-mono truncate">
+                                {c.canonical_smiles}
+                              </div>
+                            </td>
+                            <td className="px-2.5 py-2">
+                              {c.assay_value ? (
+                                <div className="font-semibold text-cyan-200">
+                                  {c.assay_type} {c.assay_value} {c.assay_units}
+                                </div>
+                              ) : (
+                                <div className="text-slate-500">—</div>
+                              )}
+                              {(c.pchembl_est != null || c.lle != null) && (
+                                <div className="text-[10px] text-emerald-300">
+                                  {c.pchembl_est != null ? `pChEMBL ${c.pchembl_est}` : ""}
+                                  {c.lle != null ? ` · LLE ${c.lle}` : ""}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-2.5 py-2 text-slate-300">
+                              {c.mw} / {c.clogp} / {c.tpsa}
+                            </td>
+                            <td className="px-2.5 py-2">
+                              <div className="text-emerald-300">
+                                {c.qed} / {c.sa_score} · {c.lipinski_pass ? "Ro5 Pass" : "Ro5 Warn"} ({c.alerts_count} alerts)
+                              </div>
+                              {(c.herg_prob != null || c.dili_prob != null) && (
+                                <div className="text-[10px] text-slate-300 mt-0.5">
+                                  <span className={(c.herg_prob ?? 0) >= 0.5 ? "text-rose-300" : "text-emerald-300"}>
+                                    hERG {c.herg_prob != null ? c.herg_prob.toFixed(2) : "—"}
+                                  </span>{" "}
+                                  ·{" "}
+                                  <span className={(c.dili_prob ?? 0) >= 0.5 ? "text-rose-300" : "text-emerald-300"}>
+                                    DILI {c.dili_prob != null ? c.dili_prob.toFixed(2) : "—"}
+                                  </span>
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-2.5 py-2">
+                              <div className="flex flex-wrap gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenProfiler(c.canonical_smiles, c.name)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px]"
+                                >
+                                  <FlaskConical className="w-3 h-3" />
+                                  Profile
+                                </button>
+                                {extractRes.id && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => startEditRow(c)}
+                                      title="Edit structure or assay inline"
+                                      className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+                                    >
+                                      <Pencil className="w-3 h-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleRemoveCompound(c.canonical_smiles)}
+                                      title="Remove compound"
+                                      className="p-1 rounded bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {/* INTERACTIVE UNPARSED ENTRIES REPAIR */}
+              {unparsedList.length > 0 && (
+                <div className="bg-amber-500/10 border border-amber-500/35 rounded-lg p-3 text-[11px] text-amber-200 space-y-2">
+                  <div className="font-semibold">
+                    Unparsed Entries Requiring Inline Repair ({unparsedList.length})
+                  </div>
+                  {unparsedList.map((u, i) => (
+                    <div
+                      key={`${u.compound_id}-${i}`}
+                      className="flex flex-wrap items-center gap-2 bg-slate-950/60 border border-amber-500/20 rounded-lg p-2"
+                    >
+                      <div className="flex-1 min-w-[200px]">
+                        <div className="font-semibold text-amber-100">
+                          {u.compound_id}
+                          {u.name && u.name !== u.compound_id ? ` (${u.name})` : ""}
+                          {u.assay_value ? ` · ${u.assay_type} ${u.assay_value} ${u.assay_units}` : ""}
+                        </div>
+                        <div className="text-[10px] text-amber-300/80 truncate">{u.reason}</div>
+                      </div>
+                      {extractRes.id && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={unparsedInputs[i] ?? u.raw_smiles ?? ""}
+                            onChange={(e) =>
+                              setUnparsedInputs((prev) => ({ ...prev, [i]: e.target.value }))
+                            }
+                            placeholder="Corrected SMILES or Drug/IUPAC Name"
+                            className="w-56 px-2 py-1 rounded bg-slate-900 border border-slate-700 font-mono text-emerald-200 text-[10.5px]"
+                          />
+                          <button
+                            type="button"
+                            disabled={repairBusy}
+                            onClick={() => void handleRepairUnparsed(i, u)}
+                            className="px-2.5 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-[10.5px]"
+                          >
+                            Repair &amp; Add
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDismissUnparsed(i)}
+                            className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+                            title="Dismiss"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};

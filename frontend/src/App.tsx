@@ -1,0 +1,100 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Activity,
+  BookOpen,
+  Bot,
+  Box,
+  Database,
+  FileUp,
+  FlaskConical,
+  GitCompare,
+  Radar,
+  Sparkles,
+} from "lucide-react";
+import { MolLabApp } from "./apps/mollab/MolLabApp";
+import { Sidebar } from "./core/components/Sidebar";
+import { SettingsPage } from "./core/pages/SettingsPage";
+import type { AppNavItem } from "./core/types";
+
+const MOLLAB_NAV_ITEMS: AppNavItem[] = [
+  { id: "mollab_literature", label: "Literature & Research", hash: "#/mollab/literature", icon: <BookOpen className="w-4 h-4" /> },
+  { id: "mollab_doc2mol", label: "Doc2Mol & Patents", hash: "#/mollab/doc2mol", icon: <FileUp className="w-4 h-4" /> },
+  { id: "mollab_discovery", label: "Hit Discovery (Wide Net)", hash: "#/mollab/discovery", icon: <Radar className="w-4 h-4" /> },
+  { id: "mollab_profiler", label: "Profiler & Read-Across", hash: "#/mollab/profiler", icon: <FlaskConical className="w-4 h-4" /> },
+  { id: "mollab_docking", label: "3D & Docking", hash: "#/mollab/docking", icon: <Box className="w-4 h-4" /> },
+  { id: "mollab_pbpk", label: "PBPK Simulator", hash: "#/mollab/pbpk", icon: <Activity className="w-4 h-4" /> },
+  { id: "mollab_compare", label: "Analog Matrix & Screen", hash: "#/mollab/compare", icon: <GitCompare className="w-4 h-4" /> },
+  { id: "mollab_leadlab", label: "Lead Lab & Synthesis", hash: "#/mollab/leadlab", icon: <Sparkles className="w-4 h-4" /> },
+  { id: "mollab_library", label: "Library & Targets", hash: "#/mollab/library", icon: <Database className="w-4 h-4" /> },
+  { id: "mollab_agent", label: "MedChem Agent", hash: "#/mollab/agent", icon: <Bot className="w-4 h-4" /> },
+];
+
+function resolveRoute(hash: string): { isSettings: boolean; tab: string } {
+  const clean = (hash || "").split("?")[0].trim().replace(/\/+$/, "");
+  if (clean === "#/settings" || clean === "#/system") {
+    return { isSettings: true, tab: "settings" };
+  }
+  if (clean === "" || clean === "#" || clean === "#/mollab") {
+    return { isSettings: false, tab: "mollab_profiler" };
+  }
+  const exact = MOLLAB_NAV_ITEMS.find((n) => n.hash === clean);
+  if (exact) {
+    return { isSettings: false, tab: exact.id };
+  }
+  const suffix = clean.replace(/^#\//, "");
+  const alias = MOLLAB_NAV_ITEMS.find((n) => n.hash === `#/mollab/${suffix}`);
+  return { isSettings: false, tab: alias ? alias.id : "mollab_profiler" };
+}
+
+export function App() {
+  const [hash, setHash] = useState<string>(() => window.location.hash || "");
+
+  useEffect(() => {
+    const onHashChange = () => setHash(window.location.hash || "");
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [hash]);
+
+  const route = useMemo(() => resolveRoute(hash), [hash]);
+
+  const navigateHash = useCallback((targetHash: string) => {
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash;
+    } else {
+      setHash(targetHash);
+    }
+  }, []);
+
+  useEffect(() => {
+    document.title = route.isSettings
+      ? "Settings — MolLab"
+      : "MolLab — In Silico Molecule Discovery, ADMET-AI & PBPK";
+  }, [route.isSettings]);
+
+  return (
+    <div className="min-h-screen flex bg-[#0b1120] text-slate-100">
+      <Sidebar
+        navItems={MOLLAB_NAV_ITEMS}
+        activeTab={route.tab}
+        isSettingsActive={route.isSettings}
+        onNavigateHash={navigateHash}
+      />
+
+      <div className="flex-1 flex flex-col min-w-0">
+        {route.isSettings ? (
+          <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto">
+            <SettingsPage />
+          </main>
+        ) : (
+          <MolLabApp activeTab={route.tab} hash={hash} onNavigateHash={navigateHash} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default App;

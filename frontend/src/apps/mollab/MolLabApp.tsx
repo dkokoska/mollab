@@ -1,0 +1,442 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Cpu, Database } from "lucide-react";
+import type { AppShellProps } from "../../core/types";
+import { DOMAIN_PROFILES, EXAMPLE_AGRO_ACTIVES, EXAMPLE_DRUGS, mollabApi } from "./api";
+import { ComparePage } from "./pages/ComparePage";
+import { DiscoveryPage } from "./pages/DiscoveryPage";
+import { Doc2MolPage } from "./pages/Doc2MolPage";
+import { DockingPage } from "./pages/DockingPage";
+import { LeadLabPage } from "./pages/LeadLabPage";
+import { LibraryPage } from "./pages/LibraryPage";
+import { LiteraturePage } from "./pages/LiteraturePage";
+import { PbpkPage } from "./pages/PbpkPage";
+import { ProfilerPage } from "./pages/ProfilerPage";
+import { AgentPage } from "./pages/AgentPage";
+import type {
+  Doc2MolExtractResponse,
+  DomainProfileId,
+  EngineStatusResponse,
+  LiteratureDossierResponse,
+  ProjectRecord,
+} from "./types";
+
+const COMPOUND_TABS = new Set([
+  "mollab_profiler",
+  "mollab_docking",
+  "mollab_pbpk",
+  "mollab_discovery",
+  "mollab_leadlab",
+  "mollab_agent",
+  "mollab_literature",
+]);
+
+const WORKSPACE_STORAGE_KEY = "mollab_workspace_v1";
+
+interface PersistedWorkspaceState {
+  activeSmiles?: string;
+  activeName?: string;
+  domainProfile?: DomainProfileId;
+  domainProfileExplicit?: boolean;
+  recentCompounds?: { name: string; smiles: string }[];
+}
+
+function loadWorkspaceState(): PersistedWorkspaceState {
+  try {
+    const raw = window.localStorage.getItem(WORKSPACE_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }) => {
+  const [initialWorkspace] = useState<PersistedWorkspaceState>(() => loadWorkspaceState());
+  const [status, setStatus] = useState<EngineStatusResponse | null>(null);
+  const [projects, setProjects] = useState<ProjectRecord[]>([]);
+  const [domainProfileExplicit, setDomainProfileExplicit] = useState<boolean>(
+    () => initialWorkspace.domainProfileExplicit === true
+  );
+  const [domainProfile, setDomainProfile] = useState<DomainProfileId>(() => {
+    const dp = initialWorkspace.domainProfile;
+    if (
+      initialWorkspace.domainProfileExplicit === true &&
+      dp &&
+      DOMAIN_PROFILES.some((p) => p.id === dp)
+    ) {
+      return dp;
+    }
+    return "agro_herbicide";
+  });
+  const [activeSmiles, setActiveSmiles] = useState<string>(
+    () => (initialWorkspace.activeSmiles || "").trim() || EXAMPLE_AGRO_ACTIVES[0].smiles
+  );
+  const [activeName, setActiveName] = useState<string>(
+    () => (initialWorkspace.activeName || "").trim() || EXAMPLE_AGRO_ACTIVES[0].name
+  );
+  const [recentCompounds, setRecentCompounds] = useState<{ name: string; smiles: string }[]>(() =>
+    Array.isArray(initialWorkspace.recentCompounds) ? initialWorkspace.recentCompounds.slice(0, 8) : []
+  );
+  const [litExtractRes, setLitExtractRes] = useState<Doc2MolExtractResponse | null>(null);
+  const [litDossierRes, setLitDossierRes] = useState<LiteratureDossierResponse | null>(null);
+  const litDossierSeqRef = useRef(0);
+  const activeNameRef = useRef(activeName);
+  activeNameRef.current = activeName;
+  const [compareSeeds, setCompareSeeds] = useState<{ name: string; smiles: string }[]>([
+    { name: "Caffeine", smiles: EXAMPLE_DRUGS[0].smiles },
+    { name: "Ibuprofen", smiles: EXAMPLE_DRUGS[1].smiles },
+    { name: "Metoprolol", smiles: EXAMPLE_DRUGS[2].smiles },
+  ]);
+  const [pbpkOverlaySeeds, setPbpkOverlaySeeds] = useState<{ name: string; smiles: string }[]>([]);
+
+  const refreshProjects = useCallback(async () => {
+    try {
+      const list = await mollabApi.listProjects();
+      setProjects(list);
+    } catch {
+      // non-fatal
+    }
+  }, []);
+
+  useEffect(() => {
+    mollabApi
+      .getStatus()
+      .then(setStatus)
+      .catch(() => {
+        // non-fatal
+      });
+    void refreshProjects();
+  }, [refreshProjects]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        WORKSPACE_STORAGE_KEY,
+        JSON.stringify({
+          activeSmiles,
+          activeName,
+          domainProfile,
+          domainProfileExplicit,
+          recentCompounds,
+        })
+      );
+    } catch {
+      // ignore storage quota/privacy mode errors
+    }
+  }, [activeSmiles, activeName, domainProfile, domainProfileExplicit, recentCompounds]);
+
+  useEffect(() => {
+    setLitDossierRes(null);
+    const clean = activeSmiles.trim();
+    if (!clean) return;
+    const seq = ++litDossierSeqRef.current;
+    mollabApi
+      .getLatestLiteratureDossier(clean, activeNameRef.current)
+      .then((res) => {
+        if (seq === litDossierSeqRef.current) {
+          setLitDossierRes(res);
+        }
+      })
+      .catch(() => {
+        // non-fatal
+      });
+  }, [activeSmiles]);
+
+  const handleSelectDomainProfile = useCallback((next: DomainProfileId) => {
+    setDomainProfile(next);
+    setDomainProfileExplicit(true);
+  }, []);
+
+  const pushRecent = useCallback((smiles: string, name: string) => {
+    setRecentCompounds((prev) => {
+      const filtered = prev.filter((item) => item.smiles !== smiles);
+      return [{ name: name || smiles.slice(0, 18), smiles }, ...filtered].slice(0, 8);
+    });
+  }, []);
+
+  const handleSelectCompound = (
+    smiles: string,
+    name: string,
+    targetTab: "profiler" | "pbpk" | "docking" | "leadlab" | "agent" = "profiler"
+  ) => {
+    setActiveSmiles(smiles);
+    setActiveName(name);
+    pushRecent(smiles, name);
+    if (targetTab === "pbpk") {
+      onNavigateHash("#/mollab/pbpk");
+    } else if (targetTab === "docking") {
+      onNavigateHash("#/mollab/docking");
+    } else if (targetTab === "leadlab") {
+      onNavigateHash("#/mollab/leadlab");
+    } else if (targetTab === "agent") {
+      onNavigateHash("#/mollab/agent");
+    } else {
+      onNavigateHash("#/mollab/profiler");
+    }
+  };
+
+  const handleAddToCompare = (smiles: string, name: string) => {
+    setCompareSeeds((prev) => {
+      if (prev.some((c) => c.smiles === smiles)) return prev;
+      return [...prev, { name, smiles }];
+    });
+  };
+
+  const handleOpenPbpkOverlay = (compounds: { name: string; smiles: string }[]) => {
+    setPbpkOverlaySeeds(compounds.slice(0, 5));
+    onNavigateHash("#/mollab/pbpk");
+  };
+
+  return (
+    <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto space-y-5">
+      {/* Compact Compute & Data Store Telemetry Banner */}
+      <div className="bg-[#0d1424] border border-slate-800 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="font-semibold text-emerald-300">MolLab In Silico Discovery</span>
+          {status && (
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-medium ${
+                status.cuda_available
+                  ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+                  : "bg-slate-800 border-slate-700 text-slate-300"
+              }`}
+            >
+              <Cpu className="w-3 h-3" />
+              {status.cuda_available
+                ? `${status.gpu_name || "CUDA GPU"} · ADMET-AI Ready`
+                : "CPU Mode · RDKit + SciPy PBPK"}
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-900 border border-slate-800 text-[11px] text-slate-400">
+            <Database className="w-3 h-3 text-teal-400" />
+            Dedicated Store: <code className="text-slate-200">mollab.db</code>
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-[11px]">
+            {DOMAIN_PROFILES.map((dp) => {
+              const active = domainProfile === dp.id;
+              return (
+                <button
+                  key={dp.id}
+                  type="button"
+                  onClick={() => handleSelectDomainProfile(dp.id)}
+                  className={`px-2 py-0.5 rounded-md font-semibold transition ${
+                    active
+                      ? dp.id === "pharma"
+                        ? "bg-cyan-500/20 text-cyan-200"
+                        : "bg-emerald-500/25 text-emerald-200"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {dp.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+          <div className="text-[11px] text-slate-400 truncate max-w-md">
+            Active: <strong className="text-slate-200">{activeName}</strong>{" "}
+            <span className="font-mono text-slate-500">({activeSmiles.slice(0, 24)})</span>
+          </div>
+        </div>
+
+        {domainProfile.startsWith("agro_") && (
+          <div className="w-full pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+            <span className="text-emerald-300 font-semibold mr-1">Crop Actives:</span>
+            {EXAMPLE_AGRO_ACTIVES.map((ag) => (
+              <button
+                key={ag.name}
+                type="button"
+                onClick={() => {
+                  setActiveSmiles(ag.smiles);
+                  setActiveName(ag.name);
+                  pushRecent(ag.smiles, ag.name);
+                }}
+                className={`px-2 py-0.5 rounded-md border transition ${
+                  activeSmiles === ag.smiles
+                    ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-200 font-semibold"
+                    : "bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300"
+                }`}
+              >
+                {ag.name} <span className="text-slate-500">({ag.tag})</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {recentCompounds.length > 1 && (
+          <div className="w-full pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+            <span className="text-slate-500 font-medium mr-1">Session Trail:</span>
+            {recentCompounds.map((rc) => {
+              const isCurr = rc.smiles === activeSmiles;
+              return (
+                <button
+                  key={rc.smiles}
+                  type="button"
+                  onClick={() => {
+                    if (COMPOUND_TABS.has(activeTab)) {
+                      setActiveSmiles(rc.smiles);
+                      setActiveName(rc.name);
+                      pushRecent(rc.smiles, rc.name);
+                    } else {
+                      handleSelectCompound(rc.smiles, rc.name, "profiler");
+                    }
+                  }}
+                  className={`px-2 py-0.5 rounded-md border transition ${
+                    isCurr
+                      ? "bg-emerald-500/15 border-emerald-500/45 text-emerald-200 font-semibold"
+                      : "bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {rc.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {activeTab === "mollab_profiler" && (
+        <ProfilerPage
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          domainProfile={domainProfile}
+          projects={projects}
+          onChangeActive={(s, n) => {
+            setActiveSmiles(s);
+            setActiveName(n);
+            pushRecent(s, n);
+          }}
+          onOpenInPbpk={(s, n) => handleSelectCompound(s, n, "pbpk")}
+          onOpenInDocking={(s, n) => handleSelectCompound(s, n, "docking")}
+          onOpenInLeadLab={(s, n) => handleSelectCompound(s, n, "leadlab")}
+          onOpenInAgent={(s, n) => handleSelectCompound(s, n, "agent")}
+          onAddToCompare={handleAddToCompare}
+          onOpenPbpkOverlay={handleOpenPbpkOverlay}
+          onLibraryChanged={refreshProjects}
+        />
+      )}
+
+      {activeTab === "mollab_docking" && (
+        <DockingPage
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          onChangeActive={(s, n) => {
+            setActiveSmiles(s);
+            setActiveName(n);
+            pushRecent(s, n);
+          }}
+        />
+      )}
+
+      {activeTab === "mollab_pbpk" && (
+        <PbpkPage
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          initialOverlay={pbpkOverlaySeeds}
+          onClearInitialOverlay={() => setPbpkOverlaySeeds([])}
+          onChangeActive={(s, n) => {
+            setActiveSmiles(s);
+            setActiveName(n);
+            pushRecent(s, n);
+          }}
+        />
+      )}
+
+      {activeTab === "mollab_compare" && (
+        <ComparePage
+          initialCompounds={compareSeeds}
+          projects={projects}
+          onUpdateSeeds={setCompareSeeds}
+          onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
+          onOpenPbpkOverlay={handleOpenPbpkOverlay}
+        />
+      )}
+
+      {activeTab === "mollab_discovery" && (
+        <DiscoveryPage
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          domainProfile={domainProfile}
+          onChangeDomainProfile={handleSelectDomainProfile}
+          projects={projects}
+          onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
+          onOpenInLeadLab={(s, n) => handleSelectCompound(s, n, "leadlab")}
+          onSendHitsToCompare={(items) => {
+            setCompareSeeds(items);
+            onNavigateHash("#/mollab/compare");
+          }}
+          onLibraryChanged={refreshProjects}
+        />
+      )}
+
+      {activeTab === "mollab_leadlab" && (
+        <LeadLabPage
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          domainProfile={domainProfile}
+          onChangeActive={(s, n) => {
+            setActiveSmiles(s);
+            setActiveName(n);
+            pushRecent(s, n);
+          }}
+          onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
+          onAddToCompare={handleAddToCompare}
+          onOpenPbpkOverlay={handleOpenPbpkOverlay}
+        />
+      )}
+
+      {activeTab === "mollab_agent" && (
+        <AgentPage
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          domainProfile={domainProfile}
+          onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
+          onOpenDocking={(s, n) => handleSelectCompound(s, n, "docking")}
+          onOpenPbpk={(s, n) => handleSelectCompound(s, n, "pbpk")}
+          onOpenLeadLab={(s, n) => handleSelectCompound(s, n, "leadlab")}
+          onAddToCompare={handleAddToCompare}
+          onLibraryChanged={refreshProjects}
+        />
+      )}
+
+      {activeTab === "mollab_doc2mol" && (
+        <Doc2MolPage
+          extractRes={litExtractRes}
+          onExtractResChange={setLitExtractRes}
+          onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
+          onSendSeriesToCompare={(items) => {
+            setCompareSeeds(items);
+            onNavigateHash("#/mollab/compare");
+          }}
+          onLibraryChanged={refreshProjects}
+        />
+      )}
+
+      {activeTab === "mollab_literature" && (
+        <LiteraturePage
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          dossierRes={litDossierRes}
+          onDossierResChange={setLitDossierRes}
+        />
+      )}
+
+      {activeTab === "mollab_library" && (
+        <LibraryPage
+          projects={projects}
+          onProjectsChanged={refreshProjects}
+          onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
+          onOpenPbpk={(s, n) => handleSelectCompound(s, n, "pbpk")}
+          onOpenDocking={(s, n) => handleSelectCompound(s, n, "docking")}
+          onSendProjectToCompare={(items) => {
+            setCompareSeeds(items);
+            onNavigateHash("#/mollab/compare");
+          }}
+        />
+      )}
+    </main>
+  );
+};

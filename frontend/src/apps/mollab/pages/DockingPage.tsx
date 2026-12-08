@@ -1,0 +1,1040 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Box, Cpu, Download, FileUp, Layers, Play, RefreshCw, ShieldAlert, Sparkles } from "lucide-react";
+import { mollabApi } from "../api";
+import { InfoTooltip } from "../components/InfoTooltip";
+import { PmiTriangleChart } from "../components/PmiTriangleChart";
+import { Viewer3D } from "../components/Viewer3D";
+import type {
+  CofoldingJobResponse,
+  CofoldingPrepareResponse,
+  ConformersResponse,
+  DockingResponse,
+  DockingTargetItem,
+  GpuEnginesStatusResponse,
+  SelectivityPanelResponse,
+} from "../types";
+
+interface Props {
+  activeSmiles: string;
+  activeName: string;
+  onChangeActive: (smiles: string, name: string) => void;
+}
+
+const INTER_BADGE: Record<string, string> = {
+  "H-Bond": "bg-amber-500/20 border-amber-500/45 text-amber-200",
+  "Salt Bridge": "bg-fuchsia-500/20 border-fuchsia-500/45 text-fuchsia-200",
+  Hydrophobic: "bg-cyan-500/20 border-cyan-500/45 text-cyan-200",
+  Clash: "bg-rose-500/20 border-rose-500/45 text-rose-200",
+};
+
+export const DockingPage: React.FC<Props> = ({
+  activeSmiles,
+  activeName,
+  onChangeActive,
+}) => {
+  const [mode, setMode] = useState<"docking" | "cofolding">("docking");
+  const [smilesInput, setSmilesInput] = useState(activeSmiles);
+  const [nameInput, setNameInput] = useState(activeName);
+
+  const [targets, setTargets] = useState<DockingTargetItem[]>([]);
+  const [selectedPdb, setSelectedPdb] = useState("3LN1");
+  const [customPdb, setCustomPdb] = useState("");
+  const [boxSize, setBoxSize] = useState(22);
+  const [conformerCount, setConformerCount] = useState(12);
+
+  // Co-Folding State (Boltz-2 / AlphaFold 3)
+  const [gpuStatus, setGpuStatus] = useState<GpuEnginesStatusResponse | null>(null);
+  const [cofoldEngine, setCofoldEngine] = useState<"boltz2" | "af3">("boltz2");
+  const [cofoldSeq, setCofoldSeq] = useState("");
+  const [cofoldPrep, setCofoldPrep] = useState<CofoldingPrepareResponse | null>(null);
+  const [cofoldJobs, setCofoldJobs] = useState<CofoldingJobResponse[]>([]);
+  const [activeCofoldJob, setActiveCofoldJob] = useState<CofoldingJobResponse | null>(null);
+  const [cofoldLoading, setCofoldLoading] = useState(false);
+  const [cofoldErr, setCofoldErr] = useState<string | null>(null);
+  const cofoldFileRef = useRef<HTMLInputElement>(null);
+  const [importIptm, setImportIptm] = useState("");
+  const [importPlddt, setImportPlddt] = useState("");
+
+  const [dockRes, setDockRes] = useState<DockingResponse | null>(null);
+  const [selectedPoseIdx, setSelectedPoseIdx] = useState(0);
+  const [dockLoading, setDockLoading] = useState(false);
+  const [dockErr, setDockErr] = useState<string | null>(null);
+
+  const [selectRes, setSelectRes] = useState<SelectivityPanelResponse | null>(null);
+  const [selectLoading, setSelectLoading] = useState(false);
+  const [selectErr, setSelectErr] = useState<string | null>(null);
+
+  const [confRes, setConfRes] = useState<ConformersResponse | null>(null);
+  const [selectedConfIdx, setSelectedConfIdx] = useState(0);
+  const [confLoading, setConfLoading] = useState(false);
+  const [confErr, setConfErr] = useState<string | null>(null);
+
+  const [showCartoon, setShowCartoon] = useState(true);
+  const [showSurface, setShowSurface] = useState(true);
+  const [showPocketSticks, setShowPocketSticks] = useState(true);
+  const [showHbonds, setShowHbonds] = useState(true);
+
+  const confSeqRef = useRef(0);
+  const dockSeqRef = useRef(0);
+  const selSeqRef = useRef(0);
+  const syncedSmiRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setSmilesInput(activeSmiles);
+    setNameInput(activeName);
+    if (syncedSmiRef.current === activeSmiles) {
+      syncedSmiRef.current = null;
+      return;
+    }
+    setDockRes((prev) => (prev?.ligand_smiles === activeSmiles ? prev : null));
+    setSelectRes((prev) => (prev?.ligand_smiles === activeSmiles ? prev : null));
+    setDockErr(null);
+    setSelectErr(null);
+  }, [activeSmiles, activeName]);
+
+  useEffect(() => {
+    mollabApi
+      .listDockingTargets()
+      .then((list) => {
+        setTargets(list);
+        if (list.length > 0) {
+          setSelectedPdb((prev) => prev || list[0].pdb_id);
+        }
+      })
+      .catch(() => {
+        // non-fatal
+      });
+    mollabApi.getGpuEnginesStatus().then(setGpuStatus).catch(() => {});
+    mollabApi
+      .listCofoldingJobs()
+      .then((jobs) => {
+        setCofoldJobs(jobs);
+        const completed = jobs.find((j) => j.status === "completed" && j.complex_text);
+        if (completed) setActiveCofoldJob(completed);
+      })
+      .catch(() => {});
+  }, []);
+
+  const loadConformers = useCallback(async (smi: string) => {
+    const clean = smi.trim();
+    if (!clean) return;
+    const seq = ++confSeqRef.current;
+    setConfLoading(true);
+    setConfErr(null);
+    try {
+      const res = await mollabApi.generateConformers({ smiles: clean, num_confs: 8 });
+      if (seq === confSeqRef.current) {
+        setConfRes(res);
+        setSelectedConfIdx(0);
+      }
+    } catch (e) {
+      if (seq === confSeqRef.current) {
+        setConfErr(e instanceof Error ? e.message : "Could not generate 3D conformers.");
+      }
+    } finally {
+      if (seq === confSeqRef.current) {
+        setConfLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadConformers(activeSmiles);
+  }, [activeSmiles, loadConformers]);
+
+  const effectivePdb = customPdb.trim().toUpperCase() || selectedPdb;
+  const activeTarget = targets.find((t) => t.pdb_id === effectivePdb);
+
+  const handleRunDocking = async (pdbOverride?: string, force = false) => {
+    const clean = smilesInput.trim();
+    if (!clean) return;
+    const seq = ++dockSeqRef.current;
+    const pdbToRun = (pdbOverride || effectivePdb).trim().toUpperCase();
+    if (pdbOverride) {
+      setSelectedPdb(pdbToRun);
+      setCustomPdb("");
+    }
+    setDockLoading(true);
+    setDockErr(null);
+    try {
+      const res = await mollabApi.runDocking({
+        smiles: clean,
+        pdb_id: pdbToRun,
+        num_poses: 5,
+        conformer_count: conformerCount,
+        box_size: boxSize,
+        force,
+      });
+      if (seq !== dockSeqRef.current) return;
+      setDockRes(res);
+      setSelectedPoseIdx(0);
+      syncedSmiRef.current = res.ligand_smiles;
+      const changed = res.ligand_smiles !== activeSmiles;
+      onChangeActive(res.ligand_smiles, nameInput.trim() || res.ligand_smiles.slice(0, 24));
+      if (!changed && (!confRes || confRes.canonical_smiles !== res.ligand_smiles)) {
+        void loadConformers(res.ligand_smiles);
+      }
+    } catch (e) {
+      if (seq === dockSeqRef.current) {
+        setDockErr(e instanceof Error ? e.message : "Docking run failed.");
+      }
+    } finally {
+      if (seq === dockSeqRef.current) {
+        setDockLoading(false);
+      }
+    }
+  };
+
+  const handleRunSelectivity = async (force = false) => {
+    const clean = smilesInput.trim();
+    if (!clean) return;
+    const seq = ++selSeqRef.current;
+    setSelectLoading(true);
+    setSelectErr(null);
+    try {
+      const res = await mollabApi.runSelectivityPanel({
+        smiles: clean,
+        conformer_count: Math.min(12, Math.max(4, conformerCount)),
+        box_size: boxSize,
+        force,
+      });
+      if (seq !== selSeqRef.current) return;
+      setSelectRes(res);
+      syncedSmiRef.current = res.ligand_smiles;
+      onChangeActive(res.ligand_smiles, nameInput.trim() || res.ligand_smiles.slice(0, 24));
+    } catch (e) {
+      if (seq === selSeqRef.current) {
+        setSelectErr(e instanceof Error ? e.message : "Selectivity docking sweep failed.");
+      }
+    } finally {
+      if (seq === selSeqRef.current) {
+        setSelectLoading(false);
+      }
+    }
+  };
+
+  const activePose = dockRes?.poses[selectedPoseIdx] ?? null;
+
+  const handleDownloadPoseSdf = () => {
+    if (!dockRes || !activePose) return;
+    const sdf = `${activePose.molblock}>  <Target_PDB>\n${dockRes.pdb_id}\n\n>  <Vina_Affinity_kcal_mol>\n${activePose.affinity_kcal_mol}\n\n$$$$\n`;
+    const blob = new Blob([sdf], { type: "chemical/x-mdl-sdfile" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${nameInput || "ligand"}_${dockRes.pdb_id}_pose${activePose.pose_rank}.sdf`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const downloadTextFile = (content: string, filename: string, mime = "text/plain") => {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handlePrepareCofolding = async () => {
+    setCofoldLoading(true);
+    setCofoldErr(null);
+    try {
+      const prep = await mollabApi.prepareCofolding({
+        pdb_id: cofoldSeq.trim() ? undefined : effectivePdb,
+        protein_sequence: cofoldSeq.trim() || undefined,
+        ligand_smiles: smilesInput.trim(),
+        ligand_name: nameInput.trim(),
+      });
+      setCofoldPrep(prep);
+    } catch (e) {
+      setCofoldErr(e instanceof Error ? e.message : "Could not prepare co-folding inputs.");
+    } finally {
+      setCofoldLoading(false);
+    }
+  };
+
+  const handleRunCofolding = async () => {
+    setCofoldLoading(true);
+    setCofoldErr(null);
+    try {
+      const job = await mollabApi.runCofolding({
+        pdb_id: cofoldSeq.trim() ? undefined : effectivePdb,
+        protein_sequence: cofoldSeq.trim() || undefined,
+        ligand_smiles: smilesInput.trim(),
+        ligand_name: nameInput.trim(),
+        engine: cofoldEngine,
+      });
+      setCofoldJobs((prev) => [job, ...prev]);
+      setActiveCofoldJob(job);
+    } catch (e) {
+      setCofoldErr(e instanceof Error ? e.message : "Co-folding run failed.");
+    } finally {
+      setCofoldLoading(false);
+    }
+  };
+
+  const handleImportComplex = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setCofoldLoading(true);
+    setCofoldErr(null);
+    try {
+      const job = await mollabApi.importCofoldingResult({
+        file,
+        ligandSmiles: smilesInput.trim(),
+        targetName: activeTarget?.name || effectivePdb,
+        engine: cofoldEngine,
+        pdbId: effectivePdb,
+        ligandName: nameInput.trim(),
+        iptm: importIptm ? Number(importIptm) : null,
+        plddt: importPlddt ? Number(importPlddt) : null,
+      });
+      setCofoldJobs((prev) => [job, ...prev]);
+      setActiveCofoldJob(job);
+    } catch (err) {
+      setCofoldErr(err instanceof Error ? err.message : "Complex import failed.");
+    } finally {
+      setCofoldLoading(false);
+      e.target.value = "";
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Target & GPU Docking / Flexible Co-Folding Controls */}
+      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setMode("docking")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
+                  mode === "docking"
+                    ? "bg-emerald-500/20 text-emerald-200"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <Box className="w-3.5 h-3.5" />
+                Rigid Vina Docking
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode("cofolding")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
+                  mode === "cofolding"
+                    ? "bg-violet-500/20 text-violet-200"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Flexible Co-Folding (Boltz-2 / AF3)
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              {mode === "docking"
+                ? "ETKDGv3 + PyTorch Vina scoring & 6-DOF Adam inside RCSB crystal pockets"
+                : "Induced-fit protein-ligand co-folding prep, Boltz-2 / AF3 export & mmCIF/PDB 3D PLIF viewer"}
+            </p>
+          </div>
+
+          {mode === "docking" && dockRes && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-[11px] text-emerald-200 font-semibold">
+                <Cpu className="w-3 h-3" />
+                {dockRes.device}
+                {dockRes.cached ? " · Cached" : ` · ${(dockRes.runtime_ms / 1000).toFixed(2)}s`}
+              </span>
+              <button
+                type="button"
+                disabled={dockLoading}
+                onClick={() => void handleRunDocking(dockRes.pdb_id, true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] text-slate-300"
+              >
+                <RefreshCw className={`w-3 h-3 ${dockLoading ? "animate-spin" : ""}`} />
+                Re-run GPU
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
+          <input
+            type="text"
+            value={nameInput}
+            onChange={(e) => setNameInput(e.target.value)}
+            placeholder="Ligand Name"
+            className="lg:col-span-2 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
+          />
+          <input
+            type="text"
+            value={smilesInput}
+            onChange={(e) => setSmilesInput(e.target.value)}
+            placeholder="SMILES"
+            className="lg:col-span-4 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 font-mono text-emerald-200"
+          />
+          <select
+            value={selectedPdb}
+            onChange={(e) => {
+              setSelectedPdb(e.target.value);
+              setCustomPdb("");
+            }}
+            className="lg:col-span-3 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
+          >
+            {targets.map((t) => (
+              <option key={t.pdb_id} value={t.pdb_id}>
+                {t.pdb_id} — {t.name}
+              </option>
+            ))}
+          </select>
+          <input
+            type="text"
+            maxLength={4}
+            value={customPdb}
+            onChange={(e) => setCustomPdb(e.target.value.toUpperCase())}
+            placeholder="Or PDB ID (e.g. 4COX)"
+            className="lg:col-span-1 px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 font-mono text-cyan-200 uppercase text-center"
+          />
+          <div className="lg:col-span-2 flex gap-1.5">
+            <button
+              type="button"
+              disabled={dockLoading || selectLoading}
+              onClick={() => void handleRunDocking()}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold disabled:opacity-50"
+            >
+              <Play className="w-3.5 h-3.5" />
+              {dockLoading ? "Docking..." : "Dock Target"}
+            </button>
+            <button
+              type="button"
+              disabled={dockLoading || selectLoading}
+              onClick={() => void handleRunSelectivity(false)}
+              title="Dock across all 8 targets (including hERG & CYP3A4 off-targets)"
+              className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/45 text-violet-200 font-semibold disabled:opacity-50"
+            >
+              <ShieldAlert className="w-3.5 h-3.5" />
+              {selectLoading ? "Sweep..." : "8-Target"}
+            </button>
+          </div>
+        </div>
+
+        {mode === "docking" ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+              <div>
+                {activeTarget ? (
+                  <span>
+                    <strong className="text-slate-200">{activeTarget.family}:</strong> {activeTarget.description}
+                  </span>
+                ) : (
+                  <span>Custom RCSB PDB target <code className="text-cyan-300">{effectivePdb}</code></span>
+                )}
+              </div>
+              <div className="flex items-center gap-3">
+                <label className="inline-flex items-center gap-1.5">
+                  <span>Conformers:</span>
+                  <input
+                    type="number"
+                    min={2}
+                    max={24}
+                    value={conformerCount}
+                    onChange={(e) => setConformerCount(Number(e.target.value))}
+                    className="w-14 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1.5">
+                  <span>Box (Å):</span>
+                  <input
+                    type="number"
+                    min={14}
+                    max={32}
+                    value={boxSize}
+                    onChange={(e) => setBoxSize(Number(e.target.value))}
+                    className="w-14 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {dockErr && (
+              <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-rose-300">
+                {dockErr}
+              </div>
+            )}
+            {selectErr && (
+              <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-rose-300">
+                {selectErr}
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="space-y-3 pt-1 border-t border-slate-800/80">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={cofoldEngine}
+                  onChange={(e) => setCofoldEngine(e.target.value as "boltz2" | "af3")}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-violet-200 font-semibold"
+                >
+                  <option value="boltz2">Boltz-2 (MIT · Commercial OK)</option>
+                  <option value="af3">AlphaFold 3 (CC-BY-NC-SA 4.0 · Non-Commercial)</option>
+                </select>
+                {gpuStatus && (
+                  <span className="px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-[10.5px] text-slate-300">
+                    {gpuStatus.boltz_installed
+                      ? "RTX 5090 Local Boltz-2 CLI Ready"
+                      : "Boltz-2 CLI Not Installed · YAML/AF3 Export + .cif/.pdb Import Ready"}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={cofoldLoading}
+                  onClick={() => void handlePrepareCofolding()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-200 font-semibold disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Prepare YAML &amp; AF3 JSON
+                </button>
+                <button
+                  type="button"
+                  disabled={cofoldLoading}
+                  onClick={() => void handleRunCofolding()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 font-semibold disabled:opacity-50"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  {gpuStatus?.boltz_installed ? "Run Boltz-2 on RTX 5090" : "Save Prepared Job"}
+                </button>
+              </div>
+            </div>
+
+            <textarea
+              rows={2}
+              value={cofoldSeq}
+              onChange={(e) => setCofoldSeq(e.target.value)}
+              placeholder={`Optional custom protein FASTA sequence (leave blank to auto-extract sequence from ${effectivePdb})`}
+              className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 font-mono text-[11px] text-slate-200 placeholder:text-slate-500"
+            />
+
+            <div className="flex flex-wrap items-center gap-2 bg-slate-900/60 border border-slate-800 rounded-lg p-2.5 text-[11px]">
+              <input
+                ref={cofoldFileRef}
+                type="file"
+                accept=".cif,.mmcif,.pdb"
+                onChange={(e) => void handleImportComplex(e)}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => cofoldFileRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-200 font-semibold"
+              >
+                <FileUp className="w-3.5 h-3.5" />
+                Import Co-Folded Complex (.cif / .pdb)
+              </button>
+              <input
+                type="number"
+                step={0.01}
+                placeholder="ipTM (e.g. 0.88)"
+                value={importIptm}
+                onChange={(e) => setImportIptm(e.target.value)}
+                className="w-28 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-200"
+              />
+              <input
+                type="number"
+                step={0.1}
+                placeholder="pLDDT (e.g. 89.4)"
+                value={importPlddt}
+                onChange={(e) => setImportPlddt(e.target.value)}
+                className="w-28 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-200"
+              />
+              <span className="text-slate-400">
+                Renders predicted protein-ligand structure in 3Dmol.js &amp; computes 3D PLIF contacts.
+              </span>
+            </div>
+
+            {cofoldErr && (
+              <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-rose-300">
+                {cofoldErr}
+              </div>
+            )}
+
+            {cofoldPrep && (
+              <div className="bg-slate-900/70 border border-slate-800 rounded-lg p-3 space-y-2 text-[11px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-100">
+                    Prepared Inputs: {cofoldPrep.target_name} ({cofoldPrep.sequence_length} aa) + {cofoldPrep.ligand_name}
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => downloadTextFile(cofoldPrep.boltz_yaml, `${cofoldPrep.pdb_id || "target"}_boltz2.yaml`, "text/yaml")}
+                      className="px-2.5 py-1 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-200 font-semibold"
+                    >
+                      Download Boltz-2 YAML
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadTextFile(cofoldPrep.af3_json, `${cofoldPrep.pdb_id || "target"}_af3.json`, "application/json")}
+                      className="px-2.5 py-1 rounded bg-violet-500/20 border border-violet-500/40 text-violet-200 font-semibold"
+                    >
+                      Download AF3 JSON
+                    </button>
+                  </div>
+                </div>
+                <pre className="p-2 rounded bg-slate-950 border border-slate-800 text-[10px] text-emerald-200 overflow-x-auto max-h-36">
+                  {cofoldPrep.boltz_yaml}
+                </pre>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Co-Folded 3D Complex & PLIF Viewer */}
+      {mode === "cofolding" && activeCofoldJob && (
+        <div className="bg-[#0d1424] border border-violet-500/35 rounded-xl p-4 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-100">
+                {activeCofoldJob.target_name} · {activeCofoldJob.engine.toUpperCase()} ({activeCofoldJob.status})
+              </h3>
+              <div className="text-[10.5px] text-slate-400">
+                {activeCofoldJob.license_notice}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {activeCofoldJob.iptm != null && (
+                <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 font-mono">
+                  ipTM {activeCofoldJob.iptm}
+                </span>
+              )}
+              {activeCofoldJob.plddt != null && (
+                <span className="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-200 font-mono">
+                  pLDDT {activeCofoldJob.plddt}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {activeCofoldJob.notes && (
+            <div className="text-slate-300 bg-slate-900/60 border border-slate-800 rounded-lg px-3 py-2">
+              {activeCofoldJob.notes}
+            </div>
+          )}
+
+          {activeCofoldJob.complex_text && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="lg:col-span-7">
+                <Viewer3D
+                  receptorPdb={activeCofoldJob.complex_text}
+                  receptorFormat={activeCofoldJob.complex_format === "cif" ? "cif" : "pdb"}
+                  pocketCenter={activeCofoldJob.pocket_center}
+                  interactions={activeCofoldJob.plif}
+                  height={380}
+                  showCartoon={showCartoon}
+                  showSurface={showSurface}
+                  showPocketSticks={showPocketSticks}
+                  showHbonds={showHbonds}
+                />
+              </div>
+              <div className="lg:col-span-5 space-y-2">
+                <h4 className="font-semibold uppercase text-[11px] text-slate-300">
+                  Co-Folded Complex 3D PLIF ({activeCofoldJob.plif.length})
+                </h4>
+                <div className="overflow-x-auto max-h-[340px] overflow-y-auto border border-slate-800 rounded-lg">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-900 text-slate-400 uppercase text-[10px] sticky top-0">
+                      <tr>
+                        <th className="px-2 py-1.5">Residue</th>
+                        <th className="px-2 py-1.5">Type</th>
+                        <th className="px-2 py-1.5">Dist</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800">
+                      {activeCofoldJob.plif.map((inter, i) => (
+                        <tr key={i}>
+                          <td className="px-2 py-1.5 font-semibold text-slate-100">{inter.residue}</td>
+                          <td className="px-2 py-1.5 text-cyan-200">{inter.interaction_type}</td>
+                          <td className="px-2 py-1.5 text-slate-300">{inter.distance_angstrom} Å</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {cofoldJobs.length > 1 && (
+            <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-800">
+              <span className="text-[10.5px] text-slate-400 mr-1">History:</span>
+              {cofoldJobs.slice(0, 8).map((j) => (
+                <button
+                  key={j.id}
+                  type="button"
+                  onClick={() => setActiveCofoldJob(j)}
+                  className={`px-2 py-0.5 rounded border text-[10.5px] ${
+                    activeCofoldJob.id === j.id
+                      ? "bg-violet-500/20 border-violet-400 text-violet-100"
+                      : "bg-slate-900 border-slate-800 text-slate-400"
+                  }`}
+                >
+                  #{j.id} {j.engine} ({j.status === "completed" ? "3D" : "prep"})
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 8-Target GPU Selectivity & Off-Target Safety Panel */}
+      {selectRes && (
+        <div className="bg-[#0d1424] border border-violet-500/35 rounded-xl p-4 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <InfoTooltip term="selectivity_panel" showIcon>
+                <h3 className="text-sm font-semibold text-slate-100">
+                  8-Target Selectivity &amp; Off-Target Safety Sweep
+                </h3>
+              </InfoTooltip>
+              <p className="text-[11px] text-slate-400">
+                Click any target row to inspect the docked 3D complex inside its crystal pocket ({selectRes.device} · {(selectRes.runtime_ms / 1000).toFixed(2)}s)
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={selectLoading}
+              onClick={() => void handleRunSelectivity(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px]"
+            >
+              <RefreshCw className={`w-3 h-3 ${selectLoading ? "animate-spin" : ""}`} />
+              Force Re-run All
+            </button>
+          </div>
+
+          <div className="space-y-2">
+            {selectRes.results.map((r) => {
+              const aff = r.best_affinity_kcal_mol;
+              const barPct = aff != null ? Math.min(100, Math.max(8, (-aff / 12.0) * 100)) : 0;
+              return (
+                <button
+                  key={r.pdb_id}
+                  type="button"
+                  disabled={aff == null || dockLoading}
+                  onClick={() => void handleRunDocking(r.pdb_id, false)}
+                  className="w-full text-left bg-slate-900/70 hover:bg-slate-900 border border-slate-800 hover:border-cyan-500/45 rounded-lg px-3 py-2 grid grid-cols-1 md:grid-cols-12 gap-2 items-center transition disabled:opacity-50"
+                >
+                  <div className="md:col-span-4 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono font-bold text-cyan-300">{r.pdb_id}</span>
+                      <span className="font-semibold text-slate-100 truncate">{r.target_name}</span>
+                      {r.is_off_target && (
+                        <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-[9px] font-bold text-rose-200 uppercase shrink-0">
+                          Off-Target
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-slate-500 truncate">{r.family}</div>
+                  </div>
+
+                  <div className="md:col-span-4">
+                    {aff != null ? (
+                      <div className="h-2.5 bg-slate-950 border border-slate-800 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full ${
+                            r.is_off_target && aff <= -7.0
+                              ? "bg-rose-500"
+                              : aff <= -7.5
+                              ? "bg-emerald-400"
+                              : "bg-cyan-400"
+                          }`}
+                          style={{ width: `${barPct}%` }}
+                        />
+                      </div>
+                    ) : (
+                      <span className="text-[10px] text-rose-300 truncate block">{r.error}</span>
+                    )}
+                  </div>
+
+                  <div className="md:col-span-2 tabular-nums">
+                    {aff != null ? (
+                      <div>
+                        <span
+                          className={`font-bold ${
+                            r.is_off_target && aff <= -7.0 ? "text-rose-300" : "text-emerald-300"
+                          }`}
+                        >
+                          {aff.toFixed(2)} kcal/mol
+                        </span>
+                        <span className="text-[10px] text-slate-400 ml-1.5">LE {r.ligand_efficiency}</span>
+                      </div>
+                    ) : (
+                      <span className="text-slate-500">—</span>
+                    )}
+                  </div>
+
+                  <div className="md:col-span-2 text-[10px] text-slate-400 truncate text-right">
+                    {r.top_residues.length > 0 ? r.top_residues.join(", ") : `${r.hbond_count} H-bonds`}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Docked Receptor-Ligand 3D Workspace */}
+      {dockRes && activePose && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="lg:col-span-7 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-100">
+                  {dockRes.pdb_id} · {dockRes.target_name} — Pose #{activePose.pose_rank}
+                </h3>
+                <div className="text-[11px] text-slate-400">
+                  Center ({dockRes.pocket_center.join(", ")}) · Box {dockRes.box_size} Å
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { label: "Cartoon", state: showCartoon, set: setShowCartoon },
+                  { label: "Surface", state: showSurface, set: setShowSurface },
+                  { label: "Pocket Sticks", state: showPocketSticks, set: setShowPocketSticks },
+                  { label: "H-Bonds", state: showHbonds, set: setShowHbonds },
+                ].map((t) => (
+                  <button
+                    key={t.label}
+                    type="button"
+                    onClick={() => t.set((v) => !v)}
+                    className={`px-2 py-1 rounded border text-[10px] font-semibold ${
+                      t.state
+                        ? "bg-cyan-500/20 border-cyan-500/45 text-cyan-200"
+                        : "bg-slate-900 border-slate-700 text-slate-400"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={handleDownloadPoseSdf}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[10px] font-semibold"
+                >
+                  <Download className="w-3 h-3" />
+                  Docked SDF
+                </button>
+              </div>
+            </div>
+
+            <Viewer3D
+              receptorPdb={dockRes.receptor_pdb}
+              ligandMolblock={activePose.molblock}
+              pocketCenter={dockRes.pocket_center}
+              interactions={activePose.interactions}
+              height={420}
+              showCartoon={showCartoon}
+              showSurface={showSurface}
+              showPocketSticks={showPocketSticks}
+              showHbonds={showHbonds}
+            />
+
+            {/* Pose Cards */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+              {dockRes.poses.map((p, idx) => (
+                <button
+                  key={p.pose_rank}
+                  type="button"
+                  onClick={() => setSelectedPoseIdx(idx)}
+                  className={`text-left rounded-lg border p-2.5 transition ${
+                    selectedPoseIdx === idx
+                      ? "bg-emerald-500/15 border-emerald-500/50"
+                      : "bg-slate-900/70 border-slate-800 hover:border-slate-700"
+                  }`}
+                >
+                  <div className="text-[10px] text-slate-400">Pose #{p.pose_rank}</div>
+                  <div className="text-sm font-bold text-emerald-300 tabular-nums">
+                    {p.affinity_kcal_mol} kcal/mol
+                  </div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">
+                    LE {p.ligand_efficiency} · {p.hbond_count} H-bonds
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Right Panel: Metrics & 3D PLIF */}
+          <div className="lg:col-span-5 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+            <div className="grid grid-cols-3 gap-2 text-xs">
+              <div className="bg-slate-900/80 border border-slate-800 rounded-lg p-2.5">
+                <div className="text-[10px] text-slate-400">
+                  <InfoTooltip term="vina_affinity">Vina ΔG</InfoTooltip>
+                </div>
+                <div className="text-base font-bold text-emerald-300 tabular-nums">
+                  {activePose.affinity_kcal_mol}
+                </div>
+                <div className="text-[10px] text-slate-500">kcal/mol</div>
+              </div>
+              <div className="bg-slate-900/80 border border-slate-800 rounded-lg p-2.5">
+                <div className="text-[10px] text-slate-400">
+                  <InfoTooltip term="ligand_efficiency">Ligand Eff.</InfoTooltip>
+                </div>
+                <div className="text-base font-bold text-cyan-300 tabular-nums">
+                  {activePose.ligand_efficiency}
+                </div>
+                <div className="text-[10px] text-slate-500">per heavy atom</div>
+              </div>
+              <div className="bg-slate-900/80 border border-slate-800 rounded-lg p-2.5">
+                <div className="text-[10px] text-slate-400">Conf. Strain</div>
+                <div className="text-base font-bold text-amber-200 tabular-nums">
+                  +{activePose.strain_kcal_mol}
+                </div>
+                <div className="text-[10px] text-slate-500">kcal/mol vs min</div>
+              </div>
+            </div>
+
+            <InfoTooltip term="plif" showIcon>
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                3D Protein-Ligand Interaction Fingerprint ({activePose.interactions.length})
+              </h4>
+            </InfoTooltip>
+
+            {activePose.interactions.length === 0 ? (
+              <div className="text-xs text-slate-400 bg-slate-900/60 border border-slate-800 rounded-lg p-3">
+                No close H-bond, salt-bridge, or hydrophobic contacts detected within 4.5 Å for this pose.
+              </div>
+            ) : (
+              <div className="overflow-x-auto max-h-[380px] overflow-y-auto border border-slate-800 rounded-lg">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-900 text-slate-400 uppercase text-[10px] sticky top-0">
+                    <tr>
+                      <th className="px-2.5 py-2">Residue</th>
+                      <th className="px-2.5 py-2">Type</th>
+                      <th className="px-2.5 py-2">Contacts</th>
+                      <th className="px-2.5 py-2">Dist</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800 tabular-nums">
+                    {activePose.interactions.map((inter, idx) => (
+                      <tr key={idx} className="hover:bg-slate-900/50">
+                        <td className="px-2.5 py-2 font-semibold text-slate-100">{inter.residue}</td>
+                        <td className="px-2.5 py-2">
+                          <span
+                            className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
+                              INTER_BADGE[inter.interaction_type] ?? "bg-slate-800 border-slate-700 text-slate-300"
+                            }`}
+                          >
+                            {inter.interaction_type}
+                          </span>
+                        </td>
+                        <td className="px-2.5 py-2 text-[11px] font-mono text-slate-300">
+                          {inter.ligand_atom} ↔ {inter.receptor_atom}
+                        </td>
+                        <td className="px-2.5 py-2 text-cyan-300">{inter.distance_angstrom} Å</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 3D Conformer Ensemble & PMI Shape Triangle */}
+      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Layers className="w-4 h-4 text-cyan-400" />
+            <InfoTooltip term="etkdg_conformer" showIcon>
+              <h3 className="text-sm font-semibold text-slate-100">
+                3D Conformer Ensemble &amp; Molecular Shape Analysis
+              </h3>
+            </InfoTooltip>
+          </div>
+          <button
+            type="button"
+            disabled={confLoading}
+            onClick={() => void loadConformers(smilesInput)}
+            className="px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs text-cyan-200 font-medium"
+          >
+            {confLoading ? "Sampling..." : "Refresh 3D Conformers"}
+          </button>
+        </div>
+
+        {confErr && (
+          <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/35 rounded-lg p-2.5">
+            {confErr}
+          </div>
+        )}
+
+        {confRes && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-5 space-y-2.5">
+              <Viewer3D
+                ligandMolblock={confRes.conformers[selectedConfIdx]?.molblock}
+                height={270}
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {confRes.conformers.map((c, idx) => (
+                  <button
+                    key={c.conf_id}
+                    type="button"
+                    onClick={() => setSelectedConfIdx(idx)}
+                    className={`px-2 py-1 rounded border text-[10px] font-mono ${
+                      selectedConfIdx === idx
+                        ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
+                        : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    #{c.rank} (+{c.rel_energy_kcal} kcal)
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="lg:col-span-3 space-y-2">
+              <InfoTooltip term="pmi_shape" showIcon>
+                <div className="text-xs font-semibold text-slate-300">PMI Shape Triangle</div>
+              </InfoTooltip>
+              <PmiTriangleChart
+                npr1={confRes.npr1}
+                npr2={confRes.npr2}
+                shapeClass={confRes.shape_class}
+                label={nameInput}
+              />
+            </div>
+
+            <div className="lg:col-span-4 grid grid-cols-2 gap-2 text-xs self-start">
+              {[
+                { label: "3D Shape Class", val: confRes.shape_class, term: "pmi_shape" },
+                { label: "Fsp3 (Saturation)", val: String(confRes.fsp3), term: "fsp3" },
+                { label: "Radius of Gyration", val: `${confRes.radius_of_gyration} Å` },
+                { label: "3D Volume", val: `${confRes.mol_volume_3d} Å³` },
+                { label: "Asphericity", val: String(confRes.asphericity) },
+                { label: "Spherocity Index", val: String(confRes.spherocity) },
+                { label: "Intramol H-Bonds", val: String(confRes.intramol_hbonds) },
+                { label: "Rotatable Bonds", val: String(confRes.rotatable_bonds), term: "rotb" },
+              ].map((m) => (
+                <div
+                  key={m.label}
+                  className="bg-slate-900/70 border border-slate-800 rounded-lg px-3 py-2"
+                >
+                  <div className="text-[10px] text-slate-400">
+                    {m.term ? <InfoTooltip term={m.term}>{m.label}</InfoTooltip> : m.label}
+                  </div>
+                  <div className="text-sm font-bold text-slate-100 tabular-nums">{m.val}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

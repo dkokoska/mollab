@@ -1,0 +1,727 @@
+import math
+import os
+import sqlite3
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from typing import Any, Dict, List, Optional, Tuple
+
+from rdkit import Chem
+from rdkit.Chem import Lipinski
+
+from . import db as mollab_db
+from .chem import standardize_smiles
+from .db import load_cache, save_cache
+from .structure3d import embed_conformer_ensemble
+
+OFF_TARGET_PDBS = {"5VA2", "1TQN"}
+
+DOCKING_TARGETS: List[Dict[str, Any]] = [
+    {
+        "pdb_id": "3LN1",
+        "name": "COX-2 (Cyclooxygenase-2)",
+        "family": "Oxidoreductase / NSAID Target",
+        "description": "Co-crystallized with celecoxib; classic benchmark pocket for NSAIDs & coxibs.",
+        "ligand_resname": "CEL",
+        "default_center": [30.5, -22.2, -16.8],
+    },
+    {
+        "pdb_id": "1M17",
+        "name": "EGFR Tyrosine Kinase",
+        "family": "Kinase / Oncology Target",
+        "description": "Epidermal growth factor receptor kinase domain bound to erlotinib.",
+        "ligand_resname": "AQ4",
+        "default_center": [22.0, 0.3, 52.8],
+    },
+    {
+        "pdb_id": "1UDT",
+        "name": "PDE5A (Phosphodiesterase-5)",
+        "family": "Hydrolase / Cardiovascular",
+        "description": "Catalytic pocket of PDE5 co-crystallized with sildenafil.",
+        "ligand_resname": "VIA",
+        "default_center": [10.4, 21.8, 39.2],
+    },
+    {
+        "pdb_id": "2RH1",
+        "name": "β2-Adrenergic Receptor",
+        "family": "GPCR / Autonomic",
+        "description": "Class A GPCR transmembrane orthosteric binding site with carazolol.",
+        "ligand_resname": "CAU",
+        "default_center": [-35.2, 6.2, 7.8],
+    },
+    {
+        "pdb_id": "1TQN",
+        "name": "CYP3A4 Cytochrome P450",
+        "family": "Metabolic Enzyme",
+        "description": "Human liver CYP3A4 heme active site driving Phase I clearance & DDI.",
+        "ligand_resname": "HEM",
+        "default_center": [-18.5, -23.0, -12.0],
+    },
+    {
+        "pdb_id": "5VA2",
+        "name": "hERG K+ Channel (Kv11.1)",
+        "family": "Ion Channel / Cardiotoxicity Off-Target",
+        "description": "Central inner cavity behind Y652/F656 mediating drug-induced QT prolongation.",
+        "ligand_resname": None,
+        "default_center": [74.0, 74.0, 71.0],
+    },
+    {
+        "pdb_id": "1DWC",
+        "name": "Human α-Thrombin",
+        "family": "Serine Protease / Coagulation",
+        "description": "S1 specificity pocket with Asp189 salt-bridge site (MIT inhibitor).",
+        "ligand_resname": "MIT",
+        "default_center": [27.0, 12.0, 18.0],
+    },
+    {
+        "pdb_id": "6LU7",
+        "name": "SARS-CoV-2 Main Protease (Mpro)",
+        "family": "Viral Cysteine Protease",
+        "description": "Cys145-His41 catalytic cleft co-crystallized with peptidomimetic N3.",
+        "ligand_resname": "N3",
+        "default_center": [-10.7, 12.5, 68.8],
+    },
+]
+
+_TARGET_BY_ID = {t["pdb_id"]: t for t in DOCKING_TARGETS}
+
+_VDW_RADII = {
+    "C": 1.90,
+    "N": 1.75,
+    "O": 1.65,
+    "S": 2.00,
+    "P": 2.10,
+    "F": 1.55,
+    "CL": 1.95,
+    "BR": 2.10,
+    "I": 2.25,
+    "FE": 1.50,
+    "ZN": 1.40,
+}
+
+_HYDROPHOBIC_RES = {"ALA", "VAL", "LEU", "ILE", "PHE", "TRP", "MET", "PRO"}
+_POS_RES = {"ARG", "LYS", "HIS"}
+_NEG_RES = {"ASP", "GLU"}
+_NON_LIGAND_HET = {"HOH", "DOD", "SO4", "PO4", "CL", "NA", "MG", "CA", "ZN", "K", "EDO", "GOL", "DMS", "ACT", "PEG"}
+
+
+def get_docking_targets() -> List[Dict[str, Any]]:
+    return [dict(t) for t in DOCKING_TARGETS]
+
+
+def fetch_pdb_text(pdb_id: str) -> str:
+    clean_id = (pdb_id or "").strip().upper()
+    if len(clean_id) != 4 or not clean_id.isalnum():
+        raise ValueError("PDB ID must be a 4-character alphanumeric code (e.g., 3LN1, 1M17).")
+
+    cache_dir = mollab_db.MOLLAB_DATA_DIR / "pdb_cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache_file = cache_dir / f"{clean_id}.pdb"
+    if cache_file.exists() and cache_file.stat().st_size > 200:
+        return cache_file.read_text(encoding="utf-8", errors="ignore")
+
+    url = f"https://files.rcsb.org/download/{clean_id}.pdb"
+    req = urllib.request.Request(url, headers={"User-Agent": "MolLab/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            text = resp.read().decode("utf-8", errors="ignore")
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise ValueError(f"Could not download PDB {clean_id} from RCSB ({exc}).") from exc
+
+    if "ATOM" not in text:
+        raise ValueError(f"Downloaded PDB {clean_id} contains no protein ATOM coordinates.")
+
+    tmp_fd, tmp_name = tempfile.mkstemp(dir=str(cache_dir), prefix=f"{clean_id}_", suffix=".tmp")
+    try:
+        with os.fdopen(tmp_fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(tmp_name, cache_file)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+    return text
+
+
+def _determine_element(atom_name: str, elem_col: str) -> str:
+    e = elem_col.strip().upper()
+    if e:
+        return e
+    stripped = atom_name.strip().upper().lstrip("0123456789")
+    for cand in ("CL", "BR", "FE", "ZN", "MG"):
+        if stripped.startswith(cand):
+            return cand
+    return stripped[:1] if stripped else "C"
+
+
+def parse_pdb_pocket(
+    pdb_text: str,
+    ligand_resname: Optional[str] = None,
+    center_override: Optional[List[float]] = None,
+    box_size: float = 22.0,
+    fallback_center: Optional[List[float]] = None,
+) -> Dict[str, Any]:
+    """Extract primary chain receptor PDB + pocket center + typed receptor pocket atoms."""
+    atom_lines_by_chain: Dict[str, List[str]] = {}
+    het_groups: Dict[Tuple[str, str, str], List[Tuple[float, float, float]]] = {}
+    all_protein_coords: List[Tuple[float, float, float]] = []
+
+    for line in pdb_text.splitlines():
+        rec = line[:6].strip()
+        if rec == "ATOM" and len(line) >= 54:
+            chain = (line[21] if len(line) > 21 else "A").strip() or "A"
+            atom_name = line[12:16].strip()
+            elem = _determine_element(atom_name, line[76:78] if len(line) >= 78 else "")
+            if elem == "H":
+                continue
+            try:
+                x = float(line[30:38])
+                y = float(line[38:46])
+                z = float(line[46:54])
+            except ValueError:
+                continue
+            atom_lines_by_chain.setdefault(chain, []).append(line)
+            all_protein_coords.append((x, y, z))
+        elif rec == "HETATM" and len(line) >= 54:
+            resname = line[17:20].strip().upper()
+            if resname in _NON_LIGAND_HET:
+                continue
+            chain = (line[21] if len(line) > 21 else "A").strip() or "A"
+            resseq = line[22:26].strip()
+            try:
+                x = float(line[30:38])
+                y = float(line[38:46])
+                z = float(line[46:54])
+            except ValueError:
+                continue
+            het_groups.setdefault((resname, chain, resseq), []).append((x, y, z))
+
+    if not atom_lines_by_chain:
+        raise ValueError("PDB structure contains no heavy protein ATOM records.")
+
+    # Pick preferred chain (largest atom count, or ligand's chain when ligand matches a protein chain)
+    chosen_chain = max(atom_lines_by_chain.keys(), key=lambda ch: len(atom_lines_by_chain[ch]))
+
+    # Resolve binding pocket center
+    center: Optional[List[float]] = None
+    if center_override and len(center_override) == 3:
+        center = [float(c) for c in center_override]
+    elif ligand_resname:
+        target_res = ligand_resname.strip().upper()
+        matched = [(k, pts) for k, pts in het_groups.items() if k[0] == target_res]
+        if matched:
+            best_k, pts = max(matched, key=lambda kv: len(kv[1]))
+            if best_k[1] in atom_lines_by_chain:
+                chosen_chain = best_k[1]
+            n = float(len(pts))
+            center = [sum(p[0] for p in pts) / n, sum(p[1] for p in pts) / n, sum(p[2] for p in pts) / n]
+
+    if center is None and fallback_center and len(fallback_center) == 3:
+        center = [float(c) for c in fallback_center]
+
+    if center is None and het_groups:
+        # Largest organic HETATM on chosen chain, falling back to any valid protein chain
+        chain_hets = [(k, pts) for k, pts in het_groups.items() if k[1] == chosen_chain]
+        pool_hets = chain_hets if chain_hets else list(het_groups.items())
+        best_k, pts = max(pool_hets, key=lambda kv: len(kv[1]))
+        if len(pts) >= 7:
+            if best_k[1] in atom_lines_by_chain:
+                chosen_chain = best_k[1]
+            n = float(len(pts))
+            center = [sum(p[0] for p in pts) / n, sum(p[1] for p in pts) / n, sum(p[2] for p in pts) / n]
+
+    receptor_lines = atom_lines_by_chain[chosen_chain]
+
+    if center is None:
+        n = float(len(all_protein_coords))
+        center = [
+            sum(p[0] for p in all_protein_coords) / n,
+            sum(p[1] for p in all_protein_coords) / n,
+            sum(p[2] for p in all_protein_coords) / n,
+        ]
+
+    cutoff = box_size * 0.5 + 7.5
+    cutoff_sq = cutoff * cutoff
+    cx, cy, cz = center
+
+    pocket_atoms: List[Dict[str, Any]] = []
+    for line in receptor_lines:
+        x = float(line[30:38])
+        y = float(line[38:46])
+        z = float(line[46:54])
+        dx, dy, dz = x - cx, y - cy, z - cz
+        if dx * dx + dy * dy + dz * dz > cutoff_sq:
+            continue
+
+        atom_name = line[12:16].strip()
+        resname = line[17:20].strip().upper()
+        resseq = line[22:26].strip()
+        elem = _determine_element(atom_name, line[76:78] if len(line) >= 78 else "")
+        vdw = _VDW_RADII.get(elem, 1.80)
+
+        is_hydrophobic = elem == "C" and (resname in _HYDROPHOBIC_RES or atom_name not in ("CA", "C"))
+        is_donor = elem in ("N", "S") and atom_name not in ("NE2",)
+        if resname in ("SER", "THR", "TYR") and atom_name.startswith("O"):
+            is_donor = True
+        is_acceptor = elem in ("O", "N")
+        is_pos = resname in _POS_RES and elem == "N" and atom_name != "N"
+        is_neg = resname in _NEG_RES and elem == "O" and atom_name not in ("O",)
+
+        pocket_atoms.append(
+            {
+                "coord": (x, y, z),
+                "residue": f"{resname}{resseq}",
+                "atom_name": atom_name,
+                "element": elem,
+                "vdw": vdw,
+                "hydrophobic": is_hydrophobic,
+                "donor": is_donor,
+                "acceptor": is_acceptor,
+                "pos": is_pos,
+                "neg": is_neg,
+            }
+        )
+
+    if len(pocket_atoms) < 5:
+        raise ValueError(
+            f"Fewer than 5 receptor atoms found near pocket center ({cx:.1f}, {cy:.1f}, {cz:.1f})."
+        )
+
+    receptor_pdb = "\n".join(receptor_lines[:6500]) + "\nEND\n"
+    return {
+        "center": [round(cx, 3), round(cy, 3), round(cz, 3)],
+        "pocket_atoms": pocket_atoms,
+        "receptor_pdb": receptor_pdb,
+    }
+
+
+def _extract_ligand_atom_props(mol_heavy: Chem.Mol) -> List[Dict[str, Any]]:
+    props: List[Dict[str, Any]] = []
+    for atom in mol_heavy.GetAtoms():
+        sym = atom.GetSymbol().upper()
+        vdw = _VDW_RADII.get(sym, 1.85)
+        has_polar_nbr = any(n.GetAtomicNum() in (7, 8, 16) for n in atom.GetNeighbors())
+        is_hydrophobic = (sym == "C" and not has_polar_nbr) or sym in ("F", "CL", "BR", "I")
+        is_donor = atom.GetAtomicNum() in (7, 8, 16) and atom.GetTotalNumHs() > 0
+        is_acceptor = atom.GetAtomicNum() in (7, 8)
+        fc = int(atom.GetFormalCharge())
+        props.append(
+            {
+                "idx": atom.GetIdx(),
+                "symbol": sym,
+                "vdw": vdw,
+                "hydrophobic": is_hydrophobic,
+                "donor": is_donor,
+                "acceptor": is_acceptor,
+                "pos": fc > 0 or (atom.GetAtomicNum() == 7 and not atom.GetIsAromatic() and atom.GetTotalNumHs() > 0),
+                "neg": fc < 0 or (atom.GetAtomicNum() == 8 and any(n.GetAtomicNum() == 6 and n.GetTotalDegree() == 3 for n in atom.GetNeighbors())),
+            }
+        )
+    return props
+
+
+def _compute_plif(
+    lig_coords: List[Tuple[float, float, float]],
+    lig_props: List[Dict[str, Any]],
+    pocket_atoms: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    interactions: List[Dict[str, Any]] = []
+    seen_res_type: set[Tuple[str, str]] = set()
+
+    for li, (lx, ly, lz) in enumerate(lig_coords):
+        lp = lig_props[li]
+        for ra in pocket_atoms:
+            rx, ry, rz = ra["coord"]
+            dist = math.sqrt((lx - rx) ** 2 + (ly - ry) ** 2 + (lz - rz) ** 2)
+            if dist > 4.5:
+                continue
+
+            res_label = ra["residue"]
+            if dist < 2.0:
+                itype = "Clash"
+            elif (lp["pos"] and ra["neg"]) or (lp["neg"] and ra["pos"]):
+                itype = "Salt Bridge"
+            elif dist <= 3.5 and ((lp["donor"] and ra["acceptor"]) or (lp["acceptor"] and ra["donor"])):
+                itype = "H-Bond"
+            elif dist <= 4.2 and lp["hydrophobic"] and ra["hydrophobic"]:
+                itype = "Hydrophobic"
+            else:
+                continue
+
+            key = (res_label, itype)
+            if key in seen_res_type:
+                continue
+            seen_res_type.add(key)
+            interactions.append(
+                {
+                    "residue": res_label,
+                    "receptor_atom": ra["atom_name"],
+                    "ligand_atom": f"{lp['symbol']}{li + 1}",
+                    "interaction_type": itype,
+                    "distance_angstrom": round(dist, 2),
+                    "ligand_coord": [round(lx, 3), round(ly, 3), round(lz, 3)],
+                    "receptor_coord": [round(rx, 3), round(ry, 3), round(rz, 3)],
+                }
+            )
+
+    order = {"H-Bond": 0, "Salt Bridge": 1, "Hydrophobic": 2, "Clash": 3}
+    interactions.sort(key=lambda x: (order.get(x["interaction_type"], 9), x["distance_angstrom"]))
+    return interactions[:18]
+
+
+def dock_ligand_to_pdb(
+    smiles: str,
+    pdb_id: str,
+    num_poses: int = 5,
+    conformer_count: int = 12,
+    box_size: float = 22.0,
+    center_override: Optional[List[float]] = None,
+) -> Dict[str, Any]:
+    import torch
+
+    t0 = time.perf_counter()
+    clean_pdb = (pdb_id or "").strip().upper()
+    target_meta = _TARGET_BY_ID.get(clean_pdb)
+
+    pdb_text = fetch_pdb_text(clean_pdb)
+    pocket = parse_pdb_pocket(
+        pdb_text,
+        ligand_resname=target_meta["ligand_resname"] if target_meta else None,
+        center_override=center_override,
+        box_size=box_size,
+        fallback_center=target_meta.get("default_center") if target_meta else None,
+    )
+
+    mol3d_full, canonical, energies = embed_conformer_ensemble(smiles, num_confs=conformer_count)
+    min_e = energies[0][1]
+    mol_heavy = Chem.RemoveHs(mol3d_full)
+    n_rot = int(Lipinski.NumRotatableBonds(mol_heavy))
+    n_atoms = max(1, mol_heavy.GetNumAtoms())
+    n_heavy = max(1, mol_heavy.GetNumHeavyAtoms())
+    lig_props = _extract_ligand_atom_props(mol_heavy)
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device_str = f"cuda ({torch.cuda.get_device_name(0)})" if device.type == "cuda" else "cpu"
+
+    # Build centered conformer coordinate stack [C, L, 3]
+    conf_tensors = []
+    conf_strains = []
+    for cid, e_kcal in energies:
+        conf = mol_heavy.GetConformer(cid)
+        pts = [[conf.GetAtomPosition(i).x, conf.GetAtomPosition(i).y, conf.GetAtomPosition(i).z] for i in range(n_atoms)]
+        t_pts = torch.tensor(pts, dtype=torch.float32, device=device)
+        t_pts = t_pts - t_pts.mean(dim=0, keepdim=True)
+        conf_tensors.append(t_pts)
+        conf_strains.append(round(max(0.0, e_kcal - min_e), 2))
+    confs_t = torch.stack(conf_tensors, dim=0)  # [C, L, 3]
+    num_c = confs_t.shape[0]
+
+    # Receptor tensors [R, ...]
+    pocket_atoms = pocket["pocket_atoms"]
+    rec_xyz = torch.tensor([a["coord"] for a in pocket_atoms], dtype=torch.float32, device=device)
+    rec_vdw = torch.tensor([a["vdw"] for a in pocket_atoms], dtype=torch.float32, device=device)
+    rec_hyd = torch.tensor([1.0 if a["hydrophobic"] else 0.0 for a in pocket_atoms], dtype=torch.float32, device=device)
+    rec_don = torch.tensor([1.0 if a["donor"] else 0.0 for a in pocket_atoms], dtype=torch.float32, device=device)
+    rec_acc = torch.tensor([1.0 if a["acceptor"] else 0.0 for a in pocket_atoms], dtype=torch.float32, device=device)
+
+    lig_vdw = torch.tensor([p["vdw"] for p in lig_props], dtype=torch.float32, device=device)
+    lig_hyd = torch.tensor([1.0 if p["hydrophobic"] else 0.0 for p in lig_props], dtype=torch.float32, device=device)
+    lig_don = torch.tensor([1.0 if p["donor"] else 0.0 for p in lig_props], dtype=torch.float32, device=device)
+    lig_acc = torch.tensor([1.0 if p["acceptor"] else 0.0 for p in lig_props], dtype=torch.float32, device=device)
+
+    vdw_sum = lig_vdw.view(1, n_atoms, 1) + rec_vdw.view(1, 1, len(pocket_atoms))
+    hyd_mask = lig_hyd.view(1, n_atoms, 1) * rec_hyd.view(1, 1, len(pocket_atoms))
+    hb_mask = ((lig_don.view(1, n_atoms, 1) * rec_acc.view(1, 1, len(pocket_atoms))) +
+               (lig_acc.view(1, n_atoms, 1) * rec_don.view(1, 1, len(pocket_atoms)))).clamp(max=1.0)
+
+    def quat_to_mat(q: torch.Tensor) -> torch.Tensor:
+        qn = q / (torch.norm(q, dim=-1, keepdim=True) + 1e-8)
+        w, x, y, z = qn[:, 0], qn[:, 1], qn[:, 2], qn[:, 3]
+        r00 = 1 - 2 * (y * y + z * z)
+        r01 = 2 * (x * y - z * w)
+        r02 = 2 * (x * z + y * w)
+        r10 = 2 * (x * y + z * w)
+        r11 = 1 - 2 * (x * x + z * z)
+        r12 = 2 * (y * z - x * w)
+        r20 = 2 * (x * z - y * w)
+        r21 = 2 * (y * z + x * w)
+        r22 = 1 - 2 * (x * x + y * y)
+        return torch.stack(
+            [
+                torch.stack([r00, r01, r02], dim=-1),
+                torch.stack([r10, r11, r12], dim=-1),
+                torch.stack([r20, r21, r22], dim=-1),
+            ],
+            dim=-2,
+        )
+
+    def score_batch(lig_coords: torch.Tensor) -> torch.Tensor:
+        # lig_coords: [B, L, 3]
+        dists = torch.cdist(lig_coords, rec_xyz.unsqueeze(0).expand(lig_coords.shape[0], -1, -1))
+        d = dists - vdw_sum
+        cutoff_mask = (dists < 8.0).float()
+
+        gauss1 = torch.exp(-((d / 0.5) ** 2))
+        gauss2 = torch.exp(-(((d - 3.0) / 2.0) ** 2))
+        repulsion = torch.clamp(-d, min=0.0) ** 2
+        hydrophobic = torch.clamp((1.5 - d) / 1.0, min=0.0, max=1.0) * hyd_mask
+        hbond = torch.clamp(-d / 0.7, min=0.0, max=1.0) * hb_mask
+
+        pair_e = (
+            -0.035579 * gauss1
+            - 0.005156 * gauss2
+            + 0.840245 * repulsion
+            - 0.035069 * hydrophobic
+            - 0.587439 * hbond
+        ) * cutoff_mask
+        return pair_e.sum(dim=(1, 2))
+
+    # Stage 1: Global parallel Monte Carlo search in GPU batches
+    gen = torch.Generator(device=device)
+    gen.manual_seed(42)
+    n_samples = 1536 if device.type == "cuda" else 512
+    center_t = torch.tensor(pocket["center"], dtype=torch.float32, device=device)
+    half_box = box_size * 0.40
+
+    conf_assign = torch.arange(n_samples, device=device) % num_c
+    trans_init = center_t.unsqueeze(0) + (torch.rand((n_samples, 3), generator=gen, device=device) * 2.0 - 1.0) * half_box
+    quat_init = torch.randn((n_samples, 4), generator=gen, device=device)
+
+    all_scores: List[torch.Tensor] = []
+    chunk = 256
+    with torch.no_grad():
+        for start in range(0, n_samples, chunk):
+            end = min(n_samples, start + chunk)
+            rmats = quat_to_mat(quat_init[start:end])
+            base = confs_t[conf_assign[start:end]]
+            posed = torch.bmm(base, rmats.transpose(1, 2)) + trans_init[start:end].unsqueeze(1)
+            all_scores.append(score_batch(posed))
+    scores_1 = torch.cat(all_scores, dim=0)
+
+    # Stage 2: Gradient-based continuous 6-DOF Adam refinement on top seeds
+    n_top = min(24, n_samples)
+    top_idx = torch.topk(scores_1, k=n_top, largest=False).indices
+    top_base = confs_t[conf_assign[top_idx]].detach()
+    top_conf_ids = conf_assign[top_idx].tolist()
+
+    trans_opt = trans_init[top_idx].clone().detach().requires_grad_(True)
+    quat_opt = quat_init[top_idx].clone().detach().requires_grad_(True)
+    opt = torch.optim.Adam([trans_opt, quat_opt], lr=0.14)
+
+    for _ in range(45):
+        opt.zero_grad()
+        rmats = quat_to_mat(quat_opt)
+        posed = torch.bmm(top_base, rmats.transpose(1, 2)) + trans_opt.unsqueeze(1)
+        box_penalty = (torch.clamp(torch.abs(trans_opt - center_t.unsqueeze(0)) - half_box, min=0.0) ** 2).sum(dim=1) * 4.0
+        loss = (score_batch(posed) + box_penalty).sum()
+        loss.backward()
+        opt.step()
+
+    with torch.no_grad():
+        rmats = quat_to_mat(quat_opt)
+        final_coords = torch.bmm(top_base, rmats.transpose(1, 2)) + trans_opt.unsqueeze(1)
+        final_raw_scores = score_batch(final_coords)
+
+    torsion_denom = 1.0 + 0.05846 * n_rot
+    order_idx = torch.argsort(final_raw_scores).tolist()
+
+    poses: List[Dict[str, Any]] = []
+    kept_coords: List[torch.Tensor] = []
+
+    for idx_k in order_idx:
+        if len(poses) >= max(1, min(10, num_poses)):
+            break
+        coords_t = final_coords[idx_k]
+        raw_e = float(final_raw_scores[idx_k])
+        if not math.isfinite(raw_e) or not bool(torch.isfinite(coords_t).all()):
+            continue
+        # RMSD deduplication >= 1.5 A
+        too_close = False
+        for prev_t in kept_coords:
+            rmsd = float(torch.sqrt(((coords_t - prev_t) ** 2).sum(dim=-1).mean()))
+            if not math.isfinite(rmsd) or rmsd < 1.5:
+                too_close = True
+                break
+        if too_close:
+            continue
+
+        kept_coords.append(coords_t)
+        affinity = round(max(-15.5, min(5.0, raw_e / torsion_denom)), 2)
+        le = round(max(-1.0, -affinity / n_heavy), 3)
+
+        # Write 3D coordinates into a clean copy of mol_heavy to export V2000 SDF molblock
+        c_list = coords_t.detach().cpu().tolist()
+        pose_mol = Chem.Mol(mol_heavy)
+        pose_mol.RemoveAllConformers()
+        new_conf = Chem.Conformer(n_atoms)
+        for ai, (x, y, z) in enumerate(c_list):
+            new_conf.SetAtomPosition(ai, (float(x), float(y), float(z)))
+        pose_mol.AddConformer(new_conf, assignId=True)
+        molblock = Chem.MolToMolBlock(pose_mol)
+
+        conf_list_idx = top_conf_ids[idx_k]
+        plif = _compute_plif([(float(p[0]), float(p[1]), float(p[2])) for p in c_list], lig_props, pocket_atoms)
+
+        poses.append(
+            {
+                "pose_rank": len(poses) + 1,
+                "affinity_kcal_mol": affinity,
+                "ligand_efficiency": le,
+                "strain_kcal_mol": conf_strains[conf_list_idx],
+                "hbond_count": sum(1 for i in plif if i["interaction_type"] == "H-Bond"),
+                "molblock": molblock,
+                "interactions": plif,
+            }
+        )
+
+    runtime_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+    return {
+        "pdb_id": clean_pdb,
+        "target_name": target_meta["name"] if target_meta else f"RCSB PDB {clean_pdb}",
+        "engine": "PyTorch-Vina (ETKDGv3 + 6-DOF Adam)",
+        "device": device_str,
+        "runtime_ms": runtime_ms,
+        "pocket_center": pocket["center"],
+        "box_size": round(float(box_size), 1),
+        "receptor_pdb": pocket["receptor_pdb"],
+        "ligand_smiles": canonical,
+        "cached": False,
+        "poses": poses,
+    }
+
+
+def dock_ligand_cached(
+    conn: sqlite3.Connection,
+    smiles: str,
+    pdb_id: str,
+    num_poses: int = 5,
+    conformer_count: int = 12,
+    box_size: float = 22.0,
+    center_override: Optional[List[float]] = None,
+    force: bool = False,
+) -> Dict[str, Any]:
+    clean_pdb = (pdb_id or "").strip().upper()
+    _, canonical, _, _ = standardize_smiles(smiles)
+    target_meta = _TARGET_BY_ID.get(clean_pdb)
+
+    cache_key = f"dock:v1:{clean_pdb}:{round(float(box_size), 1)}:{int(conformer_count)}:{int(num_poses)}:{canonical}"
+    if center_override is None and not force:
+        cached_val = load_cache(conn, cache_key, ttl_seconds=0)
+        if isinstance(cached_val, dict) and cached_val.get("poses"):
+            pdb_text = fetch_pdb_text(clean_pdb)
+            pocket = parse_pdb_pocket(
+                pdb_text,
+                ligand_resname=target_meta["ligand_resname"] if target_meta else None,
+                center_override=None,
+                box_size=box_size,
+                fallback_center=target_meta.get("default_center") if target_meta else None,
+            )
+            return {
+                **cached_val,
+                "receptor_pdb": pocket["receptor_pdb"],
+                "runtime_ms": 0.0,
+                "cached": True,
+            }
+
+    res = dock_ligand_to_pdb(
+        smiles=canonical,
+        pdb_id=clean_pdb,
+        num_poses=num_poses,
+        conformer_count=conformer_count,
+        box_size=box_size,
+        center_override=center_override,
+    )
+    if center_override is None:
+        to_store = {k: v for k, v in res.items() if k != "receptor_pdb"}
+        save_cache(conn, cache_key, to_store)
+    return res
+
+
+def run_selectivity_panel(
+    conn: sqlite3.Connection,
+    smiles: str,
+    conformer_count: int = 8,
+    box_size: float = 22.0,
+    force: bool = False,
+) -> Dict[str, Any]:
+    import torch
+
+    t0 = time.perf_counter()
+    _, canonical, _, _ = standardize_smiles(smiles)
+    device_str = f"cuda ({torch.cuda.get_device_name(0)})" if torch.cuda.is_available() else "cpu"
+
+    results: List[Dict[str, Any]] = []
+    for tgt in DOCKING_TARGETS:
+        pid = tgt["pdb_id"]
+        is_off = pid in OFF_TARGET_PDBS
+        try:
+            res = dock_ligand_cached(
+                conn,
+                smiles=canonical,
+                pdb_id=pid,
+                num_poses=3,
+                conformer_count=conformer_count,
+                box_size=box_size,
+                center_override=None,
+                force=force,
+            )
+            device_str = res.get("device") or device_str
+            top_pose = (res.get("poses") or [None])[0]
+            if top_pose:
+                seen_res: List[str] = []
+                for inter in top_pose.get("interactions") or []:
+                    rname = str(inter.get("residue") or "")
+                    if rname and rname not in seen_res:
+                        seen_res.append(rname)
+                    if len(seen_res) >= 3:
+                        break
+                results.append(
+                    {
+                        "pdb_id": pid,
+                        "target_name": tgt["name"],
+                        "family": tgt["family"],
+                        "is_off_target": is_off,
+                        "best_affinity_kcal_mol": top_pose["affinity_kcal_mol"],
+                        "ligand_efficiency": top_pose["ligand_efficiency"],
+                        "hbond_count": top_pose["hbond_count"],
+                        "top_residues": seen_res,
+                        "cached": bool(res.get("cached", False)),
+                        "error": None,
+                    }
+                )
+            else:
+                results.append(
+                    {
+                        "pdb_id": pid,
+                        "target_name": tgt["name"],
+                        "family": tgt["family"],
+                        "is_off_target": is_off,
+                        "error": "No valid non-clashing pose returned.",
+                    }
+                )
+        except Exception as exc:
+            results.append(
+                {
+                    "pdb_id": pid,
+                    "target_name": tgt["name"],
+                    "family": tgt["family"],
+                    "is_off_target": is_off,
+                    "error": str(exc),
+                }
+            )
+
+    results.sort(
+        key=lambda r: (
+            1 if r.get("best_affinity_kcal_mol") is None else 0,
+            r.get("best_affinity_kcal_mol") if r.get("best_affinity_kcal_mol") is not None else 999.0,
+        )
+    )
+    return {
+        "ligand_smiles": canonical,
+        "device": device_str,
+        "runtime_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+        "results": results,
+    }

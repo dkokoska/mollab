@@ -1,0 +1,37 @@
+# Databases & local data
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+backend/mollab_data/
+.run/
+
+# Environment & secrets
+.env
+.env.*
+
+# Python / Virtualenv / Tests
+.venv/
+.boltz_venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node / Frontend builds
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+
+# OS / Editor / Logs
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
