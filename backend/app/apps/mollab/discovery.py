@@ -31,7 +31,7 @@ from .moa_datasets import (
     predict_moa_batch,
 )
 
-_HEADERS = {"User-Agent": "MolLab/1.0 (StockPicker Suite)"}
+_HEADERS = {"User-Agent": "MolLab/1.0 (Crop Protection & MedChem Discovery)"}
 
 # Curated diverse Agrochemical + Natural-Product-Inspired discovery pool (offline-ready)
 AGRO_NP_STARTER_LIBRARY: List[Dict[str, str]] = [

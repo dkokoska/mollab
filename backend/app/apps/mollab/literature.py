@@ -36,7 +36,7 @@ from .doc2mol import (
 )
 from .external import resolve_compound_name
 
-_HEADERS = {"User-Agent": "MolLab/1.0 (StockPicker Suite)"}
+_HEADERS = {"User-Agent": "MolLab/1.0 (Crop Protection & MedChem Discovery)"}
 _ALLOWED_MIMES = {"application/pdf", "image/png", "image/jpeg", "image/webp"}
 _MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 _PUBMED_URL_RE = re.compile(r"pubmed\.ncbi\.nlm\.nih\.gov/(\d+)", re.IGNORECASE)

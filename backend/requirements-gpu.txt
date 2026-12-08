@@ -1,0 +1,7 @@
+# Optional Deep Learning & GPU Acceleration Dependencies
+# Install PyTorch CUDA first if using an NVIDIA GPU (e.g. CUDA 12.8 for RTX 5090 Blackwell sm_120):
+#   pip install torch --index-url https://download.pytorch.org/whl/cu128
+admet-ai>=2.0.1
+transformers>=4.45.0
+accelerate>=1.0.0
+huggingface-hub>=0.26.0
