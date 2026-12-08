@@ -2028,3 +2028,71 @@ def test_mollab_herbicide_default_and_doc2mol_timeout_guard(mollab_client, monke
 
     for ext_id in (d_deep["id"], r_fast.json()["id"]):
         assert client.delete(f"/api/mollab/doc2mol/extractions/{ext_id}").json()["deleted"] is True
+
+
+def test_mollab_pubmed_direct_fetch_and_name_resolution(mollab_client, monkeypatch):
+    from app.apps.mollab import doc2mol, literature
+
+    core_db, _, client, _ = mollab_client
+    c_conn = database.get_connection(core_db)
+    database.save_core_settings(c_conn, {"gemini_api_key": "fake-gem-key"})
+    c_conn.close()
+
+    monkeypatch.setattr(
+        literature,
+        "_fetch_pubmed_or_pmc_text",
+        lambda url: (
+            "PubMed ID: PMID:31575290\n\n"
+            "Title: Exploring the neuroregenerative potential of tacrolimus.\n\n"
+            "MeSH Chemicals: Calcineurin Inhibitors, Tacrolimus\n\n"
+            "Abstract:\nTacrolimus (FK506) promotes nerve regeneration via FKBP52."
+        ),
+    )
+
+    seen_calls = []
+
+    def fake_gemini_json(api_key, prompt, **kwargs):
+        seen_calls.append({"prompt": prompt, "kwargs": dict(kwargs)})
+        return {
+            "document_title": "Exploring the neuroregenerative potential of tacrolimus.",
+            "source_type": "Journal Paper",
+            "target_name": "FKBP52 / Calcineurin",
+            "assay_summary": "Preclinical peripheral nerve regeneration review",
+            "markush_core_smiles": "",
+            "compounds": [
+                {
+                    "compound_id": "1",
+                    "name": "tacrolimus",
+                    "smiles": "",
+                    "notes": "Binds FKBP52",
+                }
+            ],
+        }
+
+    monkeypatch.setattr(literature, "call_gemini_json", fake_gemini_json)
+    monkeypatch.setattr(
+        doc2mol,
+        "resolve_compound_name",
+        lambda conn, nm: {
+            "query": nm,
+            "name": "Tacrolimus",
+            "canonical_smiles": "CN1C=NC2=C1C(=O)N(C(=O)N2C)C",
+            "source": "PubChem",
+        },
+    )
+
+    res = client.post(
+        "/api/mollab/literature/extract",
+        data={
+            "source_url": "https://pubmed.ncbi.nlm.nih.gov/31575290/",
+            "use_deep_reasoning": "false",
+        },
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["validated_count"] == 1
+    assert body["compounds"][0]["name"] == "tacrolimus"
+    assert body["compounds"][0]["canonical_smiles"] == "Cn1c(=O)c2c(ncn2C)n(C)c1=O"
+    assert seen_calls[0]["kwargs"].get("url_context") is not True
+    assert "PMID:31575290" in seen_calls[0]["prompt"]
+    assert client.delete(f"/api/mollab/doc2mol/extractions/{body['id']}").json()["deleted"] is True

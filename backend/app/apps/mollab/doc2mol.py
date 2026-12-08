@@ -155,7 +155,7 @@ def build_validated_doc2mol_compound(
             prof = None
 
     if prof is None and allow_external_lookup:
-        lookup_term = cname if len(cname) >= 3 and cname != cid else raw_smi
+        lookup_term = cname if len(cname) >= 3 and (cname != cid or not raw_smi) else raw_smi
         if lookup_term and _is_resolvable_chemical_name(lookup_term):
             try:
                 resolved = resolve_compound_name(conn, lookup_term)

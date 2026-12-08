@@ -671,7 +671,7 @@ export const Doc2MolPage: React.FC<Props> = ({
                   </div>
                   {extractLoading && (
                     <div className="text-[10.5px] text-slate-400">
-                      Vision + Gemini 4 Carbon (High Thinking) can take 1–3 min on dense tables/PDFs; uncheck High Thinking for faster Flash extraction.
+                      PubMed/PMC URLs fetch directly via NCBI + resolve named drugs via PubChem. Uncheck High Thinking for fast ~3–15s extraction.
                     </div>
                   )}
                 </div>

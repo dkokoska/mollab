@@ -2,8 +2,10 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+import re
 import sqlite3
 from typing import Any, Dict, List, Optional, Tuple
+import xml.etree.ElementTree as ET
 
 import requests
 
@@ -21,10 +23,12 @@ from ...core.llm import (
     require_gemini_key,
     start_deep_research,
 )
+from . import doc2mol as doc2mol_mod
 from .admet import predict_admet
 from .chem import compute_full_rdkit_profile, standardize_smiles
-from .db import load_cache, save_cache
+from .db import get_mollab_connection, load_cache, save_cache
 from .doc2mol import (
+    _is_resolvable_chemical_name,
     build_validated_doc2mol_compound,
     normalize_patent_url,
     render_markush_svg,
@@ -35,6 +39,90 @@ from .external import resolve_compound_name
 _HEADERS = {"User-Agent": "MolLab/1.0 (StockPicker Suite)"}
 _ALLOWED_MIMES = {"application/pdf", "image/png", "image/jpeg", "image/webp"}
 _MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+_PUBMED_URL_RE = re.compile(r"pubmed\.ncbi\.nlm\.nih\.gov/(\d+)", re.IGNORECASE)
+_PMC_URL_RE = re.compile(r"(?:pmc\.ncbi\.nlm\.nih\.gov|ncbi\.nlm\.nih\.gov/pmc)/articles/(PMC\d+)", re.IGNORECASE)
+
+
+def _fetch_pubmed_or_pmc_text(url: str) -> Optional[str]:
+    """Fetch PubMed XML and/or PMC BioC full text directly from NCBI instead of generic URL crawling."""
+    clean_url = (url or "").strip()
+    m_pm = _PUBMED_URL_RE.search(clean_url)
+    m_pmc = _PMC_URL_RE.search(clean_url)
+    if not m_pm and not m_pmc:
+        return None
+
+    sections: List[str] = []
+    pmcid = m_pmc.group(1).upper() if m_pmc else None
+
+    if m_pm:
+        pmid = m_pm.group(1)
+        sections.append(f"PubMed ID: PMID:{pmid}")
+        try:
+            r = requests.get(
+                "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi",
+                params={"db": "pubmed", "id": pmid, "retmode": "xml"},
+                headers=_HEADERS,
+                timeout=10,
+            )
+            if r.status_code == 200 and r.text.strip():
+                root = ET.fromstring(r.text)
+                title_el = root.find(".//ArticleTitle")
+                if title_el is not None:
+                    title_txt = "".join(title_el.itertext()).strip()
+                    if title_txt:
+                        sections.append(f"Title: {title_txt}")
+                for aid in root.findall(".//ArticleId"):
+                    id_type = (aid.attrib.get("IdType") or "").lower()
+                    val = (aid.text or "").strip()
+                    if id_type == "pmc" and val and not pmcid:
+                        pmcid = val.upper()
+                    elif id_type == "doi" and val:
+                        sections.append(f"DOI: {val}")
+                chems = [
+                    (el.text or "").strip()
+                    for el in root.findall(".//Chemical/NameOfSubstance")
+                    if (el.text or "").strip()
+                ]
+                if chems:
+                    sections.append("MeSH Chemicals: " + ", ".join(chems))
+                abs_parts: List[str] = []
+                for ab in root.findall(".//AbstractText"):
+                    txt = "".join(ab.itertext()).strip()
+                    if not txt:
+                        continue
+                    lbl = (ab.attrib.get("Label") or "").strip()
+                    abs_parts.append(f"{lbl}: {txt}" if lbl else txt)
+                if abs_parts:
+                    sections.append("Abstract:\n" + "\n".join(abs_parts))
+        except Exception:
+            pass
+
+    if pmcid:
+        sections.append(f"PMCID: {pmcid}")
+        try:
+            r_pmc = requests.get(
+                f"https://www.ncbi.nlm.nih.gov/research/bionlp/RESTful/pmcoa.cgi/BioC_json/{pmcid}/unicode",
+                headers=_HEADERS,
+                timeout=10,
+            )
+            if r_pmc.status_code == 200:
+                data = r_pmc.json()
+                passages: List[str] = []
+                docs = data.get("documents") if isinstance(data, dict) else (data[0].get("documents") if isinstance(data, list) and data and isinstance(data[0], dict) else [])
+                for doc in docs or []:
+                    for p in doc.get("passages") or []:
+                        txt = str(p.get("text") or "").strip()
+                        if txt:
+                            passages.append(txt)
+                if passages:
+                    joined = "\n\n".join(passages)
+                    sections.append("PMC Full Text Excerpts:\n" + joined[:22000])
+        except Exception:
+            pass
+
+    if len(sections) <= 1 and not any(s.startswith("Title:") or s.startswith("Abstract:") or s.startswith("PMC Full Text") for s in sections):
+        return None
+    return "\n\n".join(sections)
 
 
 def extract_sar_from_document(
@@ -76,18 +164,22 @@ def extract_sar_from_document(
         core_conn.close()
 
     active_model = CARBON_GEMINI_MODEL if use_deep_reasoning else get_active_gemini_model()
-    extra_kw: Dict[str, Any] = (
-        {"model": CARBON_GEMINI_MODEL, "thinking_level": "HIGH"}
-        if use_deep_reasoning
-        else {}
-    )
+    if use_deep_reasoning:
+        extra_kw: Dict[str, Any] = {"model": CARBON_GEMINI_MODEL, "thinking_level": "HIGH"}
+    elif active_model.startswith("gemini-4"):
+        extra_kw = {"thinking_level": "LOW"}
+    else:
+        extra_kw = {}
 
+    fetched_article_text = _fetch_pubmed_or_pmc_text(clean_url) if (clean_url and not file_bytes) else None
     hint_line = f"\nUser Extraction Focus: {context_hint.strip()}" if context_hint.strip() else ""
-    url_line = f"\nSource Paper/Patent URL to inspect: {clean_url}\n" if clean_url else ""
+    url_line = f"\nSource Paper/Patent URL to inspect: {clean_url}\n" if (clean_url and not fetched_article_text) else ""
     prompt = (
         "You are an expert medicinal chemistry curator extracting chemical structures and bioassay SAR data from a scientific document.\n"
-        "Carefully read the chemical structures, Markush core + R-group substituent tables, IUPAC/drug names, and potency measurements (IC50, Ki, Kd, EC50, solubility).\n"
-        "Convert EVERY compound entry you can identify into an explicit full SMILES string (if a Markush core is shown, expand Core + R-group cleanly into full SMILES!).\n"
+        "Carefully read compound/drug/IUPAC names, chemical structures, Markush core + R-group substituent tables, and potency measurements (IC50, Ki, Kd, EC50, solubility).\n"
+        'IMPORTANT: Do NOT try to guess or construct complex SMILES strings from memory for named drugs, natural products, macrocycles, or peptides — leave "smiles" as "" whenever the source only mentions a compound/drug/IUPAC name (our backend resolves names automatically via PubChem/ChEMBL!).\n'
+        'Only fill "smiles" when an explicit SMILES string, drawn 2D small-molecule structure, or simple small-molecule Markush Core + R-group expansion is shown in the document.\n'
+        "Focus on up to the 30 most relevant compounds/analogs.\n"
         f"{hint_line}{url_line}\n\n"
         "Return a valid JSON object:\n"
         "{\n"
@@ -97,7 +189,7 @@ def extract_sar_from_document(
         '  "assay_summary": "1-sentence description of assay format / endpoints",\n'
         '  "markush_core_smiles": "core SMILES with [*:1] if Markush series, else empty string",\n'
         '  "compounds": [\n'
-        '    {"compound_id": "e.g. 12a", "name": "compound or analog name", "smiles": "FULL EXPANDED SMILES", "r_group_label": "e.g. R=4-F", "assay_type": "IC50", "assay_value": "42", "assay_units": "nM", "pchembl_est": 7.38, "notes": "selectivity or note"}\n'
+        '    {"compound_id": "e.g. 12a", "name": "compound or drug name", "smiles": "EXPLICIT SMILES OR EMPTY STRING", "r_group_label": "e.g. R=4-F", "assay_type": "IC50", "assay_value": "42", "assay_units": "nM", "pchembl_est": 7.38, "notes": "selectivity or note"}\n'
         "  ]\n"
         "}"
     )
@@ -110,6 +202,17 @@ def extract_sar_from_document(
             file_bytes=file_bytes,
             temperature=0.1,
             timeout=240 if use_deep_reasoning else 120,
+            **extra_kw,
+        )
+    elif fetched_article_text:
+        combined_text = fetched_article_text
+        if clean_text:
+            combined_text += f"\n\nAdditional Text Notes:\n{clean_text[:10000]}"
+        parsed = call_gemini_json(
+            api_key,
+            prompt + f"\nExtracted Article Text ({clean_url}):\n{combined_text[:28000]}",
+            temperature=0.1,
+            timeout=210 if use_deep_reasoning else 90,
             **extra_kw,
         )
     elif clean_url:
@@ -134,14 +237,69 @@ def extract_sar_from_document(
     unparsed: List[str] = []
     unparsed_items: List[Dict[str, Any]] = []
     seen_canon: set[str] = set()
-    external_lookups_used = 0
 
     raw_compounds = parsed.get("compounds")
     if not isinstance(raw_compounds, list):
         raw_compounds = []
-    for idx, item in enumerate(raw_compounds[:50], start=1):
-        if not isinstance(item, dict):
+
+    # Stage 3: Pre-resolve named compounds in parallel via PubChem/ChEMBL when Gemini leaves smiles blank
+    db_file = ""
+    try:
+        db_file = str(conn.execute("PRAGMA database_list").fetchone()[2] or "")
+    except Exception:
+        db_file = ""
+
+    candidate_items = [item for item in raw_compounds[:50] if isinstance(item, dict)]
+    terms_to_resolve: List[str] = []
+    seen_terms: set[str] = set()
+    for idx, item in enumerate(candidate_items, start=1):
+        cid = str(item.get("compound_id") or f"Cmpd-{idx}").strip()
+        cname = str(item.get("name") or cid).strip()
+        raw_smi = str(item.get("smiles") or "").strip()
+        direct_ok = False
+        if raw_smi:
+            try:
+                standardize_smiles(raw_smi)
+                direct_ok = True
+            except ValueError:
+                direct_ok = False
+        if direct_ok:
             continue
+        lookup_term = cname if len(cname) >= 3 and (cname != cid or not raw_smi) else raw_smi
+        if lookup_term and _is_resolvable_chemical_name(lookup_term):
+            low = lookup_term.lower()
+            if low not in seen_terms and len(terms_to_resolve) < 15:
+                seen_terms.add(low)
+                terms_to_resolve.append(lookup_term)
+
+    pre_resolved: Dict[str, str] = {}
+    if len(terms_to_resolve) > 1 and db_file and db_file != ":memory:":
+        def _resolve_worker(term: str) -> Tuple[str, str]:
+            wconn = get_mollab_connection(Path(db_file))
+            try:
+                res = doc2mol_mod.resolve_compound_name(wconn, term)
+                return term.lower(), str(res.get("canonical_smiles") or "")
+            except Exception:
+                return term.lower(), ""
+            finally:
+                wconn.close()
+
+        with ThreadPoolExecutor(max_workers=min(5, len(terms_to_resolve))) as pool:
+            for k_low, can in pool.map(_resolve_worker, terms_to_resolve):
+                if can:
+                    pre_resolved[k_low] = can
+    else:
+        for term in terms_to_resolve:
+            try:
+                res = doc2mol_mod.resolve_compound_name(conn, term)
+                can = str(res.get("canonical_smiles") or "")
+                if can:
+                    pre_resolved[term.lower()] = can
+            except Exception:
+                pass
+
+    resolved_or_attempted_low = {t.lower() for t in terms_to_resolve}
+    for idx, item in enumerate(candidate_items, start=1):
         cid = str(item.get("compound_id") or f"Cmpd-{idx}").strip()
         cname = str(item.get("name") or cid).strip()
         raw_smi = str(item.get("smiles") or "").strip()
@@ -151,22 +309,24 @@ def extract_sar_from_document(
         a_units = str(item.get("assay_units") or "").strip()
         notes = str(item.get("notes") or "").strip()
 
-        needs_fallback = False
-        try:
+        lookup_term = cname if len(cname) >= 3 and (cname != cid or not raw_smi) else raw_smi
+        effective_smi = raw_smi
+        if lookup_term and lookup_term.lower() in pre_resolved:
             if not raw_smi:
-                raise ValueError("empty")
-            standardize_smiles(raw_smi)
-        except ValueError:
-            needs_fallback = True
-        allow_ext = external_lookups_used < 6
-        if needs_fallback and allow_ext:
-            external_lookups_used += 1
+                effective_smi = pre_resolved[lookup_term.lower()]
+            else:
+                try:
+                    standardize_smiles(raw_smi)
+                except ValueError:
+                    effective_smi = pre_resolved[lookup_term.lower()]
 
+        # Already attempted external resolution in pre-pass if in resolved_or_attempted_low
+        allow_ext = not (lookup_term and lookup_term.lower() in resolved_or_attempted_low)
         built, err_reason = build_validated_doc2mol_compound(
             conn,
             compound_id=cid,
             name=cname,
-            smiles=raw_smi,
+            smiles=effective_smi,
             r_group_label=r_label,
             assay_type=a_type,
             assay_value=a_val,
