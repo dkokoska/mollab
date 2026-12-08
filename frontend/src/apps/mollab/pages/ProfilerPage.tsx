@@ -119,9 +119,9 @@ export const ProfilerPage: React.FC<Props> = ({
   const [selectedProjectId, setSelectedProjectId] = useState<number | "">(
     activeProjectId || (projects[0]?.id ?? "")
   );
-  const [sectionTab, setSectionTab] = useState<"overview" | "admet" | "readacross" | "copilot">(
-    "overview"
-  );
+  const [sectionTab, setSectionTab] = useState<
+    "hazards" | "admet" | "permeation" | "readacross" | "copilot"
+  >("hazards");
 
   const [profile, setProfile] = useState<CompoundProfileResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -179,6 +179,7 @@ export const ProfilerPage: React.FC<Props> = ({
   const [hazardDs, setHazardDs] = useState<CropHazardDatasetsResponse | null>(null);
   const [hazardDsLoading, setHazardDsLoading] = useState(false);
   const profileSeqRef = useRef(0);
+  const tabsSectionRef = useRef<HTMLDivElement | null>(null);
   const profileElapsed = useElapsedSeconds(loading);
   const raElapsed = useElapsedSeconds(raLoading);
   const aiElapsed = useElapsedSeconds(aiLoading);
@@ -548,6 +549,75 @@ export const ProfilerPage: React.FC<Props> = ({
   }, [profile?.admet?.endpoints, admetCat, admetFilter]);
 
   const d = profile?.descriptors;
+  const isAgroMode = domainProfile.startsWith("agro_");
+
+  const jumpToTab = useCallback(
+    (tab: "hazards" | "admet" | "permeation" | "readacross" | "copilot") => {
+      setSectionTab(tab);
+      tabsSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    },
+    []
+  );
+
+  const triageSummary = useMemo(() => {
+    if (!profile) return null;
+    const highAlertCount = profile.alerts.filter((a) => a.severity === "high").length;
+    const totalAlerts = profile.alerts.length;
+    const cutoffCount = profile.agro?.cutoff_flags?.length ?? 0;
+    const highCutoff = profile.agro?.hazard_summary === "High";
+    const euFlagged = Boolean(hazardDs?.efsa_regulatory.banned_or_flagged_proximity);
+    const beeRisk = hazardDs?.bee_toxicity.risk_level ?? "Not Synced";
+    const beeProb = hazardDs?.bee_toxicity.ml_toxic_prob;
+    const aqRisk = hazardDs?.epa_ecotox?.aquatic_risk_level ?? "Not Synced";
+    const minAqMgL = hazardDs?.epa_ecotox?.exact_match?.min_aquatic_mg_l ?? null;
+    const edRisk = profile.agro?.endocrine_risk_level ?? "Unknown";
+    const ghsDanger = Boolean(ghsData?.found && ghsData.signal_word === "Danger");
+    const ghsWarning = Boolean(ghsData?.found && ghsData.signal_word === "Warning");
+
+    const hasHigh =
+      euFlagged ||
+      highAlertCount > 0 ||
+      (cutoffCount > 0 && highCutoff) ||
+      beeRisk === "High" ||
+      aqRisk.includes("High") ||
+      edRisk === "High" ||
+      ghsDanger;
+
+    const hasModerate =
+      !hasHigh &&
+      (totalAlerts > 0 ||
+        cutoffCount > 0 ||
+        beeRisk === "Moderate" ||
+        aqRisk.includes("Moderate") ||
+        edRisk === "Moderate" ||
+        ghsWarning);
+
+    const overallVerdict = hasHigh ? "High Concern" : hasModerate ? "Caution" : "Clean";
+    const badgeCount =
+      totalAlerts +
+      cutoffCount +
+      (euFlagged ? 1 : 0) +
+      (beeRisk === "High" || beeRisk === "Moderate" ? 1 : 0) +
+      (aqRisk.includes("High") || aqRisk.includes("Moderate") ? 1 : 0) +
+      (edRisk === "High" || edRisk === "Moderate" ? 1 : 0);
+
+    return {
+      highAlertCount,
+      totalAlerts,
+      cutoffCount,
+      highCutoff,
+      euFlagged,
+      beeRisk,
+      beeProb,
+      aqRisk,
+      minAqMgL,
+      edRisk,
+      ghsDanger,
+      ghsWarning,
+      overallVerdict,
+      badgeCount,
+    };
+  }, [profile, hazardDs, ghsData]);
 
   return (
     <div className="space-y-5">
@@ -733,11 +803,204 @@ export const ProfilerPage: React.FC<Props> = ({
         {saveMsg && <div className="text-xs text-emerald-300">{saveMsg}</div>}
       </div>
 
-      {/* Main Profile Overview: Structure + Core Descriptors + BOILED-Egg */}
+      {/* Hazard & Regulatory Triage Strip */}
+      {profile && triageSummary && (
+        <div
+          className={`bg-[#0d1424] border rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
+            triageSummary.overallVerdict === "High Concern"
+              ? "border-rose-500/45"
+              : triageSummary.overallVerdict === "Caution"
+              ? "border-amber-500/40"
+              : "border-emerald-500/35"
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => jumpToTab("hazards")}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-bold uppercase text-[10.5px] tracking-wide transition hover:brightness-110 ${
+                triageSummary.overallVerdict === "High Concern"
+                  ? "bg-rose-500/20 border-rose-500/50 text-rose-200"
+                  : triageSummary.overallVerdict === "Caution"
+                  ? "bg-amber-500/20 border-amber-500/50 text-amber-200"
+                  : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+              }`}
+              title="Jump to Hazards & Ecotox tab"
+            >
+              <ShieldAlert className="w-3.5 h-3.5" />
+              <span>{triageSummary.overallVerdict}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => jumpToTab("hazards")}
+              className={`px-2 py-1 rounded-lg border text-[10.5px] font-semibold transition hover:brightness-110 ${
+                triageSummary.highAlertCount > 0
+                  ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                  : triageSummary.totalAlerts > 0
+                  ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                  : "bg-slate-900 border-slate-800 text-emerald-300"
+              }`}
+            >
+              {triageSummary.totalAlerts === 0
+                ? "0 Alerts"
+                : `${triageSummary.totalAlerts} Alert${triageSummary.totalAlerts > 1 ? "s" : ""}${
+                    triageSummary.highAlertCount > 0 ? ` (${triageSummary.highAlertCount} High)` : ""
+                  }`}
+            </button>
+
+            {(triageSummary.euFlagged || triageSummary.cutoffCount > 0 || isAgroMode) && (
+              <button
+                type="button"
+                onClick={() => jumpToTab("hazards")}
+                className={`px-2 py-1 rounded-lg border text-[10.5px] font-semibold transition hover:brightness-110 ${
+                  triageSummary.euFlagged || (triageSummary.cutoffCount > 0 && triageSummary.highCutoff)
+                    ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                    : triageSummary.cutoffCount > 0
+                    ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                    : "bg-slate-900 border-slate-800 text-slate-300"
+                }`}
+              >
+                {triageSummary.euFlagged
+                  ? hazardDs?.efsa_regulatory.exact_match?.regulatory_status || "EU Watchlist"
+                  : triageSummary.cutoffCount > 0
+                  ? `${triageSummary.cutoffCount} EU Cut-Off${triageSummary.cutoffCount > 1 ? "s" : ""}`
+                  : "No EU Cut-Offs"}
+              </button>
+            )}
+
+            {hazardDs?.bee_toxicity.dataset_synced && (
+              <button
+                type="button"
+                onClick={() => jumpToTab("hazards")}
+                className={`px-2 py-1 rounded-lg border text-[10.5px] font-semibold transition hover:brightness-110 ${
+                  triageSummary.beeRisk === "High"
+                    ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                    : triageSummary.beeRisk === "Moderate"
+                    ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                    : "bg-slate-900 border-slate-800 text-emerald-300"
+                }`}
+              >
+                Bee {triageSummary.beeRisk}
+                {triageSummary.beeProb != null ? ` (${Math.round(triageSummary.beeProb * 100)}%)` : ""}
+              </button>
+            )}
+
+            {hazardDs?.epa_ecotox?.dataset_synced && (
+              <button
+                type="button"
+                onClick={() => jumpToTab("hazards")}
+                className={`px-2 py-1 rounded-lg border text-[10.5px] font-semibold transition hover:brightness-110 ${
+                  triageSummary.aqRisk.includes("High")
+                    ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                    : triageSummary.aqRisk.includes("Moderate")
+                    ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                    : triageSummary.aqRisk.includes("Low")
+                    ? "bg-slate-900 border-slate-800 text-emerald-300"
+                    : "bg-slate-900 border-slate-800 text-slate-400"
+                }`}
+              >
+                Aq {triageSummary.aqRisk.replace("Neighbor ", "~")}
+                {triageSummary.minAqMgL != null
+                  ? ` (${triageSummary.minAqMgL < 0.01 ? triageSummary.minAqMgL.toExponential(1) : triageSummary.minAqMgL.toFixed(2)} mg/L)`
+                  : ""}
+              </button>
+            )}
+
+            {triageSummary.edRisk !== "Unknown" && (
+              <button
+                type="button"
+                onClick={() => jumpToTab("hazards")}
+                className={`px-2 py-1 rounded-lg border text-[10.5px] font-semibold transition hover:brightness-110 ${
+                  triageSummary.edRisk === "High"
+                    ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                    : triageSummary.edRisk === "Moderate"
+                    ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                    : "bg-slate-900 border-slate-800 text-slate-300"
+                }`}
+              >
+                ED {triageSummary.edRisk}
+              </button>
+            )}
+
+            {profile.agro?.mammalian_safety_score != null && (
+              <button
+                type="button"
+                onClick={() => jumpToTab("admet")}
+                className={`px-2 py-1 rounded-lg border text-[10.5px] font-semibold transition hover:brightness-110 ${
+                  profile.agro.mammalian_safety_score < 45
+                    ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                    : profile.agro.mammalian_safety_score < 65
+                    ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                    : "bg-slate-900 border-slate-800 text-emerald-300"
+                }`}
+              >
+                Mam {Math.round(profile.agro.mammalian_safety_score)}/100
+              </button>
+            )}
+
+            {ghsData?.found ? (
+              <button
+                type="button"
+                onClick={() => jumpToTab("hazards")}
+                className={`px-2 py-1 rounded-lg border text-[10.5px] font-semibold transition hover:brightness-110 ${
+                  triageSummary.ghsDanger
+                    ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                    : triageSummary.ghsWarning
+                    ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                    : "bg-slate-900 border-slate-800 text-slate-200"
+                }`}
+              >
+                GHS {ghsData.signal_word || `${ghsData.h_statements.length} H-codes`}
+              </button>
+            ) : (
+              ghsLoading && <span className="text-[10.5px] text-slate-500 px-1">Checking GHS...</span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {hazardDs?.epa_ecotox?.dtxsid && hazardDs.epa_ecotox.comptox_url && (
+              <a
+                href={hazardDs.epa_ecotox.comptox_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 text-[10.5px] font-semibold"
+              >
+                <span>CompTox ({hazardDs.epa_ecotox.dtxsid})</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
+            {hazardDs?.epa_ecotox?.genra_url && (
+              <a
+                href={hazardDs.epa_ecotox.genra_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/40 text-violet-200 text-[10.5px] font-semibold"
+              >
+                <span>EPA GenRA</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
+            {ghsData?.source_url && (
+              <a
+                href={ghsData.source_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10.5px]"
+              >
+                <span>PubChem CID {ghsData.cid}</span>
+                <ExternalLink className="w-2.5 h-2.5" />
+              </a>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Main Profile Hero: Structure Canvas (5 cols) + Domain-Adaptive Profile (7 cols) */}
       {profile && d && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          {/* 2D Structure Card */}
-          <div className="lg:col-span-4 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          {/* 2D / Explain / Sketch / 3D Structure Canvas */}
+          <div className="lg:col-span-5 bg-[#0d1424] border border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <h2 className="text-sm font-bold text-slate-100 truncate">{profile.name}</h2>
@@ -1003,9 +1266,961 @@ export const ProfilerPage: React.FC<Props> = ({
               </InfoTooltip>
               {profile.canonical_smiles}
             </div>
+          </div>
 
-            {/* Rules & Structural Alerts */}
-            <div className="flex flex-wrap gap-1.5 text-[10px]">
+          {/* Right Column (7 cols): Domain-Adaptive Core Profile */}
+          {isAgroMode && profile.agro ? (
+            <div className="lg:col-span-7 bg-[#0d1424] border border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3">
+              {/* Crop Protection Envelope */}
+              <div className="bg-emerald-500/8 border border-emerald-500/35 rounded-xl p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-emerald-300 uppercase text-[11px] tracking-wider">
+                    Crop Protection / Agrochemical Envelope
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-slate-950/70 border border-emerald-500/30 text-[10.5px] text-cyan-200 font-semibold">
+                    {profile.agro.mobility_class}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-xs">
+                  {[
+                    { label: "Tice Herbicide", ok: profile.agro.tice_herbicide_pass, score: profile.agro.herbicide_score },
+                    { label: "Tice Fungicide", ok: profile.agro.tice_fungicide_pass, score: profile.agro.fungicide_score },
+                    { label: "Tice Insecticide", ok: profile.agro.tice_insecticide_pass, score: profile.agro.insecticide_score },
+                  ].map((t) => (
+                    <div
+                      key={t.label}
+                      className={`px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-1 ${
+                        t.ok
+                          ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+                          : "bg-slate-900/70 border-slate-800 text-slate-400"
+                      }`}
+                    >
+                      <span className="text-[10.5px] font-medium truncate">{t.label}</span>
+                      <span className="font-bold tabular-nums">{t.score}/100</span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                  <div className="bg-slate-950/60 border border-slate-800 rounded-lg px-2.5 py-1.5">
+                    <div className="text-[10px] text-slate-400">Soil Sorption (log Koc)</div>
+                    <div className="font-semibold text-slate-100 tabular-nums">
+                      {profile.agro.log_koc} <span className="text-[10px] text-slate-400">({profile.agro.leaching_risk})</span>
+                    </div>
+                  </div>
+                  <div className="bg-slate-950/60 border border-slate-800 rounded-lg px-2.5 py-1.5">
+                    <div className="text-[10px] text-slate-400">Bioaccum (log BCF)</div>
+                    <div className="font-semibold text-slate-100 tabular-nums">
+                      {profile.agro.log_bcf} <span className="text-[10px] text-slate-400">({profile.agro.aquatic_bioaccum_risk})</span>
+                    </div>
+                  </div>
+                  <div className="bg-slate-950/60 border border-slate-800 rounded-lg px-2.5 py-1.5">
+                    <div className="text-[10px] text-slate-400">Mammalian Safety</div>
+                    <div
+                      className={`font-semibold tabular-nums ${
+                        profile.agro.mammalian_safety_score == null
+                          ? "text-slate-400"
+                          : profile.agro.mammalian_safety_score >= 65
+                          ? "text-emerald-300"
+                          : profile.agro.mammalian_safety_score >= 45
+                          ? "text-amber-200"
+                          : "text-rose-300"
+                      }`}
+                    >
+                      {profile.agro.mammalian_safety_score != null ? `${profile.agro.mammalian_safety_score}/100` : "—"}
+                    </div>
+                  </div>
+                  <div className="bg-slate-950/60 border border-slate-800 rounded-lg px-2.5 py-1.5">
+                    <div className="text-[10px] text-slate-400">Endocrine (Tox21)</div>
+                    <div
+                      className={`font-semibold ${
+                        profile.agro.endocrine_risk_level === "High"
+                          ? "text-rose-300"
+                          : profile.agro.endocrine_risk_level === "Moderate"
+                          ? "text-amber-200"
+                          : profile.agro.endocrine_risk_level === "Low"
+                          ? "text-emerald-300"
+                          : "text-slate-400"
+                      }`}
+                    >
+                      {profile.agro.endocrine_risk_level || "Unknown"}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Compact Physicochemical & Solubility Grid */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+                    Physicochemical &amp; Solubility Profile
+                  </h3>
+                  <span className="text-[10.5px] text-slate-400">
+                    {profile.solubility.solubility_class} ·{" "}
+                    <span className="capitalize text-slate-200">{profile.ionization.ionization_type}</span>
+                    {profile.ionization.dominant_pka != null ? ` (pKa ${profile.ionization.dominant_pka})` : ""}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 text-xs">
+                  {[
+                    { label: "MW", val: `${d.mw} g/mol`, term: "mw" },
+                    { label: "cLogP", val: `${d.clogp}`, term: "clogp" },
+                    { label: "LogD7.4", val: `${d.logd_74}`, term: "logd_74" },
+                    { label: "ESOL logS", val: `${profile.solubility.esol_logs} (${profile.solubility.esol_mg_ml} mg/mL)`, term: "esol" },
+                    { label: "TPSA", val: `${d.tpsa} Å²`, term: "tpsa" },
+                    { label: "HBD / HBA", val: `${d.hbd} / ${d.hba}`, term: "hbd_hba" },
+                    { label: "Rot Bonds", val: `${d.rotb}`, term: "rotb" },
+                    { label: "SA Score", val: `${d.sa_score} / 10`, term: "sa_score" },
+                    { label: "Fsp3", val: `${d.fsp3}`, term: "fsp3" },
+                    { label: "Rings (Ar)", val: `${d.rings} (${d.aromatic_rings})`, term: "rings" },
+                    { label: "Charge", val: `${d.formal_charge}`, term: "charge" },
+                    { label: "QED", val: `${d.qed}`, term: "qed" },
+                  ].map((m) => (
+                    <div
+                      key={m.label}
+                      className="bg-slate-900/70 border border-slate-800 rounded-lg px-2.5 py-1.5"
+                    >
+                      <div className="text-[10px] text-slate-500">
+                        <InfoTooltip term={m.term}>{m.label}</InfoTooltip>
+                      </div>
+                      <div className="font-semibold text-slate-100 tabular-nums truncate" title={m.val}>
+                        {m.val}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="lg:col-span-7 grid grid-cols-1 md:grid-cols-12 gap-4">
+              {/* Physicochemical & MedChem Metrics (Pharma mode) */}
+              <div className="md:col-span-7 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                    Physicochemical &amp; MedChem Profile
+                  </h3>
+                  <div className="flex flex-wrap gap-1 text-[10px]">
+                    <InfoTooltip term="lipinski">
+                      <span
+                        className={`px-1.5 py-0.5 rounded border font-semibold ${
+                          profile.rules.lipinski_pass
+                            ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                            : "bg-rose-500/15 border-rose-500/40 text-rose-300"
+                        }`}
+                      >
+                        Ro5 {4 - profile.rules.lipinski_violations}/4
+                      </span>
+                    </InfoTooltip>
+                    <InfoTooltip term="veber">
+                      <span
+                        className={`px-1.5 py-0.5 rounded border font-semibold ${
+                          profile.rules.veber_pass
+                            ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                            : "bg-amber-500/15 border-amber-500/40 text-amber-200"
+                        }`}
+                      >
+                        Veber
+                      </span>
+                    </InfoTooltip>
+                    <InfoTooltip term="egan">
+                      <span
+                        className={`px-1.5 py-0.5 rounded border font-semibold ${
+                          profile.rules.egan_pass
+                            ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                            : "bg-amber-500/15 border-amber-500/40 text-amber-200"
+                        }`}
+                      >
+                        Egan
+                      </span>
+                    </InfoTooltip>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-xs">
+                  {[
+                    { label: "MW", val: `${d.mw} g/mol`, term: "mw" },
+                    { label: "cLogP", val: `${d.clogp}`, term: "clogp" },
+                    { label: "LogD7.4", val: `${d.logd_74}`, term: "logd_74" },
+                    { label: "TPSA", val: `${d.tpsa} Å²`, term: "tpsa" },
+                    { label: "HBD / HBA", val: `${d.hbd} / ${d.hba}`, term: "hbd_hba" },
+                    { label: "Rot Bonds", val: `${d.rotb}`, term: "rotb" },
+                    { label: "QED", val: `${d.qed}`, term: "qed" },
+                    { label: "SA Score", val: `${d.sa_score} / 10`, term: "sa_score" },
+                    { label: "CNS MPO", val: `${d.cns_mpo} / 6`, term: "cns_mpo" },
+                    { label: "Fsp3", val: `${d.fsp3}`, term: "fsp3" },
+                    { label: "Rings (Ar)", val: `${d.rings} (${d.aromatic_rings})`, term: "rings" },
+                    { label: "Charge", val: `${d.formal_charge}`, term: "charge" },
+                  ].map((m) => (
+                    <div
+                      key={m.label}
+                      className="bg-slate-900/70 border border-slate-800 rounded-lg px-2.5 py-2"
+                    >
+                      <div className="text-[10px] text-slate-500">
+                        <InfoTooltip term={m.term}>{m.label}</InfoTooltip>
+                      </div>
+                      <div className="font-semibold text-slate-100 tabular-nums">{m.val}</div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="bg-slate-900/70 border border-slate-800 rounded-lg p-2.5 space-y-1 text-xs">
+                  <div className="flex items-center justify-between">
+                    <InfoTooltip term="esol">
+                      <span className="text-slate-400">ESOL Solubility</span>
+                    </InfoTooltip>
+                    <span className="font-semibold text-cyan-300">
+                      logS {profile.solubility.esol_logs} · {profile.solubility.esol_mg_ml} mg/mL ({profile.solubility.solubility_class})
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <InfoTooltip term="ionization">
+                      <span className="text-slate-400">Ionization (pH 7.4)</span>
+                    </InfoTooltip>
+                    <span className="text-slate-200 capitalize font-medium">
+                      {profile.ionization.ionization_type}
+                      {profile.ionization.dominant_pka != null
+                        ? ` (est. pKa ${profile.ionization.dominant_pka})`
+                        : ""}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* BOILED-Egg Permeation Chart */}
+              <div className="md:col-span-5 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+                <div className="flex items-center justify-between text-xs gap-1">
+                  <InfoTooltip term="boiled_egg" showIcon>
+                    <span className="font-semibold uppercase tracking-wider text-slate-300">
+                      BOILED-Egg
+                    </span>
+                  </InfoTooltip>
+                  <span
+                    className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${
+                      profile.boiled_egg.bbb_in_yolk
+                        ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                        : profile.boiled_egg.hia_in_egg
+                        ? "bg-emerald-500/20 border-emerald-500/45 text-emerald-200"
+                        : "bg-rose-500/20 border-rose-500/45 text-rose-200"
+                    }`}
+                  >
+                    {profile.boiled_egg.region}
+                  </span>
+                </div>
+
+                <BoiledEggChart
+                  points={[
+                    {
+                      name: profile.name,
+                      tpsa: profile.boiled_egg.tpsa,
+                      wlogp: profile.boiled_egg.wlogp,
+                      region: profile.boiled_egg.region,
+                    },
+                  ]}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 5-Tab Deep-Dive Workspace */}
+      {profile && (
+        <div
+          ref={tabsSectionRef}
+          className="flex flex-wrap items-center gap-1.5 bg-[#0d1424] border border-slate-800 rounded-xl p-1.5 text-xs"
+        >
+          {[
+            {
+              id: "hazards" as const,
+              label: "Hazards & Ecotox",
+              badge:
+                triageSummary && triageSummary.badgeCount > 0
+                  ? `${triageSummary.badgeCount}`
+                  : "Clean",
+              badgeTone:
+                triageSummary?.overallVerdict === "High Concern"
+                  ? "text-rose-300 border-rose-500/45"
+                  : triageSummary?.overallVerdict === "Caution"
+                  ? "text-amber-200 border-amber-500/45"
+                  : "text-emerald-300 border-emerald-500/40",
+            },
+            {
+              id: "admet" as const,
+              label: "ADMET-AI & Safety",
+              badge: profile.admet?.endpoints.length ? `${profile.admet.endpoints.length}` : null,
+              badgeTone: "text-cyan-300 border-slate-700",
+            },
+            {
+              id: "permeation" as const,
+              label: "Permeation & pH-LogD",
+              badge: profile.boiled_egg.region,
+              badgeTone: "text-cyan-300 border-slate-700",
+            },
+            {
+              id: "readacross" as const,
+              label: "Read-Across & GPU",
+              badge: raData ? `${raData.analogs.length}` : txData || cellData ? "Ready" : null,
+              badgeTone: "text-cyan-300 border-slate-700",
+            },
+            {
+              id: "copilot" as const,
+              label: "Copilot & Metabolism",
+              badge: aiData ? `${aiData.proposals.length}` : metabData ? "Ready" : null,
+              badgeTone: "text-cyan-300 border-slate-700",
+            },
+          ].map((tab) => {
+            const active = sectionTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSectionTab(tab.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition ${
+                  active
+                    ? "bg-emerald-500/20 border border-emerald-500/45 text-emerald-200"
+                    : "border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/70"
+                }`}
+              >
+                <span>{tab.label}</span>
+                {tab.badge && (
+                  <span
+                    className={`px-1.5 py-0.2 rounded bg-slate-900/90 border text-[10px] font-mono ${tab.badgeTone}`}
+                  >
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Tab 1: Consolidated Hazards, Structural Alerts, GHS & Multi-Taxa Ecotox Workspace */}
+      {profile && sectionTab === "hazards" && (
+        <div className="space-y-4 text-xs">
+          {/* Row 1: Structural Alerts | EU Cut-Offs, Tox21 Endocrine & PubChem GHS */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            {/* Structural Alerts & Remediation */}
+            <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-400" />
+                  <h3 className="text-sm font-semibold text-slate-100">
+                    Structural Alerts &amp; Liability Remediation
+                  </h3>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${
+                    profile.alerts.length === 0
+                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                      : profile.alerts.some((a) => a.severity === "high")
+                      ? "bg-rose-500/20 border-rose-500/45 text-rose-200"
+                      : "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                  }`}
+                >
+                  {profile.alerts.length === 0 ? "0 Alerts" : `${profile.alerts.length} Flagged`}
+                </span>
+              </div>
+
+              {profile.alerts.length === 0 ? (
+                <div className="bg-emerald-500/8 border border-emerald-500/30 rounded-lg p-3 flex items-center gap-2 text-emerald-200">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>
+                    Clean across active PAINS, Brenk, ICH M7, Reactive/DILI, and Agrochemical Ecotox SMARTS suites.
+                    {!strictAlerts && " Toggle +Strict Suites above the 2D structure to include NIH & ChEMBL filters."}
+                  </span>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="text-[11px] text-slate-400">
+                    Click any alert below to highlight offending atoms in the 2D structure above.
+                  </div>
+                  {profile.alerts.map((al, i) => {
+                    const sev = al.severity || "medium";
+                    const focused = selectedAlertIdx === i;
+                    const cls =
+                      sev === "high"
+                        ? "bg-rose-500/12 border-rose-500/40 text-rose-200"
+                        : sev === "info"
+                        ? "bg-violet-500/12 border-violet-500/40 text-violet-200"
+                        : "bg-amber-500/12 border-amber-500/40 text-amber-200";
+                    return (
+                      <div
+                        key={`${al.catalog}-${al.description}-${i}`}
+                        onClick={() => {
+                          setStructureView("2d");
+                          setSelectedAlertIdx(focused ? null : i);
+                        }}
+                        className={`cursor-pointer rounded-lg border px-3 py-2 space-y-1 transition ${cls} ${
+                          focused ? "ring-1 ring-white/50" : "hover:brightness-110"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                            <span className="font-bold uppercase text-[9.5px] px-1.5 py-0.5 rounded bg-slate-950/60">
+                              {sev}
+                            </span>
+                            <span className="truncate font-medium">
+                              <strong>{al.catalog}:</strong> {al.description}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenInLeadLab(profile.canonical_smiles, profile.name);
+                            }}
+                            className="shrink-0 text-[10px] px-2 py-0.5 rounded bg-slate-950/75 hover:bg-slate-900 border border-slate-700 text-emerald-300 font-semibold"
+                          >
+                            Fix in Lead Lab
+                          </button>
+                        </div>
+                        {al.remediation && (
+                          <div className="text-[10.5px] text-slate-300/90 pl-5">
+                            Remediation: {al.remediation}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* EU 1107/2009 Cut-Offs, Tox21 Endocrine & PubChem GHS */}
+            <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 text-rose-400" />
+                  <h3 className="text-sm font-semibold text-slate-100">
+                    EU 1107/2009 Cut-Offs, Endocrine (Tox21) &amp; PubChem GHS
+                  </h3>
+                </div>
+                {ghsData?.source_url && (
+                  <a
+                    href={ghsData.source_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] text-cyan-300 hover:underline"
+                  >
+                    <span>PubChem CID {ghsData.cid}</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+              </div>
+
+              {/* EU 1107/2009 Cut-Off Flags */}
+              <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold uppercase tracking-wider text-[10.5px] text-slate-300">
+                    EU 1107/2009 Hazard Cut-Off Screen &amp; Tox21 Endocrine
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    Endocrine: <strong className="text-slate-200">{profile.agro?.endocrine_risk_level || "Unknown"}</strong>
+                    {profile.agro?.endocrine_flags?.length ? ` (${profile.agro.endocrine_flags.join(", ")})` : ""}
+                  </span>
+                </div>
+                {profile.agro?.cutoff_flags && profile.agro.cutoff_flags.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {profile.agro.cutoff_flags.map((cf, idx) => (
+                      <div
+                        key={`${cf.criterion}-${idx}`}
+                        className={`rounded border px-2.5 py-1.5 text-[10.5px] flex items-start justify-between gap-2 ${
+                          cf.severity === "high"
+                            ? "bg-rose-500/12 border-rose-500/40 text-rose-200"
+                            : "bg-amber-500/12 border-amber-500/40 text-amber-200"
+                        }`}
+                      >
+                        <div>
+                          <span className="font-bold">{cf.criterion}:</span>{" "}
+                          <span className="text-slate-200">{cf.detail}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-emerald-300">
+                    No PBT, vPvB, CMR, or Tox21 Endocrine Cut-Off flags triggered.
+                  </div>
+                )}
+              </div>
+
+              {/* PubChem GHS */}
+              <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-2">
+                <div className="font-semibold uppercase tracking-wider text-[10.5px] text-slate-300">
+                  PubChem GHS Classification
+                </div>
+                {ghsLoading && !ghsData ? (
+                  <div className="text-[11px] text-slate-400">Checking PubChem GHS classification...</div>
+                ) : ghsData?.found ? (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {ghsData.signal_word && (
+                        <span
+                          className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${
+                            ghsData.signal_word === "Danger"
+                              ? "bg-rose-500/20 border-rose-500/50 text-rose-200"
+                              : "bg-amber-500/20 border-amber-500/50 text-amber-200"
+                          }`}
+                        >
+                          Signal: {ghsData.signal_word}
+                        </span>
+                      )}
+                      {ghsData.pictograms.map((pic) => (
+                        <span
+                          key={pic}
+                          className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] text-slate-200"
+                        >
+                          {pic}
+                        </span>
+                      ))}
+                    </div>
+                    {ghsData.h_statements.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {ghsData.h_statements.slice(0, 12).map((st) => (
+                          <span
+                            key={st.code}
+                            title={`${st.code} (${st.category}): ${st.text}`}
+                            className={`px-2 py-0.5 rounded border font-mono text-[10px] cursor-help ${
+                              st.severity === "high"
+                                ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                                : st.severity === "medium"
+                                ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                                : "bg-slate-950 border-slate-700 text-slate-300"
+                            }`}
+                          >
+                            {st.code}
+                          </span>
+                        ))}
+                        {ghsData.h_statements.length > 12 && (
+                          <span
+                            title={ghsData.h_statements
+                              .slice(12)
+                              .map((s) => `${s.code}: ${s.text}`)
+                              .join("\n")}
+                            className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-[10px] text-slate-400 cursor-help"
+                          >
+                            +{ghsData.h_statements.length - 12} more
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-slate-400">
+                    {ghsData?.error
+                      ? `GHS lookup unavailable (${ghsData.error})`
+                      : "Not listed in PubChem GHS (novel structure — screened via RDKit SMARTS & ADMET-AI Tox21)."}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Row 2: ApisTox Honeybee | EFSA OpenFoodTox & EU Watchlist */}
+          <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 text-amber-400" />
+                <h3 className="text-sm font-semibold text-slate-100">
+                  Pollinator (ApisTox) &amp; EFSA OpenFoodTox / EU Regulatory Read-Across
+                </h3>
+              </div>
+              {hazardDsLoading && !hazardDs && (
+                <span className="text-[11px] text-slate-400">Scanning local hazard databases...</span>
+              )}
+              {hazardDs && (!hazardDs.bee_toxicity.dataset_synced || !hazardDs.epa_ecotox?.dataset_synced) && (
+                <span className="text-[11px] text-amber-300">
+                  Local hazard database(s) pending sync — click Sync in{" "}
+                  <a href="#/settings" className="underline text-cyan-300 hover:text-cyan-200">
+                    Settings
+                  </a>
+                  .
+                </span>
+              )}
+            </div>
+
+            {hazardDs && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                  {/* ApisTox Honeybee Column */}
+                  <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-amber-200 uppercase text-[10.5px] tracking-wider">
+                        Honeybee (Apis mellifera) · ApisTox
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${
+                            hazardDs.bee_toxicity.risk_level === "High"
+                              ? "bg-rose-500/20 border-rose-500/45 text-rose-200"
+                              : hazardDs.bee_toxicity.risk_level === "Moderate"
+                              ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                              : hazardDs.bee_toxicity.risk_level === "Low"
+                              ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                              : "bg-slate-800 border-slate-700 text-slate-400"
+                          }`}
+                        >
+                          {hazardDs.bee_toxicity.exact_match
+                            ? `Exp: ${hazardDs.bee_toxicity.risk_level}`
+                            : `Risk: ${hazardDs.bee_toxicity.risk_level}`}
+                        </span>
+                        {hazardDs.bee_toxicity.ml_toxic_prob != null && (
+                          <span
+                            title={
+                              hazardDs.bee_toxicity.ml_cv_roc_auc != null
+                                ? `Morgan LR+RF Ensemble (CV ROC-AUC ${hazardDs.bee_toxicity.ml_cv_roc_auc.toFixed(3)})`
+                                : "Morgan LR+RF Ensemble"
+                            }
+                            className="px-2 py-0.5 rounded bg-slate-950 border border-slate-700 font-mono text-[10px] text-cyan-200 cursor-help"
+                          >
+                            ML {Math.round(hazardDs.bee_toxicity.ml_toxic_prob * 100)}%
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {hazardDs.bee_toxicity.exact_match && (
+                      <div className="bg-slate-950/70 border border-slate-800 rounded px-2.5 py-2 text-[11px] space-y-0.5">
+                        <div className="font-semibold text-slate-100">
+                          Exact Record: {hazardDs.bee_toxicity.exact_match.name}{" "}
+                          {hazardDs.bee_toxicity.exact_match.cas ? `(${hazardDs.bee_toxicity.exact_match.cas})` : ""}
+                        </div>
+                        <div className="text-[10.5px] text-slate-300">
+                          {hazardDs.bee_toxicity.exact_match.ppdb_label} ·{" "}
+                          {hazardDs.bee_toxicity.exact_match.toxicity_type || "Acute"} ·{" "}
+                          {hazardDs.bee_toxicity.exact_match.agro_class}
+                        </div>
+                      </div>
+                    )}
+
+                    {hazardDs.bee_toxicity.neighbors.length > 0 ? (
+                      <div className="space-y-1">
+                        <div className="text-[10px] text-slate-400 font-medium">
+                          Nearest ApisTox Analogs ({hazardDs.bee_toxicity.dataset_count.toLocaleString()} indexed):
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {hazardDs.bee_toxicity.neighbors.map((nb) => (
+                            <button
+                              key={`${nb.name}-${nb.canonical_smiles}`}
+                              type="button"
+                              onClick={() => void runProfile(nb.canonical_smiles, nb.name, false)}
+                              title={`${nb.ppdb_label} (${nb.toxicity_type || "Acute"} · ${nb.agro_class})`}
+                              className={`px-2 py-1 rounded border text-[10px] text-left transition hover:brightness-110 ${
+                                nb.epa_toxic || nb.ppdb_level === 2
+                                  ? "bg-rose-500/12 border-rose-500/40 text-rose-200"
+                                  : nb.ppdb_level === 1
+                                  ? "bg-amber-500/12 border-amber-500/40 text-amber-200"
+                                  : "bg-slate-950/70 border-slate-800 text-slate-300"
+                              }`}
+                            >
+                              <span className="font-semibold">{nb.name}</span>{" "}
+                              <span className="font-mono opacity-80">{(nb.tanimoto * 100).toFixed(0)}%</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="text-[10.5px] text-slate-400">
+                        {hazardDs.bee_toxicity.dataset_synced
+                          ? "No ApisTox analogs >= 0.25 Tanimoto similarity."
+                          : "Sync ApisTox in Settings for experimental bee toxicity read-across & ML."}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* EFSA OpenFoodTox & EU Regulatory Column */}
+                  <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-cyan-200 uppercase text-[10.5px] tracking-wider">
+                        EFSA OpenFoodTox &amp; EU Regulatory Watchlist
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-mono">
+                        {hazardDs.efsa_regulatory.dataset_count.toLocaleString()} indexed
+                      </span>
+                    </div>
+
+                    {hazardDs.efsa_regulatory.banned_or_flagged_proximity && (
+                      <div className="bg-rose-500/15 border border-rose-500/45 rounded px-2.5 py-2 text-[11px] text-rose-200 font-medium">
+                        {hazardDs.efsa_regulatory.proximity_summary}
+                      </div>
+                    )}
+
+                    {hazardDs.efsa_regulatory.exact_match && (
+                      <div className="bg-slate-950/70 border border-slate-800 rounded p-2.5 text-[10.5px] space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-1">
+                          <span className="font-semibold text-slate-100">
+                            {hazardDs.efsa_regulatory.exact_match.substance_name}
+                          </span>
+                          {hazardDs.efsa_regulatory.exact_match.genotoxicity && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-[9.5px] text-slate-200">
+                              Genotox: {hazardDs.efsa_regulatory.exact_match.genotoxicity}
+                            </span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[10px] text-slate-300">
+                          {hazardDs.efsa_regulatory.exact_match.adi_text && (
+                            <div>ADI: <strong className="text-slate-100">{hazardDs.efsa_regulatory.exact_match.adi_text}</strong></div>
+                          )}
+                          {hazardDs.efsa_regulatory.exact_match.arfd_text && (
+                            <div>ARfD: <strong className="text-slate-100">{hazardDs.efsa_regulatory.exact_match.arfd_text}</strong></div>
+                          )}
+                          {hazardDs.efsa_regulatory.exact_match.aoel_text && (
+                            <div>AOEL: <strong className="text-slate-100">{hazardDs.efsa_regulatory.exact_match.aoel_text}</strong></div>
+                          )}
+                          {hazardDs.efsa_regulatory.exact_match.human_noael_text && (
+                            <div className="col-span-2 truncate" title={hazardDs.efsa_regulatory.exact_match.human_noael_text}>
+                              Human: <strong className="text-slate-100">{hazardDs.efsa_regulatory.exact_match.human_noael_text}</strong>
+                            </div>
+                          )}
+                          {hazardDs.efsa_regulatory.exact_match.ecotox_water_text && (
+                            <div className="col-span-2 truncate" title={hazardDs.efsa_regulatory.exact_match.ecotox_water_text}>
+                              Water: <strong className="text-cyan-200">{hazardDs.efsa_regulatory.exact_match.ecotox_water_text}</strong>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {hazardDs.efsa_regulatory.neighbors.length > 0 && (
+                      <div className="space-y-1">
+                        <div className="text-[10px] text-slate-400 font-medium">
+                          Nearest EFSA / EU Regulatory Neighbors:
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {hazardDs.efsa_regulatory.neighbors.map((en) => {
+                            const isBan = /non-approved|banned|substitution|pop/i.test(en.regulatory_status || "");
+                            return (
+                              <button
+                                key={`${en.substance_name}-${en.canonical_smiles}`}
+                                type="button"
+                                onClick={() => void runProfile(en.canonical_smiles, en.substance_name, false)}
+                                title={[
+                                  en.regulatory_status,
+                                  en.regulatory_reason,
+                                  en.genotoxicity ? `Genotox: ${en.genotoxicity}` : "",
+                                  en.adi_text ? `ADI: ${en.adi_text}` : "",
+                                  en.ecotox_water_text ? `Water: ${en.ecotox_water_text}` : "",
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                                className={`px-2 py-1 rounded border text-[10px] transition hover:brightness-110 ${
+                                  isBan
+                                    ? "bg-rose-500/12 border-rose-500/40 text-rose-200"
+                                    : "bg-slate-950/70 border-slate-800 text-slate-300"
+                                }`}
+                              >
+                                <span className="font-semibold">{en.substance_name}</span>{" "}
+                                <span className="font-mono opacity-80">{(en.tanimoto * 100).toFixed(0)}%</span>
+                                {isBan && <span className="ml-1 text-[9px] uppercase font-bold">({en.regulatory_status.split(" ")[0]})</span>}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Row 3: Full-Width US EPA ECOTOX Multi-Taxa & CompTox/GenRA */}
+                {hazardDs.epa_ecotox && (
+                  <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-emerald-300 uppercase text-[10.5px] tracking-wider">
+                          US EPA ECOTOX Multi-Taxa (Fish · Daphnia · Algae · Birds · Earthworms)
+                        </span>
+                        <span className="text-[10px] text-slate-400 font-mono">
+                          {hazardDs.epa_ecotox.total_chemicals.toLocaleString()} chemicals ·{" "}
+                          {hazardDs.epa_ecotox.structure_linked_count.toLocaleString()} SMILES-linked
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {hazardDs.epa_ecotox.dtxsid && hazardDs.epa_ecotox.comptox_url && (
+                          <a
+                            href={hazardDs.epa_ecotox.comptox_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-200 hover:bg-cyan-500/25 text-[10px] font-semibold"
+                          >
+                            <span>CompTox ({hazardDs.epa_ecotox.dtxsid})</span>
+                            <ExternalLink className="w-2.5 h-2.5" />
+                          </a>
+                        )}
+                        {hazardDs.epa_ecotox.genra_url && (
+                          <a
+                            href={hazardDs.epa_ecotox.genra_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-violet-500/15 border border-violet-500/40 text-violet-200 hover:bg-violet-500/25 text-[10px] font-semibold"
+                          >
+                            <span>EPA GenRA</span>
+                            <ExternalLink className="w-2.5 h-2.5" />
+                          </a>
+                        )}
+                        <span
+                          className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${
+                            hazardDs.epa_ecotox.aquatic_risk_level.includes("High")
+                              ? "bg-rose-500/20 border-rose-500/45 text-rose-200"
+                              : hazardDs.epa_ecotox.aquatic_risk_level.includes("Moderate")
+                              ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                              : hazardDs.epa_ecotox.aquatic_risk_level.includes("Low")
+                              ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                              : "bg-slate-800 border-slate-700 text-slate-400"
+                          }`}
+                        >
+                          Aquatic: {hazardDs.epa_ecotox.aquatic_risk_level}
+                        </span>
+                      </div>
+                    </div>
+
+                    {!hazardDs.epa_ecotox.dataset_synced ? (
+                      <div className="text-[10.5px] text-slate-400">
+                        EPA ECOTOX archive not synced yet — click <strong>Sync EPA ECOTOX</strong> in{" "}
+                        <a href="#/settings" className="underline text-cyan-300 hover:text-cyan-200">
+                          Settings
+                        </a>{" "}
+                        to ingest quarterly multi-taxa ecotoxicity &amp; DTXSID mappings into <code>mollab.db</code>.
+                      </div>
+                    ) : (
+                      <>
+                        {hazardDs.epa_ecotox.exact_match && (
+                          <div className="bg-slate-950/70 border border-slate-800 rounded p-2.5 space-y-1.5 text-[10.5px]">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-slate-100">
+                                Exact Match: {hazardDs.epa_ecotox.exact_match.chemical_name}
+                                {hazardDs.epa_ecotox.exact_match.cas ? ` (${hazardDs.epa_ecotox.exact_match.cas})` : ""}
+                              </span>
+                              <span className="text-[10px] text-slate-400 font-mono">
+                                {hazardDs.epa_ecotox.exact_match.study_count.toLocaleString()} ECOTOX test records
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 text-[10px]">
+                              <div className="p-1.5 rounded bg-slate-900/80 border border-slate-800">
+                                <div className="text-slate-400">Fish (Acute)</div>
+                                <div className="font-semibold text-slate-100 truncate" title={hazardDs.epa_ecotox.exact_match.fish_summary || "No numeric endpoint"}>
+                                  {hazardDs.epa_ecotox.exact_match.fish_summary || "—"}
+                                </div>
+                              </div>
+                              <div className="p-1.5 rounded bg-slate-900/80 border border-slate-800">
+                                <div className="text-slate-400">Invert / Daphnia</div>
+                                <div className="font-semibold text-slate-100 truncate" title={hazardDs.epa_ecotox.exact_match.invert_summary || "No numeric endpoint"}>
+                                  {hazardDs.epa_ecotox.exact_match.invert_summary || "—"}
+                                </div>
+                              </div>
+                              <div className="p-1.5 rounded bg-slate-900/80 border border-slate-800">
+                                <div className="text-slate-400">Algae / Aquatic Plant</div>
+                                <div className="font-semibold text-slate-100 truncate" title={hazardDs.epa_ecotox.exact_match.algae_summary || "No numeric endpoint"}>
+                                  {hazardDs.epa_ecotox.exact_match.algae_summary || "—"}
+                                </div>
+                              </div>
+                              <div className="p-1.5 rounded bg-slate-900/80 border border-slate-800">
+                                <div className="text-slate-400">Avian / Bird</div>
+                                <div className="font-semibold text-slate-100 truncate" title={hazardDs.epa_ecotox.exact_match.bird_summary || "No numeric endpoint"}>
+                                  {hazardDs.epa_ecotox.exact_match.bird_summary || "—"}
+                                </div>
+                              </div>
+                              <div className="p-1.5 rounded bg-slate-900/80 border border-slate-800">
+                                <div className="text-slate-400">Earthworm / Soil</div>
+                                <div className="font-semibold text-slate-100 truncate" title={hazardDs.epa_ecotox.exact_match.worm_summary || "No numeric endpoint"}>
+                                  {hazardDs.epa_ecotox.exact_match.worm_summary || "—"}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {hazardDs.epa_ecotox.neighbors.length > 0 && (
+                          <div className="space-y-1">
+                            <div className="text-[10px] text-slate-400 font-medium">
+                              Nearest EPA ECOTOX Structural Analogs:
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {hazardDs.epa_ecotox.neighbors.map((nb) => {
+                                const isHigh = nb.aquatic_hazard_level === "High";
+                                const isMod = nb.aquatic_hazard_level === "Moderate";
+                                return (
+                                  <button
+                                    key={`${nb.cas}-${nb.canonical_smiles}`}
+                                    type="button"
+                                    onClick={() => void runProfile(nb.canonical_smiles, nb.chemical_name, false)}
+                                    title={[
+                                      nb.dtxsid ? `DTXSID: ${nb.dtxsid}` : "",
+                                      nb.min_aquatic_mg_l != null ? `Min Aquatic: ${nb.min_aquatic_mg_l} mg/L (${nb.aquatic_hazard_level})` : "",
+                                      nb.fish_summary ? `Fish: ${nb.fish_summary}` : "",
+                                      nb.invert_summary ? `Invert: ${nb.invert_summary}` : "",
+                                      nb.algae_summary ? `Algae: ${nb.algae_summary}` : "",
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" · ")}
+                                    className={`px-2 py-1 rounded border text-[10px] transition hover:brightness-110 ${
+                                      isHigh
+                                        ? "bg-rose-500/12 border-rose-500/40 text-rose-200"
+                                        : isMod
+                                        ? "bg-amber-500/12 border-amber-500/40 text-amber-200"
+                                        : "bg-slate-950/70 border-slate-800 text-slate-300"
+                                    }`}
+                                  >
+                                    <span className="font-semibold">{nb.chemical_name}</span>{" "}
+                                    <span className="font-mono opacity-80">{(nb.tanimoto * 100).toFixed(0)}%</span>
+                                    {nb.min_aquatic_mg_l != null && (
+                                      <span className="ml-1 font-mono text-[9px] opacity-90">
+                                        (Aq {nb.min_aquatic_mg_l <= 0.01 ? nb.min_aquatic_mg_l.toExponential(1) : nb.min_aquatic_mg_l.toFixed(2)} mg/L)
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Tab 3: BOILED-Egg, Oral Drug Rules & Physiological pH-LogD Explorer */}
+      {profile && d && sectionTab === "permeation" && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="lg:col-span-5 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+            <div className="flex items-center justify-between text-xs">
+              <InfoTooltip term="boiled_egg" showIcon>
+                <span className="font-semibold uppercase tracking-wider text-slate-300">
+                  BOILED-Egg Permeation
+                </span>
+              </InfoTooltip>
+              <span
+                className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${
+                  profile.boiled_egg.bbb_in_yolk
+                    ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                    : profile.boiled_egg.hia_in_egg
+                    ? "bg-emerald-500/20 border-emerald-500/45 text-emerald-200"
+                    : "bg-rose-500/20 border-rose-500/45 text-rose-200"
+                }`}
+              >
+                {profile.boiled_egg.region}
+              </span>
+            </div>
+
+            <BoiledEggChart
+              points={[
+                {
+                  name: profile.name,
+                  tpsa: profile.boiled_egg.tpsa,
+                  wlogp: profile.boiled_egg.wlogp,
+                  region: profile.boiled_egg.region,
+                },
+              ]}
+            />
+
+            <div className="flex flex-wrap gap-1.5 text-[10px] pt-1 border-t border-slate-800">
               <InfoTooltip term="lipinski">
                 <span
                   className={`px-2 py-0.5 rounded border font-semibold ${
@@ -1039,783 +2254,21 @@ export const ProfilerPage: React.FC<Props> = ({
                   Egan {profile.rules.egan_pass ? "Pass" : "Fail"}
                 </span>
               </InfoTooltip>
-              <InfoTooltip term="pains_brenk">
-                <span
-                  className={`px-2 py-0.5 rounded border font-semibold ${
-                    profile.alerts.length === 0
-                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                      : "bg-rose-500/15 border-rose-500/40 text-rose-300"
-                  }`}
-                >
-                  {profile.alerts.length === 0 ? "0 PAINS/Brenk" : `${profile.alerts.length} Alerts`}
-                </span>
-              </InfoTooltip>
-            </div>
-
-            {profile.alerts.length > 0 && (
-              <div className="space-y-1.5">
-                {profile.alerts.map((al, i) => {
-                  const sev = al.severity || "medium";
-                  const focused = selectedAlertIdx === i;
-                  const cls =
-                    sev === "high"
-                      ? "bg-rose-500/12 border-rose-500/40 text-rose-200"
-                      : sev === "info"
-                      ? "bg-violet-500/12 border-violet-500/40 text-violet-200"
-                      : "bg-amber-500/12 border-amber-500/40 text-amber-200";
-                  return (
-                    <div
-                      key={`${al.catalog}-${al.description}-${i}`}
-                      onClick={() => {
-                        setStructureView("2d");
-                        setSelectedAlertIdx(focused ? null : i);
-                      }}
-                      className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-[11px] space-y-0.5 transition ${cls} ${
-                        focused ? "ring-1 ring-white/50" : "hover:brightness-110"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                          <span className="font-semibold uppercase text-[9.5px] px-1 py-0.5 rounded bg-slate-950/60">
-                            {sev}
-                          </span>
-                          <span className="truncate">
-                            <strong>{al.catalog}:</strong> {al.description}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenInLeadLab(profile.canonical_smiles, profile.name);
-                          }}
-                          className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-slate-950/70 hover:bg-slate-900 border border-slate-700 text-emerald-300"
-                        >
-                          Fix in Lead Lab
-                        </button>
-                      </div>
-                      {al.remediation && (
-                        <div className="text-[10px] text-slate-300/90 pl-5">
-                          Fix: {al.remediation}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Agrochemical & Crop Protection Envelope */}
-            {profile.agro && (
-              <div
-                className={`rounded-lg border p-2.5 space-y-1.5 text-[11px] ${
-                  domainProfile.startsWith("agro_")
-                    ? "bg-emerald-500/10 border-emerald-500/45"
-                    : "bg-slate-900/60 border-slate-800"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-emerald-300 uppercase text-[10px] tracking-wider">
-                    Crop Protection / Agrochemical Envelope
-                  </span>
-                  <span className="text-[10px] text-cyan-200 font-semibold">
-                    {profile.agro.mobility_class}
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-1 text-[10px]">
-                  {[
-                    { label: "Tice Herb", ok: profile.agro.tice_herbicide_pass, score: profile.agro.herbicide_score },
-                    { label: "Tice Fung", ok: profile.agro.tice_fungicide_pass, score: profile.agro.fungicide_score },
-                    { label: "Tice Insect", ok: profile.agro.tice_insecticide_pass, score: profile.agro.insecticide_score },
-                  ].map((t) => (
-                    <span
-                      key={t.label}
-                      className={`px-1.5 py-0.5 rounded border font-semibold ${
-                        t.ok
-                          ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                          : "bg-slate-800 border-slate-700 text-slate-400"
-                      }`}
-                    >
-                      {t.label}: {t.score}/100
-                    </span>
-                  ))}
-                </div>
-                <div className="flex flex-wrap gap-3 text-[10px] text-slate-300">
-                  <span>
-                    Soil log Koc: <strong>{profile.agro.log_koc}</strong> ({profile.agro.leaching_risk} leach)
-                  </span>
-                  <span>
-                    Aquatic log BCF: <strong>{profile.agro.log_bcf}</strong> ({profile.agro.aquatic_bioaccum_risk})
-                  </span>
-                  {profile.agro.mammalian_safety_score != null && (
-                    <span>
-                      Mammalian Safety:{" "}
-                      <strong
-                        className={
-                          profile.agro.mammalian_safety_score >= 65
-                            ? "text-emerald-300"
-                            : profile.agro.mammalian_safety_score >= 45
-                            ? "text-amber-200"
-                            : "text-rose-300"
-                        }
-                      >
-                        {profile.agro.mammalian_safety_score}/100
-                      </strong>
-                    </span>
-                  )}
-                  {profile.agro.endocrine_risk_level && profile.agro.endocrine_risk_level !== "Unknown" && (
-                    <span
-                      title={
-                        profile.agro.endocrine_flags && profile.agro.endocrine_flags.length > 0
-                          ? `Tox21 Endocrine Signals: ${profile.agro.endocrine_flags.join(", ")}`
-                          : "No Tox21 endocrine flags >= 0.35"
-                      }
-                      className="cursor-help"
-                    >
-                      Endocrine (Tox21):{" "}
-                      <strong
-                        className={
-                          profile.agro.endocrine_risk_level === "High"
-                            ? "text-rose-300"
-                            : profile.agro.endocrine_risk_level === "Moderate"
-                            ? "text-amber-200"
-                            : "text-emerald-300"
-                        }
-                      >
-                        {profile.agro.endocrine_risk_level}
-                      </strong>
-                    </span>
-                  )}
-                </div>
-
-                {profile.agro.cutoff_flags && profile.agro.cutoff_flags.length > 0 && (
-                  <div className="pt-1.5 border-t border-slate-800/80 space-y-1">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
-                      <ShieldAlert className="w-3 h-3 text-rose-400" />
-                      EU 1107/2009 &amp; Regulatory Cut-Off Screen ({profile.agro.hazard_summary || "Flagged"})
-                    </div>
-                    <div className="flex flex-wrap gap-1">
-                      {profile.agro.cutoff_flags.map((cf, idx) => (
-                        <span
-                          key={`${cf.criterion}-${idx}`}
-                          title={cf.detail}
-                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9.5px] font-semibold cursor-help ${
-                            cf.severity === "high"
-                              ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
-                              : "bg-amber-500/15 border-amber-500/45 text-amber-200"
-                          }`}
-                        >
-                          {cf.criterion}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <div className="pt-1.5 border-t border-slate-800/80 space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-[10px]">
-                    <span className="font-semibold uppercase tracking-wider text-slate-400">
-                      PubChem GHS Regulatory Hazards
-                    </span>
-                    {ghsData?.source_url && (
-                      <a
-                        href={ghsData.source_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-0.5 text-cyan-300 hover:underline"
-                      >
-                        <span>CID {ghsData.cid}</span>
-                        <ExternalLink className="w-2.5 h-2.5" />
-                      </a>
-                    )}
-                  </div>
-                  {ghsLoading && !ghsData ? (
-                    <div className="text-[10px] text-slate-400">Checking PubChem GHS classification...</div>
-                  ) : ghsData?.found ? (
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-1">
-                        {ghsData.signal_word && (
-                          <span
-                            className={`px-1.5 py-0.5 rounded border text-[9.5px] font-bold uppercase ${
-                              ghsData.signal_word === "Danger"
-                                ? "bg-rose-500/20 border-rose-500/50 text-rose-200"
-                                : "bg-amber-500/20 border-amber-500/50 text-amber-200"
-                            }`}
-                          >
-                            Signal: {ghsData.signal_word}
-                          </span>
-                        )}
-                        {ghsData.pictograms.map((pic) => (
-                          <span
-                            key={pic}
-                            className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[9.5px] text-slate-200"
-                          >
-                            {pic}
-                          </span>
-                        ))}
-                      </div>
-                      {ghsData.h_statements.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {ghsData.h_statements.slice(0, 6).map((st) => (
-                            <span
-                              key={st.code}
-                              title={`${st.code} (${st.category}): ${st.text}`}
-                              className={`px-1.5 py-0.5 rounded border font-mono text-[9.5px] cursor-help ${
-                                st.severity === "high"
-                                  ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
-                                  : st.severity === "medium"
-                                  ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
-                                  : "bg-slate-900 border-slate-700 text-slate-300"
-                              }`}
-                            >
-                              {st.code}
-                            </span>
-                          ))}
-                          {ghsData.h_statements.length > 6 && (
-                            <span
-                              title={ghsData.h_statements
-                                .slice(6)
-                                .map((s) => `${s.code}: ${s.text}`)
-                                .join("\n")}
-                              className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[9.5px] text-slate-400 cursor-help"
-                            >
-                              +{ghsData.h_statements.length - 6} more
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="text-[10px] text-slate-400">
-                      {ghsData?.error
-                        ? `GHS lookup unavailable (${ghsData.error})`
-                        : "Not listed in PubChem GHS (novel structure — screened via RDKit & Tox21)."}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Physicochemical & MedChem Metrics */}
-          <div className="lg:col-span-4 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-              Physicochemical &amp; MedChem Profile
-            </h3>
-
-            <div className="grid grid-cols-3 gap-2 text-xs">
-              {[
-                { label: "MW", val: `${d.mw} g/mol`, term: "mw" },
-                { label: "cLogP", val: `${d.clogp}`, term: "clogp" },
-                { label: "LogD7.4", val: `${d.logd_74}`, term: "logd_74" },
-                { label: "TPSA", val: `${d.tpsa} Å²`, term: "tpsa" },
-                { label: "HBD / HBA", val: `${d.hbd} / ${d.hba}`, term: "hbd_hba" },
-                { label: "Rot Bonds", val: `${d.rotb}`, term: "rotb" },
-                { label: "QED", val: `${d.qed}`, term: "qed" },
-                { label: "SA Score", val: `${d.sa_score} / 10`, term: "sa_score" },
-                { label: "CNS MPO", val: `${d.cns_mpo} / 6`, term: "cns_mpo" },
-                { label: "Fsp3", val: `${d.fsp3}`, term: "fsp3" },
-                { label: "Rings (Ar)", val: `${d.rings} (${d.aromatic_rings})`, term: "rings" },
-                { label: "Charge", val: `${d.formal_charge}`, term: "charge" },
-              ].map((m) => (
-                <div
-                  key={m.label}
-                  className="bg-slate-900/70 border border-slate-800 rounded-lg px-2.5 py-2"
-                >
-                  <div className="text-[10px] text-slate-500">
-                    <InfoTooltip term={m.term}>{m.label}</InfoTooltip>
-                  </div>
-                  <div className="font-semibold text-slate-100 tabular-nums">{m.val}</div>
-                </div>
-              ))}
-            </div>
-
-            <div className="bg-slate-900/70 border border-slate-800 rounded-lg p-3 space-y-1.5 text-xs">
-              <div className="flex items-center justify-between">
-                <InfoTooltip term="esol">
-                  <span className="text-slate-400">ESOL Aqueous Solubility</span>
-                </InfoTooltip>
-                <span className="font-semibold text-cyan-300">
-                  logS {profile.solubility.esol_logs} · {profile.solubility.esol_mg_ml} mg/mL
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <InfoTooltip term="solubility_class">
-                  <span className="text-slate-400">Solubility Class</span>
-                </InfoTooltip>
-                <span className="text-slate-200 font-medium">{profile.solubility.solubility_class}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <InfoTooltip term="ionization">
-                  <span className="text-slate-400">Ionization (pH 7.4)</span>
-                </InfoTooltip>
-                <span className="text-slate-200 capitalize font-medium">
-                  {profile.ionization.ionization_type}
-                  {profile.ionization.dominant_pka != null
-                    ? ` (est. pKa ${profile.ionization.dominant_pka})`
-                    : ""}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* BOILED-Egg Permeation Chart */}
-          <div className="lg:col-span-4 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
-            <div className="flex items-center justify-between text-xs">
-              <InfoTooltip term="boiled_egg" showIcon>
-                <span className="font-semibold uppercase tracking-wider text-slate-300">
-                  BOILED-Egg Permeation
-                </span>
-              </InfoTooltip>
-              <span
-                className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${
-                  profile.boiled_egg.bbb_in_yolk
-                    ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
-                    : profile.boiled_egg.hia_in_egg
-                    ? "bg-emerald-500/20 border-emerald-500/45 text-emerald-200"
-                    : "bg-rose-500/20 border-rose-500/45 text-rose-200"
-                }`}
-              >
-                {profile.boiled_egg.region}
+              <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">
+                CNS MPO: <strong className="text-slate-100">{d.cns_mpo}/6</strong>
               </span>
             </div>
+          </div>
 
-            <BoiledEggChart
-              points={[
-                {
-                  name: profile.name,
-                  tpsa: profile.boiled_egg.tpsa,
-                  wlogp: profile.boiled_egg.wlogp,
-                  region: profile.boiled_egg.region,
-                },
-              ]}
+          <div className="lg:col-span-7">
+            <PhLogDCurve
+              clogp={d.clogp}
+              acidicPka={profile.ionization.acidic_pka}
+              basicPka={profile.ionization.basic_pka}
+              ionizationType={profile.ionization.ionization_type}
             />
           </div>
         </div>
-      )}
-
-      {/* Pollinator (ApisTox), EFSA OpenFoodTox / EU Regulatory & EPA ECOTOX Multi-Taxa Read-Across */}
-      {profile &&
-        (domainProfile.startsWith("agro_") ||
-          hazardDs?.efsa_regulatory.banned_or_flagged_proximity ||
-          hazardDs?.bee_toxicity.risk_level === "High" ||
-          hazardDs?.epa_ecotox?.aquatic_risk_level === "High") && (
-          <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <ShieldAlert className="w-4 h-4 text-amber-400" />
-                <h3 className="text-sm font-semibold text-slate-100">
-                  Pollinator (ApisTox), EFSA / EU Regulatory &amp; EPA ECOTOX Read-Across
-                </h3>
-              </div>
-              {hazardDsLoading && !hazardDs && (
-                <span className="text-[11px] text-slate-400">Scanning local hazard databases...</span>
-              )}
-              {hazardDs && (!hazardDs.bee_toxicity.dataset_synced || !hazardDs.epa_ecotox?.dataset_synced) && (
-                <span className="text-[11px] text-amber-300">
-                  Local hazard database(s) pending sync — click Sync in{" "}
-                  <a href="#/settings" className="underline text-cyan-300 hover:text-cyan-200">
-                    Settings
-                  </a>
-                  .
-                </span>
-              )}
-            </div>
-
-            {hazardDs && (
-              <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-                {/* ApisTox Honeybee Column */}
-                <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-amber-200 uppercase text-[10.5px] tracking-wider">
-                      Honeybee (Apis mellifera) · ApisTox
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${
-                          hazardDs.bee_toxicity.risk_level === "High"
-                            ? "bg-rose-500/20 border-rose-500/45 text-rose-200"
-                            : hazardDs.bee_toxicity.risk_level === "Moderate"
-                            ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
-                            : hazardDs.bee_toxicity.risk_level === "Low"
-                            ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                            : "bg-slate-800 border-slate-700 text-slate-400"
-                        }`}
-                      >
-                        {hazardDs.bee_toxicity.exact_match
-                          ? `Exp: ${hazardDs.bee_toxicity.risk_level}`
-                          : `Risk: ${hazardDs.bee_toxicity.risk_level}`}
-                      </span>
-                      {hazardDs.bee_toxicity.ml_toxic_prob != null && (
-                        <span
-                          title={
-                            hazardDs.bee_toxicity.ml_cv_roc_auc != null
-                              ? `Morgan LR+RF Ensemble (CV ROC-AUC ${hazardDs.bee_toxicity.ml_cv_roc_auc.toFixed(3)})`
-                              : "Morgan LR+RF Ensemble"
-                          }
-                          className="px-2 py-0.5 rounded bg-slate-950 border border-slate-700 font-mono text-[10px] text-cyan-200 cursor-help"
-                        >
-                          ML {Math.round(hazardDs.bee_toxicity.ml_toxic_prob * 100)}%
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {hazardDs.bee_toxicity.exact_match ? (
-                    <div className="bg-slate-950/70 border border-slate-800 rounded px-2.5 py-2 text-[11px] space-y-0.5">
-                      <div className="font-semibold text-slate-100">
-                        Exact Record: {hazardDs.bee_toxicity.exact_match.name}{" "}
-                        {hazardDs.bee_toxicity.exact_match.cas ? `(${hazardDs.bee_toxicity.exact_match.cas})` : ""}
-                      </div>
-                      <div className="text-[10.5px] text-slate-300">
-                        {hazardDs.bee_toxicity.exact_match.ppdb_label} ·{" "}
-                        {hazardDs.bee_toxicity.exact_match.toxicity_type || "Acute"} ·{" "}
-                        {hazardDs.bee_toxicity.exact_match.agro_class}
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {hazardDs.bee_toxicity.neighbors.length > 0 ? (
-                    <div className="space-y-1">
-                      <div className="text-[10px] text-slate-400 font-medium">
-                        Nearest ApisTox Analogs ({hazardDs.bee_toxicity.dataset_count.toLocaleString()} indexed):
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {hazardDs.bee_toxicity.neighbors.map((nb) => (
-                          <button
-                            key={`${nb.name}-${nb.canonical_smiles}`}
-                            type="button"
-                            onClick={() => void runProfile(nb.canonical_smiles, nb.name, false)}
-                            title={`${nb.ppdb_label} (${nb.toxicity_type || "Acute"} · ${nb.agro_class})`}
-                            className={`px-2 py-1 rounded border text-[10px] text-left transition hover:brightness-110 ${
-                              nb.epa_toxic || nb.ppdb_level === 2
-                                ? "bg-rose-500/12 border-rose-500/40 text-rose-200"
-                                : nb.ppdb_level === 1
-                                ? "bg-amber-500/12 border-amber-500/40 text-amber-200"
-                                : "bg-slate-950/70 border-slate-800 text-slate-300"
-                            }`}
-                          >
-                            <span className="font-semibold">{nb.name}</span>{" "}
-                            <span className="font-mono opacity-80">{(nb.tanimoto * 100).toFixed(0)}%</span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="text-[10.5px] text-slate-400">
-                      {hazardDs.bee_toxicity.dataset_synced
-                        ? "No ApisTox analogs >= 0.25 Tanimoto similarity."
-                        : "Sync ApisTox in Settings for experimental bee toxicity read-across & ML."}
-                    </div>
-                  )}
-                </div>
-
-                {/* EFSA OpenFoodTox & EU Regulatory Column */}
-                <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-cyan-200 uppercase text-[10.5px] tracking-wider">
-                      EFSA OpenFoodTox &amp; EU Regulatory Watchlist
-                    </span>
-                    <span className="text-[10px] text-slate-400 font-mono">
-                      {hazardDs.efsa_regulatory.dataset_count.toLocaleString()} indexed
-                    </span>
-                  </div>
-
-                  {hazardDs.efsa_regulatory.banned_or_flagged_proximity && (
-                    <div className="bg-rose-500/15 border border-rose-500/45 rounded px-2.5 py-2 text-[11px] text-rose-200 font-medium">
-                      {hazardDs.efsa_regulatory.proximity_summary}
-                    </div>
-                  )}
-
-                  {hazardDs.efsa_regulatory.exact_match && (
-                    <div className="bg-slate-950/70 border border-slate-800 rounded p-2.5 text-[10.5px] space-y-1">
-                      <div className="flex flex-wrap items-center justify-between gap-1">
-                        <span className="font-semibold text-slate-100">
-                          {hazardDs.efsa_regulatory.exact_match.substance_name}
-                        </span>
-                        {hazardDs.efsa_regulatory.exact_match.genotoxicity && (
-                          <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-[9.5px] text-slate-200">
-                            Genotox: {hazardDs.efsa_regulatory.exact_match.genotoxicity}
-                          </span>
-                        )}
-                      </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[10px] text-slate-300">
-                        {hazardDs.efsa_regulatory.exact_match.adi_text && (
-                          <div>ADI: <strong className="text-slate-100">{hazardDs.efsa_regulatory.exact_match.adi_text}</strong></div>
-                        )}
-                        {hazardDs.efsa_regulatory.exact_match.arfd_text && (
-                          <div>ARfD: <strong className="text-slate-100">{hazardDs.efsa_regulatory.exact_match.arfd_text}</strong></div>
-                        )}
-                        {hazardDs.efsa_regulatory.exact_match.aoel_text && (
-                          <div>AOEL: <strong className="text-slate-100">{hazardDs.efsa_regulatory.exact_match.aoel_text}</strong></div>
-                        )}
-                        {hazardDs.efsa_regulatory.exact_match.human_noael_text && (
-                          <div className="col-span-2 truncate" title={hazardDs.efsa_regulatory.exact_match.human_noael_text}>
-                            Human: <strong className="text-slate-100">{hazardDs.efsa_regulatory.exact_match.human_noael_text}</strong>
-                          </div>
-                        )}
-                        {hazardDs.efsa_regulatory.exact_match.ecotox_water_text && (
-                          <div className="col-span-2 truncate" title={hazardDs.efsa_regulatory.exact_match.ecotox_water_text}>
-                            Water: <strong className="text-cyan-200">{hazardDs.efsa_regulatory.exact_match.ecotox_water_text}</strong>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {hazardDs.efsa_regulatory.neighbors.length > 0 && (
-                    <div className="space-y-1">
-                      <div className="text-[10px] text-slate-400 font-medium">
-                        Nearest EFSA / EU Regulatory Neighbors:
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {hazardDs.efsa_regulatory.neighbors.map((en) => {
-                          const isBan = /non-approved|banned|substitution|pop/i.test(en.regulatory_status || "");
-                          return (
-                            <button
-                              key={`${en.substance_name}-${en.canonical_smiles}`}
-                              type="button"
-                              onClick={() => void runProfile(en.canonical_smiles, en.substance_name, false)}
-                              title={[
-                                en.regulatory_status,
-                                en.regulatory_reason,
-                                en.genotoxicity ? `Genotox: ${en.genotoxicity}` : "",
-                                en.adi_text ? `ADI: ${en.adi_text}` : "",
-                                en.ecotox_water_text ? `Water: ${en.ecotox_water_text}` : "",
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")}
-                              className={`px-2 py-1 rounded border text-[10px] transition hover:brightness-110 ${
-                                isBan
-                                  ? "bg-rose-500/12 border-rose-500/40 text-rose-200"
-                                  : "bg-slate-950/70 border-slate-800 text-slate-300"
-                              }`}
-                            >
-                              <span className="font-semibold">{en.substance_name}</span>{" "}
-                              <span className="font-mono opacity-80">{(en.tanimoto * 100).toFixed(0)}%</span>
-                              {isBan && <span className="ml-1 text-[9px] uppercase font-bold">({en.regulatory_status.split(" ")[0]})</span>}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {hazardDs?.epa_ecotox && (
-              <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-emerald-300 uppercase text-[10.5px] tracking-wider">
-                      US EPA ECOTOX Multi-Taxa (Fish · Daphnia · Algae · Birds · Earthworms)
-                    </span>
-                    <span className="text-[10px] text-slate-400 font-mono">
-                      {hazardDs.epa_ecotox.total_chemicals.toLocaleString()} chemicals ·{" "}
-                      {hazardDs.epa_ecotox.structure_linked_count.toLocaleString()} SMILES-linked
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {hazardDs.epa_ecotox.dtxsid && hazardDs.epa_ecotox.comptox_url && (
-                      <a
-                        href={hazardDs.epa_ecotox.comptox_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-200 hover:bg-cyan-500/25 text-[10px] font-semibold"
-                      >
-                        <span>CompTox ({hazardDs.epa_ecotox.dtxsid})</span>
-                        <ExternalLink className="w-2.5 h-2.5" />
-                      </a>
-                    )}
-                    {hazardDs.epa_ecotox.genra_url && (
-                      <a
-                        href={hazardDs.epa_ecotox.genra_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-violet-500/15 border border-violet-500/40 text-violet-200 hover:bg-violet-500/25 text-[10px] font-semibold"
-                      >
-                        <span>EPA GenRA</span>
-                        <ExternalLink className="w-2.5 h-2.5" />
-                      </a>
-                    )}
-                    <span
-                      className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${
-                        hazardDs.epa_ecotox.aquatic_risk_level.includes("High")
-                          ? "bg-rose-500/20 border-rose-500/45 text-rose-200"
-                          : hazardDs.epa_ecotox.aquatic_risk_level.includes("Moderate")
-                          ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
-                          : hazardDs.epa_ecotox.aquatic_risk_level.includes("Low")
-                          ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                          : "bg-slate-800 border-slate-700 text-slate-400"
-                      }`}
-                    >
-                      Aquatic: {hazardDs.epa_ecotox.aquatic_risk_level}
-                    </span>
-                  </div>
-                </div>
-
-                {!hazardDs.epa_ecotox.dataset_synced ? (
-                  <div className="text-[10.5px] text-slate-400">
-                    EPA ECOTOX archive not synced yet — click <strong>Sync EPA ECOTOX</strong> in{" "}
-                    <a href="#/settings" className="underline text-cyan-300 hover:text-cyan-200">
-                      Settings
-                    </a>{" "}
-                    to ingest quarterly multi-taxa ecotoxicity &amp; DTXSID mappings into <code>mollab.db</code>.
-                  </div>
-                ) : (
-                  <>
-                    {hazardDs.epa_ecotox.exact_match && (
-                      <div className="bg-slate-950/70 border border-slate-800 rounded p-2.5 space-y-1.5 text-[10.5px]">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-semibold text-slate-100">
-                            Exact Match: {hazardDs.epa_ecotox.exact_match.chemical_name}
-                            {hazardDs.epa_ecotox.exact_match.cas ? ` (${hazardDs.epa_ecotox.exact_match.cas})` : ""}
-                          </span>
-                          <span className="text-[10px] text-slate-400 font-mono">
-                            {hazardDs.epa_ecotox.exact_match.study_count.toLocaleString()} ECOTOX test records
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 text-[10px]">
-                          <div className="p-1.5 rounded bg-slate-900/80 border border-slate-800">
-                            <div className="text-slate-400">Fish (Acute)</div>
-                            <div className="font-semibold text-slate-100 truncate" title={hazardDs.epa_ecotox.exact_match.fish_summary || "No numeric endpoint"}>
-                              {hazardDs.epa_ecotox.exact_match.fish_summary || "—"}
-                            </div>
-                          </div>
-                          <div className="p-1.5 rounded bg-slate-900/80 border border-slate-800">
-                            <div className="text-slate-400">Invert / Daphnia</div>
-                            <div className="font-semibold text-slate-100 truncate" title={hazardDs.epa_ecotox.exact_match.invert_summary || "No numeric endpoint"}>
-                              {hazardDs.epa_ecotox.exact_match.invert_summary || "—"}
-                            </div>
-                          </div>
-                          <div className="p-1.5 rounded bg-slate-900/80 border border-slate-800">
-                            <div className="text-slate-400">Algae / Aquatic Plant</div>
-                            <div className="font-semibold text-slate-100 truncate" title={hazardDs.epa_ecotox.exact_match.algae_summary || "No numeric endpoint"}>
-                              {hazardDs.epa_ecotox.exact_match.algae_summary || "—"}
-                            </div>
-                          </div>
-                          <div className="p-1.5 rounded bg-slate-900/80 border border-slate-800">
-                            <div className="text-slate-400">Avian / Bird</div>
-                            <div className="font-semibold text-slate-100 truncate" title={hazardDs.epa_ecotox.exact_match.bird_summary || "No numeric endpoint"}>
-                              {hazardDs.epa_ecotox.exact_match.bird_summary || "—"}
-                            </div>
-                          </div>
-                          <div className="p-1.5 rounded bg-slate-900/80 border border-slate-800">
-                            <div className="text-slate-400">Earthworm / Soil</div>
-                            <div className="font-semibold text-slate-100 truncate" title={hazardDs.epa_ecotox.exact_match.worm_summary || "No numeric endpoint"}>
-                              {hazardDs.epa_ecotox.exact_match.worm_summary || "—"}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {hazardDs.epa_ecotox.neighbors.length > 0 && (
-                      <div className="space-y-1">
-                        <div className="text-[10px] text-slate-400 font-medium">
-                          Nearest EPA ECOTOX Structural Analogs:
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {hazardDs.epa_ecotox.neighbors.map((nb) => {
-                            const isHigh = nb.aquatic_hazard_level === "High";
-                            const isMod = nb.aquatic_hazard_level === "Moderate";
-                            return (
-                              <button
-                                key={`${nb.cas}-${nb.canonical_smiles}`}
-                                type="button"
-                                onClick={() => void runProfile(nb.canonical_smiles, nb.chemical_name, false)}
-                                title={[
-                                  nb.dtxsid ? `DTXSID: ${nb.dtxsid}` : "",
-                                  nb.min_aquatic_mg_l != null ? `Min Aquatic: ${nb.min_aquatic_mg_l} mg/L (${nb.aquatic_hazard_level})` : "",
-                                  nb.fish_summary ? `Fish: ${nb.fish_summary}` : "",
-                                  nb.invert_summary ? `Invert: ${nb.invert_summary}` : "",
-                                  nb.algae_summary ? `Algae: ${nb.algae_summary}` : "",
-                                ]
-                                  .filter(Boolean)
-                                  .join(" · ")}
-                                className={`px-2 py-1 rounded border text-[10px] transition hover:brightness-110 ${
-                                  isHigh
-                                    ? "bg-rose-500/12 border-rose-500/40 text-rose-200"
-                                    : isMod
-                                    ? "bg-amber-500/12 border-amber-500/40 text-amber-200"
-                                    : "bg-slate-950/70 border-slate-800 text-slate-300"
-                                }`}
-                              >
-                                <span className="font-semibold">{nb.chemical_name}</span>{" "}
-                                <span className="font-mono opacity-80">{(nb.tanimoto * 100).toFixed(0)}%</span>
-                                {nb.min_aquatic_mg_l != null && (
-                                  <span className="ml-1 font-mono text-[9px] opacity-90">
-                                    (Aq {nb.min_aquatic_mg_l <= 0.01 ? nb.min_aquatic_mg_l.toExponential(1) : nb.min_aquatic_mg_l.toFixed(2)} mg/L)
-                                  </span>
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-      {/* Deep-Dive Section Tabs */}
-      {profile && (
-        <div className="flex flex-wrap items-center gap-1.5 bg-[#0d1424] border border-slate-800 rounded-xl p-1.5 text-xs">
-          {[
-            { id: "overview" as const, label: "Permeation & pH-LogD", badge: null },
-            {
-              id: "admet" as const,
-              label: "ADMET-AI & Safety",
-              badge: profile.admet?.endpoints.length ? `${profile.admet.endpoints.length}` : null,
-            },
-            {
-              id: "readacross" as const,
-              label: "Read-Across & GPU Models",
-              badge: raData ? `${raData.analogs.length}` : txData || cellData ? "Ready" : null,
-            },
-            {
-              id: "copilot" as const,
-              label: "Copilot & Metabolism",
-              badge: aiData ? `${aiData.proposals.length}` : metabData ? "Ready" : null,
-            },
-          ].map((tab) => {
-            const active = sectionTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setSectionTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition ${
-                  active
-                    ? "bg-emerald-500/20 border border-emerald-500/45 text-emerald-200"
-                    : "border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/70"
-                }`}
-              >
-                <span>{tab.label}</span>
-                {tab.badge && (
-                  <span className="px-1.5 py-0.2 rounded bg-slate-900/90 border border-slate-700 text-[10px] font-mono text-cyan-300">
-                    {tab.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Physiological pH-LogD Explorer */}
-      {profile && d && sectionTab === "overview" && (
-        <PhLogDCurve
-          clogp={d.clogp}
-          acidicPka={profile.ionization.acidic_pka}
-          basicPka={profile.ionization.basic_pka}
-          ionizationType={profile.ionization.ionization_type}
-        />
       )}
 
       {/* Read-Across (GenRA / Experimental Neighbor Consensus) */}
