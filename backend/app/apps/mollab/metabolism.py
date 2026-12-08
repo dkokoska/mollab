@@ -101,7 +101,7 @@ def predict_metabolites(
     parent_prof = compute_full_rdkit_profile(smiles)
     parent_mol = parent_prof["mol"]
     parent_canon = parent_prof["canonical_smiles"]
-    cache_key = f"metab:v1:{int(include_admet)}:{int(max_metabolites)}:{parent_canon}"
+    cache_key = f"metab:v2:{int(include_admet)}:{int(max_metabolites)}:{parent_canon}"
     if not force:
         cached = load_cache(conn, cache_key, ttl_seconds=0)
         if isinstance(cached, dict) and "metabolites" in cached:
@@ -136,10 +136,16 @@ def predict_metabolites(
                 if p_canon in seen_canon or p_mol.GetNumHeavyAtoms() < 5:
                     continue
                 seen_canon.add(p_canon)
-                m_prof = compute_full_rdkit_profile(p_canon, name=pathway)
+                m_prof = compute_full_rdkit_profile(
+                    p_canon,
+                    name=pathway,
+                    conn=conn,
+                    domain_profile="agro_herbicide",
+                )
                 m_prof.pop("mol", None)
                 m_desc = m_prof["descriptors"]
-                has_alert = reactive or len(m_prof["alerts"]) > 0
+                high_alerts = [a for a in m_prof["alerts"] if a.get("severity") == "high"]
+                has_alert = reactive or len(high_alerts) > 0
                 candidates.append(
                     {
                         "pathway": pathway,
@@ -155,6 +161,8 @@ def predict_metabolites(
                         "delta_clogp": round(m_desc["clogp"] - parent_desc["clogp"], 2),
                         "delta_tpsa": round(m_desc["tpsa"] - parent_desc["tpsa"], 2),
                         "alerts_count": len(m_prof["alerts"]),
+                        "high_alerts_count": len(high_alerts),
+                        "alert_tags": [str(a.get("description") or "") for a in m_prof["alerts"][:5] if a.get("description")],
                         "herg_prob": None,
                         "dili_prob": None,
                         "ames_prob": None,

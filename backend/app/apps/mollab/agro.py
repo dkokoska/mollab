@@ -83,14 +83,218 @@ def normalize_domain_profile(domain_profile: Optional[str]) -> str:
     return clean if clean in VALID_DOMAIN_PROFILES else "agro_herbicide"
 
 
+def compute_endocrine_disruption(admet_raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Summarize Tox21 endocrine/nuclear-receptor risk from ADMET-AI raw outputs."""
+    if not isinstance(admet_raw, dict) or not admet_raw:
+        return {
+            "endocrine_risk_score": None,
+            "endocrine_risk_level": "Unknown",
+            "endocrine_flags": [],
+        }
+
+    ed_endpoints = [
+        ("NR-AR", "Androgen Receptor"),
+        ("NR-AR-LBD", "AR-LBD"),
+        ("NR-ER", "Estrogen Receptor"),
+        ("NR-ER-LBD", "ER-LBD"),
+        ("NR-Aromatase", "Aromatase"),
+        ("NR-AhR", "AhR"),
+    ]
+    core_vals: List[float] = []
+    ahr_val: Optional[float] = None
+    flagged: List[tuple[float, str]] = []
+    for key, label in ed_endpoints:
+        if key not in admet_raw or admet_raw[key] is None:
+            continue
+        try:
+            v = max(0.0, min(1.0, float(admet_raw[key])))
+        except Exception:
+            continue
+        if key == "NR-AhR":
+            ahr_val = v
+        else:
+            core_vals.append(v)
+        if v >= 0.35:
+            flagged.append((v, f"{label} ({v:.2f})"))
+
+    peak: Optional[float] = None
+    if core_vals:
+        peak = round(max(core_vals), 3)
+    elif ahr_val is not None:
+        peak = round(ahr_val, 3)
+
+    if peak is None:
+        level = "Unknown"
+    elif peak >= 0.60:
+        level = "High"
+    elif peak >= 0.35:
+        level = "Moderate"
+    else:
+        level = "Low"
+
+    flagged.sort(key=lambda item: item[0], reverse=True)
+    return {
+        "endocrine_risk_score": peak,
+        "endocrine_risk_level": level,
+        "endocrine_flags": [txt for _, txt in flagged],
+    }
+
+
+def compute_regulatory_cutoffs(
+    alerts: List[Dict[str, Any]],
+    admet_raw: Optional[Dict[str, Any]],
+    log_koc: float,
+    leaching_risk: str,
+    log_bcf: float,
+    endocrine_blk: Dict[str, Any],
+) -> tuple[List[Dict[str, str]], str]:
+    """Evaluate EU 1107/2009 regulatory hazard cut-offs (CMR, ED, PBT, Groundwater, Pollinator/Ecotox, Acute)."""
+    raw = admet_raw if isinstance(admet_raw, dict) else {}
+    flags: List[Dict[str, str]] = []
+
+    def _f(k: str) -> Optional[float]:
+        val = raw.get(k)
+        if val is None:
+            return None
+        try:
+            return float(val)
+        except Exception:
+            return None
+
+    ames = _f("AMES")
+    atad5 = _f("SR-ATAD5")
+    p53 = _f("SR-p53")
+    carc = _f("Carcinogens_Lagunin")
+    ld50 = _f("LD50_Zhu")
+    dili = _f("DILI")
+    skin = _f("Skin_Reaction")
+
+    ich_high = [a for a in alerts if a.get("catalog") == "ICH M7" and a.get("severity") == "high"]
+    if (ames is not None and ames >= 0.60) or (atad5 is not None and atad5 >= 0.60) or (p53 is not None and p53 >= 0.60) or ich_high:
+        parts = []
+        if ames is not None and ames >= 0.60:
+            parts.append(f"AMES {ames:.2f}")
+        if ich_high:
+            parts.append(ich_high[0].get("description", "ICH M7 alert"))
+        flags.append({
+            "criterion": "CMR · Mutagenicity",
+            "severity": "high",
+            "detail": "; ".join(parts) or "Genotoxic DNA damage / mutagenicity signal",
+        })
+
+    if carc is not None and carc >= 0.45:
+        flags.append({
+            "criterion": "CMR · Carcinogenicity",
+            "severity": "high" if carc >= 0.60 else "medium",
+            "detail": f"Carcinogenicity prob {carc:.2f}",
+        })
+
+    ed_lvl = endocrine_blk.get("endocrine_risk_level")
+    if ed_lvl in ("High", "Moderate"):
+        ed_list = endocrine_blk.get("endocrine_flags") or []
+        flags.append({
+            "criterion": "Endocrine Disruption (ED)",
+            "severity": "high" if ed_lvl == "High" else "medium",
+            "detail": ", ".join(ed_list[:3]) if ed_list else f"Tox21 endocrine risk {ed_lvl}",
+        })
+
+    pbt_high_alerts = [
+        a for a in alerts
+        if a.get("severity") == "high"
+        and any(tok in (a.get("description") or "") for tok in ("PFAS Perfluoroalkyl", "Polyhalogenated", "Polybrominated"))
+    ]
+    pbt_med_alerts = [
+        a for a in alerts
+        if a.get("severity") != "high"
+        and any(tok in (a.get("description") or "") for tok in ("Polyhalogenated", "Trichloro", "Polybrominated"))
+    ]
+    if log_bcf >= 3.0 or pbt_high_alerts:
+        flags.append({
+            "criterion": "PBT / vPvB Persistence",
+            "severity": "high",
+            "detail": pbt_high_alerts[0]["description"] if pbt_high_alerts else f"High bioaccumulation (log BCF {log_bcf})",
+        })
+    elif log_bcf >= 2.3 or pbt_med_alerts:
+        flags.append({
+            "criterion": "PBT / Bioaccumulation",
+            "severity": "medium",
+            "detail": pbt_med_alerts[0]["description"] if pbt_med_alerts else f"Elevated log BCF {log_bcf}",
+        })
+
+    gw_alerts = [
+        a for a in alerts
+        if any(tok in (a.get("description") or "") for tok in ("TFA", "Groundwater"))
+    ]
+    if leaching_risk == "High" or gw_alerts:
+        flags.append({
+            "criterion": "Groundwater / TFA Risk",
+            "severity": "medium",
+            "detail": gw_alerts[0]["description"] if gw_alerts else f"High leaching potential (log Koc {log_koc})",
+        })
+
+    eco_high = [
+        a for a in alerts
+        if a.get("severity") == "high"
+        and any(tok in (a.get("description") or "") for tok in ("Pollinator", "AChE", "Redox-Cycler", "Uncoupler"))
+    ]
+    eco_med = [
+        a for a in alerts
+        if any(tok in (a.get("description") or "") for tok in ("Aquatic", "Pollinator", "Pyrethroid", "Strobilurin", "Carbamate"))
+    ]
+    if eco_high:
+        flags.append({
+            "criterion": "Pollinator / Acute Ecotox",
+            "severity": "high",
+            "detail": eco_high[0]["description"],
+        })
+    elif eco_med:
+        flags.append({
+            "criterion": "Pollinator / Aquatic Ecotox",
+            "severity": "medium",
+            "detail": eco_med[0]["description"],
+        })
+
+    if ld50 is not None and ld50 >= 3.6:
+        flags.append({
+            "criterion": "Acute / Operator Toxicity",
+            "severity": "high",
+            "detail": f"High acute potency LD50_Zhu {ld50:.2f}",
+        })
+    elif (skin is not None and skin >= 0.65) or (dili is not None and dili >= 0.65):
+        det = []
+        if skin is not None and skin >= 0.65:
+            det.append(f"Skin Sensitization {skin:.2f}")
+        if dili is not None and dili >= 0.65:
+            det.append(f"DILI {dili:.2f}")
+        flags.append({
+            "criterion": "Operator Health / DILI",
+            "severity": "medium",
+            "detail": ", ".join(det),
+        })
+
+    if any(f["severity"] == "high" for f in flags):
+        summary = "High"
+    elif flags:
+        summary = "Moderate"
+    else:
+        summary = "Low"
+    return flags, summary
+
+
 def compute_mammalian_safety_score(admet_raw: Optional[Dict[str, Any]]) -> Optional[float]:
-    """Compute 0-100 mammalian safety score (higher = safer) from GPU ADMET-AI raw endpoints."""
+    """Compute 0-100 mammalian safety score (higher = safer) from GPU ADMET-AI endpoints incl. Tox21 ED & Carcinogenicity."""
     if not isinstance(admet_raw, dict) or not admet_raw:
         return None
     penalties: List[float] = []
     weights: List[float] = []
 
-    for key, wt in (("AMES", 0.25), ("DILI", 0.25), ("ClinTox", 0.20), ("hERG", 0.15)):
+    for key, wt in (
+        ("AMES", 0.20),
+        ("DILI", 0.20),
+        ("ClinTox", 0.15),
+        ("hERG", 0.10),
+        ("Carcinogens_Lagunin", 0.12),
+    ):
         if key in admet_raw and admet_raw[key] is not None:
             try:
                 p = max(0.0, min(1.0, float(admet_raw[key])))
@@ -104,10 +308,15 @@ def compute_mammalian_safety_score(admet_raw: Optional[Dict[str, Any]]) -> Optio
         try:
             ld = float(admet_raw["LD50_Zhu"])
             ld_pen = max(0.0, min(1.0, (ld - 1.5) / 2.5))
-            penalties.append(ld_pen * 0.15)
-            weights.append(0.15)
+            penalties.append(ld_pen * 0.13)
+            weights.append(0.13)
         except Exception:
             pass
+
+    ed = compute_endocrine_disruption(admet_raw)
+    if ed["endocrine_risk_score"] is not None:
+        penalties.append(float(ed["endocrine_risk_score"]) * 0.10)
+        weights.append(0.10)
 
     if not weights:
         return None
@@ -191,6 +400,15 @@ def compute_agro_profile(
         aquatic_risk = "Low"
 
     mam_safety = compute_mammalian_safety_score(admet_raw)
+    endocrine_blk = compute_endocrine_disruption(admet_raw)
+    cutoff_flags, hazard_summary = compute_regulatory_cutoffs(
+        alerts=alerts,
+        admet_raw=admet_raw,
+        log_koc=log_koc,
+        leaching_risk=leaching_risk,
+        log_bcf=log_bcf,
+        endocrine_blk=endocrine_blk,
+    )
     mam_pts_norm = (mam_safety / 100.0) if mam_safety is not None else 0.72
     sa_pts_norm = 1.0 if sa <= 4.5 else max(0.0, 1.0 - (sa - 4.5) / 5.5)
     alert_pts_norm = 1.0 if len(alerts) == 0 else max(0.2, 1.0 - 0.25 * len(alerts))
@@ -242,6 +460,11 @@ def compute_agro_profile(
         "log_bcf": log_bcf,
         "aquatic_bioaccum_risk": aquatic_risk,
         "mammalian_safety_score": mam_safety,
+        "endocrine_risk_score": endocrine_blk["endocrine_risk_score"],
+        "endocrine_risk_level": endocrine_blk["endocrine_risk_level"],
+        "endocrine_flags": endocrine_blk["endocrine_flags"],
+        "cutoff_flags": cutoff_flags,
+        "hazard_summary": hazard_summary,
         "herbicide_score": min(100.0, herbicide_score),
         "fungicide_score": min(100.0, fungicide_score),
         "insecticide_score": min(100.0, insecticide_score),

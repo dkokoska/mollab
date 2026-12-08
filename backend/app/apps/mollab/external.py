@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+import re
 import sqlite3
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote
@@ -17,9 +18,21 @@ from .chem import (
 from .db import load_cache, save_cache
 
 PUBCHEM_BASE = "https://pubchem.ncbi.nlm.nih.gov/rest/pug"
+PUBCHEM_PUG_VIEW = "https://pubchem.ncbi.nlm.nih.gov/rest/pug_view/data/compound"
 CHEMBL_BASE = "https://www.ebi.ac.uk/chembl/api/data"
 HTTP_TIMEOUT = 10
 _HEADERS = {"User-Agent": "MolLab/1.0 (StockPicker Suite)"}
+_INCHIKEY_RE = re.compile(r"^[A-Z]{14}-[A-Z]{10}-[A-Z]$")
+_H_CODE_RE = re.compile(r"\b(H\d{3}[a-zA-Z]*)\b[:\s-]*(.*)$")
+_HIGH_CONCERN_H_CODES = {
+    "H300", "H301", "H310", "H330", "H340", "H341",
+    "H350", "H351", "H360", "H361", "H370", "H372",
+    "H400", "H410",
+}
+_MED_CONCERN_H_CODES = {
+    "H302", "H312", "H315", "H317", "H318", "H319",
+    "H332", "H371", "H373", "H411", "H412",
+}
 
 
 def resolve_compound_name(conn: sqlite3.Connection, query: str) -> Dict[str, Any]:
@@ -540,3 +553,231 @@ def run_read_across(
     save_cache(conn, ra_cache_key, result)
     save_cache(conn, f"ra:v1:latest:{t_canon}", {"lib_sig": lib_sig, "payload": result})
     return result
+
+
+def _classify_ghs_h_code(base_code: str) -> Tuple[str, str]:
+    num_m = re.match(r"^H(\d{3})", base_code)
+    num = int(num_m.group(1)) if num_m else 0
+    if 340 <= num <= 362:
+        cat = "CMR"
+    elif 400 <= num <= 420:
+        cat = "Aquatic"
+    elif 370 <= num <= 373:
+        cat = "Organ"
+    elif 300 <= num <= 335:
+        cat = "Acute"
+    elif 200 <= num <= 299:
+        cat = "Physical"
+    else:
+        cat = "Other"
+
+    if base_code in _HIGH_CONCERN_H_CODES:
+        sev = "high"
+    elif base_code in _MED_CONCERN_H_CODES:
+        sev = "medium"
+    else:
+        sev = "info"
+    return cat, sev
+
+
+def _walk_pugview_sections(node: Any, out_signals: List[str], out_pics: List[str], out_stmts: List[str]) -> None:
+    if isinstance(node, list):
+        for item in node:
+            _walk_pugview_sections(item, out_signals, out_pics, out_stmts)
+        return
+    if not isinstance(node, dict):
+        return
+
+    for info in node.get("Information") or []:
+        if not isinstance(info, dict):
+            continue
+        iname = str(info.get("Name") or "").strip().lower()
+        val = info.get("Value") or {}
+        if not isinstance(val, dict):
+            continue
+        swm_list = val.get("StringWithMarkup") or []
+        for swm in swm_list:
+            if not isinstance(swm, dict):
+                continue
+            txt = str(swm.get("String") or "").strip()
+            if "signal" in iname and txt:
+                out_signals.append(txt)
+            elif "hazard statement" in iname and txt:
+                out_stmts.append(txt)
+            for mk in swm.get("Markup") or []:
+                if isinstance(mk, dict) and mk.get("Type") == "Icon":
+                    pic = str(mk.get("Extra") or "").strip()
+                    if pic:
+                        out_pics.append(pic)
+
+    for sec in node.get("Section") or []:
+        _walk_pugview_sections(sec, out_signals, out_pics, out_stmts)
+
+
+def fetch_pubchem_ghs_hazards(
+    conn: sqlite3.Connection,
+    smiles_or_inchikey: str,
+    force: bool = False,
+) -> Dict[str, Any]:
+    """Fetch official PubChem GHS Signal Word, Pictograms, and H-statements by SMILES or InChIKey (7d SQLite cache)."""
+    raw = (smiles_or_inchikey or "").strip()
+    if not raw:
+        raise ValueError("Provide a valid SMILES or InChIKey for GHS lookup.")
+
+    if _INCHIKEY_RE.match(raw.upper()):
+        inchikey = raw.upper()
+    else:
+        _, _, inchikey, _ = standardize_smiles(raw)
+
+    cache_key = f"ghs:v1:{inchikey}"
+    if not force:
+        cached = load_cache(conn, cache_key, ttl_seconds=604800)
+        if isinstance(cached, dict) and "inchikey" in cached:
+            return {**cached, "cached": True}
+
+    cid: Optional[int] = None
+    try:
+        r_cid = requests.get(
+            f"{PUBCHEM_BASE}/compound/inchikey/{quote(inchikey)}/cids/JSON",
+            headers=_HEADERS,
+            timeout=8,
+        )
+        if r_cid.status_code == 200:
+            cids = ((r_cid.json() or {}).get("IdentifierList") or {}).get("CID") or []
+            if cids:
+                cid = int(cids[0])
+        elif r_cid.status_code != 404:
+            return {
+                "found": False,
+                "inchikey": inchikey,
+                "cid": None,
+                "signal_word": None,
+                "pictograms": [],
+                "h_statements": [],
+                "high_concern_codes": [],
+                "source_url": None,
+                "cached": False,
+                "error": f"PubChem CID lookup HTTP {r_cid.status_code}",
+            }
+    except requests.RequestException as exc:
+        return {
+            "found": False,
+            "inchikey": inchikey,
+            "cid": None,
+            "signal_word": None,
+            "pictograms": [],
+            "h_statements": [],
+            "high_concern_codes": [],
+            "source_url": None,
+            "cached": False,
+            "error": f"PubChem GHS network error: {exc}",
+        }
+
+    if cid is None:
+        empty_res = {
+            "found": False,
+            "inchikey": inchikey,
+            "cid": None,
+            "signal_word": None,
+            "pictograms": [],
+            "h_statements": [],
+            "high_concern_codes": [],
+            "source_url": None,
+            "cached": False,
+            "error": None,
+        }
+        save_cache(conn, cache_key, empty_res)
+        return empty_res
+
+    source_url = f"https://pubchem.ncbi.nlm.nih.gov/compound/{cid}#section=GHS-Classification"
+    raw_signals: List[str] = []
+    raw_pics: List[str] = []
+    raw_stmts: List[str] = []
+    try:
+        r_ghs = requests.get(
+            f"{PUBCHEM_PUG_VIEW}/{cid}/JSON",
+            params={"heading": "GHS Classification"},
+            headers=_HEADERS,
+            timeout=HTTP_TIMEOUT,
+        )
+        if r_ghs.status_code == 200:
+            rec = (r_ghs.json() or {}).get("Record") or {}
+            _walk_pugview_sections(rec, raw_signals, raw_pics, raw_stmts)
+        elif r_ghs.status_code != 404:
+            return {
+                "found": False,
+                "inchikey": inchikey,
+                "cid": cid,
+                "signal_word": None,
+                "pictograms": [],
+                "h_statements": [],
+                "high_concern_codes": [],
+                "source_url": source_url,
+                "cached": False,
+                "error": f"PubChem PUG-View HTTP {r_ghs.status_code}",
+            }
+    except requests.RequestException as exc:
+        return {
+            "found": False,
+            "inchikey": inchikey,
+            "cid": cid,
+            "signal_word": None,
+            "pictograms": [],
+            "h_statements": [],
+            "high_concern_codes": [],
+            "source_url": source_url,
+            "cached": False,
+            "error": f"PubChem PUG-View network error: {exc}",
+        }
+
+    signal_word: Optional[str] = None
+    for s in raw_signals:
+        if "danger" in s.lower():
+            signal_word = "Danger"
+            break
+        if "warning" in s.lower() and signal_word is None:
+            signal_word = "Warning"
+
+    pictograms = list(dict.fromkeys(raw_pics))
+    stmt_by_code: Dict[str, Dict[str, str]] = {}
+    for line in raw_stmts:
+        m = _H_CODE_RE.search(line)
+        if not m:
+            continue
+        code = m.group(1).strip()
+        text = re.sub(r"\s*\[[^\]]*\]\s*$", "", m.group(2).strip()).strip(" :-")
+        base_m = re.match(r"^(H\d{3})", code)
+        base_code = base_m.group(1) if base_m else code
+        cat, sev = _classify_ghs_h_code(base_code)
+        prev = stmt_by_code.get(code)
+        if prev is None or len(text) > len(prev["text"]):
+            stmt_by_code[code] = {
+                "code": code,
+                "text": text or line.strip(),
+                "category": cat,
+                "severity": sev,
+            }
+
+    sev_rank = {"high": 0, "medium": 1, "info": 2}
+    h_statements = sorted(
+        stmt_by_code.values(),
+        key=lambda item: (sev_rank.get(item["severity"], 2), item["code"]),
+    )
+    high_concern_codes = [
+        item["code"] for item in h_statements if item["severity"] == "high"
+    ]
+    found = bool(signal_word or pictograms or h_statements)
+    payload = {
+        "found": found,
+        "inchikey": inchikey,
+        "cid": cid,
+        "signal_word": signal_word,
+        "pictograms": pictograms,
+        "h_statements": h_statements,
+        "high_concern_codes": high_concern_codes,
+        "source_url": source_url,
+        "cached": False,
+        "error": None,
+    }
+    save_cache(conn, cache_key, payload)
+    return payload

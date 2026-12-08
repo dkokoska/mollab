@@ -31,6 +31,7 @@ import type {
   EnumerateResponse,
   EnumerationPresetsResponse,
   ExplainResponse,
+  GhsHazardResponse,
   GpuEnginesStatusResponse,
   LeadOptLoopResponse,
   LiteratureDossierResponse,
@@ -945,4 +946,9 @@ export const mollabApi = {
     request<CacheClearResponse>(`/api/mollab/cache?category=${encodeURIComponent(category)}`, {
       method: "DELETE",
     }),
+
+  getGhsHazards: (smiles: string, force = false) =>
+    request<GhsHazardResponse>(
+      `/api/mollab/hazards/ghs?smiles=${encodeURIComponent(smiles)}&force=${force ? "true" : "false"}`
+    ),
 };

@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Cpu,
   Download,
+  ExternalLink,
   Flame,
   FlaskConical,
   GitCompare,
@@ -15,6 +16,7 @@ import {
   Printer,
   RefreshCw,
   Search,
+  ShieldAlert,
   Sparkles,
 } from "lucide-react";
 import { DOMAIN_PROFILES, EXAMPLE_DRUGS, mollabApi } from "../api";
@@ -33,6 +35,7 @@ import type {
   ConformersResponse,
   DomainProfileId,
   ExplainResponse,
+  GhsHazardResponse,
   GpuEnginesStatusResponse,
   MedChemCopilotResponse,
   MetabolitesResponse,
@@ -170,6 +173,8 @@ export const ProfilerPage: React.FC<Props> = ({
   const [metabData, setMetabData] = useState<MetabolitesResponse | null>(null);
   const [metabLoading, setMetabLoading] = useState(false);
   const [metabErr, setMetabErr] = useState<string | null>(null);
+  const [ghsData, setGhsData] = useState<GhsHazardResponse | null>(null);
+  const [ghsLoading, setGhsLoading] = useState(false);
   const profileSeqRef = useRef(0);
   const profileElapsed = useElapsedSeconds(loading);
   const raElapsed = useElapsedSeconds(raLoading);
@@ -235,6 +240,8 @@ export const ProfilerPage: React.FC<Props> = ({
       setTxErr(null);
       setCellData(null);
       setCellErr(null);
+      setGhsData(null);
+      setGhsLoading(true);
       try {
         const res = await mollabApi.profileCompound({
           smiles: cleanSmi,
@@ -251,6 +258,19 @@ export const ProfilerPage: React.FC<Props> = ({
         setSmilesInput(res.canonical_smiles);
         setNameInput(res.name);
         onChangeActive(res.canonical_smiles, res.name);
+
+        // Hydrate live PubChem GHS hazard classifications asynchronously without blocking profile render
+        mollabApi
+          .getGhsHazards(res.canonical_smiles, forceAdmet)
+          .then((ghs) => {
+            if (seq === profileSeqRef.current) setGhsData(ghs);
+          })
+          .catch(() => {
+            // non-fatal
+          })
+          .finally(() => {
+            if (seq === profileSeqRef.current) setGhsLoading(false);
+          });
 
         // Restore previously computed Read-Across / Copilot / Metabolites / TxGemma / CellGemma results from cache
         mollabApi
@@ -273,6 +293,7 @@ export const ProfilerPage: React.FC<Props> = ({
       } catch (e) {
         if (seq === profileSeqRef.current) {
           setErr(e instanceof Error ? e.message : "Failed to profile SMILES");
+          setGhsLoading(false);
         }
       } finally {
         if (seq === profileSeqRef.current) {
@@ -1110,8 +1131,148 @@ export const ProfilerPage: React.FC<Props> = ({
                   </span>
                   {profile.agro.mammalian_safety_score != null && (
                     <span>
-                      Mammalian Safety: <strong className="text-emerald-300">{profile.agro.mammalian_safety_score}/100</strong>
+                      Mammalian Safety:{" "}
+                      <strong
+                        className={
+                          profile.agro.mammalian_safety_score >= 65
+                            ? "text-emerald-300"
+                            : profile.agro.mammalian_safety_score >= 45
+                            ? "text-amber-200"
+                            : "text-rose-300"
+                        }
+                      >
+                        {profile.agro.mammalian_safety_score}/100
+                      </strong>
                     </span>
+                  )}
+                  {profile.agro.endocrine_risk_level && profile.agro.endocrine_risk_level !== "Unknown" && (
+                    <span
+                      title={
+                        profile.agro.endocrine_flags && profile.agro.endocrine_flags.length > 0
+                          ? `Tox21 Endocrine Signals: ${profile.agro.endocrine_flags.join(", ")}`
+                          : "No Tox21 endocrine flags >= 0.35"
+                      }
+                      className="cursor-help"
+                    >
+                      Endocrine (Tox21):{" "}
+                      <strong
+                        className={
+                          profile.agro.endocrine_risk_level === "High"
+                            ? "text-rose-300"
+                            : profile.agro.endocrine_risk_level === "Moderate"
+                            ? "text-amber-200"
+                            : "text-emerald-300"
+                        }
+                      >
+                        {profile.agro.endocrine_risk_level}
+                      </strong>
+                    </span>
+                  )}
+                </div>
+
+                {profile.agro.cutoff_flags && profile.agro.cutoff_flags.length > 0 && (
+                  <div className="pt-1.5 border-t border-slate-800/80 space-y-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+                      <ShieldAlert className="w-3 h-3 text-rose-400" />
+                      EU 1107/2009 &amp; Regulatory Cut-Off Screen ({profile.agro.hazard_summary || "Flagged"})
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {profile.agro.cutoff_flags.map((cf, idx) => (
+                        <span
+                          key={`${cf.criterion}-${idx}`}
+                          title={cf.detail}
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9.5px] font-semibold cursor-help ${
+                            cf.severity === "high"
+                              ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                              : "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                          }`}
+                        >
+                          {cf.criterion}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="pt-1.5 border-t border-slate-800/80 space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                    <span className="font-semibold uppercase tracking-wider text-slate-400">
+                      PubChem GHS Regulatory Hazards
+                    </span>
+                    {ghsData?.source_url && (
+                      <a
+                        href={ghsData.source_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-0.5 text-cyan-300 hover:underline"
+                      >
+                        <span>CID {ghsData.cid}</span>
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    )}
+                  </div>
+                  {ghsLoading && !ghsData ? (
+                    <div className="text-[10px] text-slate-400">Checking PubChem GHS classification...</div>
+                  ) : ghsData?.found ? (
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-1">
+                        {ghsData.signal_word && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded border text-[9.5px] font-bold uppercase ${
+                              ghsData.signal_word === "Danger"
+                                ? "bg-rose-500/20 border-rose-500/50 text-rose-200"
+                                : "bg-amber-500/20 border-amber-500/50 text-amber-200"
+                            }`}
+                          >
+                            Signal: {ghsData.signal_word}
+                          </span>
+                        )}
+                        {ghsData.pictograms.map((pic) => (
+                          <span
+                            key={pic}
+                            className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[9.5px] text-slate-200"
+                          >
+                            {pic}
+                          </span>
+                        ))}
+                      </div>
+                      {ghsData.h_statements.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {ghsData.h_statements.slice(0, 6).map((st) => (
+                            <span
+                              key={st.code}
+                              title={`${st.code} (${st.category}): ${st.text}`}
+                              className={`px-1.5 py-0.5 rounded border font-mono text-[9.5px] cursor-help ${
+                                st.severity === "high"
+                                  ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                                  : st.severity === "medium"
+                                  ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                                  : "bg-slate-900 border-slate-700 text-slate-300"
+                              }`}
+                            >
+                              {st.code}
+                            </span>
+                          ))}
+                          {ghsData.h_statements.length > 6 && (
+                            <span
+                              title={ghsData.h_statements
+                                .slice(6)
+                                .map((s) => `${s.code}: ${s.text}`)
+                                .join("\n")}
+                              className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[9.5px] text-slate-400 cursor-help"
+                            >
+                              +{ghsData.h_statements.length - 6} more
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="text-[10px] text-slate-400">
+                      {ghsData?.error
+                        ? `GHS lookup unavailable (${ghsData.error})`
+                        : "Not listed in PubChem GHS (novel structure — screened via RDKit & Tox21)."}
+                    </div>
                   )}
                 </div>
               </div>
@@ -2011,12 +2172,23 @@ export const ProfilerPage: React.FC<Props> = ({
                             </span>
                           </div>
 
-                          {m.reactive_alert && (
-                            <InfoTooltip term="reactive_metabolite">
-                              <span className="inline-block px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/45 text-rose-200 text-[9.5px] font-semibold">
-                                Reactive Metabolite Risk
-                              </span>
-                            </InfoTooltip>
+                          {(m.reactive_alert || (m.high_alerts_count ?? 0) > 0) && (
+                            <div className="flex flex-wrap gap-1">
+                              <InfoTooltip term="reactive_metabolite">
+                                <span
+                                  title={
+                                    m.alert_tags && m.alert_tags.length > 0
+                                      ? `Metabolite alerts: ${m.alert_tags.join("; ")}`
+                                      : "Reactive metabolite structural risk"
+                                  }
+                                  className="inline-block px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/45 text-rose-200 text-[9.5px] font-semibold cursor-help"
+                                >
+                                  {(m.high_alerts_count ?? 0) > 0
+                                    ? `${m.high_alerts_count} High Alert Metabolite`
+                                    : "Reactive Metabolite Risk"}
+                                </span>
+                              </InfoTooltip>
+                            </div>
                           )}
 
                           <div

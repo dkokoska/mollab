@@ -2269,3 +2269,140 @@ def test_mollab_doc2mol_async_progress_and_hrac_targets(mollab_client, monkeypat
     assert r_missing.status_code == 404
 
 
+def test_mollab_phase_a_agro_alerts_endocrine_and_ghs(mollab_client, monkeypatch):
+    from app.apps.mollab import agro as agro_mod
+    from app.apps.mollab import chem as chem_mod
+    from app.apps.mollab import external as ext_mod
+
+    _, _, client, _ = mollab_client
+
+    # 1. Neonicotinoid pollinator alert + EU cut-off flag (Imidacloprid)
+    r_neo = client.post(
+        "/api/mollab/profile",
+        json={"smiles": "O=[N+]([O-])NC1=NCCN1Cc1ccc(Cl)nc1", "name": "Imidacloprid", "domain_profile": "agro_insecticide"},
+    )
+    assert r_neo.status_code == 200, r_neo.text
+    neo = r_neo.json()
+    assert any("Neonicotinoid" in a["description"] and a["severity"] == "high" for a in neo["alerts"]), neo["alerts"]
+    assert any("Pollinator" in cf["criterion"] and cf["severity"] == "high" for cf in neo["agro"]["cutoff_flags"])
+
+    # 2. OECD PFAS / TFA-forming aryl-CF3 + 1,2,4-triazole conazole alerts
+    r_cf3 = client.post(
+        "/api/mollab/profile",
+        json={"smiles": "FC(F)(F)c1ccccc1C(=O)O", "domain_profile": "agro_herbicide"},
+    )
+    assert r_cf3.status_code == 200, r_cf3.text
+    cf3 = r_cf3.json()
+    assert any("TFA-Forming" in a["description"] for a in cf3["alerts"]), cf3["alerts"]
+    assert any("Groundwater / TFA" in cf["criterion"] for cf in cf3["agro"]["cutoff_flags"])
+
+    r_tri = client.post(
+        "/api/mollab/profile",
+        json={"smiles": "c1ncnn1CCc2ccccc2", "domain_profile": "agro_fungicide"},
+    )
+    assert r_tri.status_code == 200, r_tri.text
+    assert any("Triazole" in a["description"] for a in r_tri.json()["alerts"])
+
+    # 3. Direct unit check on compute_agro_profile Tox21 Endocrine Disruption & Carcinogenicity cut-offs
+    prof_clean = chem_mod.compute_full_rdkit_profile("O=C(O)COc1ccc(Cl)cc1Cl", domain_profile="agro_herbicide")
+    prof_clean.pop("mol", None)
+    agro_safe = agro_mod.compute_agro_profile(
+        prof_clean,
+        {"AMES": 0.05, "DILI": 0.08, "ClinTox": 0.04, "hERG": 0.05, "Carcinogens_Lagunin": 0.05, "LD50_Zhu": 1.6, "NR-AR": 0.04, "NR-ER": 0.05, "NR-Aromatase": 0.04},
+    )
+    agro_risky = agro_mod.compute_agro_profile(
+        prof_clean,
+        {"AMES": 0.05, "DILI": 0.08, "ClinTox": 0.04, "hERG": 0.05, "Carcinogens_Lagunin": 0.78, "LD50_Zhu": 1.6, "NR-AR": 0.12, "NR-ER": 0.71, "NR-Aromatase": 0.82},
+    )
+    assert agro_risky["endocrine_risk_level"] == "High"
+    assert agro_risky["endocrine_risk_score"] == 0.82
+    assert agro_risky["mammalian_safety_score"] < agro_safe["mammalian_safety_score"]
+    assert agro_risky["hazard_summary"] == "High"
+    criteria = {c["criterion"] for c in agro_risky["cutoff_flags"]}
+    assert "Endocrine Disruption (ED)" in criteria
+    assert "CMR · Carcinogenicity" in criteria
+
+    # 4. PubChem GHS Regulatory Hazard lookup (mocked HTTP) + 7d SQLite cache
+    class _FakeResp:
+        def __init__(self, status_code: int, payload: dict):
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    calls: list[str] = []
+
+    def _fake_get(url: str, **_kwargs):
+        calls.append(url)
+        if "pug_view" in url:
+            return _FakeResp(
+                200,
+                {
+                    "Record": {
+                        "Section": [
+                            {
+                                "TOCHeading": "GHS Classification",
+                                "Information": [
+                                    {"Name": "Signal", "Value": {"StringWithMarkup": [{"String": "Danger"}]}},
+                                    {
+                                        "Name": "Pictogram(s)",
+                                        "Value": {
+                                            "StringWithMarkup": [
+                                                {
+                                                    "String": "",
+                                                    "Markup": [
+                                                        {"Type": "Icon", "Extra": "Health Hazard"},
+                                                        {"Type": "Icon", "Extra": "Environmental Hazard"},
+                                                    ],
+                                                }
+                                            ]
+                                        },
+                                    },
+                                    {
+                                        "Name": "GHS Hazard Statements",
+                                        "Value": {
+                                            "StringWithMarkup": [
+                                                {"String": "H350: May cause cancer"},
+                                                {"String": "H410: Very toxic to aquatic life with long lasting effects"},
+                                                {"String": "H319: Causes serious eye irritation"},
+                                            ]
+                                        },
+                                    },
+                                ],
+                            }
+                        ]
+                    }
+                },
+            )
+        if "INCHIKEY/RYM" in url.upper():
+            return _FakeResp(404, {})
+        return _FakeResp(200, {"IdentifierList": {"CID": [123456]}})
+
+    monkeypatch.setattr(ext_mod.requests, "get", _fake_get)
+
+    r_ghs = client.get("/api/mollab/hazards/ghs", params={"smiles": "O=C(O)COc1ccc(Cl)cc1Cl"})
+    assert r_ghs.status_code == 200, r_ghs.text
+    ghs = r_ghs.json()
+    assert ghs["found"] is True
+    assert ghs["cid"] == 123456
+    assert ghs["signal_word"] == "Danger"
+    assert "Health Hazard" in ghs["pictograms"]
+    assert "H350" in ghs["high_concern_codes"]
+    assert "H410" in ghs["high_concern_codes"]
+    assert ghs["cached"] is False
+
+    # Second call served cleanly from cache without external HTTP calls
+    prev_calls = len(calls)
+    r_ghs2 = client.get("/api/mollab/hazards/ghs", params={"smiles": "O=C(O)COc1ccc(Cl)cc1Cl"})
+    assert r_ghs2.status_code == 200
+    assert r_ghs2.json()["cached"] is True
+    assert len(calls) == prev_calls
+
+    # Unknown InChIKey (404) returns found=False cleanly
+    r_ghs_404 = client.get("/api/mollab/hazards/ghs", params={"smiles": "RYMABCDEFGHIJK-UHFFFAOYSA-N"})
+    assert r_ghs_404.status_code == 200
+    assert r_ghs_404.json()["found"] is False
+
+
+

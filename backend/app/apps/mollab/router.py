@@ -52,7 +52,7 @@ from .doc2mol import (
 )
 from .docking import dock_ligand_cached, get_docking_targets, run_selectivity_panel
 from .explain import compute_atom_attribution
-from .external import _library_signature, resolve_compound_name, run_read_across
+from .external import _library_signature, fetch_pubchem_ghs_hazards, resolve_compound_name, run_read_across
 from .gpu_models import get_local_gpu_engines_status, run_cellgemma_perturbation, run_txgemma_consensus
 from .literature import (
     _MAX_UPLOAD_BYTES,
@@ -115,6 +115,7 @@ from .models import (
     EnumerateResponse,
     ExplainRequest,
     ExplainResponse,
+    GhsHazardResponse,
     GpuEnginesStatusResponse,
     LeadOptLoopRequest,
     LeadOptLoopResponse,
@@ -1957,6 +1958,7 @@ _CACHE_CATEGORY_SPECS = [
     ("admet", "ADMET-AI Predictions", ("admet:",)),
     ("read_across", "Read-Across Consensus", ("ra:",)),
     ("resolve", "PubChem / ChEMBL Lookups", ("resolve:",)),
+    ("ghs", "PubChem GHS Hazards", ("ghs:",)),
     ("literature", "PubMed / OpenAlex / Dossiers", ("pubmed:", "openalex:", "lit_dossier:")),
     ("gpu", "TxGemma & CellGemma", ("txgemma:", "cellgemma:")),
     ("docking", "Docking, Metabolites & Lead Lab", ("dock:", "metab:", "lead_opt:", "retro:", "copilot:")),
@@ -2055,3 +2057,18 @@ def clear_cache_entries(category: str = Query("all")):
         }
     finally:
         conn.close()
+
+
+@router.get("/hazards/ghs", response_model=GhsHazardResponse)
+async def get_ghs_hazards(smiles: str = Query(...), force: bool = Query(False)):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return fetch_pubchem_ghs_hazards(conn, smiles, force=force)
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

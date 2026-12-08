@@ -116,6 +116,12 @@ class CompoundProfileRequest(BaseModel):
     alert_suites: Optional[List[str]] = None
 
 
+class RegulatoryCutoffFlag(BaseModel):
+    criterion: str
+    severity: str = "medium"  # "high" | "medium"
+    detail: str = ""
+
+
 class AgroProfileBlock(BaseModel):
     tice_herbicide_pass: bool
     tice_herbicide_violations: int
@@ -132,6 +138,11 @@ class AgroProfileBlock(BaseModel):
     log_bcf: float
     aquatic_bioaccum_risk: str
     mammalian_safety_score: Optional[float] = None
+    endocrine_risk_score: Optional[float] = None
+    endocrine_risk_level: str = "Unknown"
+    endocrine_flags: List[str] = Field(default_factory=list)
+    cutoff_flags: List[RegulatoryCutoffFlag] = Field(default_factory=list)
+    hazard_summary: str = "Low"
     herbicide_score: float
     fungicide_score: float
     insecticide_score: float
@@ -623,6 +634,8 @@ class MetaboliteCandidate(BaseModel):
     delta_clogp: float
     delta_tpsa: float
     alerts_count: int = 0
+    high_alerts_count: int = 0
+    alert_tags: List[str] = Field(default_factory=list)
     herg_prob: Optional[float] = None
     dili_prob: Optional[float] = None
     ames_prob: Optional[float] = None
@@ -946,6 +959,8 @@ class Doc2MolCompound(BaseModel):
     sa_score: float
     lipinski_pass: bool
     alerts_count: int = 0
+    high_alerts_count: int = 0
+    alert_tags: List[str] = Field(default_factory=list)
     herg_prob: Optional[float] = None
     dili_prob: Optional[float] = None
     ames_prob: Optional[float] = None
@@ -1570,6 +1585,26 @@ class CacheClearResponse(BaseModel):
     category: str
     deleted_count: int
     remaining_count: int
+
+
+class GhsHazardStatement(BaseModel):
+    code: str
+    text: str
+    category: str = "Other"
+    severity: str = "info"
+
+
+class GhsHazardResponse(BaseModel):
+    found: bool
+    inchikey: str
+    cid: Optional[int] = None
+    signal_word: Optional[str] = None
+    pictograms: List[str] = Field(default_factory=list)
+    h_statements: List[GhsHazardStatement] = Field(default_factory=list)
+    high_concern_codes: List[str] = Field(default_factory=list)
+    source_url: Optional[str] = None
+    cached: bool = False
+    error: Optional[str] = None
 
 
 

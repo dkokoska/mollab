@@ -104,6 +104,12 @@ export interface AdmetPredictionBlock {
 
 export type DomainProfileId = "pharma" | "agro_herbicide" | "agro_fungicide" | "agro_insecticide";
 
+export interface RegulatoryCutoffFlag {
+  criterion: string;
+  severity: "high" | "medium" | string;
+  detail: string;
+}
+
 export interface AgroProfileBlock {
   tice_herbicide_pass: boolean;
   tice_herbicide_violations: number;
@@ -120,6 +126,11 @@ export interface AgroProfileBlock {
   log_bcf: number;
   aquatic_bioaccum_risk: string;
   mammalian_safety_score?: number | null;
+  endocrine_risk_score?: number | null;
+  endocrine_risk_level?: string;
+  endocrine_flags?: string[];
+  cutoff_flags?: RegulatoryCutoffFlag[];
+  hazard_summary?: string;
   herbicide_score: number;
   fungicide_score: number;
   insecticide_score: number;
@@ -485,6 +496,8 @@ export interface MetaboliteCandidate {
   delta_clogp: number;
   delta_tpsa: number;
   alerts_count: number;
+  high_alerts_count?: number;
+  alert_tags?: string[];
   herg_prob?: number | null;
   dili_prob?: number | null;
   ames_prob?: number | null;
@@ -1260,4 +1273,24 @@ export interface CacheClearResponse {
   category: string;
   deleted_count: number;
   remaining_count: number;
+}
+
+export interface GhsHazardStatement {
+  code: string;
+  text: string;
+  category: string;
+  severity: "high" | "medium" | "info" | string;
+}
+
+export interface GhsHazardResponse {
+  found: boolean;
+  inchikey: string;
+  cid?: number | null;
+  signal_word?: string | null;
+  pictograms: string[];
+  h_statements: GhsHazardStatement[];
+  high_concern_codes: string[];
+  source_url?: string | null;
+  cached?: boolean;
+  error?: string | null;
 }
