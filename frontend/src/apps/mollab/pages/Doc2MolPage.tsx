@@ -29,6 +29,7 @@ import {
 } from "recharts";
 import { mollabApi } from "../api";
 import { InfoTooltip } from "../components/InfoTooltip";
+import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   Doc2MolCompound,
   Doc2MolExtractResponse,
@@ -99,7 +100,6 @@ export const Doc2MolPage: React.FC<Props> = ({
   const [useDeepReasoning, setUseDeepReasoning] = useState(true);
   const [showIngestForm, setShowIngestForm] = useState(true);
   const [extractLoading, setExtractLoading] = useState(false);
-  const [extractElapsedSec, setExtractElapsedSec] = useState(0);
   const [extractErr, setExtractErr] = useState<string | null>(null);
 
   // Series Save & Exports
@@ -111,6 +111,8 @@ export const Doc2MolPage: React.FC<Props> = ({
   const [analytics, setAnalytics] = useState<Doc2MolSarAnalyticsResponse | null>(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [analyticsErr, setAnalyticsErr] = useState<string | null>(null);
+  const extractElapsedSec = useElapsedSeconds(extractLoading);
+  const analyticsElapsedSec = useElapsedSeconds(analyticsLoading);
 
   // Markush Core & R-group Attachment
   const [coreSmilesInput, setCoreSmilesInput] = useState("");
@@ -174,18 +176,6 @@ export const Doc2MolPage: React.FC<Props> = ({
       setAnalytics(null);
     }
   }, [extractRes, analytics?.extraction_id]);
-
-  useEffect(() => {
-    if (!extractLoading) {
-      setExtractElapsedSec(0);
-      return;
-    }
-    setExtractElapsedSec(0);
-    const id = window.setInterval(() => {
-      setExtractElapsedSec((s) => s + 1);
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [extractLoading]);
 
   const handleLoadExtraction = async (id: number) => {
     setExtractErr(null);
@@ -675,7 +665,7 @@ export const Doc2MolPage: React.FC<Props> = ({
                     >
                       <Sparkles className="w-3.5 h-3.5" />
                       {extractLoading
-                        ? `Extracting & Validating... (${extractElapsedSec}s)`
+                        ? `Extracting & Validating... (${formatElapsed(extractElapsedSec)})`
                         : "Extract & Validate SAR"}
                     </button>
                   </div>
@@ -741,7 +731,9 @@ export const Doc2MolPage: React.FC<Props> = ({
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 font-semibold disabled:opacity-50"
                         >
                           <Activity className="w-3.5 h-3.5" />
-                          {analyticsLoading ? "Analyzing..." : "GPU ADMET + SAR Analytics"}
+                          {analyticsLoading
+                            ? `Analyzing... (${formatElapsed(analyticsElapsedSec)})`
+                            : "GPU ADMET + SAR Analytics"}
                         </button>
                         <button
                           type="button"

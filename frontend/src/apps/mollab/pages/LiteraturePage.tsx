@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { mollabApi } from "../api";
 import { InfoTooltip } from "../components/InfoTooltip";
+import { formatElapsed as formatDuration, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   DeepResearchJobResponse,
   LiteratureDossierResponse,
@@ -62,6 +63,8 @@ export const LiteraturePage: React.FC<Props> = ({
   const [drLoading, setDrLoading] = useState(false);
   const [drErr, setDrErr] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const dossierElapsed = useElapsedSeconds(dossierLoading);
+  const drElapsed = useElapsedSeconds(drLoading);
 
   const runningDrJob = drJobs.find((j) => !["completed", "failed", "cancelled"].includes(j.status));
 
@@ -239,7 +242,9 @@ export const LiteraturePage: React.FC<Props> = ({
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold disabled:opacity-50"
               >
                 <BookOpen className="w-3.5 h-3.5" />
-                {dossierLoading ? "Querying PubMed & OpenAlex..." : "Build Literature Dossier"}
+                {dossierLoading
+                  ? `Querying PubMed & OpenAlex... (${formatDuration(dossierElapsed)})`
+                  : "Build Literature Dossier"}
               </button>
             </div>
 
@@ -287,7 +292,9 @@ export const LiteraturePage: React.FC<Props> = ({
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 font-semibold disabled:opacity-50"
               >
                 <Globe className="w-3.5 h-3.5" />
-                {drLoading ? "Launching Agent..." : "Launch Deep Research"}
+                {drLoading
+                  ? `Launching Agent... (${formatDuration(drElapsed)})`
+                  : "Launch Deep Research"}
               </button>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">

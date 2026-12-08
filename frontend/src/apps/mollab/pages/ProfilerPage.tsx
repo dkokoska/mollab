@@ -25,6 +25,7 @@ import { MoleculeSketcher } from "../components/MoleculeSketcher";
 import { PhLogDCurve } from "../components/PhLogDCurve";
 import { Viewer3D } from "../components/Viewer3D";
 import { openPrintableDossier } from "../dossierPrint";
+import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   AdmetEndpointItem,
   CellGemmaPerturbationResponse,
@@ -161,6 +162,14 @@ export const ProfilerPage: React.FC<Props> = ({
   const [metabLoading, setMetabLoading] = useState(false);
   const [metabErr, setMetabErr] = useState<string | null>(null);
   const profileSeqRef = useRef(0);
+  const profileElapsed = useElapsedSeconds(loading);
+  const raElapsed = useElapsedSeconds(raLoading);
+  const aiElapsed = useElapsedSeconds(aiLoading);
+  const txElapsed = useElapsedSeconds(txLoading);
+  const cellElapsed = useElapsedSeconds(cellLoading);
+  const explainElapsed = useElapsedSeconds(explainLoading);
+  const confElapsed = useElapsedSeconds(confLoading);
+  const metabElapsed = useElapsedSeconds(metabLoading);
 
   useEffect(() => {
     if (!selectedProjectId && projects.length > 0) {
@@ -529,7 +538,7 @@ export const ProfilerPage: React.FC<Props> = ({
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold disabled:opacity-50"
             >
               <FlaskConical className="w-3.5 h-3.5" />
-              {loading ? "Predicting..." : "Profile SMILES"}
+              {loading ? `Predicting... (${formatElapsed(profileElapsed)})` : "Profile SMILES"}
             </button>
           </form>
         </div>
@@ -826,7 +835,7 @@ export const ProfilerPage: React.FC<Props> = ({
 
                 {explainLoading ? (
                   <div className="h-[220px] rounded-lg bg-slate-900/70 border border-slate-800 flex items-center justify-center text-cyan-300">
-                    Computing atom-level attribution...
+                    Computing atom-level attribution... ({formatElapsed(explainElapsed)})
                   </div>
                 ) : explainErr ? (
                   <div className="text-rose-300 text-[11px]">{explainErr}</div>
@@ -867,7 +876,7 @@ export const ProfilerPage: React.FC<Props> = ({
               <div className="space-y-2 text-xs">
                 {confLoading ? (
                   <div className="h-[220px] rounded-lg bg-slate-900/70 border border-slate-800 flex items-center justify-center text-cyan-300">
-                    Generating ETKDGv3 3D conformers...
+                    Generating ETKDGv3 3D conformers... ({formatElapsed(confElapsed)})
                   </div>
                 ) : confErr ? (
                   <div className="h-[220px] rounded-lg bg-rose-500/10 border border-rose-500/35 flex items-center justify-center p-3 text-center text-rose-300">
@@ -1226,7 +1235,11 @@ export const ProfilerPage: React.FC<Props> = ({
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-200 text-xs font-semibold disabled:opacity-50"
             >
               <Network className="w-3.5 h-3.5" />
-              {raLoading ? "Searching ChEMBL & Library..." : raData ? "Refresh Read-Across" : "Run Read-Across"}
+              {raLoading
+                ? `Searching ChEMBL & Library... (${formatElapsed(raElapsed)})`
+                : raData
+                ? "Refresh Read-Across"
+                : "Run Read-Across"}
             </button>
           </div>
 
@@ -1414,7 +1427,11 @@ export const ProfilerPage: React.FC<Props> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-200 font-semibold disabled:opacity-50"
               >
                 <Activity className="w-3.5 h-3.5" />
-                {txLoading ? "Evaluating..." : txData ? "Refresh Consensus" : "Run TxGemma Check"}
+                {txLoading
+                  ? `Evaluating... (${formatElapsed(txElapsed)})`
+                  : txData
+                  ? "Refresh Consensus"
+                  : "Run TxGemma Check"}
               </button>
             </div>
 
@@ -1534,7 +1551,7 @@ export const ProfilerPage: React.FC<Props> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-200 font-semibold disabled:opacity-50"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                {cellLoading ? "Simulating..." : "Predict Response"}
+                {cellLoading ? `Simulating... (${formatElapsed(cellElapsed)})` : "Predict Response"}
               </button>
             </div>
 
@@ -1679,7 +1696,11 @@ export const ProfilerPage: React.FC<Props> = ({
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 font-semibold disabled:opacity-50"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                {aiLoading ? "Designing Analogs..." : aiData ? "Regenerate Ideas" : "Suggest Analogs"}
+                {aiLoading
+                  ? `Designing Analogs... (${formatElapsed(aiElapsed)})`
+                  : aiData
+                  ? "Regenerate Ideas"
+                  : "Suggest Analogs"}
               </button>
             </div>
             <label className="inline-flex items-center gap-2 text-[11px] text-violet-200 cursor-pointer">
@@ -1852,7 +1873,11 @@ export const ProfilerPage: React.FC<Props> = ({
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-200 text-xs font-semibold disabled:opacity-50"
             >
               <Flame className="w-3.5 h-3.5" />
-              {metabLoading ? "Predicting Metabolites..." : metabData ? "Re-run Metabolites" : "Predict Metabolites"}
+              {metabLoading
+                ? `Predicting Metabolites... (${formatElapsed(metabElapsed)})`
+                : metabData
+                ? "Re-run Metabolites"
+                : "Predict Metabolites"}
             </button>
           </div>
 

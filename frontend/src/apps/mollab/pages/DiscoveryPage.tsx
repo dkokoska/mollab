@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { DOMAIN_PROFILES, EXAMPLE_AGRO_ACTIVES, mollabApi } from "../api";
 import { InfoTooltip } from "../components/InfoTooltip";
+import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   DiscoveryRunSummary,
   Doc2MolExtractionSummary,
@@ -93,6 +94,8 @@ export const DiscoveryPage: React.FC<Props> = ({
   const [qsarLabeledText, setQsarLabeledText] = useState("");
   const [qsarBusy, setQsarBusy] = useState(false);
   const [qsarErr, setQsarErr] = useState<string | null>(null);
+  const screenElapsed = useElapsedSeconds(screening);
+  const qsarElapsed = useElapsedSeconds(qsarBusy);
 
   const refreshMetadata = useCallback(async () => {
     const [rRuns, rQsar, rDoc] = await Promise.allSettled([
@@ -365,7 +368,9 @@ export const DiscoveryPage: React.FC<Props> = ({
                 onClick={() => void handleTrainQsar()}
                 className="w-full py-1.5 rounded bg-violet-500 hover:bg-violet-400 text-slate-950 font-semibold"
               >
-                {qsarBusy ? "Fitting Ridge + RF Ensemble..." : "Train Local QSAR"}
+                {qsarBusy
+                  ? `Fitting Ridge + RF Ensemble... (${formatElapsed(qsarElapsed)})`
+                  : "Train Local QSAR"}
               </button>
             </div>
           )}
@@ -661,7 +666,9 @@ export const DiscoveryPage: React.FC<Props> = ({
               className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold disabled:opacity-50"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              {screening ? "Screening Funnel..." : "Run Wide-Net Screen"}
+              {screening
+                ? `Screening Funnel... (${formatElapsed(screenElapsed)})`
+                : "Run Wide-Net Screen"}
             </button>
           </div>
 

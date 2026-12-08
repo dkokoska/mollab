@@ -14,6 +14,7 @@ import {
 } from "recharts";
 import { EXAMPLE_DRUGS, mollabApi } from "../api";
 import { InfoTooltip } from "../components/InfoTooltip";
+import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type { PbpkOverlayResponse, PbpkResponse } from "../types";
 
 interface Props {
@@ -92,6 +93,7 @@ export const PbpkPage: React.FC<Props> = ({
   const [overlayRes, setOverlayRes] = useState<PbpkOverlayResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const simElapsed = useElapsedSeconds(loading);
 
   const intervalHours =
     regimen === "bid" ? 12 : regimen === "tid" ? 8 : 24;
@@ -488,7 +490,7 @@ export const PbpkPage: React.FC<Props> = ({
               className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold disabled:opacity-50"
             >
               <Play className="w-3.5 h-3.5" />
-              {loading ? "Solving ODE..." : "Run PBPK"}
+              {loading ? `Solving ODE... (${formatElapsed(simElapsed)})` : "Run PBPK"}
             </button>
           </div>
         </div>

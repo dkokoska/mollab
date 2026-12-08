@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { LiveVoicePanel } from "../../../core/components/LiveVoicePanel";
 import { mollabApi } from "../api";
+import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   AgentMessageRecord,
   AgentThreadSummary,
@@ -215,6 +216,7 @@ export const AgentPage: React.FC<Props> = ({
   const [loadingThreads, setLoadingThreads] = useState(false);
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const sendElapsed = useElapsedSeconds(sending);
   const [expandedTraces, setExpandedTraces] = useState<Record<number, boolean>>({});
 
   const reqSeqRef = useRef(0);
@@ -823,7 +825,7 @@ export const AgentPage: React.FC<Props> = ({
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs disabled:opacity-50"
           >
             <Send className="w-3.5 h-3.5" />
-            Send
+            {sending ? `Thinking... (${formatElapsed(sendElapsed)})` : "Send"}
           </button>
         </form>
       </section>

@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { mollabApi } from "../api";
 import { InfoTooltip } from "../components/InfoTooltip";
+import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   AlertScreenResponse,
   CompoundRecord,
@@ -73,6 +74,9 @@ export const LibraryPage: React.FC<Props> = ({
   const [memRes, setMemRes] = useState<MemorySearchResponse | null>(null);
   const [memLoading, setMemLoading] = useState(false);
   const [memSyncLoading, setMemSyncLoading] = useState(false);
+  const memElapsed = useElapsedSeconds(memLoading);
+  const memSyncElapsed = useElapsedSeconds(memSyncLoading);
+  const targetElapsed = useElapsedSeconds(targetLoading);
 
   // Library vs Custom SMARTS Alerts sub-tab
   const [subView, setSubView] = useState<"library" | "alerts">("library");
@@ -686,7 +690,7 @@ export const LibraryPage: React.FC<Props> = ({
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${memSyncLoading ? "animate-spin" : ""}`} />
-              {memSyncLoading ? "Indexing..." : "Sync Memory"}
+              {memSyncLoading ? `Indexing... (${formatElapsed(memSyncElapsed)})` : "Sync Memory"}
             </button>
             <button
               type="button"
@@ -718,7 +722,7 @@ export const LibraryPage: React.FC<Props> = ({
               className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 font-semibold disabled:opacity-50"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              {memLoading ? "Searching Vectors..." : "Semantic Recall"}
+              {memLoading ? `Searching Vectors... (${formatElapsed(memElapsed)})` : "Semantic Recall"}
             </button>
           </form>
         )}
@@ -795,7 +799,9 @@ export const LibraryPage: React.FC<Props> = ({
             </button>
           </div>
           {targetLoading ? (
-            <div className="text-slate-400 py-4">Querying ChEMBL structural neighbors &amp; experimental assays...</div>
+            <div className="text-slate-400 py-4">
+              Querying ChEMBL structural neighbors &amp; experimental assays... ({formatElapsed(targetElapsed)})
+            </div>
           ) : targetErr ? (
             <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-rose-300">
               {targetErr}

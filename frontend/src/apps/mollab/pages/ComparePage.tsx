@@ -13,6 +13,7 @@ import {
 import { mollabApi } from "../api";
 import { BoiledEggChart } from "../components/BoiledEggChart";
 import { InfoTooltip } from "../components/InfoTooltip";
+import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   CalibratedTriageResponse,
   CompareResponse,
@@ -102,6 +103,9 @@ export const ComparePage: React.FC<Props> = ({
   const hasDualVector = coreSmiles.includes("[*:2]");
   const [enumLoading, setEnumLoading] = useState(false);
   const [enumErr, setEnumErr] = useState<string | null>(null);
+  const screenElapsed = useElapsedSeconds(loading);
+  const triageElapsed = useElapsedSeconds(triageLoading);
+  const enumElapsed = useElapsedSeconds(enumLoading);
 
   const [paretoX, setParetoX] = useState<MetricKey>("herg_prob");
   const [paretoY, setParetoY] = useState<MetricKey>("pbpk_bioavail_pct");
@@ -584,7 +588,7 @@ export const ComparePage: React.FC<Props> = ({
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 {enumLoading
-                  ? "Enumerating..."
+                  ? `Enumerating... (${formatElapsed(enumElapsed)})`
                   : `Enumerate & Screen (${hasDualVector ? Math.min(48, selectedR1.length * selectedR2.length) : selectedR1.length})`}
               </button>
             </div>
@@ -712,7 +716,9 @@ export const ComparePage: React.FC<Props> = ({
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/45 text-violet-200 font-semibold disabled:opacity-50"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              {triageLoading ? "Calibrated Triage..." : "Calibrated Triage (gemini-decision-1)"}
+              {triageLoading
+                ? `Calibrated Triage... (${formatElapsed(triageElapsed)})`
+                : "Calibrated Triage (gemini-decision-1)"}
             </button>
             <button
               type="button"
@@ -721,7 +727,7 @@ export const ComparePage: React.FC<Props> = ({
               className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold disabled:opacity-50"
             >
               <Play className="w-3.5 h-3.5" />
-              {loading ? "Screening Batch..." : "Run Screen"}
+              {loading ? `Screening Batch... (${formatElapsed(screenElapsed)})` : "Run Screen"}
             </button>
           </div>
         </div>

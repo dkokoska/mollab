@@ -4,6 +4,7 @@ import { mollabApi } from "../api";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { PmiTriangleChart } from "../components/PmiTriangleChart";
 import { Viewer3D } from "../components/Viewer3D";
+import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   CofoldingJobResponse,
   CofoldingPrepareResponse,
@@ -68,6 +69,10 @@ export const DockingPage: React.FC<Props> = ({
   const [selectedConfIdx, setSelectedConfIdx] = useState(0);
   const [confLoading, setConfLoading] = useState(false);
   const [confErr, setConfErr] = useState<string | null>(null);
+  const dockElapsed = useElapsedSeconds(dockLoading);
+  const selectElapsed = useElapsedSeconds(selectLoading);
+  const cofoldElapsed = useElapsedSeconds(cofoldLoading);
+  const confElapsed = useElapsedSeconds(confLoading);
 
   const [showCartoon, setShowCartoon] = useState(true);
   const [showSurface, setShowSurface] = useState(true);
@@ -405,7 +410,7 @@ export const DockingPage: React.FC<Props> = ({
               className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold disabled:opacity-50"
             >
               <Play className="w-3.5 h-3.5" />
-              {dockLoading ? "Docking..." : "Dock Target"}
+              {dockLoading ? `Docking... (${formatElapsed(dockElapsed)})` : "Dock Target"}
             </button>
             <button
               type="button"
@@ -415,7 +420,7 @@ export const DockingPage: React.FC<Props> = ({
               className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/45 text-violet-200 font-semibold disabled:opacity-50"
             >
               <ShieldAlert className="w-3.5 h-3.5" />
-              {selectLoading ? "Sweep..." : "8-Target"}
+              {selectLoading ? `Sweep... (${formatElapsed(selectElapsed)})` : "8-Target"}
             </button>
           </div>
         </div>
@@ -506,7 +511,11 @@ export const DockingPage: React.FC<Props> = ({
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 font-semibold disabled:opacity-50"
                 >
                   <Play className="w-3.5 h-3.5" />
-                  {gpuStatus?.boltz_installed ? "Run Boltz-2 on RTX 5090" : "Save Prepared Job"}
+                  {cofoldLoading
+                    ? `Running Co-Fold... (${formatElapsed(cofoldElapsed)})`
+                    : gpuStatus?.boltz_installed
+                    ? "Run Boltz-2 on RTX 5090"
+                    : "Save Prepared Job"}
                 </button>
               </div>
             </div>
@@ -963,7 +972,7 @@ export const DockingPage: React.FC<Props> = ({
             onClick={() => void loadConformers(smilesInput)}
             className="px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs text-cyan-200 font-medium"
           >
-            {confLoading ? "Sampling..." : "Refresh 3D Conformers"}
+            {confLoading ? `Sampling... (${formatElapsed(confElapsed)})` : "Refresh 3D Conformers"}
           </button>
         </div>
 

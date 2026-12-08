@@ -24,6 +24,7 @@ import {
 } from "recharts";
 import { DOMAIN_PROFILES, mollabApi } from "../api";
 import { InfoTooltip } from "../components/InfoTooltip";
+import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type { DomainProfileId, LeadOptLoopResponse, RetrosynthesisResponse } from "../types";
 
 interface Props {
@@ -84,6 +85,8 @@ export const LeadLabPage: React.FC<Props> = ({
   const [retroRes, setRetroRes] = useState<RetrosynthesisResponse | null>(null);
   const [retroLoading, setRetroLoading] = useState(false);
   const [retroErr, setRetroErr] = useState<string | null>(null);
+  const optElapsed = useElapsedSeconds(optLoading);
+  const retroElapsed = useElapsedSeconds(retroLoading);
 
   const optSeqRef = useRef(0);
   const retroSeqRef = useRef(0);
@@ -307,7 +310,7 @@ export const LeadLabPage: React.FC<Props> = ({
               >
                 <Play className="w-3.5 h-3.5" />
                 {optLoading
-                  ? `Evolving (${generations} gens)...`
+                  ? `Evolving (${generations} gens)... (${formatElapsed(optElapsed)})`
                   : optRes &&
                     (smilesInput.trim() === optRes.parent_smiles ||
                       smilesInput.trim() === lastOptInputRef.current)
@@ -479,7 +482,7 @@ export const LeadLabPage: React.FC<Props> = ({
             >
               <Beaker className="w-3.5 h-3.5" />
               {retroLoading
-                ? "Planning Synthesis..."
+                ? `Planning Synthesis... (${formatElapsed(retroElapsed)})`
                 : retroRes &&
                   (smilesInput.trim() === retroRes.target_smiles ||
                     smilesInput.trim() === lastRetroInputRef.current)
