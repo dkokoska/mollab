@@ -33,6 +33,7 @@ import type {
   CellGemmaPerturbationResponse,
   CompoundProfileResponse,
   ConformersResponse,
+  CropHazardDatasetsResponse,
   DomainProfileId,
   ExplainResponse,
   GhsHazardResponse,
@@ -175,6 +176,8 @@ export const ProfilerPage: React.FC<Props> = ({
   const [metabErr, setMetabErr] = useState<string | null>(null);
   const [ghsData, setGhsData] = useState<GhsHazardResponse | null>(null);
   const [ghsLoading, setGhsLoading] = useState(false);
+  const [hazardDs, setHazardDs] = useState<CropHazardDatasetsResponse | null>(null);
+  const [hazardDsLoading, setHazardDsLoading] = useState(false);
   const profileSeqRef = useRef(0);
   const profileElapsed = useElapsedSeconds(loading);
   const raElapsed = useElapsedSeconds(raLoading);
@@ -242,6 +245,8 @@ export const ProfilerPage: React.FC<Props> = ({
       setCellErr(null);
       setGhsData(null);
       setGhsLoading(true);
+      setHazardDs(null);
+      setHazardDsLoading(true);
       try {
         const res = await mollabApi.profileCompound({
           smiles: cleanSmi,
@@ -272,6 +277,19 @@ export const ProfilerPage: React.FC<Props> = ({
             if (seq === profileSeqRef.current) setGhsLoading(false);
           });
 
+        // Hydrate local ApisTox bee-tox & EFSA/EU watchlist read-across
+        mollabApi
+          .getCropHazardDatasets(res.canonical_smiles, 5)
+          .then((dsRes) => {
+            if (seq === profileSeqRef.current) setHazardDs(dsRes);
+          })
+          .catch(() => {
+            // non-fatal
+          })
+          .finally(() => {
+            if (seq === profileSeqRef.current) setHazardDsLoading(false);
+          });
+
         // Restore previously computed Read-Across / Copilot / Metabolites / TxGemma / CellGemma results from cache
         mollabApi
           .getCachedPanels(res.canonical_smiles)
@@ -294,6 +312,7 @@ export const ProfilerPage: React.FC<Props> = ({
         if (seq === profileSeqRef.current) {
           setErr(e instanceof Error ? e.message : "Failed to profile SMILES");
           setGhsLoading(false);
+          setHazardDsLoading(false);
         }
       } finally {
         if (seq === profileSeqRef.current) {
@@ -1375,6 +1394,217 @@ export const ProfilerPage: React.FC<Props> = ({
           </div>
         </div>
       )}
+
+      {/* Pollinator (ApisTox) & EFSA OpenFoodTox / EU Regulatory Watchlist Read-Across */}
+      {profile &&
+        (domainProfile.startsWith("agro_") ||
+          hazardDs?.efsa_regulatory.banned_or_flagged_proximity ||
+          hazardDs?.bee_toxicity.risk_level === "High") && (
+          <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 text-amber-400" />
+                <h3 className="text-sm font-semibold text-slate-100">
+                  Pollinator (ApisTox) &amp; EFSA / EU Regulatory Read-Across
+                </h3>
+              </div>
+              {hazardDsLoading && !hazardDs && (
+                <span className="text-[11px] text-slate-400">Scanning local hazard databases...</span>
+              )}
+              {hazardDs && !hazardDs.bee_toxicity.dataset_synced && (
+                <span className="text-[11px] text-amber-300">
+                  ApisTox / OpenFoodTox not synced yet — click Sync in{" "}
+                  <a href="#/settings" className="underline text-cyan-300 hover:text-cyan-200">
+                    Settings
+                  </a>
+                  .
+                </span>
+              )}
+            </div>
+
+            {hazardDs && (
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                {/* ApisTox Honeybee Column */}
+                <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-amber-200 uppercase text-[10.5px] tracking-wider">
+                      Honeybee (Apis mellifera) · ApisTox
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${
+                          hazardDs.bee_toxicity.risk_level === "High"
+                            ? "bg-rose-500/20 border-rose-500/45 text-rose-200"
+                            : hazardDs.bee_toxicity.risk_level === "Moderate"
+                            ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                            : hazardDs.bee_toxicity.risk_level === "Low"
+                            ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                            : "bg-slate-800 border-slate-700 text-slate-400"
+                        }`}
+                      >
+                        {hazardDs.bee_toxicity.exact_match
+                          ? `Exp: ${hazardDs.bee_toxicity.risk_level}`
+                          : `Risk: ${hazardDs.bee_toxicity.risk_level}`}
+                      </span>
+                      {hazardDs.bee_toxicity.ml_toxic_prob != null && (
+                        <span
+                          title={
+                            hazardDs.bee_toxicity.ml_cv_roc_auc != null
+                              ? `Morgan LR+RF Ensemble (CV ROC-AUC ${hazardDs.bee_toxicity.ml_cv_roc_auc.toFixed(3)})`
+                              : "Morgan LR+RF Ensemble"
+                          }
+                          className="px-2 py-0.5 rounded bg-slate-950 border border-slate-700 font-mono text-[10px] text-cyan-200 cursor-help"
+                        >
+                          ML {Math.round(hazardDs.bee_toxicity.ml_toxic_prob * 100)}%
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {hazardDs.bee_toxicity.exact_match ? (
+                    <div className="bg-slate-950/70 border border-slate-800 rounded px-2.5 py-2 text-[11px] space-y-0.5">
+                      <div className="font-semibold text-slate-100">
+                        Exact Record: {hazardDs.bee_toxicity.exact_match.name}{" "}
+                        {hazardDs.bee_toxicity.exact_match.cas ? `(${hazardDs.bee_toxicity.exact_match.cas})` : ""}
+                      </div>
+                      <div className="text-[10.5px] text-slate-300">
+                        {hazardDs.bee_toxicity.exact_match.ppdb_label} ·{" "}
+                        {hazardDs.bee_toxicity.exact_match.toxicity_type || "Acute"} ·{" "}
+                        {hazardDs.bee_toxicity.exact_match.agro_class}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {hazardDs.bee_toxicity.neighbors.length > 0 ? (
+                    <div className="space-y-1">
+                      <div className="text-[10px] text-slate-400 font-medium">
+                        Nearest ApisTox Analogs ({hazardDs.bee_toxicity.dataset_count.toLocaleString()} indexed):
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {hazardDs.bee_toxicity.neighbors.map((nb) => (
+                          <button
+                            key={`${nb.name}-${nb.canonical_smiles}`}
+                            type="button"
+                            onClick={() => void runProfile(nb.canonical_smiles, nb.name, false)}
+                            title={`${nb.ppdb_label} (${nb.toxicity_type || "Acute"} · ${nb.agro_class})`}
+                            className={`px-2 py-1 rounded border text-[10px] text-left transition hover:brightness-110 ${
+                              nb.epa_toxic || nb.ppdb_level === 2
+                                ? "bg-rose-500/12 border-rose-500/40 text-rose-200"
+                                : nb.ppdb_level === 1
+                                ? "bg-amber-500/12 border-amber-500/40 text-amber-200"
+                                : "bg-slate-950/70 border-slate-800 text-slate-300"
+                            }`}
+                          >
+                            <span className="font-semibold">{nb.name}</span>{" "}
+                            <span className="font-mono opacity-80">{(nb.tanimoto * 100).toFixed(0)}%</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-[10.5px] text-slate-400">
+                      {hazardDs.bee_toxicity.dataset_synced
+                        ? "No ApisTox analogs >= 0.25 Tanimoto similarity."
+                        : "Sync ApisTox in Settings for experimental bee toxicity read-across & ML."}
+                    </div>
+                  )}
+                </div>
+
+                {/* EFSA OpenFoodTox & EU Regulatory Column */}
+                <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-cyan-200 uppercase text-[10.5px] tracking-wider">
+                      EFSA OpenFoodTox &amp; EU Regulatory Watchlist
+                    </span>
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      {hazardDs.efsa_regulatory.dataset_count.toLocaleString()} indexed
+                    </span>
+                  </div>
+
+                  {hazardDs.efsa_regulatory.banned_or_flagged_proximity && (
+                    <div className="bg-rose-500/15 border border-rose-500/45 rounded px-2.5 py-2 text-[11px] text-rose-200 font-medium">
+                      {hazardDs.efsa_regulatory.proximity_summary}
+                    </div>
+                  )}
+
+                  {hazardDs.efsa_regulatory.exact_match && (
+                    <div className="bg-slate-950/70 border border-slate-800 rounded p-2.5 text-[10.5px] space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span className="font-semibold text-slate-100">
+                          {hazardDs.efsa_regulatory.exact_match.substance_name}
+                        </span>
+                        {hazardDs.efsa_regulatory.exact_match.genotoxicity && (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-[9.5px] text-slate-200">
+                            Genotox: {hazardDs.efsa_regulatory.exact_match.genotoxicity}
+                          </span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[10px] text-slate-300">
+                        {hazardDs.efsa_regulatory.exact_match.adi_text && (
+                          <div>ADI: <strong className="text-slate-100">{hazardDs.efsa_regulatory.exact_match.adi_text}</strong></div>
+                        )}
+                        {hazardDs.efsa_regulatory.exact_match.arfd_text && (
+                          <div>ARfD: <strong className="text-slate-100">{hazardDs.efsa_regulatory.exact_match.arfd_text}</strong></div>
+                        )}
+                        {hazardDs.efsa_regulatory.exact_match.aoel_text && (
+                          <div>AOEL: <strong className="text-slate-100">{hazardDs.efsa_regulatory.exact_match.aoel_text}</strong></div>
+                        )}
+                        {hazardDs.efsa_regulatory.exact_match.human_noael_text && (
+                          <div className="col-span-2 truncate" title={hazardDs.efsa_regulatory.exact_match.human_noael_text}>
+                            Human: <strong className="text-slate-100">{hazardDs.efsa_regulatory.exact_match.human_noael_text}</strong>
+                          </div>
+                        )}
+                        {hazardDs.efsa_regulatory.exact_match.ecotox_water_text && (
+                          <div className="col-span-2 truncate" title={hazardDs.efsa_regulatory.exact_match.ecotox_water_text}>
+                            Water: <strong className="text-cyan-200">{hazardDs.efsa_regulatory.exact_match.ecotox_water_text}</strong>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {hazardDs.efsa_regulatory.neighbors.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[10px] text-slate-400 font-medium">
+                        Nearest EFSA / EU Regulatory Neighbors:
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {hazardDs.efsa_regulatory.neighbors.map((en) => {
+                          const isBan = /non-approved|banned|substitution|pop/i.test(en.regulatory_status || "");
+                          return (
+                            <button
+                              key={`${en.substance_name}-${en.canonical_smiles}`}
+                              type="button"
+                              onClick={() => void runProfile(en.canonical_smiles, en.substance_name, false)}
+                              title={[
+                                en.regulatory_status,
+                                en.regulatory_reason,
+                                en.genotoxicity ? `Genotox: ${en.genotoxicity}` : "",
+                                en.adi_text ? `ADI: ${en.adi_text}` : "",
+                                en.ecotox_water_text ? `Water: ${en.ecotox_water_text}` : "",
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                              className={`px-2 py-1 rounded border text-[10px] transition hover:brightness-110 ${
+                                isBan
+                                  ? "bg-rose-500/12 border-rose-500/40 text-rose-200"
+                                  : "bg-slate-950/70 border-slate-800 text-slate-300"
+                              }`}
+                            >
+                              <span className="font-semibold">{en.substance_name}</span>{" "}
+                              <span className="font-mono opacity-80">{(en.tanimoto * 100).toFixed(0)}%</span>
+                              {isBan && <span className="ml-1 text-[9px] uppercase font-bold">({en.regulatory_status.split(" ")[0]})</span>}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
       {/* Deep-Dive Section Tabs */}
       {profile && (

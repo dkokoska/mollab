@@ -263,6 +263,68 @@ def init_mollab_db(db_path: Optional[Path] = None) -> None:
                 """
             )
 
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS mollab_apistox (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL DEFAULT '',
+                    cid TEXT NOT NULL DEFAULT '',
+                    cas TEXT NOT NULL DEFAULT '',
+                    canonical_smiles TEXT NOT NULL UNIQUE,
+                    inchikey TEXT NOT NULL,
+                    source TEXT NOT NULL DEFAULT '',
+                    year INTEGER,
+                    toxicity_type TEXT NOT NULL DEFAULT '',
+                    agro_class TEXT NOT NULL DEFAULT '',
+                    epa_toxic INTEGER NOT NULL DEFAULT 0,
+                    ppdb_level INTEGER NOT NULL DEFAULT 0,
+                    morgan_fp BLOB
+                )
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_mollab_apistox_inchikey ON mollab_apistox(inchikey)"
+            )
+
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS mollab_efsa_hazards (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    substance_name TEXT NOT NULL DEFAULT '',
+                    cas TEXT NOT NULL DEFAULT '',
+                    canonical_smiles TEXT NOT NULL UNIQUE,
+                    inchikey TEXT NOT NULL,
+                    genotoxicity TEXT NOT NULL DEFAULT '',
+                    adi_text TEXT NOT NULL DEFAULT '',
+                    arfd_text TEXT NOT NULL DEFAULT '',
+                    aoel_text TEXT NOT NULL DEFAULT '',
+                    human_noael_text TEXT NOT NULL DEFAULT '',
+                    ecotox_water_text TEXT NOT NULL DEFAULT '',
+                    ecotox_soil_text TEXT NOT NULL DEFAULT '',
+                    regulatory_status TEXT NOT NULL DEFAULT '',
+                    regulatory_reason TEXT NOT NULL DEFAULT '',
+                    source TEXT NOT NULL DEFAULT '',
+                    morgan_fp BLOB
+                )
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_mollab_efsa_inchikey ON mollab_efsa_hazards(inchikey)"
+            )
+
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS mollab_dataset_syncs (
+                    dataset_key TEXT PRIMARY KEY,
+                    label TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'not_synced',
+                    row_count INTEGER NOT NULL DEFAULT 0,
+                    metadata_json TEXT NOT NULL DEFAULT '{}',
+                    synced_at TEXT NOT NULL
+                )
+                """
+            )
+
             now = datetime.now(timezone.utc).isoformat()
             conn.execute(
                 """

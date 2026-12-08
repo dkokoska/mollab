@@ -351,6 +351,10 @@ class CompareRow(BaseModel):
     pbpk_half_life_hr: Optional[float] = None
     pbpk_bioavail_pct: Optional[float] = None
     agro: Optional[AgroProfileBlock] = None
+    bee_tox_risk: Optional[str] = None
+    bee_tox_prob: Optional[float] = None
+    regulatory_flag: Optional[str] = None
+    regulatory_detail: Optional[str] = None
     error: Optional[str] = None
 
 
@@ -1605,6 +1609,74 @@ class GhsHazardResponse(BaseModel):
     source_url: Optional[str] = None
     cached: bool = False
     error: Optional[str] = None
+
+
+class HazardDatasetStatusItem(BaseModel):
+    dataset_key: str
+    label: str
+    status: str = "not_synced"
+    row_count: int = 0
+    synced_at: Optional[str] = None
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
+class HazardDatasetsStatusResponse(BaseModel):
+    datasets: List[HazardDatasetStatusItem] = Field(default_factory=list)
+
+
+class BeeToxNeighbor(BaseModel):
+    name: str
+    cas: str = ""
+    canonical_smiles: str
+    tanimoto: float
+    epa_toxic: bool = False
+    ppdb_level: int = 0
+    ppdb_label: str = ""
+    toxicity_type: str = ""
+    agro_class: str = ""
+    source: str = ""
+
+
+class BeeToxAssessment(BaseModel):
+    dataset_synced: bool = False
+    dataset_count: int = 0
+    exact_match: Optional[BeeToxNeighbor] = None
+    ml_toxic_prob: Optional[float] = None
+    ml_cv_roc_auc: Optional[float] = None
+    risk_level: str = "Not Synced"
+    neighbors: List[BeeToxNeighbor] = Field(default_factory=list)
+
+
+class EfsaHazardNeighbor(BaseModel):
+    substance_name: str
+    cas: str = ""
+    canonical_smiles: str
+    tanimoto: float
+    genotoxicity: str = ""
+    adi_text: str = ""
+    arfd_text: str = ""
+    aoel_text: str = ""
+    human_noael_text: str = ""
+    ecotox_water_text: str = ""
+    ecotox_soil_text: str = ""
+    regulatory_status: str = ""
+    regulatory_reason: str = ""
+    source: str = ""
+
+
+class EfsaRegulatoryAssessment(BaseModel):
+    dataset_count: int = 0
+    exact_match: Optional[EfsaHazardNeighbor] = None
+    banned_or_flagged_proximity: bool = False
+    proximity_summary: str = ""
+    neighbors: List[EfsaHazardNeighbor] = Field(default_factory=list)
+
+
+class CropHazardDatasetsResponse(BaseModel):
+    canonical_smiles: str
+    inchikey: str
+    bee_toxicity: BeeToxAssessment
+    efsa_regulatory: EfsaRegulatoryAssessment
 
 
 

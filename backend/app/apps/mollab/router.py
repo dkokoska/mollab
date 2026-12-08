@@ -54,6 +54,14 @@ from .docking import dock_ligand_cached, get_docking_targets, run_selectivity_pa
 from .explain import compute_atom_attribution
 from .external import _library_signature, fetch_pubchem_ghs_hazards, resolve_compound_name, run_read_across
 from .gpu_models import get_local_gpu_engines_status, run_cellgemma_perturbation, run_txgemma_consensus
+from .hazard_datasets import (
+    get_hazard_datasets_status,
+    screen_crop_hazard_datasets,
+    screen_crop_hazard_summary_batch,
+    seed_eu_watchlist,
+    sync_apistox_dataset,
+    sync_efsa_openfoodtox_dataset,
+)
 from .literature import (
     _MAX_UPLOAD_BYTES,
     build_literature_dossier,
@@ -95,6 +103,7 @@ from .models import (
     CompoundUpdateRequest,
     ConformersRequest,
     ConformersResponse,
+    CropHazardDatasetsResponse,
     CustomAlertCreateRequest,
     CustomAlertRecord,
     CustomAlertUpdateRequest,
@@ -117,6 +126,7 @@ from .models import (
     ExplainResponse,
     GhsHazardResponse,
     GpuEnginesStatusResponse,
+    HazardDatasetsStatusResponse,
     LeadOptLoopRequest,
     LeadOptLoopResponse,
     LiteratureDossierRequest,
@@ -392,6 +402,7 @@ def compare_compounds(payload: CompareRequest):
             if (payload.include_admet or payload.include_pbpk)
             else {}
         )
+        hazard_summary_map = screen_crop_hazard_summary_batch(conn, canon_smiles_list)
 
         rows: List[Dict[str, Any]] = []
         for e in parsed_entries:
@@ -416,6 +427,7 @@ def compare_compounds(payload: CompareRequest):
             high_cnt = sum(1 for a in p["alerts"] if a.get("severity") == "high")
             alert_tags = [f"{a.get('catalog')}: {a.get('description')}" for a in p["alerts"][:8]]
             agro_blk = compute_agro_profile(p, raw_admet)
+            hz_sum = hazard_summary_map.get(c_smi) or {}
             rows.append(
                 {
                     "index": e["index"],
@@ -460,6 +472,10 @@ def compare_compounds(payload: CompareRequest):
                     "pbpk_half_life_hr": pbpk_nca.get("half_life_hr"),
                     "pbpk_bioavail_pct": pbpk_nca.get("bioavailability_pct"),
                     "agro": agro_blk,
+                    "bee_tox_risk": hz_sum.get("bee_tox_risk"),
+                    "bee_tox_prob": hz_sum.get("bee_tox_prob"),
+                    "regulatory_flag": hz_sum.get("regulatory_flag"),
+                    "regulatory_detail": hz_sum.get("regulatory_detail"),
                     "error": admet_block.get("error") if payload.include_admet else None,
                 }
             )
@@ -2009,6 +2025,8 @@ def get_cache_stats():
             "mollab_discovery_runs",
             "mollab_qsar_models",
             "mollab_custom_alerts",
+            "mollab_apistox",
+            "mollab_efsa_hazards",
         ):
             try:
                 table_counts[tbl] = int(conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0])
@@ -2065,6 +2083,55 @@ async def get_ghs_hazards(smiles: str = Query(...), force: bool = Query(False)):
         conn = get_mollab_connection()
         try:
             return fetch_pubchem_ghs_hazards(conn, smiles, force=force)
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/datasets/status", response_model=HazardDatasetsStatusResponse)
+def hazard_datasets_status():
+    conn = get_mollab_connection()
+    try:
+        return get_hazard_datasets_status(conn)
+    finally:
+        conn.close()
+
+
+@router.post("/datasets/sync", response_model=HazardDatasetsStatusResponse)
+async def hazard_datasets_sync(dataset: str = Query("all")):
+    clean = (dataset or "all").strip().lower()
+    if clean not in ("all", "apistox", "efsa", "watchlist"):
+        raise HTTPException(status_code=400, detail=f"Unknown dataset '{clean}'. Choose all, apistox, efsa, or watchlist.")
+
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            if clean in ("all", "watchlist"):
+                seed_eu_watchlist(conn)
+            if clean in ("all", "apistox"):
+                sync_apistox_dataset(conn)
+            if clean in ("all", "efsa"):
+                sync_efsa_openfoodtox_dataset(conn)
+            return get_hazard_datasets_status(conn)
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/hazards/datasets", response_model=CropHazardDatasetsResponse)
+async def screen_hazard_datasets_endpoint(smiles: str = Query(...), top_k: int = Query(5, ge=1, le=12)):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return screen_crop_hazard_datasets(conn, smiles=smiles, top_k=top_k)
         finally:
             conn.close()
 

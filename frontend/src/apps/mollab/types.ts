@@ -278,6 +278,10 @@ export interface CompareRow {
   pbpk_half_life_hr?: number | null;
   pbpk_bioavail_pct?: number | null;
   agro?: AgroProfileBlock | null;
+  bee_tox_risk?: string | null;
+  bee_tox_prob?: number | null;
+  regulatory_flag?: string | null;
+  regulatory_detail?: string | null;
   error?: string | null;
 }
 
@@ -1293,4 +1297,72 @@ export interface GhsHazardResponse {
   source_url?: string | null;
   cached?: boolean;
   error?: string | null;
+}
+
+export interface HazardDatasetStatusItem {
+  dataset_key: string;
+  label: string;
+  status: string;
+  row_count: number;
+  synced_at?: string | null;
+  metadata: Record<string, any>;
+}
+
+export interface HazardDatasetsStatusResponse {
+  datasets: HazardDatasetStatusItem[];
+}
+
+export interface BeeToxNeighbor {
+  name: string;
+  cas: string;
+  canonical_smiles: string;
+  tanimoto: number;
+  epa_toxic: boolean;
+  ppdb_level: number;
+  ppdb_label: string;
+  toxicity_type: string;
+  agro_class: string;
+  source: string;
+}
+
+export interface BeeToxAssessment {
+  dataset_synced: boolean;
+  dataset_count: number;
+  exact_match?: BeeToxNeighbor | null;
+  ml_toxic_prob?: number | null;
+  ml_cv_roc_auc?: number | null;
+  risk_level: string;
+  neighbors: BeeToxNeighbor[];
+}
+
+export interface EfsaHazardNeighbor {
+  substance_name: string;
+  cas: string;
+  canonical_smiles: string;
+  tanimoto: number;
+  genotoxicity: string;
+  adi_text: string;
+  arfd_text: string;
+  aoel_text: string;
+  human_noael_text: string;
+  ecotox_water_text: string;
+  ecotox_soil_text: string;
+  regulatory_status: string;
+  regulatory_reason: string;
+  source: string;
+}
+
+export interface EfsaRegulatoryAssessment {
+  dataset_count: number;
+  exact_match?: EfsaHazardNeighbor | null;
+  banned_or_flagged_proximity: boolean;
+  proximity_summary: string;
+  neighbors: EfsaHazardNeighbor[];
+}
+
+export interface CropHazardDatasetsResponse {
+  canonical_smiles: string;
+  inchikey: string;
+  bee_toxicity: BeeToxAssessment;
+  efsa_regulatory: EfsaRegulatoryAssessment;
 }

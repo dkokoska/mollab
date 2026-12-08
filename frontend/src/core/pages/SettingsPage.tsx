@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Cpu, Database, Eye, EyeOff, KeyRound, RefreshCw, Save, Trash2, Wrench } from "lucide-react";
+import { CheckCircle2, Cpu, Database, DownloadCloud, Eye, EyeOff, KeyRound, RefreshCw, Save, ShieldAlert, Trash2, Wrench } from "lucide-react";
 import { mollabApi } from "../../apps/mollab/api";
-import type { CacheStatsResponse, EngineStatusResponse, GpuEnginesStatusResponse } from "../../apps/mollab/types";
+import type { CacheStatsResponse, EngineStatusResponse, GpuEnginesStatusResponse, HazardDatasetStatusItem } from "../../apps/mollab/types";
 import { coreApi } from "../api";
 import type { SystemSettingsResponse } from "../types";
 
@@ -24,16 +24,21 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
   const [cacheStats, setCacheStats] = useState<CacheStatsResponse | null>(null);
   const [clearingCat, setClearingCat] = useState<string | null>(null);
   const [cacheMsg, setCacheMsg] = useState<string | null>(null);
+  const [datasets, setDatasets] = useState<HazardDatasetStatusItem[]>([]);
+  const [syncingDataset, setSyncingDataset] = useState<string | null>(null);
+  const [datasetMsg, setDatasetMsg] = useState<string | null>(null);
 
   const loadOpsTelemetry = useCallback(async () => {
-    const [rSt, rGpu, rCache] = await Promise.allSettled([
+    const [rSt, rGpu, rCache, rDs] = await Promise.allSettled([
       mollabApi.getStatus(),
       mollabApi.getGpuEnginesStatus(),
       mollabApi.getCacheStats(),
+      mollabApi.getHazardDatasetsStatus(),
     ]);
     if (rSt.status === "fulfilled") setEngineStatus(rSt.value);
     if (rGpu.status === "fulfilled") setGpuStatus(rGpu.value);
     if (rCache.status === "fulfilled") setCacheStats(rCache.value);
+    if (rDs.status === "fulfilled") setDatasets(rDs.value.datasets);
   }, []);
 
   const loadSettings = () => {
@@ -65,6 +70,23 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
       setErrorMsg(err instanceof Error ? err.message : "Failed to clear cache");
     } finally {
       setClearingCat(null);
+    }
+  };
+
+  const handleSyncDataset = async (ds: "all" | "apistox" | "efsa" | "watchlist") => {
+    setSyncingDataset(ds);
+    setDatasetMsg(null);
+    setErrorMsg(null);
+    try {
+      const res = await mollabApi.syncHazardDatasets(ds);
+      setDatasets(res.datasets);
+      const summary = res.datasets.map((d) => `${d.dataset_key}: ${d.row_count}`).join(" · ");
+      setDatasetMsg(`Synced crop-protection hazard databases (${summary}).`);
+      await loadOpsTelemetry();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Dataset sync failed");
+    } finally {
+      setSyncingDataset(null);
     }
   };
 
@@ -356,6 +378,8 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
                 ["Discovery Runs", cacheStats.table_counts.mollab_discovery_runs ?? 0],
                 ["QSAR Models", cacheStats.table_counts.mollab_qsar_models ?? 0],
                 ["Custom Alerts", cacheStats.table_counts.mollab_custom_alerts ?? 0],
+                ["ApisTox Bees", cacheStats.table_counts.mollab_apistox ?? 0],
+                ["EFSA / EU Hazards", cacheStats.table_counts.mollab_efsa_hazards ?? 0],
               ].map(([lbl, cnt]) => (
                 <span key={String(lbl)} className="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 text-slate-300">
                   {lbl}: <strong className="text-slate-100">{cnt}</strong>
@@ -386,6 +410,91 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
             </div>
           </div>
         )}
+      </div>
+
+      {/* Crop-Protection Hazard Datasets (ApisTox & EFSA OpenFoodTox) */}
+      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 text-amber-400" />
+            <div>
+              <h2 className="text-sm font-semibold text-slate-200">
+                Crop-Protection Hazard Datasets (ApisTox &amp; EFSA OpenFoodTox)
+              </h2>
+              <p className="text-[11px] text-slate-400">
+                Local SQLite + Morgan fingerprint read-across &amp; ML pollinator toxicity classifier stored in <code>mollab.db</code>.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={syncingDataset !== null}
+              onClick={() => void handleSyncDataset("apistox")}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-200 text-xs font-semibold disabled:opacity-50"
+            >
+              <DownloadCloud className="w-3.5 h-3.5" />
+              {syncingDataset === "apistox" ? "Syncing ApisTox..." : "Sync ApisTox"}
+            </button>
+            <button
+              type="button"
+              disabled={syncingDataset !== null}
+              onClick={() => void handleSyncDataset("efsa")}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-200 text-xs font-semibold disabled:opacity-50"
+            >
+              <DownloadCloud className="w-3.5 h-3.5" />
+              {syncingDataset === "efsa" ? "Syncing EFSA..." : "Sync EFSA OpenFoodTox"}
+            </button>
+            <button
+              type="button"
+              disabled={syncingDataset !== null}
+              onClick={() => void handleSyncDataset("all")}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncingDataset === "all" ? "animate-spin" : ""}`} />
+              {syncingDataset === "all" ? "Syncing All..." : "Sync All Datasets"}
+            </button>
+          </div>
+        </div>
+
+        {datasetMsg && (
+          <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/35 text-xs text-emerald-300">
+            {datasetMsg}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          {datasets.map((ds) => {
+            const isReady = ds.status === "ready" && ds.row_count > 0;
+            const meta = ds.metadata || {};
+            return (
+              <div key={ds.dataset_key} className="p-3 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-200 truncate" title={ds.label}>
+                    {ds.label}
+                  </span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded border text-[9.5px] font-bold uppercase shrink-0 ${
+                      isReady
+                        ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                        : "bg-slate-800 border-slate-700 text-slate-400"
+                    }`}
+                  >
+                    {isReady ? "Synced" : "Not Synced"}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-300 tabular-nums">
+                  {ds.row_count.toLocaleString()} chemicals indexed
+                  {meta.cv_roc_auc != null ? ` · Bee ML CV AUC ${Number(meta.cv_roc_auc).toFixed(3)}` : ""}
+                  {meta.toxic_count != null ? ` (${meta.toxic_count} bee-toxic)` : ""}
+                </div>
+                <div className="text-[10px] text-slate-500 truncate">
+                  {ds.synced_at ? `Updated ${ds.synced_at.slice(0, 16).replace("T", " ")} UTC` : "Click Sync above to download into mollab.db"}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

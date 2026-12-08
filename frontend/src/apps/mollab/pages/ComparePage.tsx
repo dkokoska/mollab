@@ -39,12 +39,14 @@ type MetricKey =
   | "herbicide_score"
   | "mammalian_safety_score"
   | "endocrine_risk_score"
+  | "bee_tox_prob"
   | "log_koc"
   | "log_bcf";
 
 const PARETO_METRICS: { key: MetricKey; label: string; higherIsBetter: boolean }[] = [
   { key: "herbicide_score", label: "Herbicide / Agro Score", higherIsBetter: true },
   { key: "mammalian_safety_score", label: "Mammalian Safety Score", higherIsBetter: true },
+  { key: "bee_tox_prob", label: "Honeybee Toxicity Prob (ApisTox)", higherIsBetter: false },
   { key: "endocrine_risk_score", label: "Endocrine Disruption (Tox21)", higherIsBetter: false },
   { key: "log_koc", label: "Soil Sorption log Koc", higherIsBetter: false },
   { key: "log_bcf", label: "Bioaccum log BCF", higherIsBetter: false },
@@ -70,6 +72,7 @@ function getRowMetric(r: CompareRow, key: MetricKey, domainProfile: DomainProfil
   }
   if (key === "mammalian_safety_score") return r.agro?.mammalian_safety_score ?? null;
   if (key === "endocrine_risk_score") return r.agro?.endocrine_risk_score ?? null;
+  if (key === "bee_tox_prob") return r.bee_tox_prob ?? null;
   if (key === "log_koc") return r.agro?.log_koc ?? null;
   if (key === "log_bcf") return r.agro?.log_bcf ?? null;
   const val = r[key];
@@ -879,6 +882,7 @@ export const ComparePage: React.FC<Props> = ({
                           <InfoTooltip term="soil_koc">Koc / BCF</InfoTooltip>
                         </th>
                         <th className="px-2 py-1.5 text-emerald-300">Mam Safe</th>
+                        <th className="px-2 py-1.5 text-amber-300">Bee / EU Reg</th>
                       </>
                     )}
                     {includeAdmet && (
@@ -1080,9 +1084,43 @@ export const ComparePage: React.FC<Props> = ({
                                   </div>
                                 )}
                               </td>
+                              <td className="px-2.5 py-2 whitespace-nowrap">
+                                <div className="space-y-0.5">
+                                  {r.bee_tox_risk && r.bee_tox_risk !== "Not Synced" ? (
+                                    <span
+                                      title={
+                                        r.bee_tox_prob != null
+                                          ? `ApisTox Honeybee Toxicity Prob: ${(r.bee_tox_prob * 100).toFixed(0)}%`
+                                          : `ApisTox Honeybee Risk: ${r.bee_tox_risk}`
+                                      }
+                                      className={`inline-block px-1.5 py-0.5 rounded border text-[9.5px] font-semibold cursor-help ${
+                                        r.bee_tox_risk === "High"
+                                          ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                                          : r.bee_tox_risk === "Moderate"
+                                          ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                                          : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                                      }`}
+                                    >
+                                      Bee {r.bee_tox_risk}
+                                      {r.bee_tox_prob != null ? ` (${Math.round(r.bee_tox_prob * 100)}%)` : ""}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] text-slate-500">—</span>
+                                  )}
+                                  {r.regulatory_flag && (
+                                    <div
+                                      title={r.regulatory_detail || r.regulatory_flag}
+                                      className="text-[9.5px] font-semibold text-rose-300 truncate max-w-[135px] cursor-help"
+                                    >
+                                      {r.regulatory_flag}
+                                    </div>
+                                  )}
+                                </div>
+                              </td>
                             </>
                           ) : (
                             <>
+                              <td className="px-2.5 py-2 text-slate-500">—</td>
                               <td className="px-2.5 py-2 text-slate-500">—</td>
                               <td className="px-2.5 py-2 text-slate-500">—</td>
                               <td className="px-2.5 py-2 text-slate-500">—</td>

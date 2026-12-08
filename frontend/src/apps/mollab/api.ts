@@ -16,6 +16,7 @@ import type {
   CompoundProfileResponse,
   CompoundRecord,
   ConformersResponse,
+  CropHazardDatasetsResponse,
   CustomAlertRecord,
   DeepResearchJobResponse,
   DiscoveryRunSummary,
@@ -33,6 +34,7 @@ import type {
   ExplainResponse,
   GhsHazardResponse,
   GpuEnginesStatusResponse,
+  HazardDatasetsStatusResponse,
   LeadOptLoopResponse,
   LiteratureDossierResponse,
   MedChemCopilotResponse,
@@ -950,5 +952,19 @@ export const mollabApi = {
   getGhsHazards: (smiles: string, force = false) =>
     request<GhsHazardResponse>(
       `/api/mollab/hazards/ghs?smiles=${encodeURIComponent(smiles)}&force=${force ? "true" : "false"}`
+    ),
+
+  getHazardDatasetsStatus: () =>
+    request<HazardDatasetsStatusResponse>("/api/mollab/datasets/status"),
+
+  syncHazardDatasets: (dataset: "all" | "apistox" | "efsa" | "watchlist" = "all") =>
+    request<HazardDatasetsStatusResponse>(
+      `/api/mollab/datasets/sync?dataset=${encodeURIComponent(dataset)}`,
+      { method: "POST", timeoutMs: 120_000 }
+    ),
+
+  getCropHazardDatasets: (smiles: string, topK = 5) =>
+    request<CropHazardDatasetsResponse>(
+      `/api/mollab/hazards/datasets?smiles=${encodeURIComponent(smiles)}&top_k=${topK}`
     ),
 };

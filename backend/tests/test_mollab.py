@@ -2405,4 +2405,127 @@ def test_mollab_phase_a_agro_alerts_endocrine_and_ghs(mollab_client, monkeypatch
     assert r_ghs_404.json()["found"] is False
 
 
+def test_mollab_phase_b_apistox_efsa_and_eu_watchlist(mollab_client):
+    import io
+    import openpyxl
+    from app.apps.mollab import db as mollab_db
+    from app.apps.mollab import hazard_datasets as hz
+
+    _, m_db, client, _ = mollab_client
+
+    # 1. Watchlist auto-seeding + exact / proximity screening (Atrazine & near analog)
+    r_st = client.get("/api/mollab/datasets/status")
+    assert r_st.status_code == 200, r_st.text
+    ds_map = {d["dataset_key"]: d for d in r_st.json()["datasets"]}
+    assert ds_map["eu_watchlist"]["row_count"] >= 40
+
+    r_atz = client.get("/api/mollab/hazards/datasets", params={"smiles": "CCNc1nc(Cl)nc(NC(C)C)n1"})
+    assert r_atz.status_code == 200, r_atz.text
+    atz = r_atz.json()
+    assert atz["efsa_regulatory"]["banned_or_flagged_proximity"] is True
+    assert atz["efsa_regulatory"]["exact_match"]["regulatory_status"] == "EU Non-Approved"
+
+    # Close analog to Atrazine (propoxy/isopropyl-chlorotriazine): should trigger proximity banner
+    r_near = client.get("/api/mollab/hazards/datasets", params={"smiles": "CC(C)Nc1nc(Cl)nc(NCCC)n1"})
+    assert r_near.status_code == 200
+    assert r_near.json()["efsa_regulatory"]["banned_or_flagged_proximity"] is True
+    assert "Tanimoto to Atrazine" in r_near.json()["efsa_regulatory"]["proximity_summary"]
+
+    # 2. ApisTox CSV ingestion + ML bee classifier training
+    rows_csv = [
+        "name,CID,CAS,SMILES,source,year,toxicity_type,herbicide,fungicide,insecticide,other_agrochemical,label,ppdb_level",
+        "Imidacloprid,86418,138261-41-3,O=[N+]([O-])NC1=NCCN1Cc1ccc(Cl)nc1,ECOTOX,1994,Contact,0,0,1,0,1,2",
+        "Clothianidin,213027,210880-92-5,CNC(=N[N+](=O)[O-])NCc1cnc(Cl)s1,ECOTOX,2001,Oral,0,0,1,0,1,2",
+        "Thiamethoxam,107646,153719-23-4,CN1COCN(Cc2cnc(Cl)s2)C1=N[N+](=O)[O-],PPDB,1999,Contact,0,0,1,0,1,2",
+        "Chlorpyrifos,2730,2921-88-2,CCOP(=S)(OCC)Oc1nc(Cl)c(Cl)cc1Cl,ECOTOX,1968,Contact,0,0,1,0,1,2",
+        "Parathion,991,56-38-2,CCOP(=S)(OCC)Oc1ccc([N+](=O)[O-])cc1,ECOTOX,1950,Contact,0,0,1,0,1,2",
+        "Diazinon,3017,333-41-5,CCOP(=S)(OCC)Oc1cc(C)nc(C(C)C)n1,ECOTOX,1955,Contact,0,0,1,0,1,2",
+        "Malathion,4004,121-75-5,CCOC(=O)CC(SP(=S)(OC)OC)C(=O)OCC,ECOTOX,1954,Contact,0,0,1,0,1,2",
+        "Dimethoate,3082,60-51-5,CNC(=O)CSP(=S)(OC)OC,PPDB,1962,Oral,0,0,1,0,1,2",
+        "Carbofuran,2566,1563-66-2,CNC(=O)Oc1cccc2c1OC(C)(C)C2,ECOTOX,1969,Contact,0,0,1,0,1,2",
+        "Fipronil,3352,120068-37-3,N#Cc1nn(-c2c(Cl)cc(C(F)(F)F)cc2Cl)c(N)c1S(=O)C(F)(F)F,PPDB,1995,Contact,0,0,1,0,1,2",
+        "2_4_D,1486,94-75-7,O=C(O)COc1ccc(Cl)cc1Cl,PPDB,1945,Contact,1,0,0,0,0,0",
+        "Atrazine,2256,1912-24-9,CCNc1nc(Cl)nc(NC(C)C)n1,PPDB,1960,Contact,1,0,0,0,0,0",
+        "Simazine,5216,122-34-9,CCNc1nc(Cl)nc(NCC)n1,ECOTOX,1958,Contact,1,0,0,0,0,0",
+        "Diuron,3120,330-54-1,CN(C)C(=O)Nc1ccc(Cl)c(Cl)c1,PPDB,1956,Contact,1,0,0,0,0,0",
+        "Linuron,9502,330-55-2,CON(C)C(=O)Nc1ccc(Cl)c(Cl)c1,PPDB,1962,Contact,1,0,0,0,0,0",
+        "Mesotrione,175967,104206-82-8,CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1,PPDB,2001,Contact,1,0,0,0,0,0",
+        "Boscalid,213013,188425-85-6,O=C(Nc1ccccc1-c1ccc(Cl)cc1)c1cccnc1Cl,PPDB,2003,Contact,0,1,0,0,0,0",
+        "Captan,8606,133-06-2,O=C1C2CC=CCC2C(=O)N1SC(Cl)(Cl)Cl,ECOTOX,1953,Contact,0,1,0,0,0,0",
+        "Picloram,15965,1918-02-1,Nc1c(Cl)nc(C(=O)O)c(Cl)c1Cl,PPDB,1965,Contact,1,0,0,0,0,0",
+        "Metribuzin,30479,21087-64-9,Cc1nnc(C(C)(C)C)c(=O)n1N,PPDB,1973,Contact,1,0,0,0,0,0",
+    ]
+    conn = mollab_db.get_mollab_connection(m_db)
+    try:
+        api_res = hz.sync_apistox_dataset(conn, csv_text="\n".join(rows_csv))
+        assert api_res["row_count"] == 20
+        assert api_res["trained"] is True
+        assert api_res["cv_roc_auc"] is not None
+
+        # 3. Minimal EFSA OpenFoodTox Excel ingestion with XML hex escaping
+        def _xlsx_bytes(headers, data_rows):
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.append(headers)
+            for dr in data_rows:
+                ws.append(dr)
+            buf = io.BytesIO()
+            wb.save(buf)
+            return buf.getvalue()
+
+        blobs = {
+            "SubstanceCharacterisation_KJ_2023.xlsx": _xlsx_bytes(
+                ["Substance", "has", "Component", "CASNumber", "ECRefNo", "MolecularFormula", "smiles"],
+                [["Test_x0028_Z_x0029_Quin", "as such", "TestQuin", "111-22-3", "", "C10H12O2", "COc1ccc(CC_x003D_O)cc1"]],
+            ),
+            "Genotoxicity_KJ_2023.xlsx": _xlsx_bytes(
+                ["Substance", "Author", "Year", "OutputID", "Genotoxicity"],
+                [["Test_x0028_Z_x0029_Quin", "EFSA", 2022, 999, "Positive"]],
+            ),
+            "ReferenceValues_KJ_2023.xlsx": _xlsx_bytes(
+                ["Substance", "Author", "Year", "OutputID", "Assessment", "qualfier", "value", "unit", "Population"],
+                [["Test_x0028_Z_x0029_Quin", "EFSA", 2022, 999, "ADI", "=", 0.02, "mg_x002F_kg bw_x002F_day", "Consumers"]],
+            ),
+            "ReferencePoints_KJ_2023.xlsx": _xlsx_bytes(
+                ["Substance", "Author", "Year", "OutputID", "Study", "TestType", "Species", "Route", "DurationDays", "Endpoint", "qualifier", "value", "unit", "Effect", "Toxicity"],
+                [["Test_x0028_Z_x0029_Quin", "EFSA", 2022, 999, "Ecotox _x0028_water compartment_x0029_", "acute", "Daphnia magna", "water", 2, "EC50", "=", 0.4, "mg_x002F_L", "immobilization", ""]],
+            ),
+        }
+        efsa_res = hz.sync_efsa_openfoodtox_dataset(conn, file_blobs=blobs)
+        assert efsa_res["row_count"] >= 1
+    finally:
+        conn.close()
+
+    # Check exact EFSA Genotoxicity Positive + decoded ADI/Water Ecotox
+    r_ef = client.get("/api/mollab/hazards/datasets", params={"smiles": "COc1ccc(CC=O)cc1"})
+    assert r_ef.status_code == 200, r_ef.text
+    ef_blk = r_ef.json()["efsa_regulatory"]
+    assert ef_blk["banned_or_flagged_proximity"] is True
+    assert ef_blk["exact_match"]["substance_name"] == "Test(Z)Quin"
+    assert ef_blk["exact_match"]["genotoxicity"] == "Positive"
+    assert "0.02 mg/kg" in ef_blk["exact_match"]["adi_text"]
+    assert "Daphnia magna" in ef_blk["exact_match"]["ecotox_water_text"]
+
+    # Check Compare endpoint includes bee_tox_risk & regulatory_flag
+    r_cmp = client.post(
+        "/api/mollab/compare",
+        json={
+            "compounds": [
+                {"name": "Imidacloprid", "smiles": "O=[N+]([O-])NC1=NCCN1Cc1ccc(Cl)nc1"},
+                {"name": "Atrazine", "smiles": "CCNc1nc(Cl)nc(NC(C)C)n1"},
+            ],
+            "reference_index": 0,
+            "include_admet": False,
+            "include_pbpk": False,
+            "domain_profile": "agro_insecticide",
+        },
+    )
+    assert r_cmp.status_code == 200, r_cmp.text
+    rows = {r["name"]: r for r in r_cmp.json()["rows"]}
+    assert rows["Imidacloprid"]["bee_tox_risk"] == "High"
+    assert rows["Imidacloprid"]["bee_tox_prob"] is not None
+    assert rows["Atrazine"]["regulatory_flag"] == "EU Non-Approved"
+
+
+
 
