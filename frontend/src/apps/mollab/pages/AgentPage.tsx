@@ -122,6 +122,45 @@ const SAMPLE_PROMPTS: SamplePromptSpec[] = [
   },
 ];
 
+const AGRO_SAMPLE_PROMPTS: SamplePromptSpec[] = [
+  {
+    id: "agro_envelope_ecotox",
+    category: "Agro Envelope",
+    level: "Beginner",
+    title: "Tice Herbicide Rules & Soil / Aquatic Fate",
+    whatYouLearn: "Evaluating Tice agrochemical compliance, xylem/phloem mobility, log Koc leaching, and aquatic BCF.",
+    buildPrompt: (name, smiles) =>
+      `Profile ${name || "the active herbicide"} (${smiles}) in agrochemical mode. Explain its Tice herbicide score, cuticular vs xylem/phloem translocation class, soil adsorption (log Koc / leaching risk), and aquatic bioaccumulation (log BCF), and flag the biggest environmental liability.`,
+  },
+  {
+    id: "agro_mammalian_safety",
+    category: "Operator & Bystander Safety",
+    level: "Beginner",
+    title: "Mammalian Non-Target Toxicity & PBPK Exposure",
+    whatYouLearn: "Assessing hERG, DILI, AMES, and low-dose human systemic clearance for crop-protection margin of safety.",
+    buildPrompt: (name, smiles) =>
+      `Assess mammalian non-target safety for ${name || "the active agrochemical"} (${smiles}). Profile RDKit reactive/agro alerts and GPU ADMET-AI endpoints (AMES, DILI, hERG, CYP inhibition), run 10 mg oral mammalian PBPK to quantify exposure (Cmax, AUC, t1/2), and summarize operator margin of safety.`,
+  },
+  {
+    id: "agro_crop_docking",
+    category: "3D Target Mode-of-Action",
+    level: "Intermediate",
+    title: "Herbicide Target Selectivity Sweep (HPPD / ALS / PPO)",
+    whatYouLearn: "Comparing 3D pocket binding across plant enzymes (6J63 HPPD, 1YHY ALS, 1SEZ PPO) vs human hERG/CYP3A4.",
+    buildPrompt: (name, smiles) =>
+      `Run the agrochemical 8-target 3D docking selectivity sweep for ${name || "the active compound"} (${smiles}). Compare affinity at crop targets (6J63 HPPD, 1YHY ALS, 1SEZ PPO, 1G6S EPSPS, 2FBW SDHI) against human off-targets (5VA2 hERG, 1TQN CYP3A4, 3LN1 COX-2) and explain key residue interactions.`,
+  },
+  {
+    id: "agro_redesign_route",
+    category: "Crop Lead Optimization",
+    level: "Intermediate",
+    title: "Reduce Soil Leaching / Toxicity & Plan Synthesis",
+    whatYouLearn: "Proposing validated agro analogs that preserve foliar uptake while cutting soil leaching and ICH M7 risk.",
+    buildPrompt: (name, smiles) =>
+      `Diagnose the #1 environmental or mammalian toxicity liability of ${name || "the active agrochemical"} (${smiles}), propose 3 clean analogs that maintain herbicide properties while reducing soil leaching/ecotox alerts, compare all 3 against parent, and plan a scalable synthesis route for the top analog.`,
+  },
+];
+
 const LEVEL_BADGE: Record<SamplePromptSpec["level"], string> = {
   Beginner: "bg-emerald-500/15 border-emerald-500/40 text-emerald-300",
   Intermediate: "bg-cyan-500/15 border-cyan-500/40 text-cyan-200",
@@ -218,6 +257,8 @@ export const AgentPage: React.FC<Props> = ({
   const [err, setErr] = useState<string | null>(null);
   const sendElapsed = useElapsedSeconds(sending);
   const [expandedTraces, setExpandedTraces] = useState<Record<number, boolean>>({});
+  const isAgro = domainProfile.startsWith("agro_");
+  const activePrompts = isAgro ? AGRO_SAMPLE_PROMPTS : SAMPLE_PROMPTS;
 
   const reqSeqRef = useRef(0);
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -466,7 +507,7 @@ export const AgentPage: React.FC<Props> = ({
               }`}
             >
               <Lightbulb className="w-3.5 h-3.5" />
-              Sample Prompts ({SAMPLE_PROMPTS.length})
+              Sample Prompts ({activePrompts.length})
             </button>
           </div>
         </div>
@@ -490,7 +531,7 @@ export const AgentPage: React.FC<Props> = ({
         {/* Collapsible Sample Prompts Drawer when inside an active conversation */}
         {showPromptDrawer && messages.length > 0 && (
           <div className="p-3 bg-slate-950/90 border-b border-slate-800 grid grid-cols-1 md:grid-cols-3 gap-2 text-xs">
-            {SAMPLE_PROMPTS.map((sp) => (
+            {activePrompts.map((sp) => (
               <div
                 key={sp.id}
                 className="bg-slate-900/85 border border-slate-800 rounded-lg p-2.5 flex flex-col justify-between gap-2"
@@ -538,7 +579,9 @@ export const AgentPage: React.FC<Props> = ({
               <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-1.5 text-xs">
                 <div className="flex items-center gap-2 font-semibold text-emerald-300">
                   <Lightbulb className="w-4 h-4" />
-                  Guided MedChem Workflows — Start with a Sample Prompt
+                  {isAgro
+                    ? "Guided Crop-Protection & Agrochemical Workflows — Start with a Sample Prompt"
+                    : "Guided MedChem Workflows — Start with a Sample Prompt"}
                 </div>
                 <p className="text-slate-400 text-[11.5px]">
                   Every prompt below triggers live local calculations (RDKit, RTX 5090 ADMET-AI, PBPK ODEs, PyTorch GPU Docking, Retrosynthesis) tailored to{" "}
@@ -548,7 +591,7 @@ export const AgentPage: React.FC<Props> = ({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                {SAMPLE_PROMPTS.map((sp) => (
+                {activePrompts.map((sp) => (
                   <div
                     key={sp.id}
                     className="bg-slate-900/65 hover:bg-slate-900 border border-slate-800 hover:border-emerald-500/40 rounded-xl p-3.5 flex flex-col justify-between gap-2.5 transition"

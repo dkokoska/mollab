@@ -34,6 +34,9 @@ interface Props {
   domainProfile: DomainProfileId;
   onChangeDomainProfile: (profile: DomainProfileId) => void;
   projects: ProjectRecord[];
+  activeProjectId?: number | "";
+  incomingHandOff?: { qsarExtractionId?: number; excludeExtractionId?: number } | null;
+  onClearIncomingHandOff?: () => void;
   onOpenProfiler: (smiles: string, name: string) => void;
   onOpenInLeadLab: (smiles: string, name: string) => void;
   onSendHitsToCompare: (items: { name: string; smiles: string }[]) => void;
@@ -46,6 +49,9 @@ export const DiscoveryPage: React.FC<Props> = ({
   domainProfile,
   onChangeDomainProfile,
   projects,
+  activeProjectId,
+  incomingHandOff,
+  onClearIncomingHandOff,
   onOpenProfiler,
   onOpenInLeadLab,
   onSendHitsToCompare,
@@ -116,6 +122,27 @@ export const DiscoveryPage: React.FC<Props> = ({
   useEffect(() => {
     void refreshMetadata();
   }, [refreshMetadata]);
+
+  useEffect(() => {
+    if (activeProjectId != null && activeProjectId !== "" && qsarProjectId === "") {
+      setQsarProjectId(activeProjectId);
+    }
+  }, [activeProjectId, qsarProjectId]);
+
+  useEffect(() => {
+    if (!incomingHandOff) return;
+    if (incomingHandOff.qsarExtractionId) {
+      const id = incomingHandOff.qsarExtractionId;
+      setShowQsarForm(true);
+      setQsarDoc2molIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    }
+    if (incomingHandOff.excludeExtractionId) {
+      const id = incomingHandOff.excludeExtractionId;
+      setFilterPatentOverlaps(true);
+      setExcludeDoc2molIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    }
+    onClearIncomingHandOff?.();
+  }, [incomingHandOff, onClearIncomingHandOff]);
 
   useEffect(() => {
     if (activeSmiles) {

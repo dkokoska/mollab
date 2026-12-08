@@ -12,14 +12,17 @@ import { InfoTooltip } from "../components/InfoTooltip";
 import { formatElapsed as formatDuration, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   DeepResearchJobResponse,
+  DomainProfileId,
   LiteratureDossierResponse,
 } from "../types";
 
 interface Props {
   activeSmiles: string;
   activeName: string;
+  domainProfile?: DomainProfileId;
   dossierRes: LiteratureDossierResponse | null;
   onDossierResChange: (res: LiteratureDossierResponse | null) => void;
+  onExtractInDoc2Mol?: (url: string) => void;
 }
 
 function formatLocalTime(iso?: string): string {
@@ -43,8 +46,10 @@ function formatElapsed(startIso?: string, nowMs = Date.now(), endIso?: string): 
 export const LiteraturePage: React.FC<Props> = ({
   activeSmiles,
   activeName,
+  domainProfile = "agro_herbicide",
   dossierRes,
   onDossierResChange: setDossierRes,
+  onExtractInDoc2Mol,
 }) => {
   const [tab, setTab] = useState<"dossier" | "deep">("dossier");
 
@@ -74,10 +79,12 @@ export const LiteraturePage: React.FC<Props> = ({
       setDrQuery((prev) =>
         prev
           ? prev
+          : domainProfile.startsWith("agro_")
+          ? `${activeName} herbicide/agrochemical mode of action, plant phloem/xylem SAR, environmental fate, and patent landscape`
           : `${activeName} SAR, selectivity liabilities, CYP metabolism, and competitive patent landscape`
       );
     }
-  }, [activeName]);
+  }, [activeName, domainProfile]);
 
   useEffect(() => {
     if (dossierRes?.query) {
@@ -415,8 +422,19 @@ export const LiteraturePage: React.FC<Props> = ({
                       <span>{p.title}</span>
                       <ExternalLink className="w-3 h-3 shrink-0 mt-0.5" />
                     </a>
-                    <div className="text-[10.5px] text-slate-400">
-                      {p.authors} · {p.venue} ({p.year}) · <span className="text-cyan-300">{p.paper_id}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-400">
+                      <span>
+                        {p.authors} · {p.venue} ({p.year}) · <span className="text-cyan-300">{p.paper_id}</span>
+                      </span>
+                      {onExtractInDoc2Mol && p.url && (
+                        <button
+                          type="button"
+                          onClick={() => onExtractInDoc2Mol(p.url)}
+                          className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 font-semibold text-[10px]"
+                        >
+                          Extract SAR &rarr;
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))
@@ -450,16 +468,27 @@ export const LiteraturePage: React.FC<Props> = ({
                         {w.authors} · {w.venue} ({w.year})
                         {w.cited_by_count != null ? ` · ${w.cited_by_count} citations` : ""}
                       </span>
-                      {w.oa_pdf_url && (
-                        <a
-                          href={w.oa_pdf_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[10px]"
-                        >
-                          Open-Access PDF
-                        </a>
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        {w.oa_pdf_url && (
+                          <a
+                            href={w.oa_pdf_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[10px]"
+                          >
+                            Open-Access PDF
+                          </a>
+                        )}
+                        {onExtractInDoc2Mol && (w.oa_pdf_url || w.url) && (
+                          <button
+                            type="button"
+                            onClick={() => onExtractInDoc2Mol(w.oa_pdf_url || w.url)}
+                            className="px-2 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 font-semibold text-[10px]"
+                          >
+                            Extract SAR &rarr;
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 ))

@@ -30,6 +30,7 @@ import type {
 
 interface Props {
   projects: ProjectRecord[];
+  activeProjectId?: number | "";
   onProjectsChanged: () => void;
   onOpenProfiler: (smiles: string, name: string) => void;
   onOpenPbpk: (smiles: string, name: string) => void;
@@ -39,13 +40,16 @@ interface Props {
 
 export const LibraryPage: React.FC<Props> = ({
   projects,
+  activeProjectId,
   onProjectsChanged,
   onOpenProfiler,
   onOpenPbpk,
   onOpenDocking,
   onSendProjectToCompare,
 }) => {
-  const [selectedProjectId, setSelectedProjectId] = useState<number | "all">("all");
+  const [selectedProjectId, setSelectedProjectId] = useState<number | "all">(
+    typeof activeProjectId === "number" ? activeProjectId : "all"
+  );
   const [query, setQuery] = useState("");
   const [compounds, setCompounds] = useState<CompoundRecord[]>([]);
   const [loading, setLoading] = useState(true);

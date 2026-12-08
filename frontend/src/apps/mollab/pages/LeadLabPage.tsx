@@ -38,10 +38,15 @@ interface Props {
 }
 
 const TARGET_PDB_OPTIONS = [
-  { id: "3LN1", label: "3LN1 · COX-2" },
-  { id: "1M17", label: "1M17 · EGFR Kinase" },
-  { id: "1UDT", label: "1UDT · PDE5A" },
-  { id: "2RH1", label: "2RH1 · β2-AR" },
+  { id: "6J63", label: "6J63 · HPPD (Agro Herbicide)" },
+  { id: "1YHY", label: "1YHY · ALS / AHAS (Agro)" },
+  { id: "1SEZ", label: "1SEZ · PPO (Agro)" },
+  { id: "1G6S", label: "1G6S · EPSPS (Agro)" },
+  { id: "2FBW", label: "2FBW · SDHI (Agro Fungicide)" },
+  { id: "3LN1", label: "3LN1 · COX-2 (Human)" },
+  { id: "1M17", label: "1M17 · EGFR Kinase (Human)" },
+  { id: "1UDT", label: "1UDT · PDE5A (Human)" },
+  { id: "2RH1", label: "2RH1 · β2-AR (Human)" },
   { id: "6LU7", label: "6LU7 · SARS-CoV-2 Mpro" },
 ];
 
@@ -72,7 +77,9 @@ export const LeadLabPage: React.FC<Props> = ({
   const [useCnsTarget, setUseCnsTarget] = useState(false);
   const [targetCns, setTargetCns] = useState(4.0);
   const [includeDocking, setIncludeDocking] = useState(false);
-  const [dockingPdb, setDockingPdb] = useState("3LN1");
+  const [dockingPdb, setDockingPdb] = useState(
+    domainProfile.startsWith("agro_") ? "6J63" : "3LN1"
+  );
   const [useDeepReasoning, setUseDeepReasoning] = useState(false);
 
   const [optRes, setOptRes] = useState<LeadOptLoopResponse | null>(null);
@@ -132,10 +139,16 @@ export const LeadLabPage: React.FC<Props> = ({
 
   useEffect(() => {
     const match = DOMAIN_PROFILES.find((d) => d.id === domainProfile);
-    if (!match) return;
-    setObjective((prev) => {
-      const isDefault = DOMAIN_PROFILES.some((d) => d.defaultObjective === prev);
-      return isDefault ? match.defaultObjective : prev;
+    if (match) {
+      setObjective((prev) => {
+        const isDefault = DOMAIN_PROFILES.some((d) => d.defaultObjective === prev);
+        return isDefault ? match.defaultObjective : prev;
+      });
+    }
+    setDockingPdb((prev) => {
+      if (domainProfile.startsWith("agro_") && prev === "3LN1") return "6J63";
+      if (!domainProfile.startsWith("agro_") && prev === "6J63") return "3LN1";
+      return prev;
     });
   }, [domainProfile]);
 
@@ -645,6 +658,27 @@ export const LeadLabPage: React.FC<Props> = ({
                         {cand.docking_affinity_kcal != null && (
                           <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200">
                             {cand.docking_affinity_kcal} kcal
+                          </span>
+                        )}
+                        {cand.alerts_count > 0 ? (
+                          <span
+                            title={
+                              cand.alert_tags && cand.alert_tags.length > 0
+                                ? `Structural alerts: ${cand.alert_tags.join(", ")}`
+                                : `${cand.alerts_count} structural alert(s)`
+                            }
+                            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border cursor-help ${
+                              (cand.high_alerts_count ?? 0) > 0
+                                ? "bg-rose-500/20 border-rose-500/45 text-rose-200"
+                                : "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                            }`}
+                          >
+                            <AlertTriangle className="w-2.5 h-2.5" />
+                            {cand.high_alerts_count ? `${cand.high_alerts_count} high` : `${cand.alerts_count} alert`}
+                          </span>
+                        ) : (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">
+                            0 alerts
                           </span>
                         )}
                       </div>

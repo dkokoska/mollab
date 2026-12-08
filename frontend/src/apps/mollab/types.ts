@@ -246,6 +246,8 @@ export interface CompareRow {
   lipinski_pass: boolean;
   pains_count: number;
   brenk_count: number;
+  high_alerts_count?: number;
+  alert_tags?: string[];
   similarity_to_ref: number;
   delta_mw?: number | null;
   delta_clogp?: number | null;
@@ -264,6 +266,7 @@ export interface CompareRow {
   pbpk_auc_inf?: number | null;
   pbpk_half_life_hr?: number | null;
   pbpk_bioavail_pct?: number | null;
+  agro?: AgroProfileBlock | null;
   error?: string | null;
 }
 
@@ -534,6 +537,7 @@ export interface DockingTargetItem {
   pdb_id: string;
   name: string;
   family: string;
+  domain?: string;
   description: string;
   ligand_resname?: string | null;
   default_center: number[];
@@ -621,6 +625,8 @@ export interface LeadOptCandidate {
   sa_score: number;
   cns_mpo: number;
   alerts_count: number;
+  high_alerts_count?: number;
+  alert_tags?: string[];
   herg_prob?: number | null;
   dili_prob?: number | null;
   ames_prob?: number | null;
@@ -1206,4 +1212,18 @@ export interface AlertScreenResponse {
   severity_counts: { high?: number; medium?: number; info?: number };
   test_smarts_match_count: number;
   test_smarts_svg?: string | null;
+}
+
+export interface CacheStatsResponse {
+  db_path: string;
+  db_size_kb: number;
+  total_cache_entries: number;
+  categories: { category: string; label: string; count: number }[];
+  table_counts: Record<string, number>;
+}
+
+export interface CacheClearResponse {
+  category: string;
+  deleted_count: number;
+  remaining_count: number;
 }

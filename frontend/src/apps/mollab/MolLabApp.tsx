@@ -37,6 +37,7 @@ interface PersistedWorkspaceState {
   activeName?: string;
   domainProfile?: DomainProfileId;
   domainProfileExplicit?: boolean;
+  activeProjectId?: number | "";
   recentCompounds?: { name: string; smiles: string }[];
 }
 
@@ -75,25 +76,47 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
   const [activeName, setActiveName] = useState<string>(
     () => (initialWorkspace.activeName || "").trim() || EXAMPLE_AGRO_ACTIVES[0].name
   );
+  const [activeProjectId, setActiveProjectId] = useState<number | "">(() =>
+    typeof initialWorkspace.activeProjectId === "number" ? initialWorkspace.activeProjectId : ""
+  );
   const [recentCompounds, setRecentCompounds] = useState<{ name: string; smiles: string }[]>(() =>
     Array.isArray(initialWorkspace.recentCompounds) ? initialWorkspace.recentCompounds.slice(0, 8) : []
   );
   const [litExtractRes, setLitExtractRes] = useState<Doc2MolExtractResponse | null>(null);
   const [litDossierRes, setLitDossierRes] = useState<LiteratureDossierResponse | null>(null);
+  const [pendingDoc2MolUrl, setPendingDoc2MolUrl] = useState<string | null>(null);
+  const [pendingDiscoveryHandOff, setPendingDiscoveryHandOff] = useState<{
+    qsarExtractionId?: number;
+    excludeExtractionId?: number;
+  } | null>(null);
   const litDossierSeqRef = useRef(0);
   const activeNameRef = useRef(activeName);
   activeNameRef.current = activeName;
-  const [compareSeeds, setCompareSeeds] = useState<{ name: string; smiles: string }[]>([
-    { name: "Caffeine", smiles: EXAMPLE_DRUGS[0].smiles },
-    { name: "Ibuprofen", smiles: EXAMPLE_DRUGS[1].smiles },
-    { name: "Metoprolol", smiles: EXAMPLE_DRUGS[2].smiles },
-  ]);
+  const [compareSeeds, setCompareSeeds] = useState<{ name: string; smiles: string }[]>(() =>
+    domainProfile.startsWith("agro_")
+      ? [
+          { name: EXAMPLE_AGRO_ACTIVES[0].name, smiles: EXAMPLE_AGRO_ACTIVES[0].smiles },
+          { name: EXAMPLE_AGRO_ACTIVES[1].name, smiles: EXAMPLE_AGRO_ACTIVES[1].smiles },
+          { name: EXAMPLE_AGRO_ACTIVES[2].name, smiles: EXAMPLE_AGRO_ACTIVES[2].smiles },
+        ]
+      : [
+          { name: "Caffeine", smiles: EXAMPLE_DRUGS[0].smiles },
+          { name: "Ibuprofen", smiles: EXAMPLE_DRUGS[1].smiles },
+          { name: "Metoprolol", smiles: EXAMPLE_DRUGS[2].smiles },
+        ]
+  );
   const [pbpkOverlaySeeds, setPbpkOverlaySeeds] = useState<{ name: string; smiles: string }[]>([]);
 
   const refreshProjects = useCallback(async () => {
     try {
       const list = await mollabApi.listProjects();
       setProjects(list);
+      setActiveProjectId((prev) => {
+        if (typeof prev === "number" && list.some((p) => p.id === prev)) {
+          return prev;
+        }
+        return list[0]?.id ?? "";
+      });
     } catch {
       // non-fatal
     }
@@ -118,13 +141,14 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
           activeName,
           domainProfile,
           domainProfileExplicit,
+          activeProjectId,
           recentCompounds,
         })
       );
     } catch {
       // ignore storage quota/privacy mode errors
     }
-  }, [activeSmiles, activeName, domainProfile, domainProfileExplicit, recentCompounds]);
+  }, [activeSmiles, activeName, domainProfile, domainProfileExplicit, activeProjectId, recentCompounds]);
 
   useEffect(() => {
     setLitDossierRes(null);
@@ -215,6 +239,20 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {projects.length > 0 && (
+            <select
+              value={activeProjectId}
+              onChange={(e) => setActiveProjectId(e.target.value ? Number(e.target.value) : "")}
+              title="Active Project for saving compounds, Doc2Mol series, and Discovery hits"
+              className="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-cyan-200 max-w-[165px]"
+            >
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  Project: {p.name}
+                </option>
+              ))}
+            </select>
+          )}
           <div className="inline-flex items-center rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-[11px]">
             {DOMAIN_PROFILES.map((dp) => {
               const active = domainProfile === dp.id;
@@ -304,6 +342,8 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
           activeName={activeName}
           domainProfile={domainProfile}
           projects={projects}
+          activeProjectId={activeProjectId}
+          onChangeProjectId={setActiveProjectId}
           onChangeActive={(s, n) => {
             setActiveSmiles(s);
             setActiveName(n);
@@ -323,6 +363,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
         <DockingPage
           activeSmiles={activeSmiles}
           activeName={activeName}
+          domainProfile={domainProfile}
           onChangeActive={(s, n) => {
             setActiveSmiles(s);
             setActiveName(n);
@@ -335,6 +376,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
         <PbpkPage
           activeSmiles={activeSmiles}
           activeName={activeName}
+          domainProfile={domainProfile}
           initialOverlay={pbpkOverlaySeeds}
           onClearInitialOverlay={() => setPbpkOverlaySeeds([])}
           onChangeActive={(s, n) => {
@@ -348,7 +390,9 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
       {activeTab === "mollab_compare" && (
         <ComparePage
           initialCompounds={compareSeeds}
+          domainProfile={domainProfile}
           projects={projects}
+          activeProjectId={activeProjectId}
           onUpdateSeeds={setCompareSeeds}
           onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onOpenPbpkOverlay={handleOpenPbpkOverlay}
@@ -362,6 +406,9 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
           domainProfile={domainProfile}
           onChangeDomainProfile={handleSelectDomainProfile}
           projects={projects}
+          activeProjectId={activeProjectId}
+          incomingHandOff={pendingDiscoveryHandOff}
+          onClearIncomingHandOff={() => setPendingDiscoveryHandOff(null)}
           onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onOpenInLeadLab={(s, n) => handleSelectCompound(s, n, "leadlab")}
           onSendHitsToCompare={(items) => {
@@ -406,6 +453,13 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
         <Doc2MolPage
           extractRes={litExtractRes}
           onExtractResChange={setLitExtractRes}
+          incomingUrl={pendingDoc2MolUrl}
+          onClearIncomingUrl={() => setPendingDoc2MolUrl(null)}
+          activeProjectId={activeProjectId}
+          onSendToDiscovery={(opts) => {
+            setPendingDiscoveryHandOff(opts);
+            onNavigateHash("#/mollab/discovery");
+          }}
           onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onSendSeriesToCompare={(items) => {
             setCompareSeeds(items);
@@ -419,14 +473,20 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
         <LiteraturePage
           activeSmiles={activeSmiles}
           activeName={activeName}
+          domainProfile={domainProfile}
           dossierRes={litDossierRes}
           onDossierResChange={setLitDossierRes}
+          onExtractInDoc2Mol={(url) => {
+            setPendingDoc2MolUrl(url);
+            onNavigateHash("#/mollab/doc2mol");
+          }}
         />
       )}
 
       {activeTab === "mollab_library" && (
         <LibraryPage
           projects={projects}
+          activeProjectId={activeProjectId}
           onProjectsChanged={refreshProjects}
           onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onOpenPbpk={(s, n) => handleSelectCompound(s, n, "pbpk")}

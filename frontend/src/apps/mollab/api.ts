@@ -5,7 +5,9 @@ import type {
   AgentThreadSummary,
   AlertScreenResponse,
   BricsHopResponse,
+  CacheClearResponse,
   CachedPanelsResponse,
+  CacheStatsResponse,
   CalibratedTriageResponse,
   CellGemmaPerturbationResponse,
   CofoldingJobResponse,
@@ -235,6 +237,7 @@ export const mollabApi = {
     include_pbpk?: boolean;
     dose_mg?: number;
     route?: string;
+    domain_profile?: DomainProfileId;
   }) =>
     request<CompareResponse>("/api/mollab/compare", {
       method: "POST",
@@ -389,6 +392,7 @@ export const mollabApi = {
     conformer_count?: number;
     box_size?: number;
     force?: boolean;
+    domain_profile?: DomainProfileId;
   }) =>
     request<SelectivityPanelResponse>("/api/mollab/docking/selectivity", {
       method: "POST",
@@ -907,5 +911,12 @@ export const mollabApi = {
     request<AlertScreenResponse>("/api/mollab/alerts/screen", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+
+  getCacheStats: () => request<CacheStatsResponse>("/api/mollab/cache/stats"),
+
+  clearCache: (category = "all") =>
+    request<CacheClearResponse>(`/api/mollab/cache?category=${encodeURIComponent(category)}`, {
+      method: "DELETE",
     }),
 };

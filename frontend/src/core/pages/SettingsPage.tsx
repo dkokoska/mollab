@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from "react";
-import { CheckCircle2, Eye, EyeOff, KeyRound, Save, Wrench } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import { CheckCircle2, Cpu, Database, Eye, EyeOff, KeyRound, RefreshCw, Save, Trash2, Wrench } from "lucide-react";
+import { mollabApi } from "../../apps/mollab/api";
+import type { CacheStatsResponse, EngineStatusResponse, GpuEnginesStatusResponse } from "../../apps/mollab/types";
 import { coreApi } from "../api";
 import type { SystemSettingsResponse } from "../types";
 
@@ -17,6 +19,22 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
   const [clearGeminiKey, setClearGeminiKey] = useState(false);
   const [geminiModel, setGeminiModel] = useState("gemini-3.5-flash-lite");
   const [geminiLiveModel, setGeminiLiveModel] = useState("gemini-4-live");
+  const [engineStatus, setEngineStatus] = useState<EngineStatusResponse | null>(null);
+  const [gpuStatus, setGpuStatus] = useState<GpuEnginesStatusResponse | null>(null);
+  const [cacheStats, setCacheStats] = useState<CacheStatsResponse | null>(null);
+  const [clearingCat, setClearingCat] = useState<string | null>(null);
+  const [cacheMsg, setCacheMsg] = useState<string | null>(null);
+
+  const loadOpsTelemetry = useCallback(async () => {
+    const [rSt, rGpu, rCache] = await Promise.allSettled([
+      mollabApi.getStatus(),
+      mollabApi.getGpuEnginesStatus(),
+      mollabApi.getCacheStats(),
+    ]);
+    if (rSt.status === "fulfilled") setEngineStatus(rSt.value);
+    if (rGpu.status === "fulfilled") setGpuStatus(rGpu.value);
+    if (rCache.status === "fulfilled") setCacheStats(rCache.value);
+  }, []);
 
   const loadSettings = () => {
     setErrorMsg(null);
@@ -33,7 +51,22 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
 
   useEffect(() => {
     loadSettings();
-  }, []);
+    void loadOpsTelemetry();
+  }, [loadOpsTelemetry]);
+
+  const handleClearCache = async (category: string) => {
+    setClearingCat(category);
+    setCacheMsg(null);
+    try {
+      const res = await mollabApi.clearCache(category);
+      setCacheMsg(`Cleared ${res.deleted_count} cached entry(ies) from "${res.category}".`);
+      await loadOpsTelemetry();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to clear cache");
+    } finally {
+      setClearingCat(null);
+    }
+  };
 
   if (!settings) {
     if (errorMsg) {
@@ -215,6 +248,143 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
             <CheckCircle2 className="w-4 h-4" />
             <span>Saved to mollab_settings.db</span>
           </span>
+        )}
+      </div>
+
+      {/* Compute Engines & GPU Readiness */}
+      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Cpu className="w-4 h-4 text-emerald-400" />
+            <h2 className="text-sm font-semibold text-slate-200">Local Compute Engines &amp; GPU Readiness</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadOpsTelemetry()}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-300"
+          >
+            <RefreshCw className="w-3 h-3" />
+            Refresh
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+          <div className="p-3 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1">
+            <div className="text-[10.5px] text-slate-400">Accelerator</div>
+            <div className="font-semibold text-slate-100">
+              {engineStatus?.cuda_available
+                ? `${engineStatus.gpu_name || "CUDA GPU"}`
+                : "CPU Fallback"}
+            </div>
+            <div className="text-[10.5px] text-emerald-300">
+              RDKit: {engineStatus?.rdkit_available ? "Ready" : "Unavailable"} · SciPy: {engineStatus?.scipy_available ? "Ready" : "Missing"}
+            </div>
+          </div>
+
+          <div className="p-3 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1">
+            <div className="text-[10.5px] text-slate-400">ADMET-AI Deep Learning</div>
+            <div className="font-semibold text-slate-100">
+              {engineStatus?.admet_ai_available ? "Installed" : "Not Installed"}
+            </div>
+            <div className="text-[10.5px] text-slate-400">
+              {engineStatus?.admet_ai_loaded ? "Weights Loaded in VRAM" : "Lazy-loaded on first prediction"}
+            </div>
+          </div>
+
+          <div className="p-3 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1">
+            <div className="text-[10.5px] text-slate-400">Boltz-2 Co-Folding</div>
+            <div className="font-semibold text-slate-100">
+              {gpuStatus?.boltz_installed ? "Local CLI Ready" : "YAML / AF3 Export Mode"}
+            </div>
+            <div className="text-[10.5px] text-slate-400">
+              {(gpuStatus?.engines || []).find((e) => e.id === "boltz2")?.mode || "Standalone .boltz_venv"}
+            </div>
+          </div>
+
+          {(gpuStatus?.engines || [])
+            .filter((e) => e.id === "txgemma" || e.id === "cellgemma")
+            .map((eng) => (
+              <div key={eng.id} className="p-3 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1">
+                <div className="text-[10.5px] text-slate-400">{eng.name}</div>
+                <div className="font-semibold text-slate-100">{eng.mode}</div>
+                <div className="text-[10.5px] text-slate-400 truncate" title={eng.reason}>
+                  {eng.reason}
+                </div>
+              </div>
+            ))}
+        </div>
+      </div>
+
+      {/* SQLite Persistence & Cache Manager */}
+      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Database className="w-4 h-4 text-teal-400" />
+            <div>
+              <h2 className="text-sm font-semibold text-slate-200">SQLite Store &amp; Cache Management</h2>
+              {cacheStats && (
+                <div className="text-[11px] text-slate-400">
+                  <code className="text-slate-300">{cacheStats.db_path}</code> · {cacheStats.db_size_kb} KB · {cacheStats.total_cache_entries} cached entries
+                </div>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={clearingCat !== null || (cacheStats?.total_cache_entries ?? 0) === 0}
+            onClick={() => void handleClearCache("all")}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 text-xs font-semibold disabled:opacity-40"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            {clearingCat === "all" ? "Clearing..." : "Clear All Cache"}
+          </button>
+        </div>
+
+        {cacheMsg && (
+          <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/35 text-xs text-emerald-300">
+            {cacheMsg}
+          </div>
+        )}
+
+        {cacheStats && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2 text-[11px]">
+              {[
+                ["Projects", cacheStats.table_counts.mollab_projects ?? 0],
+                ["Compounds", cacheStats.table_counts.mollab_compounds ?? 0],
+                ["Doc2Mol Runs", cacheStats.table_counts.mollab_doc2mol_extractions ?? 0],
+                ["Discovery Runs", cacheStats.table_counts.mollab_discovery_runs ?? 0],
+                ["QSAR Models", cacheStats.table_counts.mollab_qsar_models ?? 0],
+                ["Custom Alerts", cacheStats.table_counts.mollab_custom_alerts ?? 0],
+              ].map(([lbl, cnt]) => (
+                <span key={String(lbl)} className="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 text-slate-300">
+                  {lbl}: <strong className="text-slate-100">{cnt}</strong>
+                </span>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
+              {cacheStats.categories.map((cat) => (
+                <div
+                  key={cat.category}
+                  className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-900/70 border border-slate-800"
+                >
+                  <div className="min-w-0">
+                    <div className="font-medium text-slate-200 truncate">{cat.label}</div>
+                    <div className="text-[10.5px] text-slate-400">{cat.count} entries</div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={cat.count === 0 || clearingCat !== null}
+                    onClick={() => void handleClearCache(cat.category)}
+                    className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10.5px] text-slate-300 border border-slate-700 disabled:opacity-35"
+                  >
+                    {clearingCat === cat.category ? "..." : "Clear"}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
         )}
       </div>
     </div>

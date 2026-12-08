@@ -361,6 +361,9 @@ def compute_morgan_and_maccs(mol: Chem.Mol) -> Tuple[Any, Any]:
 def compute_full_rdkit_profile(
     smiles: str,
     name: Optional[str] = None,
+    *,
+    conn: Optional[Any] = None,
+    domain_profile: str = "agro_herbicide",
 ) -> Dict[str, Any]:
     mol, canonical, inchikey, formula = standardize_smiles(smiles)
     mw = float(Descriptors.MolWt(mol))
@@ -405,7 +408,11 @@ def compute_full_rdkit_profile(
 
     from .alerts import evaluate_structural_alerts
 
-    alerts, alert_atoms, atom_colors = evaluate_structural_alerts(mol)
+    alerts, alert_atoms, atom_colors = evaluate_structural_alerts(
+        mol,
+        conn=conn,
+        domain_profile=domain_profile,
+    )
     svg_clean = render_svg(mol)
     svg_alerts = (
         render_svg(mol, highlight_atoms=alert_atoms, highlight_atom_colors=atom_colors)

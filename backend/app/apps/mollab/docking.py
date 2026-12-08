@@ -22,6 +22,7 @@ DOCKING_TARGETS: List[Dict[str, Any]] = [
         "pdb_id": "3LN1",
         "name": "COX-2 (Cyclooxygenase-2)",
         "family": "Oxidoreductase / NSAID Target",
+        "domain": "pharma",
         "description": "Co-crystallized with celecoxib; classic benchmark pocket for NSAIDs & coxibs.",
         "ligand_resname": "CEL",
         "default_center": [30.5, -22.2, -16.8],
@@ -30,6 +31,7 @@ DOCKING_TARGETS: List[Dict[str, Any]] = [
         "pdb_id": "1M17",
         "name": "EGFR Tyrosine Kinase",
         "family": "Kinase / Oncology Target",
+        "domain": "pharma",
         "description": "Epidermal growth factor receptor kinase domain bound to erlotinib.",
         "ligand_resname": "AQ4",
         "default_center": [22.0, 0.3, 52.8],
@@ -38,6 +40,7 @@ DOCKING_TARGETS: List[Dict[str, Any]] = [
         "pdb_id": "1UDT",
         "name": "PDE5A (Phosphodiesterase-5)",
         "family": "Hydrolase / Cardiovascular",
+        "domain": "pharma",
         "description": "Catalytic pocket of PDE5 co-crystallized with sildenafil.",
         "ligand_resname": "VIA",
         "default_center": [10.4, 21.8, 39.2],
@@ -46,6 +49,7 @@ DOCKING_TARGETS: List[Dict[str, Any]] = [
         "pdb_id": "2RH1",
         "name": "β2-Adrenergic Receptor",
         "family": "GPCR / Autonomic",
+        "domain": "pharma",
         "description": "Class A GPCR transmembrane orthosteric binding site with carazolol.",
         "ligand_resname": "CAU",
         "default_center": [-35.2, 6.2, 7.8],
@@ -54,6 +58,7 @@ DOCKING_TARGETS: List[Dict[str, Any]] = [
         "pdb_id": "1TQN",
         "name": "CYP3A4 Cytochrome P450",
         "family": "Metabolic Enzyme",
+        "domain": "pharma",
         "description": "Human liver CYP3A4 heme active site driving Phase I clearance & DDI.",
         "ligand_resname": "HEM",
         "default_center": [-18.5, -23.0, -12.0],
@@ -62,6 +67,7 @@ DOCKING_TARGETS: List[Dict[str, Any]] = [
         "pdb_id": "5VA2",
         "name": "hERG K+ Channel (Kv11.1)",
         "family": "Ion Channel / Cardiotoxicity Off-Target",
+        "domain": "pharma",
         "description": "Central inner cavity behind Y652/F656 mediating drug-induced QT prolongation.",
         "ligand_resname": None,
         "default_center": [74.0, 74.0, 71.0],
@@ -70,6 +76,7 @@ DOCKING_TARGETS: List[Dict[str, Any]] = [
         "pdb_id": "1DWC",
         "name": "Human α-Thrombin",
         "family": "Serine Protease / Coagulation",
+        "domain": "pharma",
         "description": "S1 specificity pocket with Asp189 salt-bridge site (MIT inhibitor).",
         "ligand_resname": "MIT",
         "default_center": [27.0, 12.0, 18.0],
@@ -78,9 +85,55 @@ DOCKING_TARGETS: List[Dict[str, Any]] = [
         "pdb_id": "6LU7",
         "name": "SARS-CoV-2 Main Protease (Mpro)",
         "family": "Viral Cysteine Protease",
+        "domain": "pharma",
         "description": "Cys145-His41 catalytic cleft co-crystallized with peptidomimetic N3.",
         "ligand_resname": "N3",
         "default_center": [-10.7, 12.5, 68.8],
+    },
+    {
+        "pdb_id": "6J63",
+        "name": "HPPD (4-Hydroxyphenylpyruvate Dioxygenase · HRAC 27)",
+        "family": "Herbicide Target / Bleacher (Arabidopsis)",
+        "domain": "agro",
+        "description": "Plant HPPD non-heme iron active site co-crystallized with NTBC (mesotrione class).",
+        "ligand_resname": "NTD",
+        "default_center": [22.9, 1.7, 24.5],
+    },
+    {
+        "pdb_id": "1YHY",
+        "name": "ALS / AHAS (Acetohydroxyacid Synthase · HRAC 2)",
+        "family": "Herbicide Target / Branched-Chain AA (Arabidopsis)",
+        "domain": "agro",
+        "description": "Plant acetohydroxyacid synthase herbicide pocket bound to sulfonylurea inhibitor.",
+        "ligand_resname": "1MM",
+        "default_center": [54.1, 55.1, 46.5],
+    },
+    {
+        "pdb_id": "1SEZ",
+        "name": "PPO (Protoporphyrinogen IX Oxidase · HRAC 14)",
+        "family": "Herbicide Target / Chlorophyll Biosynthesis (Tobacco)",
+        "domain": "agro",
+        "description": "Plant mitochondrial/plastid PPO FAD-binding site with diphenylether/phenylpyrazole pocket.",
+        "ligand_resname": "OMN",
+        "default_center": [-43.2, 14.4, 46.9],
+    },
+    {
+        "pdb_id": "1G6S",
+        "name": "EPSP Synthase (HRAC 9 · Shikimate Pathway)",
+        "family": "Herbicide Target / Amino Acid Synthesis",
+        "domain": "agro",
+        "description": "5-enolpyruvylshikimate-3-phosphate synthase ternary complex with glyphosate & S3P.",
+        "ligand_resname": "GPJ",
+        "default_center": [60.4, 8.8, 29.2],
+    },
+    {
+        "pdb_id": "2FBW",
+        "name": "SDHI / Complex II (Succinate Dehydrogenase · FRAC 7)",
+        "family": "Fungicide Target / Mitochondrial Respiration",
+        "domain": "agro",
+        "description": "Ubiquinone-binding Q-site of Complex II co-crystallized with carboxin.",
+        "ligand_resname": "CBE",
+        "default_center": [29.6, 0.1, 7.1],
     },
 ]
 
@@ -646,6 +699,7 @@ def run_selectivity_panel(
     conformer_count: int = 8,
     box_size: float = 22.0,
     force: bool = False,
+    domain_profile: Optional[str] = None,
 ) -> Dict[str, Any]:
     import torch
 
@@ -653,8 +707,16 @@ def run_selectivity_panel(
     _, canonical, _, _ = standardize_smiles(smiles)
     device_str = f"cuda ({torch.cuda.get_device_name(0)})" if torch.cuda.is_available() else "cpu"
 
+    dom = (domain_profile or "").strip().lower()
+    if dom.startswith("agro_"):
+        panel_targets = [
+            t for t in DOCKING_TARGETS if t.get("domain") == "agro" or t["pdb_id"] in ("5VA2", "1TQN", "3LN1")
+        ]
+    else:
+        panel_targets = [t for t in DOCKING_TARGETS if t.get("domain") == "pharma"]
+
     results: List[Dict[str, Any]] = []
-    for tgt in DOCKING_TARGETS:
+    for tgt in panel_targets:
         pid = tgt["pdb_id"]
         is_off = pid in OFF_TARGET_PDBS
         try:

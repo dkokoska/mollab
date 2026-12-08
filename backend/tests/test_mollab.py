@@ -2096,3 +2096,89 @@ def test_mollab_pubmed_direct_fetch_and_name_resolution(mollab_client, monkeypat
     assert seen_calls[0]["kwargs"].get("url_context") is not True
     assert "PMID:31575290" in seen_calls[0]["prompt"]
     assert client.delete(f"/api/mollab/doc2mol/extractions/{body['id']}").json()["deleted"] is True
+
+
+def test_mollab_agro_docking_compare_and_cache_ops(mollab_client, monkeypatch):
+    from app.apps.mollab import docking
+
+    _, _, client, _ = mollab_client
+
+    synthetic_pdb = "\n".join(
+        [
+            "ATOM      1  N   LEU A 100       0.000   0.000   4.200  1.00 20.00           N",
+            "ATOM      2  CA  LEU A 100       1.400   0.000   4.200  1.00 20.00           C",
+            "ATOM      3  CB  LEU A 100       2.100   1.200   4.800  1.00 20.00           C",
+            "ATOM      4  O   SER A 101      -3.800   0.500   1.200  1.00 20.00           O",
+            "ATOM      5  OG  SER A 101      -4.200   1.800   1.500  1.00 20.00           O",
+            "ATOM      6  NH1 ARG A 102       4.500  -2.200  -1.800  1.00 20.00           N",
+            "ATOM      7  CZ  PHE A 103       0.500   4.100  -2.100  1.00 20.00           C",
+            "ATOM      8  OD1 ASP A 104      -1.200  -4.000   2.000  1.00 20.00           O",
+            "HETATM    9  C1  CEL A 200       0.000   0.000   1.000  1.00 20.00           C",
+            "END",
+        ]
+    )
+    monkeypatch.setattr(docking, "fetch_pdb_text", lambda _pdb_id: synthetic_pdb)
+
+    r_tgts = client.get("/api/mollab/docking/targets")
+    assert r_tgts.status_code == 200, r_tgts.text
+    targets = {t["pdb_id"]: t for t in r_tgts.json()}
+    for agro_id in ("6J63", "1YHY", "1SEZ", "1G6S", "2FBW"):
+        assert agro_id in targets
+        assert targets[agro_id]["domain"] == "agro"
+    assert targets["3LN1"]["domain"] == "pharma"
+
+    r_sel = client.post(
+        "/api/mollab/docking/selectivity",
+        json={
+            "smiles": "O=C(O)COc1ccc(Cl)cc1Cl",
+            "name": "2,4-D",
+            "domain_profile": "agro_herbicide",
+            "conformer_count": 4,
+        },
+    )
+    assert r_sel.status_code == 200, r_sel.text
+    sel = r_sel.json()
+    assert len(sel["results"]) == 8
+    sel_ids = {item["pdb_id"] for item in sel["results"]}
+    assert {"6J63", "1YHY", "1SEZ", "1G6S", "2FBW", "5VA2", "1TQN", "3LN1"}.issubset(sel_ids)
+
+    r_cmp = client.post(
+        "/api/mollab/compare",
+        json={
+            "compounds": [
+                {"name": "2,4-D", "smiles": "O=C(O)COc1ccc(Cl)cc1Cl"},
+                {"name": "4-Nitrophenol", "smiles": "O=[N+]([O-])c1ccc(O)cc1"},
+            ],
+            "reference_index": 0,
+            "include_admet": False,
+            "include_pbpk": False,
+            "domain_profile": "agro_herbicide",
+        },
+    )
+    assert r_cmp.status_code == 200, r_cmp.text
+    rows = {r["name"]: r for r in r_cmp.json()["rows"]}
+    for nm in ("2,4-D", "4-Nitrophenol"):
+        agro = rows[nm]["agro"]
+        assert agro is not None
+        assert "herbicide_score" in agro
+        assert "mobility_class" in agro
+        assert "log_koc" in agro
+        assert "log_bcf" in agro
+    assert rows["4-Nitrophenol"]["high_alerts_count"] >= 1
+    assert len(rows["4-Nitrophenol"]["alert_tags"]) >= 1
+
+    r_stats = client.get("/api/mollab/cache/stats")
+    assert r_stats.status_code == 200, r_stats.text
+    stats = r_stats.json()
+    assert stats["total_cache_entries"] >= 1
+    assert len(stats["categories"]) >= 1
+    assert isinstance(stats["table_counts"], dict)
+
+    r_clr = client.delete("/api/mollab/cache?category=all")
+    assert r_clr.status_code == 200, r_clr.text
+    assert r_clr.json()["deleted_count"] >= 1
+
+    r_stats_after = client.get("/api/mollab/cache/stats")
+    assert r_stats_after.status_code == 200, r_stats_after.text
+    assert r_stats_after.json()["total_cache_entries"] == 0
+

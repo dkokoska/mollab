@@ -73,6 +73,8 @@ from .models import (
     AlertScreenResponse,
     BricsHopRequest,
     BricsHopResponse,
+    CacheClearResponse,
+    CacheStatsResponse,
     CachedPanelsResponse,
     CalibratedTriageRequest,
     CalibratedTriageResponse,
@@ -355,7 +357,12 @@ def compare_compounds(payload: CompareRequest):
 
         for idx, item in enumerate(payload.compounds):
             try:
-                p = compute_full_rdkit_profile(item.smiles, name=item.name or f"Cmpd {idx + 1}")
+                p = compute_full_rdkit_profile(
+                    item.smiles,
+                    name=item.name or f"Cmpd {idx + 1}",
+                    conn=conn,
+                    domain_profile=payload.domain_profile,
+                )
                 morgan_fp, _ = compute_morgan_and_maccs(p["mol"])
                 p["morgan_fp"] = morgan_fp
                 p.pop("mol", None)
@@ -402,6 +409,9 @@ def compare_compounds(payload: CompareRequest):
 
             pains_cnt = sum(1 for a in p["alerts"] if a["catalog"] == "PAINS")
             brenk_cnt = sum(1 for a in p["alerts"] if a["catalog"] == "Brenk")
+            high_cnt = sum(1 for a in p["alerts"] if a.get("severity") == "high")
+            alert_tags = [f"{a.get('catalog')}: {a.get('description')}" for a in p["alerts"][:8]]
+            agro_blk = compute_agro_profile(p, raw_admet)
             rows.append(
                 {
                     "index": e["index"],
@@ -425,6 +435,8 @@ def compare_compounds(payload: CompareRequest):
                     "lipinski_pass": p["rules"]["lipinski_pass"],
                     "pains_count": pains_cnt,
                     "brenk_count": brenk_cnt,
+                    "high_alerts_count": high_cnt,
+                    "alert_tags": alert_tags,
                     "similarity_to_ref": sim,
                     "delta_mw": round(d["mw"] - ref_desc["mw"], 2),
                     "delta_clogp": round(d["clogp"] - ref_desc["clogp"], 2),
@@ -443,6 +455,7 @@ def compare_compounds(payload: CompareRequest):
                     "pbpk_auc_inf": pbpk_nca.get("auc_0_inf_ng_hr_ml"),
                     "pbpk_half_life_hr": pbpk_nca.get("half_life_hr"),
                     "pbpk_bioavail_pct": pbpk_nca.get("bioavailability_pct"),
+                    "agro": agro_blk,
                     "error": admet_block.get("error") if payload.include_admet else None,
                 }
             )
@@ -983,6 +996,7 @@ def docking_selectivity_panel(payload: SelectivityPanelRequest):
             conformer_count=payload.conformer_count,
             box_size=payload.box_size,
             force=payload.force,
+            domain_profile=payload.domain_profile,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1820,5 +1834,109 @@ def remove_custom_alert(alert_id: int):
     conn = get_mollab_connection()
     try:
         return {"deleted": delete_custom_alert(conn, alert_id), "id": alert_id}
+    finally:
+        conn.close()
+
+
+_CACHE_CATEGORY_SPECS = [
+    ("admet", "ADMET-AI Predictions", ("admet:",)),
+    ("read_across", "Read-Across Consensus", ("ra:",)),
+    ("resolve", "PubChem / ChEMBL Lookups", ("resolve:",)),
+    ("literature", "PubMed / OpenAlex / Dossiers", ("pubmed:", "openalex:", "lit_dossier:")),
+    ("gpu", "TxGemma & CellGemma", ("txgemma:", "cellgemma:")),
+    ("docking", "Docking, Metabolites & Lead Lab", ("dock:", "metab:", "lead_opt:", "retro:", "copilot:")),
+]
+
+
+def _classify_cache_key(key: str) -> str:
+    low = (key or "").lower()
+    for cat, _, prefixes in _CACHE_CATEGORY_SPECS:
+        if any(low.startswith(p) for p in prefixes):
+            return cat
+    return "other"
+
+
+@router.get("/cache/stats", response_model=CacheStatsResponse)
+def get_cache_stats():
+    from pathlib import Path
+
+    conn = get_mollab_connection()
+    try:
+        db_file = str(conn.execute("PRAGMA database_list").fetchone()[2] or "")
+        size_kb = 0.0
+        if db_file and db_file != ":memory:":
+            p = Path(db_file)
+            if p.exists():
+                size_kb = round(p.stat().st_size / 1024.0, 1)
+
+        counts_by_cat: Dict[str, int] = {c: 0 for c, _, _ in _CACHE_CATEGORY_SPECS}
+        counts_by_cat["other"] = 0
+        total_entries = 0
+        for row in conn.execute("SELECT cache_key FROM mollab_cache").fetchall():
+            total_entries += 1
+            cat = _classify_cache_key(str(row["cache_key"]))
+            counts_by_cat[cat] = counts_by_cat.get(cat, 0) + 1
+
+        categories = [
+            {"category": cat, "label": label, "count": counts_by_cat.get(cat, 0)}
+            for cat, label, _ in _CACHE_CATEGORY_SPECS
+        ]
+        if counts_by_cat["other"] > 0:
+            categories.append({"category": "other", "label": "Other Cached Payloads", "count": counts_by_cat["other"]})
+
+        table_counts: Dict[str, int] = {}
+        for tbl in (
+            "mollab_projects",
+            "mollab_compounds",
+            "mollab_doc2mol_extractions",
+            "mollab_discovery_runs",
+            "mollab_qsar_models",
+            "mollab_custom_alerts",
+        ):
+            try:
+                table_counts[tbl] = int(conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0])
+            except sqlite3.Error:
+                table_counts[tbl] = 0
+
+        return {
+            "db_path": db_file,
+            "db_size_kb": size_kb,
+            "total_cache_entries": total_entries,
+            "categories": categories,
+            "table_counts": table_counts,
+        }
+    finally:
+        conn.close()
+
+
+@router.delete("/cache", response_model=CacheClearResponse)
+def clear_cache_entries(category: str = Query("all")):
+    clean_cat = (category or "all").strip().lower()
+    valid_cats = {c for c, _, _ in _CACHE_CATEGORY_SPECS} | {"all", "other"}
+    if clean_cat not in valid_cats:
+        raise HTTPException(status_code=400, detail=f"Unknown cache category '{clean_cat}'.")
+
+    conn = get_mollab_connection()
+    try:
+        if clean_cat == "all":
+            cur = conn.execute("DELETE FROM mollab_cache")
+            deleted = int(cur.rowcount)
+        else:
+            keys_to_delete = [
+                row["cache_key"]
+                for row in conn.execute("SELECT cache_key FROM mollab_cache").fetchall()
+                if _classify_cache_key(str(row["cache_key"])) == clean_cat
+            ]
+            deleted = 0
+            for k in keys_to_delete:
+                cur = conn.execute("DELETE FROM mollab_cache WHERE cache_key = ?", (k,))
+                deleted += int(cur.rowcount)
+        conn.commit()
+        remaining = int(conn.execute("SELECT COUNT(*) FROM mollab_cache").fetchone()[0])
+        return {
+            "category": clean_cat,
+            "deleted_count": deleted,
+            "remaining_count": remaining,
+        }
     finally:
         conn.close()

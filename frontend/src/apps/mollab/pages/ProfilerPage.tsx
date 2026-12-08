@@ -17,7 +17,7 @@ import {
   Search,
   Sparkles,
 } from "lucide-react";
-import { EXAMPLE_DRUGS, mollabApi } from "../api";
+import { DOMAIN_PROFILES, EXAMPLE_DRUGS, mollabApi } from "../api";
 import { AdmetScorecard } from "../components/AdmetScorecard";
 import { BoiledEggChart } from "../components/BoiledEggChart";
 import { InfoTooltip } from "../components/InfoTooltip";
@@ -46,6 +46,8 @@ interface Props {
   activeName: string;
   domainProfile?: DomainProfileId;
   projects: ProjectRecord[];
+  activeProjectId?: number | "";
+  onChangeProjectId?: (id: number | "") => void;
   onChangeActive: (smiles: string, name: string) => void;
   onOpenInPbpk: (smiles: string, name: string) => void;
   onOpenInDocking: (smiles: string, name: string) => void;
@@ -93,6 +95,8 @@ export const ProfilerPage: React.FC<Props> = ({
   activeName,
   domainProfile = "agro_herbicide",
   projects,
+  activeProjectId = "",
+  onChangeProjectId,
   onChangeActive,
   onOpenInPbpk,
   onOpenInDocking,
@@ -109,7 +113,10 @@ export const ProfilerPage: React.FC<Props> = ({
   const [strictAlerts, setStrictAlerts] = useState(false);
   const [selectedAlertIdx, setSelectedAlertIdx] = useState<number | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<number | "">(
-    projects[0]?.id ?? ""
+    activeProjectId || (projects[0]?.id ?? "")
+  );
+  const [sectionTab, setSectionTab] = useState<"overview" | "admet" | "readacross" | "copilot">(
+    "overview"
   );
 
   const [profile, setProfile] = useState<CompoundProfileResponse | null>(null);
@@ -127,7 +134,9 @@ export const ProfilerPage: React.FC<Props> = ({
 
   const [aiData, setAiData] = useState<MedChemCopilotResponse | null>(null);
   const [aiObjective, setAiObjective] = useState(
-    "Improve oral bioavailability, solubility, and hERG/DILI safety margin while maintaining drug-likeness"
+    () =>
+      DOMAIN_PROFILES.find((d) => d.id === domainProfile)?.defaultObjective ??
+      "Improve oral bioavailability, solubility, and hERG/DILI safety margin while maintaining drug-likeness"
   );
   const [aiDeepReasoning, setAiDeepReasoning] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
@@ -172,10 +181,24 @@ export const ProfilerPage: React.FC<Props> = ({
   const metabElapsed = useElapsedSeconds(metabLoading);
 
   useEffect(() => {
-    if (!selectedProjectId && projects.length > 0) {
+    if (activeProjectId !== "" && activeProjectId !== selectedProjectId) {
+      setSelectedProjectId(activeProjectId);
+    } else if (!selectedProjectId && projects.length > 0) {
       setSelectedProjectId(projects[0].id);
     }
-  }, [projects, selectedProjectId]);
+  }, [activeProjectId, projects, selectedProjectId]);
+
+  useEffect(() => {
+    const match = DOMAIN_PROFILES.find((d) => d.id === domainProfile);
+    if (!match) return;
+    setAiObjective((prev) => {
+      const fallbackPharma =
+        "Improve oral bioavailability, solubility, and hERG/DILI safety margin while maintaining drug-likeness";
+      const isDefault =
+        prev === fallbackPharma || DOMAIN_PROFILES.some((d) => d.defaultObjective === prev);
+      return isDefault ? match.defaultObjective : prev;
+    });
+  }, [domainProfile]);
 
   useEffect(() => {
     mollabApi
@@ -544,27 +567,37 @@ export const ProfilerPage: React.FC<Props> = ({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-slate-500 mr-1">Examples:</span>
-            {EXAMPLE_DRUGS.map((ex) => (
-              <button
-                key={ex.name}
-                type="button"
-                onClick={() => void runProfile(ex.smiles, ex.name, false)}
-                className="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-emerald-500/40 text-slate-300 transition"
-                title={ex.tag}
-              >
-                {ex.name}
-              </button>
-            ))}
-          </div>
+          {!domainProfile.startsWith("agro_") ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-slate-500 mr-1">Examples:</span>
+              {EXAMPLE_DRUGS.map((ex) => (
+                <button
+                  key={ex.name}
+                  type="button"
+                  onClick={() => void runProfile(ex.smiles, ex.name, false)}
+                  className="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-emerald-500/40 text-slate-300 transition"
+                  title={ex.tag}
+                >
+                  {ex.name}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="text-[11px] text-emerald-300/80">
+              Agrochemical mode active — switch seeds from the header bar or paste any structure above.
+            </div>
+          )}
 
           {profile && (
             <div className="flex flex-wrap items-center gap-2">
               {projects.length > 0 && (
                 <select
                   value={selectedProjectId}
-                  onChange={(e) => setSelectedProjectId(Number(e.target.value))}
+                  onChange={(e) => {
+                    const nextVal = e.target.value ? Number(e.target.value) : "";
+                    setSelectedProjectId(nextVal);
+                    onChangeProjectId?.(nextVal);
+                  }}
                   className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-slate-200"
                 >
                   {projects.map((p) => (
@@ -1182,8 +1215,53 @@ export const ProfilerPage: React.FC<Props> = ({
         </div>
       )}
 
+      {/* Deep-Dive Section Tabs */}
+      {profile && (
+        <div className="flex flex-wrap items-center gap-1.5 bg-[#0d1424] border border-slate-800 rounded-xl p-1.5 text-xs">
+          {[
+            { id: "overview" as const, label: "Permeation & pH-LogD", badge: null },
+            {
+              id: "admet" as const,
+              label: "ADMET-AI & Safety",
+              badge: profile.admet?.endpoints.length ? `${profile.admet.endpoints.length}` : null,
+            },
+            {
+              id: "readacross" as const,
+              label: "Read-Across & GPU Models",
+              badge: raData ? `${raData.analogs.length}` : txData || cellData ? "Ready" : null,
+            },
+            {
+              id: "copilot" as const,
+              label: "Copilot & Metabolism",
+              badge: aiData ? `${aiData.proposals.length}` : metabData ? "Ready" : null,
+            },
+          ].map((tab) => {
+            const active = sectionTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSectionTab(tab.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition ${
+                  active
+                    ? "bg-emerald-500/20 border border-emerald-500/45 text-emerald-200"
+                    : "border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/70"
+                }`}
+              >
+                <span>{tab.label}</span>
+                {tab.badge && (
+                  <span className="px-1.5 py-0.2 rounded bg-slate-900/90 border border-slate-700 text-[10px] font-mono text-cyan-300">
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Physiological pH-LogD Explorer */}
-      {profile && d && (
+      {profile && d && sectionTab === "overview" && (
         <PhLogDCurve
           clogp={d.clogp}
           acidicPka={profile.ionization.acidic_pka}
@@ -1193,7 +1271,7 @@ export const ProfilerPage: React.FC<Props> = ({
       )}
 
       {/* Read-Across (GenRA / Experimental Neighbor Consensus) */}
-      {profile && (
+      {profile && sectionTab === "readacross" && (
         <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -1391,7 +1469,7 @@ export const ProfilerPage: React.FC<Props> = ({
       )}
 
       {/* RTX 5090 Bio-Models Hub: TxGemma Consensus ADMET & CellGemma Perturbation */}
-      {profile && (
+      {profile && sectionTab === "readacross" && (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 text-xs">
           {/* TxGemma Consensus ADMET */}
           <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
@@ -1657,7 +1735,7 @@ export const ProfilerPage: React.FC<Props> = ({
       )}
 
       {/* Gemini MedChem Copilot */}
-      {profile && (
+      {profile && sectionTab === "copilot" && (
         <div className="bg-[#0d1424] border border-violet-500/30 rounded-xl p-4 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -1845,7 +1923,7 @@ export const ProfilerPage: React.FC<Props> = ({
       )}
 
       {/* Metabolic Soft-Spots & Phase I Metabolite Explorer */}
-      {profile && (
+      {profile && sectionTab === "copilot" && (
         <div className="bg-[#0d1424] border border-amber-500/25 rounded-xl p-4 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -2000,7 +2078,7 @@ export const ProfilerPage: React.FC<Props> = ({
       )}
 
       {/* ADMET-AI Deep Learning Panel */}
-      {profile?.admet && (
+      {profile?.admet && sectionTab === "admet" && (
         <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">

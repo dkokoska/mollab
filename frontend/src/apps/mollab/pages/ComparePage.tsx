@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, Download, GitCompare, Layers, Play, Sparkles, Upload } from "lucide-react";
+import { Activity, AlertTriangle, Download, GitCompare, Layers, Play, Sparkles, Upload } from "lucide-react";
 import {
   CartesianGrid,
   Cell,
@@ -10,7 +10,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { mollabApi } from "../api";
+import { DOMAIN_PROFILES, mollabApi } from "../api";
 import { BoiledEggChart } from "../components/BoiledEggChart";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
@@ -18,6 +18,7 @@ import type {
   CalibratedTriageResponse,
   CompareResponse,
   CompareRow,
+  DomainProfileId,
   EnumerationPresetsResponse,
   ProjectRecord,
 } from "../types";
@@ -34,9 +35,17 @@ type MetricKey =
   | "dili_prob"
   | "hia_prob"
   | "bbb_prob"
-  | "pbpk_bioavail_pct";
+  | "pbpk_bioavail_pct"
+  | "herbicide_score"
+  | "mammalian_safety_score"
+  | "log_koc"
+  | "log_bcf";
 
 const PARETO_METRICS: { key: MetricKey; label: string; higherIsBetter: boolean }[] = [
+  { key: "herbicide_score", label: "Herbicide / Agro Score", higherIsBetter: true },
+  { key: "mammalian_safety_score", label: "Mammalian Safety Score", higherIsBetter: true },
+  { key: "log_koc", label: "Soil Sorption log Koc", higherIsBetter: false },
+  { key: "log_bcf", label: "Bioaccum log BCF", higherIsBetter: false },
   { key: "qed", label: "QED Drug-likeness", higherIsBetter: true },
   { key: "pbpk_bioavail_pct", label: "PBPK Oral F%", higherIsBetter: true },
   { key: "herg_prob", label: "hERG Cardiotox Risk", higherIsBetter: false },
@@ -50,9 +59,25 @@ const PARETO_METRICS: { key: MetricKey; label: string; higherIsBetter: boolean }
   { key: "sa_score", label: "SA Score", higherIsBetter: false },
 ];
 
+function getRowMetric(r: CompareRow, key: MetricKey, domainProfile: DomainProfileId): number | null {
+  if (key === "herbicide_score") {
+    if (!r.agro) return null;
+    if (domainProfile === "agro_fungicide") return r.agro.fungicide_score;
+    if (domainProfile === "agro_insecticide") return r.agro.insecticide_score;
+    return r.agro.herbicide_score;
+  }
+  if (key === "mammalian_safety_score") return r.agro?.mammalian_safety_score ?? null;
+  if (key === "log_koc") return r.agro?.log_koc ?? null;
+  if (key === "log_bcf") return r.agro?.log_bcf ?? null;
+  const val = r[key];
+  return typeof val === "number" ? val : null;
+}
+
 interface Props {
   initialCompounds: { name: string; smiles: string }[];
+  domainProfile?: DomainProfileId;
   projects: ProjectRecord[];
+  activeProjectId?: number | "";
   onUpdateSeeds: (items: { name: string; smiles: string }[]) => void;
   onOpenProfiler: (smiles: string, name: string) => void;
   onOpenPbpkOverlay: (compounds: { name: string; smiles: string }[]) => void;
@@ -60,7 +85,9 @@ interface Props {
 
 export const ComparePage: React.FC<Props> = ({
   initialCompounds,
+  domainProfile = "agro_herbicide",
   projects,
+  activeProjectId = "",
   onUpdateSeeds,
   onOpenProfiler,
   onOpenPbpkOverlay,
@@ -72,7 +99,9 @@ export const ComparePage: React.FC<Props> = ({
   const [includeAdmet, setIncludeAdmet] = useState(true);
   const [includePbpk, setIncludePbpk] = useState(true);
   const [doseMg, setDoseMg] = useState(100);
-  const [selectedProjectId, setSelectedProjectId] = useState<string>("");
+  const [selectedProjectId, setSelectedProjectId] = useState<string>(
+    activeProjectId ? String(activeProjectId) : ""
+  );
 
   const [data, setData] = useState<CompareResponse | null>(null);
   const [selectedIndices, setSelectedIndices] = useState<number[]>([]);
@@ -82,7 +111,9 @@ export const ComparePage: React.FC<Props> = ({
   const [triageData, setTriageData] = useState<CalibratedTriageResponse | null>(null);
   const [triageLoading, setTriageLoading] = useState(false);
   const [triageObjective, setTriageObjective] = useState(
-    "Balanced oral small-molecule lead with clean hERG/DILI safety and good oral F%"
+    () =>
+      DOMAIN_PROFILES.find((d) => d.id === domainProfile)?.defaultObjective ??
+      "Balanced oral small-molecule lead with clean hERG/DILI safety and good oral F%"
   );
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -107,9 +138,14 @@ export const ComparePage: React.FC<Props> = ({
   const triageElapsed = useElapsedSeconds(triageLoading);
   const enumElapsed = useElapsedSeconds(enumLoading);
 
-  const [paretoX, setParetoX] = useState<MetricKey>("herg_prob");
-  const [paretoY, setParetoY] = useState<MetricKey>("pbpk_bioavail_pct");
+  const [paretoX, setParetoX] = useState<MetricKey>(
+    domainProfile.startsWith("agro_") ? "log_bcf" : "herg_prob"
+  );
+  const [paretoY, setParetoY] = useState<MetricKey>(
+    domainProfile.startsWith("agro_") ? "herbicide_score" : "pbpk_bioavail_pct"
+  );
   const runSeqRef = useRef(0);
+  const isAgroMode = domainProfile.startsWith("agro_");
 
   const parseLines = (raw: string) => {
     return raw
@@ -133,6 +169,29 @@ export const ComparePage: React.FC<Props> = ({
     setBatchText(initialCompounds.map((c) => `${c.name},${c.smiles}`).join("\n"));
   }, [initialCompounds]);
 
+  useEffect(() => {
+    if (activeProjectId) {
+      setSelectedProjectId(String(activeProjectId));
+    }
+  }, [activeProjectId]);
+
+  useEffect(() => {
+    const match = DOMAIN_PROFILES.find((d) => d.id === domainProfile);
+    if (match) {
+      setTriageObjective((prev) => {
+        const isDefault = DOMAIN_PROFILES.some((d) => d.defaultObjective === prev);
+        return isDefault ? match.defaultObjective : prev;
+      });
+    }
+    if (domainProfile.startsWith("agro_")) {
+      setParetoX((prev) => (prev === "herg_prob" ? "log_bcf" : prev));
+      setParetoY((prev) => (prev === "pbpk_bioavail_pct" ? "herbicide_score" : prev));
+    } else {
+      setParetoX((prev) => (prev === "log_bcf" ? "herg_prob" : prev));
+      setParetoY((prev) => (prev === "herbicide_score" ? "pbpk_bioavail_pct" : prev));
+    }
+  }, [domainProfile]);
+
   const runScreen = useCallback(
     async (refOverride?: number) => {
       const list = parseLines(batchText);
@@ -152,6 +211,7 @@ export const ComparePage: React.FC<Props> = ({
           include_pbpk: includePbpk,
           dose_mg: doseMg,
           route: "oral",
+          domain_profile: domainProfile,
         });
         if (seq !== runSeqRef.current) return;
         setData(res);
@@ -168,7 +228,7 @@ export const ComparePage: React.FC<Props> = ({
         }
       }
     },
-    [batchText, referenceIdx, includeAdmet, includePbpk, doseMg, onUpdateSeeds]
+    [batchText, referenceIdx, includeAdmet, includePbpk, doseMg, domainProfile, onUpdateSeeds]
   );
 
   useEffect(() => {
@@ -243,6 +303,7 @@ export const ComparePage: React.FC<Props> = ({
         include_pbpk: includePbpk,
         dose_mg: doseMg,
         route: "oral",
+        domain_profile: domainProfile,
       });
       if (seq !== runSeqRef.current) return;
       setData(cmpRes);
@@ -302,9 +363,9 @@ export const ComparePage: React.FC<Props> = ({
     const yMeta = PARETO_METRICS.find((m) => m.key === paretoY) ?? PARETO_METRICS[1];
     const pts = data.rows
       .map((r) => {
-        const xVal = r[paretoX];
-        const yVal = r[paretoY];
-        if (typeof xVal !== "number" || typeof yVal !== "number") return null;
+        const xVal = getRowMetric(r, paretoX, domainProfile);
+        const yVal = getRowMetric(r, paretoY, domainProfile);
+        if (xVal == null || yVal == null) return null;
         return {
           row: r,
           name: r.name,
@@ -332,7 +393,7 @@ export const ComparePage: React.FC<Props> = ({
       pts[i].isPareto = !dominated;
     }
     return pts;
-  }, [data, paretoX, paretoY]);
+  }, [data, paretoX, paretoY, domainProfile]);
 
   const handleLoadProject = async (pidStr: string) => {
     setSelectedProjectId(pidStr);
@@ -798,6 +859,23 @@ export const ComparePage: React.FC<Props> = ({
                     <th className="px-2.5 py-2">
                       <InfoTooltip term="esol">ESOL</InfoTooltip>
                     </th>
+                    <th className="px-2.5 py-2">
+                      <InfoTooltip term="structural_alerts">Alerts</InfoTooltip>
+                    </th>
+                    {(isAgroMode || data.rows.some((row) => row.agro)) && (
+                      <>
+                        <th className="px-2.5 py-2 text-emerald-300">
+                          <InfoTooltip term="tice_agro">Agro</InfoTooltip>
+                        </th>
+                        <th className="px-2.5 py-2 text-emerald-300">
+                          <InfoTooltip term="plant_mobility">Mobility</InfoTooltip>
+                        </th>
+                        <th className="px-2.5 py-2 text-emerald-300">
+                          <InfoTooltip term="soil_koc">Koc / BCF</InfoTooltip>
+                        </th>
+                        <th className="px-2.5 py-2 text-emerald-300">Mam Safe</th>
+                      </>
+                    )}
                     {includeAdmet && (
                       <>
                         <th className="px-2.5 py-2">
@@ -907,6 +985,80 @@ export const ComparePage: React.FC<Props> = ({
                           <div className="text-[10px] text-slate-500">SA {r.sa_score}</div>
                         </td>
                         <td className="px-2.5 py-2 text-cyan-300">{r.esol_logs}</td>
+                        <td className="px-2.5 py-2">
+                          {(() => {
+                            const totalAlerts = Math.max(
+                              r.pains_count + r.brenk_count,
+                              r.high_alerts_count ?? 0,
+                              r.alert_tags?.length ?? 0
+                            );
+                            return totalAlerts > 0 ? (
+                              <span
+                                title={
+                                  r.alert_tags && r.alert_tags.length > 0
+                                    ? `Structural alerts: ${r.alert_tags.join(", ")}`
+                                    : `${totalAlerts} structural alert(s) (PAINS ${r.pains_count}, Brenk ${r.brenk_count})`
+                                }
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold cursor-help ${
+                                  (r.high_alerts_count ?? 0) > 0
+                                    ? "bg-rose-500/20 border-rose-500/45 text-rose-200"
+                                    : "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                                }`}
+                              >
+                                <AlertTriangle className="w-2.5 h-2.5" />
+                                {r.high_alerts_count ? `${r.high_alerts_count} high` : `${totalAlerts}`}
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold">
+                                0
+                              </span>
+                            );
+                          })()}
+                        </td>
+                        {(isAgroMode || data.rows.some((row) => row.agro)) && (() => {
+                          const agro = r.agro;
+                          const agroScore = agro
+                            ? domainProfile === "agro_fungicide"
+                              ? agro.fungicide_score
+                              : domainProfile === "agro_insecticide"
+                              ? agro.insecticide_score
+                              : agro.herbicide_score
+                            : null;
+                          return agro ? (
+                            <>
+                              <td className="px-2.5 py-2 font-semibold text-emerald-300">
+                                {agroScore != null ? `${Math.round(agroScore)}/100` : "—"}
+                              </td>
+                              <td className="px-2.5 py-2 text-[10.5px] text-slate-200">
+                                {agro.mobility_class}
+                              </td>
+                              <td className="px-2.5 py-2 text-[10.5px]">
+                                <div className="text-slate-200">Koc {agro.log_koc}</div>
+                                <div className="text-slate-400">BCF {agro.log_bcf}</div>
+                              </td>
+                              <td
+                                className={`px-2.5 py-2 font-semibold ${
+                                  (agro.mammalian_safety_score ?? 100) >= 65
+                                    ? "text-emerald-300"
+                                    : (agro.mammalian_safety_score ?? 100) >= 45
+                                    ? "text-amber-200"
+                                    : "text-rose-300"
+                                }`}
+                              >
+                                {agro.mammalian_safety_score != null
+                                  ? `${Math.round(agro.mammalian_safety_score)}/100`
+                                  : "—"}
+                              </td>
+                            </>
+                          ) : (
+                            <>
+                              <td className="px-2.5 py-2 text-slate-500">—</td>
+                              <td className="px-2.5 py-2 text-slate-500">—</td>
+                              <td className="px-2.5 py-2 text-slate-500">—</td>
+                              <td className="px-2.5 py-2 text-slate-500">—</td>
+                            </>
+                          );
+                        })()}
                         {includeAdmet && (
                           <>
                             <td className="px-2.5 py-2">

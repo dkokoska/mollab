@@ -137,6 +137,7 @@ def _candidate_record(
 ) -> Dict[str, Any]:
     d = prof["descriptors"]
     raw = (admet_blk or {}).get("raw") or {}
+    alerts = prof.get("alerts") or []
     return {
         "generation": generation,
         "name": name,
@@ -151,7 +152,9 @@ def _candidate_record(
         "qed": d["qed"],
         "sa_score": d["sa_score"],
         "cns_mpo": d["cns_mpo"],
-        "alerts_count": len(prof.get("alerts") or []),
+        "alerts_count": len(alerts),
+        "high_alerts_count": sum(1 for a in alerts if a.get("severity") == "high"),
+        "alert_tags": [f"{a.get('catalog')}: {a.get('description')}" for a in alerts[:6]],
         "herg_prob": round(float(raw["hERG"]), 3) if "hERG" in raw else None,
         "dili_prob": round(float(raw["DILI"]), 3) if "DILI" in raw else None,
         "ames_prob": round(float(raw["AMES"]), 3) if "AMES" in raw else None,
@@ -184,7 +187,7 @@ def run_lead_optimization_loop(
     domain_profile: str = "agro_herbicide",
 ) -> Dict[str, Any]:
     dom = normalize_domain_profile(domain_profile)
-    parent_prof = compute_full_rdkit_profile(smiles, name=name)
+    parent_prof = compute_full_rdkit_profile(smiles, name=name, conn=conn, domain_profile=dom)
     parent_prof.pop("mol", None)
     parent_canon = parent_prof["canonical_smiles"]
     clean_obj = (objective or "Balanced drug-like optimization").strip()
@@ -356,7 +359,7 @@ def run_lead_optimization_loop(
             mod = str(item.get("modification") or "Analog edit").strip()
             rat = str(item.get("rationale") or "").strip()
             try:
-                c_prof = compute_full_rdkit_profile(raw_smi, name=c_name)
+                c_prof = compute_full_rdkit_profile(raw_smi, name=c_name, conn=conn, domain_profile=dom)
                 c_prof.pop("mol", None)
             except ValueError:
                 continue

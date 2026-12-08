@@ -294,6 +294,7 @@ class CompareRequest(BaseModel):
     include_pbpk: bool = False
     dose_mg: float = Field(100.0, gt=0.0, le=5000.0)
     route: str = "oral"
+    domain_profile: str = "agro_herbicide"
 
 
 class CompareRow(BaseModel):
@@ -318,6 +319,8 @@ class CompareRow(BaseModel):
     lipinski_pass: bool
     pains_count: int
     brenk_count: int
+    high_alerts_count: int = 0
+    alert_tags: List[str] = Field(default_factory=list)
     similarity_to_ref: float
     delta_mw: Optional[float] = None
     delta_clogp: Optional[float] = None
@@ -336,6 +339,7 @@ class CompareRow(BaseModel):
     pbpk_auc_inf: Optional[float] = None
     pbpk_half_life_hr: Optional[float] = None
     pbpk_bioavail_pct: Optional[float] = None
+    agro: Optional[AgroProfileBlock] = None
     error: Optional[str] = None
 
 
@@ -676,6 +680,7 @@ class DockingTargetItem(BaseModel):
     pdb_id: str
     name: str
     family: str
+    domain: str = "pharma"
     description: str
     ligand_resname: Optional[str] = None
     default_center: List[float] = Field(default_factory=list)
@@ -730,6 +735,7 @@ class SelectivityPanelRequest(BaseModel):
     conformer_count: int = Field(8, ge=2, le=16)
     box_size: float = Field(22.0, ge=14.0, le=32.0)
     force: bool = False
+    domain_profile: Optional[str] = None
 
 
 class SelectivityTargetResult(BaseModel):
@@ -812,6 +818,8 @@ class LeadOptCandidate(BaseModel):
     sa_score: float
     cns_mpo: float
     alerts_count: int = 0
+    high_alerts_count: int = 0
+    alert_tags: List[str] = Field(default_factory=list)
     herg_prob: Optional[float] = None
     dili_prob: Optional[float] = None
     ames_prob: Optional[float] = None
@@ -1508,5 +1516,26 @@ class AlertScreenResponse(BaseModel):
     severity_counts: Dict[str, int] = Field(default_factory=dict)
     test_smarts_match_count: int = 0
     test_smarts_svg: Optional[str] = None
+
+
+class CacheCategoryCount(BaseModel):
+    category: str
+    label: str
+    count: int
+
+
+class CacheStatsResponse(BaseModel):
+    db_path: str
+    db_size_kb: float
+    total_cache_entries: int
+    categories: List[CacheCategoryCount] = Field(default_factory=list)
+    table_counts: Dict[str, int] = Field(default_factory=dict)
+
+
+class CacheClearResponse(BaseModel):
+    category: str
+    deleted_count: int
+    remaining_count: int
+
 
 

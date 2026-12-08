@@ -41,6 +41,10 @@ import type {
 interface Props {
   extractRes: Doc2MolExtractResponse | null;
   onExtractResChange: (res: Doc2MolExtractResponse | null) => void;
+  incomingUrl?: string | null;
+  onClearIncomingUrl?: () => void;
+  activeProjectId?: number | "";
+  onSendToDiscovery?: (opts: { qsarExtractionId?: number; excludeExtractionId?: number }) => void;
   onOpenProfiler: (smiles: string, name: string) => void;
   onSendSeriesToCompare: (items: { name: string; smiles: string }[]) => void;
   onLibraryChanged: () => void;
@@ -82,6 +86,10 @@ const CUSTOM_TOOLTIP = ({
 export const Doc2MolPage: React.FC<Props> = ({
   extractRes,
   onExtractResChange: setExtractRes,
+  incomingUrl,
+  onClearIncomingUrl,
+  activeProjectId: _activeProjectId,
+  onSendToDiscovery,
   onOpenProfiler,
   onSendSeriesToCompare,
   onLibraryChanged,
@@ -166,6 +174,15 @@ export const Doc2MolPage: React.FC<Props> = ({
       }
     });
   }, [refreshHistory, extractRes, setExtractRes]);
+
+  useEffect(() => {
+    if (!incomingUrl) return;
+    setSourceUrl(incomingUrl);
+    setPatentNumber("");
+    setShowIngestForm(true);
+    setExtractErr(null);
+    onClearIncomingUrl?.();
+  }, [incomingUrl, onClearIncomingUrl]);
 
   useEffect(() => {
     setCoreSmilesInput(extractRes?.markush_core_smiles || "");
@@ -781,6 +798,25 @@ export const Doc2MolPage: React.FC<Props> = ({
                       <GitCompare className="w-3.5 h-3.5" />
                       Analog Matrix ({extractRes.compounds.length})
                     </button>
+                    {extractRes.id && onSendToDiscovery && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onSendToDiscovery({ qsarExtractionId: extractRes.id ?? undefined })}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/45 text-violet-200 font-semibold"
+                        >
+                          <Sparkles className="w-3 h-3" />
+                          Train QSAR
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onSendToDiscovery({ excludeExtractionId: extractRes.id ?? undefined })}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 font-semibold"
+                        >
+                          Exclude Patent Art
+                        </button>
+                      </>
+                    )}
                     <button
                       type="button"
                       disabled={savingSeries}

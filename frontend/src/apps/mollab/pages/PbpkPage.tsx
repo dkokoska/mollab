@@ -12,14 +12,15 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { EXAMPLE_DRUGS, mollabApi } from "../api";
+import { EXAMPLE_AGRO_ACTIVES, EXAMPLE_DRUGS, mollabApi } from "../api";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
-import type { PbpkOverlayResponse, PbpkResponse } from "../types";
+import type { DomainProfileId, PbpkOverlayResponse, PbpkResponse } from "../types";
 
 interface Props {
   activeSmiles: string;
   activeName: string;
+  domainProfile?: DomainProfileId;
   initialOverlay: { name: string; smiles: string }[];
   onClearInitialOverlay: () => void;
   onChangeActive: (smiles: string, name: string) => void;
@@ -41,10 +42,14 @@ const OVERLAY_COLORS = ["#34d399", "#38bdf8", "#f472b6", "#fbbf24", "#a78bfa"];
 export const PbpkPage: React.FC<Props> = ({
   activeSmiles,
   activeName,
+  domainProfile = "agro_herbicide",
   initialOverlay,
   onClearInitialOverlay,
   onChangeActive,
 }) => {
+  const isAgro = domainProfile.startsWith("agro_");
+  const defaultAgroOverlay = `${EXAMPLE_AGRO_ACTIVES[0].name},${EXAMPLE_AGRO_ACTIVES[0].smiles}\n${EXAMPLE_AGRO_ACTIVES[1].name},${EXAMPLE_AGRO_ACTIVES[1].smiles}`;
+  const defaultPharmaOverlay = `Caffeine,${EXAMPLE_DRUGS[0].smiles}\nIbuprofen,${EXAMPLE_DRUGS[1].smiles}`;
   const [mode, setMode] = useState<"single" | "overlay">(
     initialOverlay.length > 0 ? "overlay" : "single"
   );
@@ -53,7 +58,9 @@ export const PbpkPage: React.FC<Props> = ({
   const [overlayText, setOverlayText] = useState(() =>
     initialOverlay.length > 0
       ? initialOverlay.map((c) => `${c.name},${c.smiles}`).join("\n")
-      : `Caffeine,${EXAMPLE_DRUGS[0].smiles}\nIbuprofen,${EXAMPLE_DRUGS[1].smiles}`
+      : isAgro
+      ? defaultAgroOverlay
+      : defaultPharmaOverlay
   );
 
   const [doseMg, setDoseMg] = useState(100);
@@ -118,6 +125,15 @@ export const PbpkPage: React.FC<Props> = ({
 
   const reqSeqRef = useRef(0);
   const syncedSmilesRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (initialOverlay.length > 0) return;
+    setOverlayText((prev) => {
+      if (isAgro && prev === defaultPharmaOverlay) return defaultAgroOverlay;
+      if (!isAgro && prev === defaultAgroOverlay) return defaultPharmaOverlay;
+      return prev;
+    });
+  }, [isAgro, initialOverlay.length, defaultAgroOverlay, defaultPharmaOverlay]);
 
   const runSimulation = useCallback(
     async (overrideOpts?: {
@@ -309,6 +325,21 @@ export const PbpkPage: React.FC<Props> = ({
 
   return (
     <div className="space-y-5">
+      {isAgro && (
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-2.5 text-xs text-amber-100 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="font-semibold text-amber-200">
+              Mammalian Non-Target Exposure &amp; Margin of Safety
+            </span>{" "}
+            <span className="text-amber-100/80">
+              — Human PBPK predicts systemic operator / bystander internal plasma &amp; organ exposure for toxicological Margin of Safety (MoS) comparison rather than therapeutic efficacy.
+            </span>
+          </div>
+          <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-[10px] font-semibold uppercase tracking-wider text-amber-200">
+            Agro Safety Lens
+          </span>
+        </div>
+      )}
       {/* Regimen & ODE Parameter Form */}
       <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

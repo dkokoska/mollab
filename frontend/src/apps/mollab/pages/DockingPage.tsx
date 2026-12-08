@@ -11,6 +11,7 @@ import type {
   ConformersResponse,
   DockingResponse,
   DockingTargetItem,
+  DomainProfileId,
   GpuEnginesStatusResponse,
   SelectivityPanelResponse,
 } from "../types";
@@ -18,6 +19,7 @@ import type {
 interface Props {
   activeSmiles: string;
   activeName: string;
+  domainProfile?: DomainProfileId;
   onChangeActive: (smiles: string, name: string) => void;
 }
 
@@ -31,6 +33,7 @@ const INTER_BADGE: Record<string, string> = {
 export const DockingPage: React.FC<Props> = ({
   activeSmiles,
   activeName,
+  domainProfile = "agro_herbicide",
   onChangeActive,
 }) => {
   const [mode, setMode] = useState<"docking" | "cofolding">("docking");
@@ -38,7 +41,9 @@ export const DockingPage: React.FC<Props> = ({
   const [nameInput, setNameInput] = useState(activeName);
 
   const [targets, setTargets] = useState<DockingTargetItem[]>([]);
-  const [selectedPdb, setSelectedPdb] = useState("3LN1");
+  const [selectedPdb, setSelectedPdb] = useState(() =>
+    domainProfile.startsWith("agro_") ? "6J63" : "3LN1"
+  );
   const [customPdb, setCustomPdb] = useState("");
   const [boxSize, setBoxSize] = useState(22);
   const [conformerCount, setConformerCount] = useState(12);
@@ -83,6 +88,15 @@ export const DockingPage: React.FC<Props> = ({
   const dockSeqRef = useRef(0);
   const selSeqRef = useRef(0);
   const syncedSmiRef = useRef<string | null>(null);
+  const prevDomainRef = useRef(domainProfile);
+
+  useEffect(() => {
+    if (prevDomainRef.current !== domainProfile) {
+      prevDomainRef.current = domainProfile;
+      setSelectedPdb(domainProfile.startsWith("agro_") ? "6J63" : "3LN1");
+      setCustomPdb("");
+    }
+  }, [domainProfile]);
 
   useEffect(() => {
     setSmilesInput(activeSmiles);
@@ -202,6 +216,7 @@ export const DockingPage: React.FC<Props> = ({
         conformer_count: Math.min(12, Math.max(4, conformerCount)),
         box_size: boxSize,
         force,
+        domain_profile: domainProfile,
       });
       if (seq !== selSeqRef.current) return;
       setSelectRes(res);
@@ -388,11 +403,26 @@ export const DockingPage: React.FC<Props> = ({
             }}
             className="lg:col-span-3 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
           >
-            {targets.map((t) => (
-              <option key={t.pdb_id} value={t.pdb_id}>
-                {t.pdb_id} — {t.name}
-              </option>
-            ))}
+            {targets.some((t) => t.domain === "agro") && (
+              <optgroup label="Crop Protection · Herbicide / Fungicide">
+                {targets
+                  .filter((t) => t.domain === "agro")
+                  .map((t) => (
+                    <option key={t.pdb_id} value={t.pdb_id}>
+                      {t.pdb_id} — {t.name}
+                    </option>
+                  ))}
+              </optgroup>
+            )}
+            <optgroup label="Human / Mammalian &amp; Off-Targets">
+              {targets
+                .filter((t) => t.domain !== "agro")
+                .map((t) => (
+                  <option key={t.pdb_id} value={t.pdb_id}>
+                    {t.pdb_id} — {t.name}
+                  </option>
+                ))}
+            </optgroup>
           </select>
           <input
             type="text"
