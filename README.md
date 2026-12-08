@@ -6,6 +6,18 @@ It runs cleanly on CPU out of the box and optionally scales to NVIDIA GPUs for *
 
 ---
 
+## Visual Walkthrough (`2,4-D` Case Study)
+
+See the full 8-screen walkthrough in **[docs/walkthrough-24d.md](docs/walkthrough-24d.md)** or open **[docs/presentation.html](docs/presentation.html)** for the interactive 12-slide presentation deck.
+
+![MolLab Profiler Hero and Hazard Triage Strip](docs/screenshots/shot1_profiler_hero.png)
+
+| Multi-Agency Ecotox, EFSA & HRAC/FRAC/IRAC MoA | Wide-Net Hit Discovery (Clean Gate & Murcko Cores) |
+| :---: | :---: |
+| ![Hazards and Ecotox Tab](docs/screenshots/shot2_hazards_ecotox.png) | ![Hit Discovery Funnel](docs/screenshots/shot5_hit_discovery.png) |
+
+---
+
 ## Core Capabilities
 
 - **Compound Profiler & Hazard Triage (`Profiler`)**

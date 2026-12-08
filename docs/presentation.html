@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MolLab — System Architecture & 2,4-D Live Walkthrough</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --card: #0d1424;
+      --border: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --emerald: #34d399;
+      --cyan: #22d3ee;
+      --amber: #fbbf24;
+      --rose: #fb7185;
+      --violet: #a78bfa;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      overflow: hidden;
+    }
+    .deck { width: 100vw; height: 100vh; position: relative; }
+    .slide {
+      display: none; width: 100%; height: 100%; padding: 34px 48px 66px 48px;
+      flex-direction: column; justify-content: space-between;
+    }
+    .slide.active { display: flex; }
+    .hdr {
+      display: flex; align-items: baseline; justify-content: space-between;
+      border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 16px;
+    }
+    .hdr h1 { margin: 0; font-size: 26px; font-weight: 700; color: #f8fafc; letter-spacing: -0.02em; }
+    .kicker { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.09em; color: var(--emerald); margin-bottom: 4px; }
+    .badge {
+      padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      border: 1px solid rgba(52, 211, 153, 0.35); background: rgba(52, 211, 153, 0.12); color: var(--emerald);
+    }
+    .badge.rose { border-color: rgba(251, 113, 133, 0.45); background: rgba(251, 113, 133, 0.15); color: var(--rose); }
+    .badge.amber { border-color: rgba(251, 191, 36, 0.45); background: rgba(251, 191, 36, 0.14); color: var(--amber); }
+    .badge.cyan { border-color: rgba(34, 211, 238, 0.4); background: rgba(34, 211, 238, 0.12); color: var(--cyan); }
+    .badge.violet { border-color: rgba(167, 139, 250, 0.4); background: rgba(167, 139, 250, 0.12); color: var(--violet); }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; flex: 1; min-height: 0; }
+    .gridShot { display: grid; grid-template-columns: 360px 1fr; gap: 24px; flex: 1; min-height: 0; align-items: stretch; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; overflow: hidden;
+    }
+    .card h2 { margin: 0; font-size: 15px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--cyan); }
+    .card h3 { margin: 0; font-size: 16px; color: #f1f5f9; }
+    .shotBox {
+      background: #04070d; border: 1px solid var(--border); border-radius: 14px;
+      padding: 8px; display: flex; align-items: center; justify-content: center; overflow: hidden; min-height: 0;
+    }
+    .shotBox img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+    ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 7px; font-size: 13.5px; line-height: 1.45; color: #cbd5e1; }
+    li strong { color: #f8fafc; }
+    .kpiRow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .kpi { background: #09101d; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+    .kpi .lbl { font-size: 11px; text-transform: uppercase; color: var(--muted); letter-spacing: 0.05em; }
+    .kpi .val { font-size: 22px; font-weight: 700; color: var(--emerald); margin-top: 2px; }
+    .kpi .sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+    .flowStep {
+      background: #09101d; border: 1px solid var(--border); border-left: 3px solid var(--emerald);
+      border-radius: 10px; padding: 11px 14px; font-size: 13px;
+    }
+    .flowStep strong { color: #f8fafc; display: block; margin-bottom: 3px; }
+    .nav {
+      position: fixed; bottom: 0; left: 0; right: 0; height: 50px;
+      background: rgba(7, 11, 20, 0.94); border-top: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; padding: 0 28px; font-size: 12.5px; color: var(--muted);
+    }
+    .navBtns { display: flex; align-items: center; gap: 8px; }
+    .nav button {
+      background: var(--card); color: var(--text); border: 1px solid #334155;
+      border-radius: 8px; padding: 5px 12px; cursor: pointer; font-size: 12px; font-weight: 600;
+    }
+    .nav button:hover { border-color: var(--emerald); color: var(--emerald); }
+    .dots { display: flex; gap: 6px; }
+    .dot { width: 8px; height: 8px; border-radius: 999px; background: #334155; cursor: pointer; }
+    .dot.active { background: var(--emerald); width: 20px; }
+    code { background: #111b2e; padding: 1px 5px; border-radius: 4px; color: var(--cyan); font-size: 12px; }
+    .pillList { display: flex; flex-wrap: wrap; gap: 6px; }
+    @media print {
+      html, body { overflow: visible; height: auto; }
+      .nav { display: none; }
+      .slide { display: flex !important; page-break-after: always; height: 100vh; padding: 24px 32px; }
+    }
+  </style>
+</head>
+<body>
+<div class="deck" id="deck">
+
+  <!-- SLIDE 1: TITLE -->
+  <section class="slide active" data-title="Title">
+    <div>
+      <div class="kicker">MolLab Standalone Workbench · v1.0 (Apache-2.0)</div>
+      <div class="hdr" style="margin-top:8px;">
+        <h1 style="font-size:38px;">MolLab: Crop-Protection &amp; MedChem Discovery</h1>
+        <span class="badge">Live Walkthrough: 2,4-D</span>
+      </div>
+    </div>
+    <div class="grid2" style="align-items:center;">
+      <div class="card" style="gap:14px;">
+        <h2>What MolLab Delivers</h2>
+        <ul>
+          <li><strong>Unified Triage Profiler:</strong> Combines RDKit physchem, structural alerts, EU 1107/2009 cut-offs, PubChem GHS, ApisTox honeybee ML, EFSA OpenFoodTox, US EPA ECOTOX, and HRAC/FRAC/IRAC MoA in one screen.</li>
+          <li><strong>Wide-Net Hit Discovery:</strong> Multi-source candidate ingestion (Starter + Local DB + ChEMBL + BRICS scaffold hops), multi-seed 3D USRCAT, clean-active ecotox gating, and Bemis-Murcko scaffold diversity caps.</li>
+          <li><strong>Optimization &amp; Translational Modeling:</strong> Side-by-side Analog Matrix with Pareto trade-offs, MMP SAR transforms, whole-body Rodgers-Rowland PBPK, 3D Docking / Boltz-2, and Gemini Copilot.</li>
+          <li><strong>Self-Hosted &amp; Local-First:</strong> Runs CPU-ready out of the box or accelerates ADMET-AI, TxGemma &amp; CellGemma on NVIDIA GPUs, backed by a dedicated SQLite store (<code>mollab.db</code>).</li>
+        </ul>
+      </div>
+      <div class="card" style="gap:14px;">
+        <h2>Reference Compound: 2,4-D (Phenoxyacetic Acid Herbicide)</h2>
+        <div class="kpiRow" style="grid-template-columns:1fr 1fr;">
+          <div class="kpi"><div class="lbl">Formula / MW</div><div class="val" style="font-size:19px;">C8H6Cl2O3 · 221.04</div><div class="sub">SMILES: <code>O=C(O)COc1ccc(Cl)cc1Cl</code></div></div>
+          <div class="kpi"><div class="lbl">Mode of Action</div><div class="val" style="color:var(--cyan);font-size:19px;">HRAC 4</div><div class="sub">Auxin Mimics · Medium Risk</div></div>
+          <div class="kpi"><div class="lbl">EPA Registry ID</div><div class="val" style="color:var(--violet);font-size:18px;">DTXSID0020442</div><div class="sub">2,844 EPA ECOTOX test records</div></div>
+          <div class="kpi"><div class="lbl">Triage Verdict</div><div class="val" style="color:var(--rose);font-size:19px;">HIGH CONCERN</div><div class="sub">2 EU Cut-Offs · GHS Danger · Aq High</div></div>
+        </div>
+        <div class="pillList">
+          <span class="badge">ApisTox: 985 Bees</span>
+          <span class="badge cyan">EFSA / EU: 4,501</span>
+          <span class="badge amber">EPA ECOTOX: 13,927</span>
+          <span class="badge violet">MoA Actives: 812 (127 Groups)</span>
+        </div>
+      </div>
+    </div>
+    <div style="font-size:12px;color:var(--muted);">Use <strong>&larr; / &rarr;</strong> arrow keys or bottom controls to navigate · Print to PDF supported</div>
+  </section>
+
+  <!-- SLIDE 2: SYSTEM ARCHITECTURE -->
+  <section class="slide" data-title="Architecture">
+    <div class="hdr">
+      <div><div class="kicker">System Architecture</div><h1>Modular Full-Stack Architecture &amp; Local Knowledgebases</h1></div>
+      <span class="badge cyan">FastAPI + RDKit + React + SQLite</span>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h2>Backend Engines (Python 3.13 / FastAPI)</h2>
+        <ul>
+          <li><strong>Cheminformatics Core (<code>chem.py</code>, <code>alerts.py</code>, <code>agro.py</code>):</strong> SMILES standardization, Crippen/TPSA atom attribution, PAINS/Brenk/ICH M7/DILI/Agro SMARTS, Tice herb/fung/insect scores, Plant Mobility &amp; Soil Koc/BCF.</li>
+          <li><strong>GPU Deep Learning (<code>admet.py</code>, <code>gpu_models.py</code>):</strong> Lazy-loaded 44-endpoint <strong>ADMET-AI</strong> on CUDA RTX 5090, local <strong>TxGemma</strong> TDC consensus, and <strong>CellGemma</strong> transcriptional perturbation.</li>
+          <li><strong>Regulatory &amp; Ecotox Store (<code>hazard_datasets.py</code>, <code>moa_datasets.py</code>):</strong> Pre-computed 2048-bit Morgan FP indices in <code>mollab.db</code> (<code>52.3 MB</code>) for millisecond Tanimoto read-across across ApisTox, EFSA OpenFoodTox, US EPA ECOTOX, and HRAC/FRAC/IRAC.</li>
+          <li><strong>PK &amp; AI Services (<code>pbpk.py</code>, <code>docking.py</code>, <code>doc2mol.py</code>):</strong> Whole-body Rodgers-Rowland PBPK ODE solver, AutoDock/Vina + Boltz-2 YAML/AF3 JSON prep, Gemini multimodal Doc2Mol extraction.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h2>Frontend SPA &amp; Live Data Footprint</h2>
+        <ul>
+          <li><strong>Code-Split React/TypeScript UI:</strong> 10 dedicated modules (Profiler, Hit Discovery, Compare, PBPK, Doc2Mol, Literature, 3D Docking, Lead Lab, Library, Agent) + Settings telemetry.</li>
+          <li><strong>ApisTox Honeybee:</strong> <code>985</code> actives + local LR/RF ensemble (<code>CV ROC-AUC 0.858</code>).</li>
+          <li><strong>EFSA OpenFoodTox + EU Watchlist:</strong> <code>4,501</code> substances (ADI, ARfD, AOEL, NOAEL, Genotox, 50 EU Non-Approved / CfS / Stockholm POPs).</li>
+          <li><strong>US EPA ECOTOX Bulk:</strong> <code>13,927</code> chemicals (<code>ecotox_ascii_12_15_2026.zip</code>), <code>2,178</code> SMILES-linked, <code>2,164</code> High Aquatic alerts, direct <code>DTXSID</code> links to CompTox &amp; EPA GenRA.</li>
+          <li><strong>HRAC / FRAC / IRAC MoA:</strong> <code>812</code> actives across <code>127</code> target groups (<code>533</code> SMILES-linked) with TSR mutation notes.</li>
+        </ul>
+      </div>
+    </div>
+    <div></div>
+  </section>
+
+  <!-- SLIDE 3: END-TO-END FLOW -->
+  <section class="slide" data-title="Workflow">
+    <div class="hdr">
+      <div><div class="kicker">Discovery Pipeline</div><h1>End-to-End Scientific Flow in MolLab</h1></div>
+      <span class="badge">Seed &rarr; Triage &rarr; Screen &rarr; Compare &rarr; Simulate</span>
+    </div>
+    <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:16px; flex:1; align-content:center;">
+      <div class="flowStep"><strong>1. Ingest or Lookup (Doc2Mol / Resolver)</strong>Resolve names, CIDs, or ChEMBL IDs, or extract SAR series directly from patent/paper PDFs via Doc2Mol + RDKit validation.</div>
+      <div class="flowStep"><strong>2. Immediate Triage (Profiler Hero)</strong>Review 1-row Hazard &amp; Regulatory Triage Strip alongside 2D/3D structure and Domain-Adaptive Agro/MedChem Envelope.</div>
+      <div class="flowStep"><strong>3. Multi-Source Hazard &amp; MoA Audit</strong>Inspect SMARTS alerts, EU 1107/2009 cut-offs, PubChem GHS, ApisTox Bees, EFSA, EPA ECOTOX 5-taxa endpoints, &amp; HRAC/FRAC/IRAC MoA.</div>
+      <div class="flowStep"><strong>4. Wide-Net Discovery &amp; Filtering</strong>Screen Starter + Local Agro Pool + BRICS scaffold hops under an MoA group (<code>HRAC 4</code>), gating high-ecotox actives and capping Murcko cores.</div>
+      <div class="flowStep"><strong>5. Multi-Objective Series Trade-Offs</strong>Send top hits to Analog Matrix for GPU ADMET + PBPK + MMP SAR extraction and pick Pareto-optimal, cleaner leads.</div>
+      <div class="flowStep"><strong>6. Deep PK, 3D Docking &amp; Optimization</strong>Simulate human/mammalian organ PK in PBPK, prepare 3D Vina / Boltz-2 complexes, or evolve soft-spots in Lead Lab.</div>
+    </div>
+    <div></div>
+  </section>
+
+  <!-- SLIDE 4: SHOT 1 - PROFILER HERO -->
+  <section class="slide" data-title="1. Profiler Hero">
+    <div class="hdr">
+      <div><div class="kicker">Step 1 · Profiler Overview</div><h1>2,4-D Triage Strip, 2D Canvas &amp; Crop Protection Envelope</h1></div>
+      <span class="badge rose">Verdict: HIGH CONCERN</span>
+    </div>
+    <div class="gridShot">
+      <div class="card">
+        <h2>Observed 2,4-D Top-Fold Telemetry</h2>
+        <ul>
+          <li><strong>Triage Strip (1-row summary):</strong> <code>HIGH CONCERN</code> · <code>0 Alerts</code> · <code>2 EU Cut-Offs</code> · <code>Bee Moderate (1%)</code> · <code>Aq High (9.0e-3 mg/L)</code> · <code>ED Low</code> · <code>Mam 72/100</code> · <code>GHS Danger</code> · <code>HRAC 4</code>.</li>
+          <li><strong>External Registry Deep-Links:</strong> Direct launch to <code>CompTox (DTXSID0020442)</code>, <code>EPA GenRA</code>, and <code>PubChem CID 1486</code>.</li>
+          <li><strong>Agrochemical Envelope:</strong> <code>Ambimobile (Phloem + Xylem)</code> systemic transport; <strong>Tice Herbicide</strong> <code>90.5/100</code>; Soil <code>log Koc 1.9</code> (Moderate); <code>log BCF 1.64</code> (Low).</li>
+          <li><strong>Physchem:</strong> <code>MW 221.04</code>, <code>cLogP 2.46</code>, <code>LogD7.4 -0.74</code>, <code>Soluble · Acid (pKa 4.2)</code>.</li>
+        </ul>
+      </div>
+      <div class="shotBox"><img src="screenshots/shot1_profiler_hero.png" alt="Profiler Hero" /></div>
+    </div>
+    <div></div>
+  </section>
+
+  <!-- SLIDE 5: SHOT 2 - HAZARDS & ECOTOX -->
+  <section class="slide" data-title="2. Hazards & Ecotox">
+    <div class="hdr">
+      <div><div class="kicker">Step 2 · Hazards &amp; Ecotox Tab</div><h1>Multi-Agency Hazard, EPA ECOTOX Multi-Taxa &amp; HRAC 4 MoA</h1></div>
+      <span class="badge amber">2,844 EPA ECOTOX Studies</span>
+    </div>
+    <div class="gridShot">
+      <div class="card">
+        <h2>Experimental &amp; Regulatory Findings</h2>
+        <ul>
+          <li><strong>EU 1107/2009 Cut-Offs &amp; GHS:</strong> Flagged for DILI (<code>0.76</code>) &amp; Carcinogenicity prob (<code>0.46</code>); PubChem GHS <code>Danger</code> (<code>H351, H361, H400, H410...</code>).</li>
+          <li><strong>ApisTox Honeybee:</strong> Exact match <code>2,4-D (94-75-7)</code> — <code>Exp: Moderate</code> (1–100 ug/bee), <code>ML 1%</code>; neighbors <code>MCPA 70%</code>, <code>2,4-DB 70%</code>.</li>
+          <li><strong>EFSA OpenFoodTox:</strong> <code>Genotox: Ambiguous</code>, <code>ADI 0.02</code> / <code>AOEL 0.02</code> mg/kg bw/day, Dog <code>NOAEL 2.04</code>, Watermilfoil <code>EC50 0.011 mg/L</code>.</li>
+          <li><strong>US EPA ECOTOX (<code>DTXSID0020442</code>):</strong> Fish <code>LC50 0.009 mg/L</code> (Nile Tilapia 48h), Invert <code>EC50 0.032 mg/L</code>, Algae <code>EC50 0.055 mg/L</code>, Avian <code>LD50 472 mg/kg</code>.</li>
+          <li><strong>MoA:</strong> <code>HRAC 4</code> Auxin Mimics (Medium risk).</li>
+        </ul>
+      </div>
+      <div class="shotBox"><img src="screenshots/shot2_hazards_ecotox.png" alt="Hazards & Ecotox" /></div>
+    </div>
+    <div></div>
+  </section>
+
+  <!-- SLIDE 6: SHOT 3 - ADMET-AI -->
+  <section class="slide" data-title="3. ADMET-AI GPU">
+    <div class="hdr">
+      <div><div class="kicker">Step 3 · ADMET-AI &amp; Safety Tab</div><h1>44-Endpoint GPU Deep Learning Scorecard (RTX 5090)</h1></div>
+      <span class="badge">cuda · RTX 5090</span>
+    </div>
+    <div class="gridShot">
+      <div class="card">
+        <h2>6-Axis Scorecard &amp; Key Flags</h2>
+        <ul>
+          <li><strong>Executive Axes:</strong> Absorption <code>89</code> · CNS/BBB <code>89</code> · CYP Safety <code>81</code> · Clearance <code>79</code> · <strong>Tox Safety <code>48/100</code></strong> · Drug-Like <code>87</code>.</li>
+          <li><strong>Operator / Mammalian Liabilities:</strong> DILI <code>0.761 prob</code> (Caution, DrugBank p70), Carcinogenicity <code>0.459</code> (Moderate, p91), PPBR <code>89.93%</code> (Moderate).</li>
+          <li><strong>Clean Tox Endpoints:</strong> hERG <code>0.053</code>, AMES <code>0.016</code>, ClinTox <code>0.070</code>, and all 12 Tox21 nuclear receptor/stress assays <code>&le; 0.071</code>.</li>
+          <li><strong>Permeability &amp; Exposure:</strong> HIA <code>0.994</code>, Oral Bioavailability <code>0.944</code>, Caco-2 <code>-4.56</code>, VDss <code>1.96</code>.</li>
+        </ul>
+      </div>
+      <div class="shotBox"><img src="screenshots/shot3_admet_ai.png" alt="ADMET-AI" /></div>
+    </div>
+    <div></div>
+  </section>
+
+  <!-- SLIDE 7: SHOT 4 - PERMEATION & pH-LOGD -->
+  <section class="slide" data-title="4. Permeation & pH-LogD">
+    <div class="hdr">
+      <div><div class="kicker">Step 4 · Permeation &amp; Ionization Tab</div><h1>BOILED-Egg Permeation &amp; Ionization Microspecies Curve</h1></div>
+      <span class="badge cyan">pKa 4.2 · 100% Anion at pH 7.4</span>
+    </div>
+    <div class="gridShot">
+      <div class="card">
+        <h2>Membrane &amp; Phloem Ion-Trapping Insights</h2>
+        <ul>
+          <li><strong>BOILED-Egg Position:</strong> <code>BBB+ (Yolk)</code> at TPSA <code>46.53 &Aring;&sup2;</code>, cLogP <code>2.46</code>; passes Lipinski <code>4/4</code>, Veber, Egan, CNS MPO <code>5.83/6</code>.</li>
+          <li><strong>Acidic pH–LogD Behavior:</strong> Unionized (<code>LogD ~2.46</code>) below pKa <code>4.2</code> for rapid cuticular &amp; gastric uptake, dropping to <code>LogD -0.74</code> at Blood pH <code>7.4</code> (<code>100% Anion</code>).</li>
+          <li><strong>Why This Matters for Herbicides:</strong> Weak-acid pKa <code>~4.2</code> + LogD shift drives classic <em>ion-trapping</em> in alkaline phloem sap (pH ~8), explaining 2,4-D's systemic ambimobility.</li>
+        </ul>
+      </div>
+      <div class="shotBox"><img src="screenshots/shot4_permeation_phlogd.png" alt="BOILED-Egg & pH-LogD" /></div>
+    </div>
+    <div></div>
+  </section>
+
+  <!-- SLIDE 8: SHOT 5 - HIT DISCOVERY -->
+  <section class="slide" data-title="5. Hit Discovery">
+    <div class="hdr">
+      <div><div class="kicker">Step 5 · Wide-Net Hit Discovery Funnel</div><h1>HRAC 4 Auxin Screen: Clean-Active Gate &amp; Murcko Diversity</h1></div>
+      <span class="badge">317 &rarr; 23 Hits · 19 Cores</span>
+    </div>
+    <div class="gridShot">
+      <div class="card">
+        <h2>Funnel Configuration &amp; Pruning</h2>
+        <ul>
+          <li><strong>Inputs:</strong> Built-in Agro/NP Starter (30) + Local <code>mollab.db</code> Agro Pool under <strong>HRAC 4</strong> 3D USRCAT ensemble.</li>
+          <li><strong>Clean-Active Gate:</strong> <code>317</code> raw &rarr; <code>310</code> valid &rarr; <strong><code>-30</code> pruned</strong> (High Bee, EPA Aquatic &le;1 mg/L, or EU Non-Approved) &rarr; <code>60</code> GPU/3D scored &rarr; <code>23</code> hits.</li>
+          <li><strong>Scaffold Cap (<code>Max 2/Core</code>):</strong> Guarantees <code>19</code> distinct Murcko cores (<code>S1</code>–<code>S19</code>) instead of repeating one series.</li>
+          <li><strong>Top Hits:</strong> <code>#1 2,4,5-T</code> (<code>90.2</code>), <code>#2 Aminocyclopyrachlor</code> (<code>89.3</code>, <code>S2</code>), <code>#3 Chloramben</code> (<code>87.3</code>), <code>#4 Quinmerac</code> (<code>85.1</code>, <code>0 alerts</code>), <code>#5 Picloram</code> (<code>84.2</code>).</li>
+        </ul>
+      </div>
+      <div class="shotBox"><img src="screenshots/shot5_hit_discovery.png" alt="Hit Discovery" /></div>
+    </div>
+    <div></div>
+  </section>
+
+  <!-- SLIDE 9: SHOT 6 - COMPARE & PARETO -->
+  <section class="slide" data-title="6. Analog Matrix & Pareto">
+    <div class="hdr">
+      <div><div class="kicker">Step 6 · Analog Matrix &amp; Trade-Offs</div><h1>Multi-Objective Pareto Frontier &amp; Matched Molecular Pairs</h1></div>
+      <span class="badge violet">3 Pareto-Optimal Candidates</span>
+    </div>
+    <div class="gridShot">
+      <div class="card">
+        <h2>Series Optimization Insights</h2>
+        <ul>
+          <li><strong>Batch Matrix (Top 12 Hits):</strong> Jointly computes Agro/Mobility/Koc/BCF, Mam Safe, Ecotox/Reg, GPU ADMET, &amp; PBPK oral <code>F%</code>.</li>
+          <li><strong>Pareto Frontier (Min log BCF vs Max Agro Score):</strong> Highlights 3 non-dominated emerald leads:
+            <ul>
+              <li><strong><code>#7 Imazapyr</code>:</strong> Lowest bioaccumulation (<code>BCF 0.58</code>), <code>Agro 88</code>, <code>Mam Safe 73/100</code>.</li>
+              <li><strong><code>#6 Clopyralid</code>:</strong> <code>BCF 1.36</code>, <code>Agro 89</code>, <code>Aq Moderate (4.0 mg/L)</code>.</li>
+              <li><strong><code>#4 Quinmerac</code>:</strong> Highest Agro (<code>90</code>), <code>0</code> structural alerts, <code>1</code> cut-off.</li>
+            </ul>
+          </li>
+          <li><strong>Automated MMPs:</strong> Extracts exact property shifts between <code>Imazapyr</code> &harr; <code>Imazapic</code> (<code>&Delta;cLogP +0.31</code>, <code>&Delta;F% +1.3%</code>).</li>
+        </ul>
+      </div>
+      <div class="shotBox"><img src="screenshots/shot6_compare_pareto.png" alt="Compare & Pareto" /></div>
+    </div>
+    <div></div>
+  </section>
+
+  <!-- SLIDE 10: SHOT 7 - PBPK SIMULATOR -->
+  <section class="slide" data-title="7. PBPK Simulator">
+    <div class="hdr">
+      <div><div class="kicker">Step 7 · Whole-Body PBPK Simulator</div><h1>2,4-D Oral Exposure &amp; Rodgers–Rowland Organ Partitioning</h1></div>
+      <span class="badge cyan">100 mg PO · F = 92.4%</span>
+    </div>
+    <div class="gridShot">
+      <div class="card">
+        <h2>Observed PK / NCA Parameters</h2>
+        <ul>
+          <li><strong>Systemic Exposure (100 mg Oral, Fasted, 70 kg):</strong> <code>Cmax 5285.05 ng/mL</code> (<code>23.91 &mu;M</code>) at <code>Tmax 0.8 hr</code>, <code>AUC 19,556.81 ng&middot;hr/mL</code>.</li>
+          <li><strong>Elimination &amp; Distribution:</strong> Low hepatic ER (<code>4.2%</code>), <code>Total CL 1.17 mL/min/kg</code>, terminal <code>t1/2 1.83 hr</code>, restricted acidic volume <code>Vss 0.18 L/kg</code> (<code>fup 0.1007</code>).</li>
+          <li><strong>Organ Ratios (Kp):</strong> Skin (<code>0.30x</code>) &gt; Lung (<code>0.24x</code>) &gt; Heart (<code>0.19x</code>) &gt; Kidney (<code>0.16x</code>) &gt; Liver (<code>0.12x</code>) &gt; Brain (<code>0.09x</code>) &gt; Adipose (<code>0.06x</code>).</li>
+        </ul>
+      </div>
+      <div class="shotBox"><img src="screenshots/shot7_pbpk_simulator.png" alt="PBPK Simulator" /></div>
+    </div>
+    <div></div>
+  </section>
+
+  <!-- SLIDE 11: SHOT 8 - SETTINGS & DATA OPS -->
+  <section class="slide" data-title="8. Settings & Store">
+    <div class="hdr">
+      <div><div class="kicker">Step 8 · Local Operations &amp; Knowledgebases</div><h1>GPU Compute Readiness, SQLite Store &amp; One-Click Sync</h1></div>
+      <span class="badge">mollab.db · 52.3 MB</span>
+    </div>
+    <div class="gridShot">
+      <div class="card">
+        <h2>Verified System Telemetry</h2>
+        <ul>
+          <li><strong>Local Compute:</strong> <code>NVIDIA GeForce RTX 5090</code> (ADMET-AI loaded in VRAM, Boltz-2 CLI ready, local <code>txgemma-9b-predict</code> &amp; <code>cellgemma-e4b</code> cached).</li>
+          <li><strong>SQLite Store (<code>C:\mollabackend\mollab.db</code>):</strong> <code>52,288 KB</code>, <code>1,110</code> cached entries (<code>333</code> ADMET-AI, <code>16</code> Read-Across, <code>32</code> PubChem/ChEMBL, <code>28</code> Literature).</li>
+          <li><strong>5 Synced Reference Datasets:</strong> ApisTox (<code>985</code>), EFSA OpenFoodTox (<code>4,501</code>), EU Watchlist (<code>50</code>), US EPA ECOTOX (<code>13,927</code>), HRAC/FRAC/IRAC MoA (<code>812</code>).</li>
+        </ul>
+      </div>
+      <div class="shotBox"><img src="screenshots/shot8_settings_ops.png" alt="Settings Ops" /></div>
+    </div>
+    <div></div>
+  </section>
+
+  <!-- SLIDE 12: PACKAGING & NEXT -->
+  <section class="slide" data-title="Summary & Next">
+    <div class="hdr">
+      <div><div class="kicker">Open-Source Readiness &amp; Roadmap</div><h1>GitHub Release Packaging (Apache-2.0) &amp; Upcoming Hooks</h1></div>
+      <span class="badge">22/22 Pytest Passing · Vite Clean</span>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h2>Release Packaging Completed</h2>
+        <ul>
+          <li><strong>License &amp; Docs:</strong> Full <code>Apache-2.0</code> <code>LICENSE</code>, comprehensive <code>README.md</code>, dataset attributions, research disclaimer, and <code>.env.example</code>.</li>
+          <li><strong>Split Dependencies:</strong> Lightweight CPU <code>requirements.txt</code> (FastAPI, RDKit, scikit-learn, openpyxl, joblib) + optional <code>requirements-gpu.txt</code>.</li>
+          <li><strong>Cross-Platform Launch &amp; CLI Sync:</strong> Windows <code>manage.ps1</code> / <code>start.ps1</code>, macOS/Linux <code>start.sh</code>, and <code>backend/scripts/sync_all_datasets.py</code>.</li>
+          <li><strong>Continuous Integration:</strong> GitHub Actions <code>.github/workflows/ci.yml</code> (<code>22</code> pytest cases + <code>tsc &amp;&amp; vite build</code>).</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h2>Ready-to-Activate Next Extensions</h2>
+        <ul>
+          <li><strong>EPA CompTox / CTX API Integration:</strong> Every EPA ECOTOX chemical in <code>mollab.db</code> already stores its <code>DTXSID</code> (e.g. <code>DTXSID0020442</code>), ready to query ToxCast bioassays &amp; automated GenRA analogs once the EPA key arrives.</li>
+          <li><strong>Custom SMARTS &amp; QSAR Feedback Loop:</strong> Save Doc2Mol patent extractions directly as local QSAR models and exclusion masks in Hit Discovery.</li>
+          <li><strong>Boltz-2 Co-Folding Execution:</strong> Move Pareto-optimal HRAC/FRAC/IRAC hits straight from Compare into 3D target-site resistance (TSR) binding checks.</li>
+        </ul>
+      </div>
+    </div>
+    <div></div>
+  </section>
+
+</div>
+
+<div class="nav">
+  <div id="slideLabel">Slide 1 / 12 — Title</div>
+  <div class="dots" id="dots"></div>
+  <div class="navBtns">
+    <button type="button" onclick="prevSlide()">&larr; Prev</button>
+    <button type="button" onclick="nextSlide()">Next &rarr;</button>
+    <button type="button" onclick="toggleFull()">Fullscreen</button>
+    <button type="button" onclick="window.print()">Print / PDF</button>
+  </div>
+</div>
+
+<script>
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const dotsEl = document.getElementById('dots');
+  const labelEl = document.getElementById('slideLabel');
+  let cur = 0;
+
+  function render() {
+    slides.forEach((s, i) => s.classList.toggle('active', i === cur));
+    Array.from(dotsEl.children).forEach((d, i) => d.classList.toggle('active', i === cur));
+    labelEl.textContent = `Slide ${cur + 1} / ${slides.length} — ${slides[cur].dataset.title || ''}`;
+  }
+  function nextSlide() { if (cur < slides.length - 1) { cur++; render(); } }
+  function prevSlide() { if (cur > 0) { cur--; render(); } }
+  function toggleFull() {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+    else document.exitFullscreen?.();
+  }
+  slides.forEach((_, i) => {
+    const d = document.createElement('div');
+    d.className = 'dot' + (i === 0 ? ' active' : '');
+    d.onclick = () => { cur = i; render(); };
+    dotsEl.appendChild(d);
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') nextSlide();
+    if (e.key === 'ArrowLeft' || e.key === 'PageUp') prevSlide();
+  });
+  render();
+</script>
+</body>
+</html>
