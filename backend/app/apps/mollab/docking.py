@@ -7,6 +7,7 @@ import urllib.error
 import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
 
+import numpy as np
 from rdkit import Chem
 from rdkit.Chem import Lipinski
 
@@ -553,55 +554,40 @@ def _compute_plif(
     return interactions[:18]
 
 
-def dock_ligand_to_pdb(
-    smiles: str,
-    pdb_id: str,
-    num_poses: int = 5,
-    conformer_count: int = 12,
-    box_size: float = 22.0,
-    center_override: Optional[List[float]] = None,
-) -> Dict[str, Any]:
-    import torch
+def _try_import_torch() -> Optional[Any]:
+    try:
+        import torch
 
-    t0 = time.perf_counter()
-    clean_pdb = (pdb_id or "").strip().upper()
-    target_meta = _TARGET_BY_ID.get(clean_pdb)
+        return torch
+    except ImportError:
+        return None
 
-    pdb_text = fetch_pdb_text(clean_pdb)
-    pocket = parse_pdb_pocket(
-        pdb_text,
-        ligand_resname=target_meta["ligand_resname"] if target_meta else None,
-        center_override=center_override,
-        box_size=box_size,
-        fallback_center=target_meta.get("default_center") if target_meta else None,
-    )
 
-    mol3d_full, canonical, energies = embed_conformer_ensemble(smiles, num_confs=conformer_count)
-    min_e = energies[0][1]
-    mol_heavy = Chem.RemoveHs(mol3d_full)
-    n_rot = int(Lipinski.NumRotatableBonds(mol_heavy))
-    n_atoms = max(1, mol_heavy.GetNumAtoms())
-    n_heavy = max(1, mol_heavy.GetNumHeavyAtoms())
-    lig_props = _extract_ligand_atom_props(mol_heavy)
+def _detect_docking_device() -> str:
+    torch = _try_import_torch()
+    if torch is None:
+        return "cpu (numpy)"
+    if torch.cuda.is_available():
+        return f"cuda ({torch.cuda.get_device_name(0)})"
+    return "cpu"
 
+
+def _dock_with_torch(
+    torch: Any,
+    conf_arrays: List[np.ndarray],
+    pocket_center: List[float],
+    box_size: float,
+    pocket_atoms: List[Dict[str, Any]],
+    lig_props: List[Dict[str, Any]],
+) -> Tuple[str, str, List[Tuple[int, float, np.ndarray]]]:
+    n_atoms = len(lig_props)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     device_str = f"cuda ({torch.cuda.get_device_name(0)})" if device.type == "cuda" else "cpu"
 
-    # Build centered conformer coordinate stack [C, L, 3]
-    conf_tensors = []
-    conf_strains = []
-    for cid, e_kcal in energies:
-        conf = mol_heavy.GetConformer(cid)
-        pts = [[conf.GetAtomPosition(i).x, conf.GetAtomPosition(i).y, conf.GetAtomPosition(i).z] for i in range(n_atoms)]
-        t_pts = torch.tensor(pts, dtype=torch.float32, device=device)
-        t_pts = t_pts - t_pts.mean(dim=0, keepdim=True)
-        conf_tensors.append(t_pts)
-        conf_strains.append(round(max(0.0, e_kcal - min_e), 2))
-    confs_t = torch.stack(conf_tensors, dim=0)  # [C, L, 3]
+    confs_t = torch.stack([torch.tensor(arr, dtype=torch.float32, device=device) for arr in conf_arrays], dim=0)  # [C, L, 3]
     num_c = confs_t.shape[0]
 
     # Receptor tensors [R, ...]
-    pocket_atoms = pocket["pocket_atoms"]
     rec_xyz = torch.tensor([a["coord"] for a in pocket_atoms], dtype=torch.float32, device=device)
     rec_vdw = torch.tensor([a["vdw"] for a in pocket_atoms], dtype=torch.float32, device=device)
     rec_hyd = torch.tensor([1.0 if a["hydrophobic"] else 0.0 for a in pocket_atoms], dtype=torch.float32, device=device)
@@ -618,7 +604,7 @@ def dock_ligand_to_pdb(
     hb_mask = ((lig_don.view(1, n_atoms, 1) * rec_acc.view(1, 1, len(pocket_atoms))) +
                (lig_acc.view(1, n_atoms, 1) * rec_don.view(1, 1, len(pocket_atoms)))).clamp(max=1.0)
 
-    def quat_to_mat(q: torch.Tensor) -> torch.Tensor:
+    def quat_to_mat(q: Any) -> Any:
         qn = q / (torch.norm(q, dim=-1, keepdim=True) + 1e-8)
         w, x, y, z = qn[:, 0], qn[:, 1], qn[:, 2], qn[:, 3]
         r00 = 1 - 2 * (y * y + z * z)
@@ -639,7 +625,7 @@ def dock_ligand_to_pdb(
             dim=-2,
         )
 
-    def score_batch(lig_coords: torch.Tensor) -> torch.Tensor:
+    def score_batch(lig_coords: Any) -> Any:
         # lig_coords: [B, L, 3]
         dists = torch.cdist(lig_coords, rec_xyz.unsqueeze(0).expand(lig_coords.shape[0], -1, -1))
         d = dists - vdw_sum
@@ -664,14 +650,14 @@ def dock_ligand_to_pdb(
     gen = torch.Generator(device=device)
     gen.manual_seed(42)
     n_samples = 1536 if device.type == "cuda" else 512
-    center_t = torch.tensor(pocket["center"], dtype=torch.float32, device=device)
+    center_t = torch.tensor(pocket_center, dtype=torch.float32, device=device)
     half_box = box_size * 0.40
 
     conf_assign = torch.arange(n_samples, device=device) % num_c
     trans_init = center_t.unsqueeze(0) + (torch.rand((n_samples, 3), generator=gen, device=device) * 2.0 - 1.0) * half_box
     quat_init = torch.randn((n_samples, 4), generator=gen, device=device)
 
-    all_scores: List[torch.Tensor] = []
+    all_scores: List[Any] = []
     chunk = 256
     with torch.no_grad():
         for start in range(0, n_samples, chunk):
@@ -706,35 +692,230 @@ def dock_ligand_to_pdb(
         final_coords = torch.bmm(top_base, rmats.transpose(1, 2)) + trans_opt.unsqueeze(1)
         final_raw_scores = score_batch(final_coords)
 
-    torsion_denom = 1.0 + 0.05846 * n_rot
     order_idx = torch.argsort(final_raw_scores).tolist()
+    final_coords_np = final_coords.detach().cpu().numpy().astype(np.float64)
+    final_scores_list = final_raw_scores.detach().cpu().tolist()
+    ranked_candidates = [
+        (int(top_conf_ids[idx_k]), float(final_scores_list[idx_k]), final_coords_np[idx_k])
+        for idx_k in order_idx
+    ]
+    return "PyTorch-Vina (ETKDGv3 + 6-DOF Adam)", device_str, ranked_candidates
 
+
+def _dock_with_numpy(
+    conf_arrays: List[np.ndarray],
+    pocket_center: List[float],
+    box_size: float,
+    pocket_atoms: List[Dict[str, Any]],
+    lig_props: List[Dict[str, Any]],
+) -> Tuple[str, str, List[Tuple[int, float, np.ndarray]]]:
+    """Pure NumPy/SciPy fallback for Vina-style 6-DOF Monte Carlo + Nelder-Mead docking."""
+    from scipy.optimize import minimize
+
+    confs_np = np.stack(conf_arrays, axis=0).astype(np.float64)  # [C, L, 3]
+    num_c = confs_np.shape[0]
+
+    rec_xyz = np.asarray([a["coord"] for a in pocket_atoms], dtype=np.float64)  # [R, 3]
+    rec_vdw = np.asarray([a["vdw"] for a in pocket_atoms], dtype=np.float64)
+    rec_hyd = np.asarray([1.0 if a["hydrophobic"] else 0.0 for a in pocket_atoms], dtype=np.float64)
+    rec_don = np.asarray([1.0 if a["donor"] else 0.0 for a in pocket_atoms], dtype=np.float64)
+    rec_acc = np.asarray([1.0 if a["acceptor"] else 0.0 for a in pocket_atoms], dtype=np.float64)
+
+    lig_vdw = np.asarray([p["vdw"] for p in lig_props], dtype=np.float64)
+    lig_hyd = np.asarray([1.0 if p["hydrophobic"] else 0.0 for p in lig_props], dtype=np.float64)
+    lig_don = np.asarray([1.0 if p["donor"] else 0.0 for p in lig_props], dtype=np.float64)
+    lig_acc = np.asarray([1.0 if p["acceptor"] else 0.0 for p in lig_props], dtype=np.float64)
+
+    vdw_sum_2d = lig_vdw[:, None] + rec_vdw[None, :]
+    hyd_mask_2d = lig_hyd[:, None] * rec_hyd[None, :]
+    hb_mask_2d = np.clip(
+        (lig_don[:, None] * rec_acc[None, :]) + (lig_acc[:, None] * rec_don[None, :]),
+        0.0,
+        1.0,
+    )
+
+    def quat_to_mat_np(q: np.ndarray) -> np.ndarray:
+        qn = q / (np.linalg.norm(q, axis=-1, keepdims=True) + 1e-8)
+        w, x, y, z = qn[:, 0], qn[:, 1], qn[:, 2], qn[:, 3]
+        r00 = 1.0 - 2.0 * (y * y + z * z)
+        r01 = 2.0 * (x * y - z * w)
+        r02 = 2.0 * (x * z + y * w)
+        r10 = 2.0 * (x * y + z * w)
+        r11 = 1.0 - 2.0 * (x * x + z * z)
+        r12 = 2.0 * (y * z - x * w)
+        r20 = 2.0 * (x * z - y * w)
+        r21 = 2.0 * (y * z + x * w)
+        r22 = 1.0 - 2.0 * (x * x + y * y)
+        return np.stack(
+            [
+                np.stack([r00, r01, r02], axis=-1),
+                np.stack([r10, r11, r12], axis=-1),
+                np.stack([r20, r21, r22], axis=-1),
+            ],
+            axis=-2,
+        )
+
+    def score_batch_np(lig_coords: np.ndarray) -> np.ndarray:
+        diff = lig_coords[:, :, None, :] - rec_xyz[None, None, :, :]
+        dists = np.sqrt(np.sum(diff * diff, axis=-1))
+        d = dists - vdw_sum_2d[None, :, :]
+        cutoff_mask = (dists < 8.0).astype(np.float64)
+
+        gauss1 = np.exp(-((d / 0.5) ** 2))
+        gauss2 = np.exp(-(((d - 3.0) / 2.0) ** 2))
+        repulsion = np.maximum(-d, 0.0) ** 2
+        hydrophobic = np.clip((1.5 - d) / 1.0, 0.0, 1.0) * hyd_mask_2d[None, :, :]
+        hbond = np.clip(-d / 0.7, 0.0, 1.0) * hb_mask_2d[None, :, :]
+
+        pair_e = (
+            -0.035579 * gauss1
+            - 0.005156 * gauss2
+            + 0.840245 * repulsion
+            - 0.035069 * hydrophobic
+            - 0.587439 * hbond
+        ) * cutoff_mask
+        return pair_e.sum(axis=(1, 2))
+
+    # Stage 1: Global Monte Carlo search in NumPy batches
+    rng = np.random.default_rng(42)
+    n_samples = 512
+    center_np = np.asarray(pocket_center, dtype=np.float64)
+    half_box = box_size * 0.40
+
+    conf_assign = np.arange(n_samples) % num_c
+    trans_init = center_np[None, :] + (rng.random((n_samples, 3)) * 2.0 - 1.0) * half_box
+    quat_init = rng.standard_normal((n_samples, 4))
+
+    score_chunks: List[np.ndarray] = []
+    chunk = 64
+    for start in range(0, n_samples, chunk):
+        end = min(n_samples, start + chunk)
+        rmats = quat_to_mat_np(quat_init[start:end])
+        base = confs_np[conf_assign[start:end]]
+        posed = np.matmul(base, np.swapaxes(rmats, 1, 2)) + trans_init[start:end, None, :]
+        score_chunks.append(score_batch_np(posed))
+    scores_1 = np.concatenate(score_chunks, axis=0)
+
+    # Stage 2: Continuous 6-DOF Nelder-Mead refinement on top seeds
+    n_top = min(16, n_samples)
+    top_idx = np.argsort(scores_1)[:n_top]
+    ranked_candidates: List[Tuple[int, float, np.ndarray]] = []
+
+    for idx in top_idx:
+        conf_idx = int(conf_assign[idx])
+        base_pose = confs_np[conf_idx]
+        x0 = np.concatenate([trans_init[idx], quat_init[idx]])
+
+        def _objective(x: np.ndarray, bp: np.ndarray = base_pose) -> float:
+            t = x[:3]
+            rmat = quat_to_mat_np(x[3:][None, :])[0]
+            posed_single = bp @ rmat.T + t[None, :]
+            box_pen = float((np.maximum(np.abs(t - center_np) - half_box, 0.0) ** 2).sum() * 4.0)
+            return float(score_batch_np(posed_single[None, :, :])[0]) + box_pen
+
+        res = minimize(
+            _objective,
+            x0,
+            method="Nelder-Mead",
+            options={"maxfev": 75, "xatol": 1e-2, "fatol": 1e-2},
+        )
+        x_opt = np.asarray(res.x, dtype=np.float64)
+        rmat_opt = quat_to_mat_np(x_opt[3:][None, :])[0]
+        posed_final = base_pose @ rmat_opt.T + x_opt[:3][None, :]
+        raw_score = float(score_batch_np(posed_final[None, :, :])[0])
+        ranked_candidates.append((conf_idx, raw_score, posed_final))
+
+    ranked_candidates.sort(key=lambda item: item[1])
+    return "NumPy-Vina (ETKDGv3 + 6-DOF Nelder-Mead)", "cpu (numpy)", ranked_candidates
+
+
+def dock_ligand_to_pdb(
+    smiles: str,
+    pdb_id: str,
+    num_poses: int = 5,
+    conformer_count: int = 12,
+    box_size: float = 22.0,
+    center_override: Optional[List[float]] = None,
+) -> Dict[str, Any]:
+    t0 = time.perf_counter()
+    clean_pdb = (pdb_id or "").strip().upper()
+    target_meta = _TARGET_BY_ID.get(clean_pdb)
+
+    pdb_text = fetch_pdb_text(clean_pdb)
+    pocket = parse_pdb_pocket(
+        pdb_text,
+        ligand_resname=target_meta["ligand_resname"] if target_meta else None,
+        center_override=center_override,
+        box_size=box_size,
+        fallback_center=target_meta.get("default_center") if target_meta else None,
+    )
+
+    mol3d_full, canonical, energies = embed_conformer_ensemble(smiles, num_confs=conformer_count)
+    min_e = energies[0][1]
+    mol_heavy = Chem.RemoveHs(mol3d_full)
+    n_rot = int(Lipinski.NumRotatableBonds(mol_heavy))
+    n_atoms = max(1, mol_heavy.GetNumAtoms())
+    n_heavy = max(1, mol_heavy.GetNumHeavyAtoms())
+    pocket_atoms = pocket["pocket_atoms"]
+    lig_props = _extract_ligand_atom_props(mol_heavy)
+
+    # Build centered conformer coordinate stack [C, L, 3]
+    conf_arrays: List[np.ndarray] = []
+    conf_strains: List[float] = []
+    for cid, e_kcal in energies:
+        conf = mol_heavy.GetConformer(cid)
+        pts = np.asarray(
+            [[conf.GetAtomPosition(i).x, conf.GetAtomPosition(i).y, conf.GetAtomPosition(i).z] for i in range(n_atoms)],
+            dtype=np.float64,
+        )
+        pts = pts - pts.mean(axis=0, keepdims=True)
+        conf_arrays.append(pts)
+        conf_strains.append(round(max(0.0, e_kcal - min_e), 2))
+
+    torch = _try_import_torch()
+    if torch is not None:
+        engine_str, device_str, ranked_candidates = _dock_with_torch(
+            torch=torch,
+            conf_arrays=conf_arrays,
+            pocket_center=pocket["center"],
+            box_size=box_size,
+            pocket_atoms=pocket_atoms,
+            lig_props=lig_props,
+        )
+    else:
+        engine_str, device_str, ranked_candidates = _dock_with_numpy(
+            conf_arrays=conf_arrays,
+            pocket_center=pocket["center"],
+            box_size=box_size,
+            pocket_atoms=pocket_atoms,
+            lig_props=lig_props,
+        )
+
+    torsion_denom = 1.0 + 0.05846 * n_rot
     poses: List[Dict[str, Any]] = []
-    kept_coords: List[torch.Tensor] = []
+    kept_coords: List[np.ndarray] = []
 
-    for idx_k in order_idx:
+    for conf_list_idx, raw_e, coords_np in ranked_candidates:
         if len(poses) >= max(1, min(10, num_poses)):
             break
-        coords_t = final_coords[idx_k]
-        raw_e = float(final_raw_scores[idx_k])
-        if not math.isfinite(raw_e) or not bool(torch.isfinite(coords_t).all()):
+        if not math.isfinite(raw_e) or not bool(np.isfinite(coords_np).all()):
             continue
         # RMSD deduplication >= 1.5 A
         too_close = False
-        for prev_t in kept_coords:
-            rmsd = float(torch.sqrt(((coords_t - prev_t) ** 2).sum(dim=-1).mean()))
+        for prev_np in kept_coords:
+            rmsd = float(np.sqrt(((coords_np - prev_np) ** 2).sum(axis=-1).mean()))
             if not math.isfinite(rmsd) or rmsd < 1.5:
                 too_close = True
                 break
         if too_close:
             continue
 
-        kept_coords.append(coords_t)
+        kept_coords.append(coords_np)
         affinity = round(max(-15.5, min(5.0, raw_e / torsion_denom)), 2)
         le = round(max(-1.0, -affinity / n_heavy), 3)
 
         # Write 3D coordinates into a clean copy of mol_heavy to export V2000 SDF molblock
-        c_list = coords_t.detach().cpu().tolist()
+        c_list = coords_np.tolist()
         pose_mol = Chem.Mol(mol_heavy)
         pose_mol.RemoveAllConformers()
         new_conf = Chem.Conformer(n_atoms)
@@ -743,7 +924,6 @@ def dock_ligand_to_pdb(
         pose_mol.AddConformer(new_conf, assignId=True)
         molblock = Chem.MolToMolBlock(pose_mol)
 
-        conf_list_idx = top_conf_ids[idx_k]
         plif = _compute_plif([(float(p[0]), float(p[1]), float(p[2])) for p in c_list], lig_props, pocket_atoms)
 
         poses.append(
@@ -762,7 +942,7 @@ def dock_ligand_to_pdb(
     return {
         "pdb_id": clean_pdb,
         "target_name": target_meta["name"] if target_meta else f"RCSB PDB {clean_pdb}",
-        "engine": "PyTorch-Vina (ETKDGv3 + 6-DOF Adam)",
+        "engine": engine_str,
         "device": device_str,
         "runtime_ms": runtime_ms,
         "pocket_center": pocket["center"],
@@ -829,11 +1009,9 @@ def run_selectivity_panel(
     force: bool = False,
     domain_profile: Optional[str] = None,
 ) -> Dict[str, Any]:
-    import torch
-
     t0 = time.perf_counter()
     _, canonical, _, _ = standardize_smiles(smiles)
-    device_str = f"cuda ({torch.cuda.get_device_name(0)})" if torch.cuda.is_available() else "cpu"
+    device_str = _detect_docking_device()
 
     dom = (domain_profile or "").strip().lower()
     if dom.startswith("agro_"):

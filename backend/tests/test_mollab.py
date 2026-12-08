@@ -2773,6 +2773,57 @@ def test_mollab_agro_moa_sync_and_discovery_upgrades(mollab_client):
     assert scr["summary"]["unique_scaffolds_count"] == len(scr["hits"])
 
 
+def test_mollab_docking_numpy_fallback_without_torch(mollab_client, monkeypatch):
+    from app.apps.mollab import docking
+
+    _, _, client, _ = mollab_client
+
+    synthetic_pdb = "\n".join(
+        [
+            "ATOM      1  N   LEU A 100       0.000   0.000   4.200  1.00 20.00           N",
+            "ATOM      2  CA  LEU A 100       1.400   0.000   4.200  1.00 20.00           C",
+            "ATOM      3  CB  LEU A 100       2.100   1.200   4.800  1.00 20.00           C",
+            "ATOM      4  O   SER A 101      -3.800   0.500   1.200  1.00 20.00           O",
+            "ATOM      5  OG  SER A 101      -4.200   1.800   1.500  1.00 20.00           O",
+            "ATOM      6  NH1 ARG A 102       4.500  -2.200  -1.800  1.00 20.00           N",
+            "ATOM      7  CZ  PHE A 103       0.500   4.100  -2.100  1.00 20.00           C",
+            "ATOM      8  OD1 ASP A 104      -1.200  -4.000   2.000  1.00 20.00           O",
+            "HETATM    9  C1  CEL A 200       0.000   0.000   1.000  1.00 20.00           C",
+            "END",
+        ]
+    )
+    monkeypatch.setattr(docking, "_try_import_torch", lambda: None)
+    monkeypatch.setattr(docking, "fetch_pdb_text", lambda _pdb_id: synthetic_pdb)
+
+    r_dock = client.post(
+        "/api/mollab/docking/run",
+        json={"smiles": "O=C(O)COc1ccc(Cl)cc1Cl", "pdb_id": "3LN1", "num_poses": 3, "conformer_count": 4},
+    )
+    assert r_dock.status_code == 200, r_dock.text
+    dk = r_dock.json()
+    assert "NumPy-Vina" in dk["engine"]
+    assert dk["device"] == "cpu (numpy)"
+    assert len(dk["poses"]) >= 1
+    assert "V2000" in dk["poses"][0]["molblock"]
+    assert dk["poses"][0]["affinity_kcal_mol"] <= 5.0
+
+    r_sel = client.post(
+        "/api/mollab/docking/selectivity",
+        json={
+            "smiles": "O=C(O)COc1ccc(Cl)cc1Cl",
+            "name": "2,4-D",
+            "domain_profile": "agro_herbicide",
+            "conformer_count": 4,
+            "force": True,
+        },
+    )
+    assert r_sel.status_code == 200, r_sel.text
+    sel = r_sel.json()
+    assert sel["device"] == "cpu (numpy)"
+    assert len(sel["results"]) == 8
+    assert any(r.get("best_affinity_kcal_mol") is not None and r.get("error") is None for r in sel["results"])
+
+
 
 
 
