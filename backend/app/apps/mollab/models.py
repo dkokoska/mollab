@@ -1495,6 +1495,20 @@ class WideNetScreenHit(BaseModel):
     ld50_zhu: Optional[float] = None
     bioavailability_prob: Optional[float] = None
     agro: Optional[AgroProfileBlock] = None
+    murcko_scaffold: str = ""
+    scaffold_cluster: str = ""
+    moa_code: Optional[str] = None
+    moa_label: Optional[str] = None
+    moa_nearest_active: Optional[str] = None
+    moa_similarity: Optional[float] = None
+    moa_resistance_risk: Optional[str] = None
+    novel_moa_flag: bool = False
+    bee_tox_risk: Optional[str] = None
+    bee_tox_prob: Optional[float] = None
+    aquatic_ecotox_level: Optional[str] = None
+    min_aquatic_mg_l: Optional[float] = None
+    regulatory_flag: Optional[str] = None
+    dtxsid: Optional[str] = None
 
 
 class WideNetScreenResponse(BaseModel):
@@ -1708,12 +1722,59 @@ class EpaEcotoxAssessment(BaseModel):
     neighbors: List[EcotoxNeighbor] = Field(default_factory=list)
 
 
+class MoaNeighbor(BaseModel):
+    system: str
+    group_code: str
+    code_display: str
+    moa_label: str = ""
+    chemical_class: str = ""
+    active_name: str
+    resistance_risk: str = ""
+    canonical_smiles: str = ""
+    tanimoto: float = 0.0
+    source: str = ""
+
+
+class MoaPredictionAssessment(BaseModel):
+    dataset_synced: bool = False
+    total_actives: int = 0
+    structure_linked_count: int = 0
+    exact_match: Optional[MoaNeighbor] = None
+    predicted_code: Optional[str] = None
+    predicted_moa_label: Optional[str] = None
+    predicted_chemical_class: Optional[str] = None
+    resistance_risk: Optional[str] = None
+    nearest_active: Optional[str] = None
+    nearest_tanimoto: Optional[float] = None
+    novel_moa_candidate: bool = False
+    neighbors: List[MoaNeighbor] = Field(default_factory=list)
+
+
+class MoaSampleActive(BaseModel):
+    name: str
+    canonical_smiles: str
+
+
+class MoaGroupItem(BaseModel):
+    system: str
+    group_code: str
+    code_display: str
+    moa_label: str = ""
+    resistance_risk: str = ""
+    active_count: int = 0
+    linked_count: int = 0
+    chembl_query: str = ""
+    tsr_note: str = ""
+    sample_actives: List[MoaSampleActive] = Field(default_factory=list)
+
+
 class CropHazardDatasetsResponse(BaseModel):
     canonical_smiles: str
     inchikey: str
     bee_toxicity: BeeToxAssessment
     efsa_regulatory: EfsaRegulatoryAssessment
     epa_ecotox: Optional[EpaEcotoxAssessment] = None
+    moa_prediction: Optional[MoaPredictionAssessment] = None
 
 
 

@@ -42,6 +42,7 @@ import type {
   MemorySearchResponse,
   MemoryStatusResponse,
   MetabolitesResponse,
+  MoaGroupItem,
   PbpkOverlayResponse,
   PbpkResponse,
   ProjectRecord,
@@ -815,11 +816,18 @@ export const mollabApi = {
       method: "DELETE",
     }),
 
+  listMoaGroups: (system?: string) =>
+    request<MoaGroupItem[]>(
+      `/api/mollab/discovery/moa-groups${system ? `?system=${encodeURIComponent(system)}` : ""}`
+    ),
+
   runWideNetScreen: (payload: {
     file?: File | null;
     runName?: string;
     domainProfile?: DomainProfileId;
     includeStarterLibrary?: boolean;
+    includeLocalAgroPool?: boolean;
+    moaGroupCode?: string;
     rawSmilesText?: string;
     publicQuery?: string;
     publicLimit?: number;
@@ -836,12 +844,17 @@ export const mollabApi = {
     topN?: number;
     alertSuites?: string[];
     pruneHighAlerts?: boolean;
+    pruneEcotoxHazards?: boolean;
+    maxPerScaffold?: number;
+    rewardScaffoldHops?: boolean;
   }) => {
     const fd = new FormData();
     if (payload.file) fd.append("file", payload.file);
     if (payload.runName) fd.append("run_name", payload.runName);
     fd.append("domain_profile", payload.domainProfile || "agro_herbicide");
     fd.append("include_starter_library", payload.includeStarterLibrary === false ? "false" : "true");
+    fd.append("include_local_agro_pool", payload.includeLocalAgroPool ? "true" : "false");
+    if (payload.moaGroupCode) fd.append("moa_group_code", payload.moaGroupCode);
     if (payload.rawSmilesText) fd.append("raw_smiles_text", payload.rawSmilesText);
     if (payload.publicQuery) fd.append("public_query", payload.publicQuery);
     if (payload.publicLimit != null) fd.append("public_limit", String(payload.publicLimit));
@@ -872,6 +885,9 @@ export const mollabApi = {
       fd.append("alert_suites", payload.alertSuites.join(","));
     }
     fd.append("prune_high_alerts", payload.pruneHighAlerts ? "true" : "false");
+    fd.append("prune_ecotox_hazards", payload.pruneEcotoxHazards ? "true" : "false");
+    if (payload.maxPerScaffold != null) fd.append("max_per_scaffold", String(payload.maxPerScaffold));
+    fd.append("reward_scaffold_hops", payload.rewardScaffoldHops ? "true" : "false");
     return request<WideNetScreenResponse>("/api/mollab/discovery/screen", {
       method: "POST",
       body: fd,
@@ -957,10 +973,10 @@ export const mollabApi = {
   getHazardDatasetsStatus: () =>
     request<HazardDatasetsStatusResponse>("/api/mollab/datasets/status"),
 
-  syncHazardDatasets: (dataset: "all" | "apistox" | "efsa" | "watchlist" | "ecotox" = "all") =>
+  syncHazardDatasets: (dataset: "all" | "apistox" | "efsa" | "watchlist" | "ecotox" | "moa" = "all") =>
     request<HazardDatasetsStatusResponse>(
       `/api/mollab/datasets/sync?dataset=${encodeURIComponent(dataset)}`,
-      { method: "POST", timeoutMs: dataset === "ecotox" ? 300_000 : 120_000 }
+      { method: "POST", timeoutMs: dataset === "ecotox" || dataset === "moa" ? 300_000 : 120_000 }
     ),
 
   getCropHazardDatasets: (smiles: string, topK = 5) =>

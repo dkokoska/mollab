@@ -348,6 +348,32 @@ def init_mollab_db(db_path: Optional[Path] = None) -> None:
 
             conn.execute(
                 """
+                CREATE TABLE IF NOT EXISTS mollab_agro_moa (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    system TEXT NOT NULL,
+                    group_code TEXT NOT NULL,
+                    moa_label TEXT NOT NULL DEFAULT '',
+                    chemical_class TEXT NOT NULL DEFAULT '',
+                    active_name TEXT NOT NULL,
+                    iupac_name TEXT NOT NULL DEFAULT '',
+                    resistance_risk TEXT NOT NULL DEFAULT '',
+                    canonical_smiles TEXT NOT NULL DEFAULT '',
+                    inchikey TEXT NOT NULL DEFAULT '',
+                    source TEXT NOT NULL DEFAULT '',
+                    morgan_fp BLOB,
+                    UNIQUE(system, group_code, active_name)
+                )
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_mollab_moa_system_group ON mollab_agro_moa(system, group_code)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_mollab_moa_inchikey ON mollab_agro_moa(inchikey)"
+            )
+
+            conn.execute(
+                """
                 CREATE TABLE IF NOT EXISTS mollab_dataset_syncs (
                     dataset_key TEXT PRIMARY KEY,
                     label TEXT NOT NULL DEFAULT '',

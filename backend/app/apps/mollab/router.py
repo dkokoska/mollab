@@ -63,6 +63,7 @@ from .hazard_datasets import (
     sync_efsa_openfoodtox_dataset,
     sync_epa_ecotox_dataset,
 )
+from .moa_datasets import list_moa_groups, sync_agro_moa_dataset
 from .literature import (
     _MAX_UPLOAD_BYTES,
     build_literature_dossier,
@@ -138,6 +139,7 @@ from .models import (
     MemorySearchRequest,
     MemorySearchResponse,
     MemoryStatusResponse,
+    MoaGroupItem,
     MetabolitesRequest,
     MetabolitesResponse,
     PbpkOverlayRequest,
@@ -1801,12 +1803,23 @@ def remove_qsar_model(model_id: int):
         conn.close()
 
 
+@router.get("/discovery/moa-groups", response_model=List[MoaGroupItem])
+def get_discovery_moa_groups(system: Optional[str] = Query(None)):
+    conn = get_mollab_connection()
+    try:
+        return list_moa_groups(conn, system=system)
+    finally:
+        conn.close()
+
+
 @router.post("/discovery/screen", response_model=WideNetScreenResponse)
 async def execute_wide_net_screen(
     file: Optional[UploadFile] = File(None),
     run_name: str = Form(""),
     domain_profile: str = Form("agro_herbicide"),
     include_starter_library: bool = Form(True),
+    include_local_agro_pool: bool = Form(False),
+    moa_group_code: str = Form(""),
     raw_smiles_text: str = Form(""),
     public_query: str = Form(""),
     public_limit: int = Form(60),
@@ -1823,6 +1836,9 @@ async def execute_wide_net_screen(
     top_n: int = Form(30),
     alert_suites: str = Form(""),
     prune_high_alerts: bool = Form(False),
+    prune_ecotox_hazards: bool = Form(False),
+    max_per_scaffold: int = Form(0),
+    reward_scaffold_hops: bool = Form(False),
 ):
     file_bytes: Optional[bytes] = None
     filename = ""
@@ -1849,6 +1865,8 @@ async def execute_wide_net_screen(
                 run_name=run_name,
                 domain_profile=domain_profile,
                 include_starter_library=include_starter_library,
+                include_local_agro_pool=include_local_agro_pool,
+                moa_group_code=moa_group_code,
                 uploaded_candidates=uploaded_cands,
                 public_query=public_query,
                 public_limit=public_limit,
@@ -1865,6 +1883,9 @@ async def execute_wide_net_screen(
                 top_n=top_n,
                 alert_suites=suite_list or None,
                 prune_high_alerts=prune_high_alerts,
+                prune_ecotox_hazards=prune_ecotox_hazards,
+                max_per_scaffold=max_per_scaffold,
+                reward_scaffold_hops=reward_scaffold_hops,
             )
         finally:
             conn.close()
@@ -2032,6 +2053,7 @@ def get_cache_stats():
             "mollab_apistox",
             "mollab_efsa_hazards",
             "mollab_ecotox",
+            "mollab_agro_moa",
         ):
             try:
                 table_counts[tbl] = int(conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0])
@@ -2109,10 +2131,10 @@ def hazard_datasets_status():
 @router.post("/datasets/sync", response_model=HazardDatasetsStatusResponse)
 async def hazard_datasets_sync(dataset: str = Query("all")):
     clean = (dataset or "all").strip().lower()
-    if clean not in ("all", "apistox", "efsa", "watchlist", "ecotox"):
+    if clean not in ("all", "apistox", "efsa", "watchlist", "ecotox", "moa"):
         raise HTTPException(
             status_code=400,
-            detail=f"Unknown dataset '{clean}'. Choose all, apistox, efsa, watchlist, or ecotox.",
+            detail=f"Unknown dataset '{clean}'. Choose all, apistox, efsa, watchlist, ecotox, or moa.",
         )
 
     def _worker():
@@ -2126,6 +2148,8 @@ async def hazard_datasets_sync(dataset: str = Query("all")):
                 sync_efsa_openfoodtox_dataset(conn)
             if clean == "ecotox":
                 sync_epa_ecotox_dataset(conn)
+            if clean == "moa":
+                sync_agro_moa_dataset(conn)
             return get_hazard_datasets_status(conn)
         finally:
             conn.close()

@@ -21,6 +21,7 @@ from sklearn.model_selection import StratifiedKFold
 
 from .chem import compute_morgan_and_maccs, morgan_fp_bytes, standardize_smiles
 from .db import MOLLAB_DATA_DIR, MOLLAB_DB_PATH
+from .moa_datasets import predict_moa_for_smiles
 
 APISTOX_CSV_URL = "https://raw.githubusercontent.com/j-adamczyk/ApisTox_dataset/master/outputs/dataset_final.csv"
 EFSA_ZENODO_BASE = "https://zenodo.org/api/records/8120114/files"
@@ -1332,6 +1333,7 @@ def get_hazard_datasets_status(conn: sqlite3.Connection) -> Dict[str, Any]:
         ).fetchone()[0]
     )
     ecotox_cnt = int(conn.execute("SELECT COUNT(*) FROM mollab_ecotox").fetchone()[0])
+    moa_cnt = int(conn.execute("SELECT COUNT(*) FROM mollab_agro_moa").fetchone()[0])
 
     def _item(key: str, default_label: str, live_count: int) -> Dict[str, Any]:
         rec = rows.get(key)
@@ -1356,6 +1358,7 @@ def get_hazard_datasets_status(conn: sqlite3.Connection) -> Dict[str, Any]:
             _item("efsa_openfoodtox", "EFSA OpenFoodTox 2023 (Zenodo 8120114)", max(0, efsa_total)),
             _item("eu_watchlist", "EU Non-Approved / CfS / Stockholm POPs Watchlist", watchlist_cnt),
             _item("epa_ecotox", "US EPA ECOTOX Knowledgebase (Multi-Taxa)", ecotox_cnt),
+            _item("agro_moa", "HRAC / FRAC / IRAC Mode of Action Catalog", moa_cnt),
         ]
     }
 
@@ -1595,12 +1598,15 @@ def screen_crop_hazard_datasets(
         "neighbors": eco_neighbors,
     }
 
+    moa_block = predict_moa_for_smiles(conn, canon, top_k=top_k)
+
     return {
         "canonical_smiles": canon,
         "inchikey": ik,
         "bee_toxicity": bee_block,
         "efsa_regulatory": efsa_block,
         "epa_ecotox": ecotox_block,
+        "moa_prediction": moa_block,
     }
 
 

@@ -13,6 +13,7 @@ import numpy as np
 import requests
 from rdkit import Chem, DataStructs
 from rdkit.Chem import AllChem, BRICS, Descriptors, rdMolDescriptors
+from rdkit.Chem.Scaffolds import MurckoScaffold
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import Ridge
 from sklearn.model_selection import KFold
@@ -22,6 +23,13 @@ from .agro import compute_agro_profile, normalize_domain_profile, score_for_doma
 from .alerts import evaluate_structural_alerts
 from .chem import compute_full_rdkit_profile, compute_morgan_and_maccs, standardize_smiles
 from .doc2mol import get_doc2mol_extraction, parse_pchembl_from_assay
+from .hazard_datasets import screen_crop_hazard_summary_batch
+from .moa_datasets import (
+    CHEMBL_MOA_TARGET_HINTS,
+    get_moa_group_smiles,
+    parse_moa_code_spec,
+    predict_moa_batch,
+)
 
 _HEADERS = {"User-Agent": "MolLab/1.0 (StockPicker Suite)"}
 
@@ -612,12 +620,75 @@ def _load_patent_exclusion_fps(
     return fps
 
 
+def _collect_local_agro_pool(conn: sqlite3.Connection, dom: str, limit: int = 250) -> List[Dict[str, str]]:
+    """Sample diverse SMILES from synced local HRAC/FRAC/IRAC MoA, ApisTox, and EFSA/EU hazard tables."""
+    pool: List[Dict[str, str]] = []
+    seen: set[str] = set()
+
+    preferred_sys = (
+        "HRAC" if dom == "agro_herbicide" else "FRAC" if dom == "agro_fungicide" else "IRAC" if dom == "agro_insecticide" else ""
+    )
+    moa_sql = (
+        "SELECT active_name, system, group_code, canonical_smiles FROM mollab_agro_moa WHERE canonical_smiles != '' "
+        + (f"ORDER BY CASE WHEN system = '{preferred_sys}' THEN 0 ELSE 1 END, id ASC LIMIT ?" if preferred_sys else "LIMIT ?")
+    )
+    for r in conn.execute(moa_sql, (limit,)).fetchall():
+        smi = r["canonical_smiles"]
+        if smi in seen:
+            continue
+        seen.add(smi)
+        pool.append(
+            {
+                "name": r["active_name"],
+                "smiles": smi,
+                "source": f"{r['system']} {r['group_code']}",
+            }
+        )
+
+    if len(pool) < limit:
+        for r in conn.execute(
+            "SELECT name, agro_class, canonical_smiles FROM mollab_apistox WHERE canonical_smiles != '' LIMIT ?",
+            (limit - len(pool),),
+        ).fetchall():
+            smi = r["canonical_smiles"]
+            if smi in seen:
+                continue
+            seen.add(smi)
+            pool.append({"name": r["name"] or "ApisTox-Cmpd", "smiles": smi, "source": f"ApisTox ({r['agro_class'] or 'Agro'})"})
+
+    if len(pool) < limit:
+        for r in conn.execute(
+            "SELECT substance_name, canonical_smiles FROM mollab_efsa_hazards WHERE canonical_smiles != '' LIMIT ?",
+            (limit - len(pool),),
+        ).fetchall():
+            smi = r["canonical_smiles"]
+            if smi in seen:
+                continue
+            seen.add(smi)
+            pool.append({"name": r["substance_name"] or "EFSA-Cmpd", "smiles": smi, "source": "EFSA OpenFoodTox"})
+
+    return pool[:limit]
+
+
+def _murcko_core(smiles: str) -> str:
+    try:
+        mol = Chem.MolFromSmiles(smiles)
+        if mol is None:
+            return smiles
+        core = MurckoScaffold.MurckoScaffoldSmiles(mol=mol)
+        return core or smiles
+    except Exception:
+        return smiles
+
+
 def run_wide_net_screen(
     conn: sqlite3.Connection,
     *,
     run_name: str = "",
     domain_profile: str = "agro_herbicide",
     include_starter_library: bool = True,
+    include_local_agro_pool: bool = False,
+    moa_group_code: str = "",
     uploaded_candidates: Optional[List[Dict[str, str]]] = None,
     public_query: str = "",
     public_limit: int = 60,
@@ -634,8 +705,11 @@ def run_wide_net_screen(
     top_n: int = 30,
     alert_suites: Optional[List[str]] = None,
     prune_high_alerts: bool = False,
+    prune_ecotox_hazards: bool = False,
+    max_per_scaffold: int = 0,
+    reward_scaffold_hops: bool = False,
 ) -> Dict[str, Any]:
-    """Execute a 3-tier wide-net discovery funnel (multi-source ingest -> CPU RDKit & novelty -> 3D USRCAT + QSAR + GPU ADMET)."""
+    """Execute a 3-tier wide-net discovery funnel (multi-source ingest -> CPU RDKit & novelty -> 3D USRCAT + QSAR + GPU ADMET + MoA/Ecotox)."""
     dom = normalize_domain_profile(domain_profile)
     warnings: List[str] = []
     pool: List[Dict[str, str]] = []
@@ -643,11 +717,24 @@ def run_wide_net_screen(
     if include_starter_library:
         pool.extend(AGRO_NP_STARTER_LIBRARY)
 
+    if include_local_agro_pool:
+        local_pool = _collect_local_agro_pool(conn, dom, limit=250)
+        if local_pool:
+            pool.extend(local_pool)
+        else:
+            warnings.append("Local Agro pool is empty; sync MoA / ApisTox / EFSA in Settings to expand local hits.")
+
     if uploaded_candidates:
         pool.extend(uploaded_candidates)
 
-    if (public_query or "").strip():
-        pub_hits, pub_warns = harvest_public_candidates(public_query, limit=public_limit)
+    eff_public_query = (public_query or "").strip()
+    parsed_moa = parse_moa_code_spec(moa_group_code)
+    if not eff_public_query and parsed_moa:
+        hint = CHEMBL_MOA_TARGET_HINTS.get(parsed_moa)
+        eff_public_query = hint[0] if hint else ""
+
+    if eff_public_query:
+        pub_hits, pub_warns = harvest_public_candidates(eff_public_query, limit=public_limit)
         pool.extend(pub_hits)
         warnings.extend(pub_warns)
 
@@ -660,7 +747,7 @@ def run_wide_net_screen(
             warnings.append(f"BRICS scaffold hopping skipped: {exc}")
 
     if not pool:
-        raise ValueError("Enable a starter library, upload SDF/CSV/SMILES, query ChEMBL, or supply BRICS seeds.")
+        raise ValueError("Enable a starter/local pool, upload SDF/CSV/SMILES, query ChEMBL, or supply BRICS seeds.")
 
     raw_input_count = len(pool)
 
@@ -668,16 +755,32 @@ def run_wide_net_screen(
     patent_fps = _load_patent_exclusion_fps(conn, exclude_doc2mol_ids, exclude_smiles)
 
     ref_canon = ""
-    ref_fp = None
-    ref_usrcat: Optional[List[float]] = None
+    ref_fps: List[Any] = []
+    ref_usrcat_vecs: List[List[float]] = []
+
+    ref_inputs: List[str] = []
     if (reference_smiles or "").strip():
+        ref_inputs.append(reference_smiles.strip())
+    if parsed_moa:
+        for ms in get_moa_group_smiles(conn, moa_group_code, limit=5):
+            if ms not in ref_inputs:
+                ref_inputs.append(ms)
+
+    for idx_r, r_raw in enumerate(ref_inputs[:6]):
         try:
-            ref_mol, ref_canon, _, _ = standardize_smiles(reference_smiles)
-            ref_fp, _ = compute_morgan_and_maccs(ref_mol)
-            if use_3d_usrcat:
-                ref_usrcat = compute_usrcat_vector(ref_canon)
+            r_mol, r_canon, _, _ = standardize_smiles(r_raw)
         except ValueError as exc:
-            raise ValueError(f"Invalid reference SMILES: {exc}") from exc
+            if idx_r == 0 and (reference_smiles or "").strip():
+                raise ValueError(f"Invalid reference SMILES: {exc}") from exc
+            continue
+        if not ref_canon:
+            ref_canon = r_canon
+        rf, _ = compute_morgan_and_maccs(r_mol)
+        ref_fps.append(rf)
+        if use_3d_usrcat:
+            uv = compute_usrcat_vector(r_canon)
+            if uv is not None:
+                ref_usrcat_vecs.append(uv)
 
     tier1_records: List[Dict[str, Any]] = []
     seen_canon: set[str] = set()
@@ -739,7 +842,11 @@ def run_wide_net_screen(
         else:
             novelty_flag = f"Overlap ({max_pat_sim:.2f})"
 
-        sim_2d = round(float(DataStructs.TanimotoSimilarity(fp, ref_fp)), 3) if ref_fp is not None else None
+        sim_2d = (
+            round(max(float(DataStructs.TanimotoSimilarity(fp, rf)) for rf in ref_fps), 3)
+            if ref_fps
+            else None
+        )
         t1_score = score_for_domain_profile(prof, None, dom, agro_blk=agro_blk)
 
         tier1_records.append(
@@ -786,6 +893,9 @@ def run_wide_net_screen(
                 admet_device = str(blk["device"])
                 break
 
+    hazard_sum_map = screen_crop_hazard_summary_batch(conn, t2_smiles)
+    moa_sum_map = predict_moa_batch(conn, t2_smiles)
+
     qsar_map: Dict[str, Dict[str, float]] = {}
     if qsar_model_id is not None and t2_smiles:
         try:
@@ -794,6 +904,7 @@ def run_wide_net_screen(
             warnings.append(f"QSAR scoring skipped: {exc}")
 
     hits: List[Dict[str, Any]] = []
+    ecotox_pruned_count = 0
     for r in tier2_pool:
         canon = r["canonical_smiles"]
         prof = r["prof"]
@@ -804,10 +915,25 @@ def run_wide_net_screen(
         agro_blk = compute_agro_profile(prof, raw if raw else None)
         dom_score = score_for_domain_profile(prof, raw if raw else None, dom, agro_blk=agro_blk)
 
+        hz = hazard_sum_map.get(canon) or {}
+        moa = moa_sum_map.get(canon) or {}
+        bee_risk = hz.get("bee_tox_risk")
+        aq_lvl = hz.get("aquatic_ecotox_level")
+        reg_flag = hz.get("regulatory_flag")
+
+        if prune_ecotox_hazards:
+            is_reg_ban = bool(reg_flag and any(k in reg_flag.lower() for k in ("non-approved", "banned", "pop")))
+            if bee_risk == "High" or aq_lvl == "High" or is_reg_ban:
+                ecotox_pruned_count += 1
+                continue
+
         usrcat_sim_val: Optional[float] = None
-        if ref_usrcat is not None:
+        if ref_usrcat_vecs:
             cand_vec = compute_usrcat_vector(canon)
-            usrcat_sim_val = usrcat_similarity(ref_usrcat, cand_vec)
+            if cand_vec is not None:
+                sims_3d = [s for s in (usrcat_similarity(rv, cand_vec) for rv in ref_usrcat_vecs) if s is not None]
+                if sims_3d:
+                    usrcat_sim_val = max(sims_3d)
 
         q_pred = qsar_map.get(canon) or {}
         pred_pchembl = q_pred.get("predicted_pchembl")
@@ -832,6 +958,20 @@ def run_wide_net_screen(
             comp += 16.0
         else:
             comp += 0.20 * dom_score
+
+        # Clean-active hazard adjustments & 3D/2D scaffold-hop bonus
+        if bee_risk == "High":
+            comp -= 8.0
+        if aq_lvl == "High":
+            comp -= 8.0
+        if reg_flag and any(k in reg_flag.lower() for k in ("non-approved", "banned", "pop")):
+            comp -= 12.0
+        if agro_blk.get("endocrine_risk_level") == "High":
+            comp -= 6.0
+        if reward_scaffold_hops and usrcat_sim_val is not None and r["tanimoto_2d"] is not None:
+            hop_delta = max(0.0, float(usrcat_sim_val) - float(r["tanimoto_2d"]))
+            comp += min(12.0, hop_delta * 25.0)
+        comp = max(0.0, min(100.0, comp))
 
         hits.append(
             {
@@ -864,14 +1004,46 @@ def run_wide_net_screen(
                 "ld50_zhu": round(float(raw["LD50_Zhu"]), 2) if "LD50_Zhu" in raw else None,
                 "bioavailability_prob": round(float(raw["Bioavailability_Ma"]), 3) if "Bioavailability_Ma" in raw else None,
                 "agro": agro_blk,
+                "murcko_scaffold": _murcko_core(canon),
+                "scaffold_cluster": "",
+                "moa_code": moa.get("moa_code"),
+                "moa_label": moa.get("moa_label"),
+                "moa_nearest_active": moa.get("moa_nearest_active"),
+                "moa_similarity": moa.get("moa_similarity"),
+                "moa_resistance_risk": moa.get("moa_resistance_risk"),
+                "novel_moa_flag": bool(moa.get("novel_moa_flag", False)),
+                "bee_tox_risk": bee_risk,
+                "bee_tox_prob": hz.get("bee_tox_prob"),
+                "aquatic_ecotox_level": aq_lvl,
+                "min_aquatic_mg_l": hz.get("min_aquatic_mg_l"),
+                "regulatory_flag": reg_flag,
+                "dtxsid": hz.get("dtxsid"),
             }
         )
 
     hits.sort(key=lambda h: h["composite_score"], reverse=True)
-    top_hits = hits[:cap_hits]
+
+    # Assign Murcko scaffold cluster IDs (S1, S2, ...) by top-scoring member & optionally cap per core
+    core_to_cluster: Dict[str, str] = {}
+    core_counts: Dict[str, int] = {}
+    diversified_hits: List[Dict[str, Any]] = []
+    scaffold_capped_count = 0
+    for h in hits:
+        core = h["murcko_scaffold"] or h["canonical_smiles"]
+        if core not in core_to_cluster:
+            core_to_cluster[core] = f"S{len(core_to_cluster) + 1}"
+        h["scaffold_cluster"] = core_to_cluster[core]
+        if max_per_scaffold > 0 and core_counts.get(core, 0) >= int(max_per_scaffold):
+            scaffold_capped_count += 1
+            continue
+        core_counts[core] = core_counts.get(core, 0) + 1
+        diversified_hits.append(h)
+
+    top_hits = diversified_hits[:cap_hits]
     for i, h in enumerate(top_hits, start=1):
         h["rank"] = i
 
+    unique_scaffolds_count = len({h["scaffold_cluster"] for h in top_hits})
     clean_run_name = (run_name or "").strip() or f"{dom} Screen ({len(top_hits)} hits)"
     summary = {
         "raw_input_count": raw_input_count,
@@ -879,12 +1051,16 @@ def run_wide_net_screen(
         "valid_unique_count": valid_unique_count,
         "patent_filtered_count": patent_filtered_count,
         "alerts_pruned_count": alerts_pruned_count,
+        "ecotox_pruned_count": ecotox_pruned_count,
+        "scaffold_capped_count": scaffold_capped_count,
+        "unique_scaffolds_count": unique_scaffolds_count,
         "tier1_survivor_count": tier1_survivor_count,
         "tier2_scored_count": len(tier2_pool),
         "returned_count": len(top_hits),
         "admet_device": admet_device,
         "qsar_model_id": qsar_model_id,
-        "used_usrcat": ref_usrcat is not None,
+        "used_usrcat": len(ref_usrcat_vecs) > 0,
+        "moa_group_code": moa_group_code or None,
     }
 
     now = datetime.now(timezone.utc).isoformat()

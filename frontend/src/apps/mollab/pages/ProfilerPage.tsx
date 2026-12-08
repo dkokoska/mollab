@@ -956,6 +956,22 @@ export const ProfilerPage: React.FC<Props> = ({
             ) : (
               ghsLoading && <span className="text-[10.5px] text-slate-500 px-1">Checking GHS...</span>
             )}
+            {hazardDs?.moa_prediction?.dataset_synced && hazardDs.moa_prediction.predicted_code && (
+              <button
+                type="button"
+                onClick={() => jumpToTab("hazards")}
+                title={hazardDs.moa_prediction.predicted_moa_label || "Predicted Mode of Action"}
+                className={`px-2 py-1 rounded-lg border text-[10.5px] font-semibold transition hover:brightness-110 ${
+                  hazardDs.moa_prediction.novel_moa_candidate
+                    ? "bg-violet-500/15 border-violet-500/45 text-violet-200"
+                    : "bg-slate-900 border-slate-800 text-cyan-200"
+                }`}
+              >
+                {hazardDs.moa_prediction.novel_moa_candidate
+                  ? "Novel MoA?"
+                  : hazardDs.moa_prediction.predicted_code}
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
@@ -2182,6 +2198,71 @@ export const ProfilerPage: React.FC<Props> = ({
                 )}
               </div>
             )}
+
+            {hazardDs?.moa_prediction?.dataset_synced && (
+              <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-violet-300 uppercase text-[10.5px] tracking-wider">
+                      Mode of Action (HRAC / FRAC / IRAC)
+                    </span>
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      {hazardDs.moa_prediction.structure_linked_count.toLocaleString()} /{" "}
+                      {hazardDs.moa_prediction.total_actives.toLocaleString()} SMILES-linked
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {hazardDs.moa_prediction.predicted_code && (
+                      <span
+                        className={`px-2 py-0.5 rounded border text-[10px] font-bold ${
+                          hazardDs.moa_prediction.novel_moa_candidate
+                            ? "bg-violet-500/20 border-violet-500/45 text-violet-200"
+                            : "bg-cyan-500/15 border-cyan-500/40 text-cyan-200"
+                        }`}
+                      >
+                        {hazardDs.moa_prediction.predicted_code}
+                      </span>
+                    )}
+                    {hazardDs.moa_prediction.resistance_risk && (
+                      <span
+                        className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${
+                          hazardDs.moa_prediction.resistance_risk.includes("High")
+                            ? "bg-rose-500/15 border-rose-500/40 text-rose-200"
+                            : hazardDs.moa_prediction.resistance_risk.includes("Medium")
+                            ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
+                            : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                        }`}
+                      >
+                        Resistance Risk: {hazardDs.moa_prediction.resistance_risk}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="text-[11px] text-slate-200">
+                  {hazardDs.moa_prediction.predicted_moa_label}
+                  {hazardDs.moa_prediction.predicted_chemical_class
+                    ? ` · Class: ${hazardDs.moa_prediction.predicted_chemical_class}`
+                    : ""}
+                </div>
+                {hazardDs.moa_prediction.neighbors.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {hazardDs.moa_prediction.neighbors.map((mn) => (
+                      <button
+                        key={`${mn.code_display}-${mn.active_name}`}
+                        type="button"
+                        onClick={() => void runProfile(mn.canonical_smiles, mn.active_name, false)}
+                        title={`${mn.code_display}: ${mn.moa_label}`}
+                        className="px-2 py-1 rounded border bg-slate-950/70 border-slate-800 hover:border-cyan-500/45 text-[10px] text-slate-300 transition"
+                      >
+                        <span className="font-semibold text-cyan-200">{mn.code_display}</span>{" "}
+                        <span>{mn.active_name}</span>{" "}
+                        <span className="font-mono opacity-80">{(mn.tanimoto * 100).toFixed(0)}%</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -2726,6 +2807,71 @@ export const ProfilerPage: React.FC<Props> = ({
                       <span key={`dn-${g}`} className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/35 text-rose-300 font-mono">
                         ↓ {g}
                       </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {hazardDs?.moa_prediction?.dataset_synced && (
+              <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-violet-300 uppercase text-[10.5px] tracking-wider">
+                      Mode of Action (HRAC / FRAC / IRAC)
+                    </span>
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      {hazardDs.moa_prediction.structure_linked_count.toLocaleString()} /{" "}
+                      {hazardDs.moa_prediction.total_actives.toLocaleString()} SMILES-linked
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {hazardDs.moa_prediction.predicted_code && (
+                      <span
+                        className={`px-2 py-0.5 rounded border text-[10px] font-bold ${
+                          hazardDs.moa_prediction.novel_moa_candidate
+                            ? "bg-violet-500/20 border-violet-500/45 text-violet-200"
+                            : "bg-cyan-500/15 border-cyan-500/40 text-cyan-200"
+                        }`}
+                      >
+                        {hazardDs.moa_prediction.predicted_code}
+                      </span>
+                    )}
+                    {hazardDs.moa_prediction.resistance_risk && (
+                      <span
+                        className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${
+                          hazardDs.moa_prediction.resistance_risk.includes("High")
+                            ? "bg-rose-500/15 border-rose-500/40 text-rose-200"
+                            : hazardDs.moa_prediction.resistance_risk.includes("Medium")
+                            ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
+                            : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                        }`}
+                      >
+                        Resistance Risk: {hazardDs.moa_prediction.resistance_risk}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="text-[11px] text-slate-200">
+                  {hazardDs.moa_prediction.predicted_moa_label}
+                  {hazardDs.moa_prediction.predicted_chemical_class
+                    ? ` · Class: ${hazardDs.moa_prediction.predicted_chemical_class}`
+                    : ""}
+                </div>
+                {hazardDs.moa_prediction.neighbors.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {hazardDs.moa_prediction.neighbors.map((mn) => (
+                      <button
+                        key={`${mn.code_display}-${mn.active_name}`}
+                        type="button"
+                        onClick={() => void runProfile(mn.canonical_smiles, mn.active_name, false)}
+                        title={`${mn.code_display}: ${mn.moa_label}`}
+                        className="px-2 py-1 rounded border bg-slate-950/70 border-slate-800 hover:border-cyan-500/45 text-[10px] text-slate-300 transition"
+                      >
+                        <span className="font-semibold text-cyan-200">{mn.code_display}</span>{" "}
+                        <span>{mn.active_name}</span>{" "}
+                        <span className="font-mono opacity-80">{(mn.tanimoto * 100).toFixed(0)}%</span>
+                      </button>
                     ))}
                   </div>
                 )}

@@ -75,7 +75,7 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
     }
   };
 
-  const handleSyncDataset = async (ds: "all" | "apistox" | "efsa" | "watchlist" | "ecotox") => {
+  const handleSyncDataset = async (ds: "all" | "apistox" | "efsa" | "watchlist" | "ecotox" | "moa") => {
     setSyncingDataset(ds);
     setDatasetMsg(null);
     setErrorMsg(null);
@@ -383,6 +383,7 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
                 ["ApisTox Bees", cacheStats.table_counts.mollab_apistox ?? 0],
                 ["EFSA / EU Hazards", cacheStats.table_counts.mollab_efsa_hazards ?? 0],
                 ["EPA ECOTOX", cacheStats.table_counts.mollab_ecotox ?? 0],
+                ["HRAC/FRAC/IRAC MoA", cacheStats.table_counts.mollab_agro_moa ?? 0],
               ].map(([lbl, cnt]) => (
                 <span key={String(lbl)} className="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 text-slate-300">
                   {lbl}: <strong className="text-slate-100">{cnt}</strong>
@@ -458,6 +459,17 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
               {syncingDataset === "ecotox"
                 ? `Syncing ECOTOX (${formatElapsed(syncElapsedSec)})...`
                 : "Sync EPA ECOTOX (~137 MB)"}
+            </button>
+            <button
+              type="button"
+              disabled={syncingDataset !== null}
+              onClick={() => void handleSyncDataset("moa")}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-violet-300 text-xs font-semibold disabled:opacity-50"
+            >
+              <DownloadCloud className="w-3.5 h-3.5" />
+              {syncingDataset === "moa"
+                ? `Syncing MoA (${formatElapsed(syncElapsedSec)})...`
+                : "Sync HRAC / FRAC / IRAC MoA"}
             </button>
             <button
               type="button"

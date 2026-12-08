@@ -1210,6 +1210,20 @@ export interface WideNetScreenHit {
   ld50_zhu?: number | null;
   bioavailability_prob?: number | null;
   agro?: AgroProfileBlock | null;
+  murcko_scaffold?: string;
+  scaffold_cluster?: string;
+  moa_code?: string | null;
+  moa_label?: string | null;
+  moa_nearest_active?: string | null;
+  moa_similarity?: number | null;
+  moa_resistance_risk?: string | null;
+  novel_moa_flag?: boolean;
+  bee_tox_risk?: string | null;
+  bee_tox_prob?: number | null;
+  aquatic_ecotox_level?: string | null;
+  min_aquatic_mg_l?: number | null;
+  regulatory_flag?: string | null;
+  dtxsid?: string | null;
 }
 
 export interface WideNetScreenResponse {
@@ -1223,12 +1237,16 @@ export interface WideNetScreenResponse {
     valid_unique_count?: number;
     patent_filtered_count?: number;
     alerts_pruned_count?: number;
+    ecotox_pruned_count?: number;
+    scaffold_capped_count?: number;
+    unique_scaffolds_count?: number;
     tier1_survivor_count?: number;
     tier2_scored_count?: number;
     returned_count?: number;
     admet_device?: string;
     qsar_model_id?: number | null;
     used_usrcat?: boolean;
+    moa_group_code?: string | null;
   };
   warnings: string[];
   hits: WideNetScreenHit[];
@@ -1396,10 +1414,52 @@ export interface EpaEcotoxAssessment {
   neighbors: EcotoxNeighbor[];
 }
 
+export interface MoaNeighbor {
+  system: string;
+  group_code: string;
+  code_display: string;
+  moa_label: string;
+  chemical_class: string;
+  active_name: string;
+  resistance_risk: string;
+  canonical_smiles: string;
+  tanimoto: number;
+  source: string;
+}
+
+export interface MoaPredictionAssessment {
+  dataset_synced: boolean;
+  total_actives: number;
+  structure_linked_count: number;
+  exact_match?: MoaNeighbor | null;
+  predicted_code?: string | null;
+  predicted_moa_label?: string | null;
+  predicted_chemical_class?: string | null;
+  resistance_risk?: string | null;
+  nearest_active?: string | null;
+  nearest_tanimoto?: number | null;
+  novel_moa_candidate: boolean;
+  neighbors: MoaNeighbor[];
+}
+
+export interface MoaGroupItem {
+  system: string;
+  group_code: string;
+  code_display: string;
+  moa_label: string;
+  resistance_risk: string;
+  active_count: number;
+  linked_count: number;
+  chembl_query: string;
+  tsr_note: string;
+  sample_actives: { name: string; canonical_smiles: string }[];
+}
+
 export interface CropHazardDatasetsResponse {
   canonical_smiles: string;
   inchikey: string;
   bee_toxicity: BeeToxAssessment;
   efsa_regulatory: EfsaRegulatoryAssessment;
   epa_ecotox?: EpaEcotoxAssessment | null;
+  moa_prediction?: MoaPredictionAssessment | null;
 }

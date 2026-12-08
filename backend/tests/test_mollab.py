@@ -2655,6 +2655,125 @@ def test_mollab_epa_ecotox_ingestion_and_screening(mollab_client):
     assert rows["Imidacloprid"]["dtxsid"] == "DTXSID5032442"
 
 
+def test_mollab_agro_moa_sync_and_discovery_upgrades(mollab_client):
+    import io
+    import openpyxl
+    from app.apps.mollab import db as mollab_db
+    from app.apps.mollab import moa_datasets as md
+
+    _, m_db, client, _ = mollab_client
+
+    # Build minimal synthetic HRAC 2026 Excel workbook (matches Atrazine & Diuron from auto-seeded EU Watchlist)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "HRAC_04-2026"
+    ws.append(["Molecular Structure", "Active", "Mode of Action", "Chemical Class", "HRAC", "IUPAC", "Formula"])
+    ws.append(["Atrazine", "Atrazine", "Inhibition of Photosynthesis at PSII", "Triazines", "5", "6-chloro-...", "C8H14ClN5"])
+    ws.append(["Diuron", "Diuron", "Inhibition of Photosynthesis at PSII", "Ureas", "5", "3-(3,4-dichlorophenyl)-...", "C9H10Cl2N2O"])
+    ws.append(["Mesotrione", "Mesotrione", "Inhibition of 4-HPPD", "Triketones", "27", "2-[4-(methylsulfonyl)-2-nitrobenzoyl]...", "C14H13NO7S"])
+    xbuf = io.BytesIO()
+    wb.save(xbuf)
+    wb.close()
+
+    # Build minimal IRAC HTML fixture matching irac-online.org structure (matches Imidacloprid & Fipronil from watchlist)
+    irac_html = (
+        '<div id="irac-moa-group-insecticides-4-class-a-active-imidacloprid" '
+        'data-moa-active="imidacloprid" '
+        'data-search="Imidacloprid imidacloprid 4 A 4A Nicotinic acetylcholine receptor agonists Neonicotinoids"></div>'
+        '<div id="irac-moa-group-insecticides-2-class-b-active-fipronil" '
+        'data-moa-active="fipronil" '
+        'data-search="Fipronil fipronil 2 B 2B GABA-gated chloride channel blockers Phenylpyrazoles"></div>'
+    )
+
+    conn = mollab_db.get_mollab_connection(m_db)
+    try:
+        # Ensure watchlist is seeded so offline SMILES lookup finds Atrazine, Diuron, Imidacloprid, Fipronil, Tebuconazole, etc.
+        from app.apps.mollab import hazard_datasets as hz
+
+        hz.seed_eu_watchlist(conn)
+        moa_res = md.sync_agro_moa_dataset(
+            conn,
+            resolve_pubchem=False,
+            hrac_xlsx_bytes=xbuf.getvalue(),
+            irac_html=irac_html,
+        )
+        assert moa_res["hrac_count"] == 3
+        assert moa_res["irac_count"] == 2
+        assert moa_res["frac_count"] >= 100
+        assert moa_res["structure_linked_count"] >= 4
+    finally:
+        conn.close()
+
+    # 1. Status & Cache Stats include agro_moa
+    r_st = client.get("/api/mollab/datasets/status")
+    assert r_st.status_code == 200
+    ds_map = {d["dataset_key"]: d for d in r_st.json()["datasets"]}
+    assert ds_map["agro_moa"]["status"] == "ready"
+    assert ds_map["agro_moa"]["row_count"] == moa_res["row_count"]
+
+    r_cs = client.get("/api/mollab/cache/stats")
+    assert r_cs.status_code == 200
+    assert r_cs.json()["table_counts"]["mollab_agro_moa"] == moa_res["row_count"]
+
+    # 2. List MoA groups endpoint
+    r_grps = client.get("/api/mollab/discovery/moa-groups")
+    assert r_grps.status_code == 200
+    grps = {g["code_display"]: g for g in r_grps.json()}
+    assert "HRAC 5" in grps
+    assert "HRAC 27" in grps
+    assert "IRAC 4A" in grps
+    assert "FRAC 3" in grps
+
+    # 3. Profiler hazard endpoint returns predicted MoA for Atrazine & Novel MoA for unrelated small phenol
+    r_atz = client.get("/api/mollab/hazards/datasets", params={"smiles": "CCNc1nc(Cl)nc(NC(C)C)n1"})
+    assert r_atz.status_code == 200, r_atz.text
+    moa_atz = r_atz.json()["moa_prediction"]
+    assert moa_atz["dataset_synced"] is True
+    assert moa_atz["predicted_code"] == "HRAC 5"
+    assert moa_atz["novel_moa_candidate"] is False
+
+    r_nov = client.get("/api/mollab/hazards/datasets", params={"smiles": "O=c1ccc2ccc(O)cc2o1"})
+    assert r_nov.status_code == 200
+    assert r_nov.json()["moa_prediction"]["novel_moa_candidate"] is True
+
+    # 4. Wide-net discovery screen: Murcko diversity cap=1, prune_ecotox_hazards=True, local agro pool
+    raw_cands = "\n".join(
+        [
+            "CCNc1nc(Cl)nc(NC(C)C)n1 Atrazine_Banned",
+            "Cc1ccc(C(=O)Nc2ccccc2)cc1 CoreA_1",
+            "CCc1ccc(C(=O)Nc2ccccc2)cc1 CoreA_2",
+            "O=c1ccc2ccc(O)cc2o1 Umbelliferone_NP",
+        ]
+    )
+    r_scr = client.post(
+        "/api/mollab/discovery/screen",
+        data={
+            "run_name": "MoA_Scaffold_Clean_Test",
+            "domain_profile": "agro_herbicide",
+            "include_starter_library": "false",
+            "include_local_agro_pool": "false",
+            "raw_smiles_text": raw_cands,
+            "use_3d_usrcat": "false",
+            "run_admet": "false",
+            "prune_ecotox_hazards": "true",
+            "max_per_scaffold": "1",
+            "top_n": "10",
+        },
+    )
+    assert r_scr.status_code == 200, r_scr.text
+    scr = r_scr.json()
+    hit_names = {h["name"] for h in scr["hits"]}
+    # Atrazine (EU Non-Approved) must be pruned by prune_ecotox_hazards=True
+    assert "Atrazine_Banned" not in hit_names
+    assert scr["summary"]["ecotox_pruned_count"] >= 1
+    # CoreA_1 and CoreA_2 share diphenylamide Murcko scaffold -> capped to 1
+    core_a_hits = [h for h in scr["hits"] if h["name"].startswith("CoreA_")]
+    assert len(core_a_hits) == 1
+    assert scr["summary"]["scaffold_capped_count"] >= 1
+    assert scr["summary"]["unique_scaffolds_count"] == len(scr["hits"])
+
+
+
 
 
 

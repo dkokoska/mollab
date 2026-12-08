@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   Bookmark,
@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   Cpu,
+  Download,
   FileUp,
   FlaskConical,
   GitCompare,
@@ -23,8 +24,10 @@ import type {
   DiscoveryRunSummary,
   Doc2MolExtractionSummary,
   DomainProfileId,
+  MoaGroupItem,
   ProjectRecord,
   QsarModelSummary,
+  WideNetScreenHit,
   WideNetScreenResponse,
 } from "../types";
 
@@ -104,6 +107,7 @@ export const DiscoveryPage: React.FC<Props> = ({
   // Funnel Sources
   const [runName, setRunName] = useState("");
   const [includeStarter, setIncludeStarter] = useState(true);
+  const [includeLocalAgroPool, setIncludeLocalAgroPool] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [libraryFile, setLibraryFile] = useState<File | null>(null);
   const [rawSmilesText, setRawSmilesText] = useState("");
@@ -111,18 +115,30 @@ export const DiscoveryPage: React.FC<Props> = ({
   const [bricsSeedsText, setBricsSeedsText] = useState("");
   const [bricsMax, setBricsMax] = useState(40);
 
-  // Funnel Scoring & Patent Exclusion
+  // Funnel Scoring, Ecotox & Scaffold Controls
   const [referenceSmiles, setReferenceSmiles] = useState(activeSmiles);
   const [use3dUsrcat, setUse3dUsrcat] = useState(true);
+  const [rewardScaffoldHops, setRewardScaffoldHops] = useState(false);
   const [selectedQsarId, setSelectedQsarId] = useState<number | "">("");
   const [excludeDoc2molIds, setExcludeDoc2molIds] = useState<number[]>([]);
   const [excludeSmilesText, setExcludeSmilesText] = useState("");
   const [filterPatentOverlaps, setFilterPatentOverlaps] = useState(false);
   const [patentCutoff, setPatentCutoff] = useState(0.55);
   const [pruneHighAlerts, setPruneHighAlerts] = useState(false);
+  const [pruneEcotoxHazards, setPruneEcotoxHazards] = useState(false);
+  const [maxPerScaffold, setMaxPerScaffold] = useState(0);
   const [strictAlertSuites, setStrictAlertSuites] = useState(false);
   const [runAdmet, setRunAdmet] = useState(true);
   const [topN, setTopN] = useState(30);
+
+  // MoA Catalog & Results Triage Controls
+  const [moaGroups, setMoaGroups] = useState<MoaGroupItem[]>([]);
+  const [moaSystemFilter, setMoaSystemFilter] = useState<"ALL" | "HRAC" | "FRAC" | "IRAC">("ALL");
+  const [moaGroupCode, setMoaGroupCode] = useState("");
+  const [selectedHitSmiles, setSelectedHitSmiles] = useState<string[]>([]);
+  const [hideHighHazardHits, setHideHighHazardHits] = useState(false);
+  const [novelMoaOnly, setNovelMoaOnly] = useState(false);
+  const [hitFilterText, setHitFilterText] = useState("");
 
   const [screening, setScreening] = useState(false);
   const [screenErr, setScreenErr] = useState<string | null>(null);
@@ -143,10 +159,11 @@ export const DiscoveryPage: React.FC<Props> = ({
   const qsarElapsed = useElapsedSeconds(qsarBusy);
 
   const refreshMetadata = useCallback(async () => {
-    const [rRuns, rQsar, rDoc] = await Promise.allSettled([
+    const [rRuns, rQsar, rDoc, rMoa] = await Promise.allSettled([
       mollabApi.listDiscoveryRuns(30),
       mollabApi.listQsarModels(),
       mollabApi.listDoc2MolExtractions(30),
+      mollabApi.listMoaGroups(),
     ]);
     if (rRuns.status === "fulfilled") {
       setRuns(rRuns.value);
@@ -156,6 +173,7 @@ export const DiscoveryPage: React.FC<Props> = ({
     }
     if (rQsar.status === "fulfilled") setQsarModels(rQsar.value);
     if (rDoc.status === "fulfilled") setDoc2molRuns(rDoc.value);
+    if (rMoa.status === "fulfilled") setMoaGroups(rMoa.value);
   }, [screenRes]);
 
   useEffect(() => {
@@ -207,6 +225,8 @@ export const DiscoveryPage: React.FC<Props> = ({
         runName: runName.trim() || undefined,
         domainProfile,
         includeStarterLibrary: includeStarter,
+        includeLocalAgroPool,
+        moaGroupCode,
         rawSmilesText: rawSmilesText.trim(),
         publicQuery: publicQuery.trim(),
         publicLimit: 60,
@@ -225,8 +245,12 @@ export const DiscoveryPage: React.FC<Props> = ({
           ? ["pains", "brenk", "ich_m7", "reactive_dili", "agro_ecotox", "custom", "nih", "chembl"]
           : undefined,
         pruneHighAlerts,
+        pruneEcotoxHazards,
+        maxPerScaffold,
+        rewardScaffoldHops,
       });
       setScreenRes(res);
+      setSelectedHitSmiles([]);
       await refreshMetadata();
     } catch (e) {
       setScreenErr(e instanceof Error ? e.message : "Wide-net discovery screen failed");
@@ -264,35 +288,137 @@ export const DiscoveryPage: React.FC<Props> = ({
     }
   };
 
-  const handleSaveTopHits = async () => {
-    if (!screenRes || screenRes.hits.length === 0) return;
+  const filteredMoaGroups = useMemo(() => {
+    return moaGroups.filter((g) => moaSystemFilter === "ALL" || g.system === moaSystemFilter);
+  }, [moaGroups, moaSystemFilter]);
+
+  const activeMoaGroup = useMemo(() => {
+    return moaGroups.find((g) => g.code_display === moaGroupCode) ?? null;
+  }, [moaGroups, moaGroupCode]);
+
+  const visibleHits = useMemo(() => {
+    const all = screenRes?.hits ?? [];
+    const q = hitFilterText.trim().toLowerCase();
+    return all.filter((h) => {
+      if (hideHighHazardHits) {
+        const isHighHaz =
+          (h.high_alerts_count ?? 0) > 0 ||
+          h.bee_tox_risk === "High" ||
+          h.aquatic_ecotox_level === "High" ||
+          Boolean(h.regulatory_flag && /non-approved|banned|pop/i.test(h.regulatory_flag));
+        if (isHighHaz) return false;
+      }
+      if (novelMoaOnly && !h.novel_moa_flag) return false;
+      if (q) {
+        const hay = `${h.name} ${h.source} ${h.moa_code ?? ""} ${h.scaffold_cluster ?? ""} ${h.canonical_smiles}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [screenRes?.hits, hideHighHazardHits, novelMoaOnly, hitFilterText]);
+
+  const selectedHitObjects = useMemo(() => {
+    const all = screenRes?.hits ?? [];
+    if (selectedHitSmiles.length === 0) return [];
+    const set = new Set(selectedHitSmiles);
+    return all.filter((h) => set.has(h.canonical_smiles));
+  }, [screenRes?.hits, selectedHitSmiles]);
+
+  const handleSaveHits = async (hitsToSave: WideNetScreenHit[]) => {
+    if (!screenRes || hitsToSave.length === 0) return;
     setSavingHits(true);
     setSaveMsg(null);
     try {
       const proj = await mollabApi.createProject({
         name: `${screenRes.run_name.slice(0, 38)} (${new Date().toISOString().slice(11, 16)})`,
         target_name: domainProfile,
-        description: `Wide-Net ${screenRes.domain_profile} hits (${screenRes.hits.length} compounds)`,
+        description: `Wide-Net ${screenRes.domain_profile} hits (${hitsToSave.length} compounds)`,
       });
       let count = 0;
-      for (const h of screenRes.hits.slice(0, 20)) {
+      for (const h of hitsToSave.slice(0, 30)) {
         await mollabApi.saveCompound({
           project_id: proj.id,
           name: h.name.slice(0, 48),
           smiles: h.canonical_smiles,
-          notes: `Score=${h.composite_score} · ${h.source}${h.agro ? ` · ${h.agro.mobility_class}` : ""}`,
-          tags: [domainProfile, "wide-net"],
+          notes: `Score=${h.composite_score} · ${h.source}${h.moa_code ? ` · ${h.moa_code}` : ""}${h.agro ? ` · ${h.agro.mobility_class}` : ""}`,
+          tags: [domainProfile, "wide-net", ...(h.moa_code ? [h.moa_code] : [])],
           include_admet: true,
         });
         count++;
       }
       onLibraryChanged();
-      setSaveMsg(`Saved top ${count} hits to Library project '${proj.name}'.`);
+      setSaveMsg(`Saved ${count} hits to Library project '${proj.name}'.`);
     } catch (e) {
       setSaveMsg(e instanceof Error ? e.message : "Could not save hits.");
     } finally {
       setSavingHits(false);
     }
+  };
+
+  const handleDownloadCsv = (rowsToExport: WideNetScreenHit[]) => {
+    if (rowsToExport.length === 0) return;
+    const headers = [
+      "Rank",
+      "Name",
+      "Source",
+      "SMILES",
+      "Composite_Score",
+      "Domain_Score",
+      "Core_Cluster",
+      "MoA_Code",
+      "MoA_Nearest_Active",
+      "MoA_Sim",
+      "Novel_MoA",
+      "Bee_Risk",
+      "EPA_Aq_Risk",
+      "Min_Aq_mg_L",
+      "EU_Reg_Flag",
+      "DTXSID",
+      "MW",
+      "cLogP",
+      "TPSA",
+      "QED",
+      "SA_Score",
+      "3D_USRCAT",
+      "Pred_pChEMBL",
+    ];
+    const lines = [headers.join(",")];
+    for (const h of rowsToExport) {
+      lines.push(
+        [
+          h.rank,
+          `"${h.name.replace(/"/g, '""')}"`,
+          `"${h.source.replace(/"/g, '""')}"`,
+          `"${h.canonical_smiles}"`,
+          h.composite_score,
+          h.domain_score,
+          `"${h.scaffold_cluster ?? ""}"`,
+          `"${h.moa_code ?? ""}"`,
+          `"${(h.moa_nearest_active ?? "").replace(/"/g, '""')}"`,
+          h.moa_similarity ?? "",
+          h.novel_moa_flag ? "true" : "false",
+          `"${h.bee_tox_risk ?? ""}"`,
+          `"${h.aquatic_ecotox_level ?? ""}"`,
+          h.min_aquatic_mg_l ?? "",
+          `"${(h.regulatory_flag ?? "").replace(/"/g, '""')}"`,
+          `"${h.dtxsid ?? ""}"`,
+          h.mw,
+          h.clogp,
+          h.tpsa,
+          h.qed,
+          h.sa_score,
+          h.usrcat_sim ?? "",
+          h.predicted_pchembl ?? "",
+        ].join(",")
+      );
+    }
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "mollab_discovery_hits.csv";
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const toggleDoc2molId = (id: number, list: number[], setList: (next: number[]) => void) => {
@@ -505,38 +631,141 @@ export const DiscoveryPage: React.FC<Props> = ({
           </div>
 
           {isAgro && (
-            <div className="bg-slate-900/60 border border-slate-800 rounded-lg px-3 py-2 space-y-1.5">
-              <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
-                <span className="font-semibold text-emerald-300 mr-1">Crop MoA Focus:</span>
-                {AGRO_MOA_PRESETS.map((moa) => {
-                  const sel = selectedMoaCode === moa.code;
-                  return (
-                    <button
-                      key={moa.code}
-                      type="button"
-                      onClick={() => {
-                        setSelectedMoaCode(sel ? "" : moa.code);
-                        if (!sel) {
-                          setPublicQuery(moa.query);
-                          if (moa.smiles) setReferenceSmiles(moa.smiles);
+            <div className="bg-slate-900/60 border border-slate-800 rounded-lg px-3 py-2.5 space-y-2">
+              {moaGroups.length > 0 ? (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                      <span className="font-semibold text-emerald-300 mr-1">
+                        MoA Catalog ({moaGroups.length} groups):
+                      </span>
+                      {(["ALL", "HRAC", "FRAC", "IRAC"] as const).map((sys) => (
+                        <button
+                          key={sys}
+                          type="button"
+                          onClick={() => setMoaSystemFilter(sys)}
+                          className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${
+                            moaSystemFilter === sys
+                              ? "bg-emerald-500/20 border-emerald-500/45 text-emerald-200"
+                              : "bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200"
+                          }`}
+                        >
+                          {sys}
+                        </button>
+                      ))}
+                    </div>
+                    <select
+                      value={moaGroupCode}
+                      onChange={(e) => {
+                        const code = e.target.value;
+                        setMoaGroupCode(code);
+                        const grp = moaGroups.find((g) => g.code_display === code);
+                        if (grp) {
+                          setPublicQuery(grp.chembl_query);
+                          if (grp.sample_actives[0]?.canonical_smiles) {
+                            setReferenceSmiles(grp.sample_actives[0].canonical_smiles);
+                          }
                         }
                       }}
-                      className={`px-2 py-0.5 rounded border transition font-medium ${
-                        sel
-                          ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-200"
-                          : "bg-slate-950 border-slate-800 text-slate-300 hover:border-emerald-500/40"
-                      }`}
+                      className="flex-1 min-w-[240px] max-w-md px-2.5 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100 text-[11px]"
                     >
-                      {moa.code} · {moa.target}
-                    </button>
-                  );
-                })}
-              </div>
-              {selectedMoaCode && (
-                <div className="text-[10.5px] text-amber-200/90">
-                  <strong>{selectedMoaCode} TSR Context:</strong>{" "}
-                  {AGRO_MOA_PRESETS.find((m) => m.code === selectedMoaCode)?.tsrTip}
-                </div>
+                      <option value="">Select HRAC / FRAC / IRAC Target Group...</option>
+                      {filteredMoaGroups.map((g) => (
+                        <option key={g.code_display} value={g.code_display}>
+                          {g.code_display} — {g.moa_label.slice(0, 55)} ({g.linked_count}/{g.active_count} SMILES)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {activeMoaGroup && (
+                    <div className="bg-slate-950/70 border border-slate-800 rounded px-2.5 py-2 space-y-1.5 text-[10.5px]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-slate-200">
+                          <strong className="text-emerald-300">{activeMoaGroup.code_display}:</strong>{" "}
+                          {activeMoaGroup.moa_label}
+                        </div>
+                        {activeMoaGroup.resistance_risk && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-200 text-[9.5px] font-semibold">
+                            Risk: {activeMoaGroup.resistance_risk}
+                          </span>
+                        )}
+                      </div>
+                      {activeMoaGroup.tsr_note && (
+                        <div className="text-amber-200/90">
+                          <strong>TSR Context:</strong> {activeMoaGroup.tsr_note}
+                        </div>
+                      )}
+                      {activeMoaGroup.sample_actives.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const smis = activeMoaGroup.sample_actives.map((s) => s.canonical_smiles);
+                              setBricsSeedsText(smis.slice(0, 5).join("\n"));
+                              if (smis[0] && !referenceSmiles) setReferenceSmiles(smis[0]);
+                            }}
+                            className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 text-[10px] font-semibold"
+                          >
+                            Fill BRICS Seeds ({Math.min(5, activeMoaGroup.sample_actives.length)})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const smis = activeMoaGroup.sample_actives.map((s) => s.canonical_smiles);
+                              setExcludeSmilesText(smis.join("\n"));
+                              setFilterPatentOverlaps(true);
+                            }}
+                            className="px-2 py-0.5 rounded bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/40 text-violet-200 text-[10px] font-semibold"
+                          >
+                            Exclude Known Group Actives
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold text-emerald-300 mr-1">Crop MoA Focus:</span>
+                      {AGRO_MOA_PRESETS.map((moa) => {
+                        const sel = selectedMoaCode === moa.code;
+                        return (
+                          <button
+                            key={moa.code}
+                            type="button"
+                            onClick={() => {
+                              setSelectedMoaCode(sel ? "" : moa.code);
+                              setMoaGroupCode(sel ? "" : moa.code);
+                              if (!sel) {
+                                setPublicQuery(moa.query);
+                                if (moa.smiles) setReferenceSmiles(moa.smiles);
+                              }
+                            }}
+                            className={`px-2 py-0.5 rounded border transition font-medium ${
+                              sel
+                                ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-200"
+                                : "bg-slate-950 border-slate-800 text-slate-300 hover:border-emerald-500/40"
+                            }`}
+                          >
+                            {moa.code} · {moa.target}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <a href="#/settings" className="text-[10px] text-cyan-300 hover:underline">
+                      Sync full HRAC/FRAC/IRAC in Settings
+                    </a>
+                  </div>
+                  {selectedMoaCode && (
+                    <div className="text-[10.5px] text-amber-200/90">
+                      <strong>{selectedMoaCode} TSR Context:</strong>{" "}
+                      {AGRO_MOA_PRESETS.find((m) => m.code === selectedMoaCode)?.tsrTip}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -556,6 +785,15 @@ export const DiscoveryPage: React.FC<Props> = ({
                   className="rounded border-slate-700 bg-slate-950"
                 />
                 <span>Include Built-in Agro &amp; Natural-Product Pool (30 scaffolds)</span>
+              </label>
+              <label className="flex items-center gap-2 text-[11px] text-cyan-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeLocalAgroPool}
+                  onChange={(e) => setIncludeLocalAgroPool(e.target.checked)}
+                  className="rounded border-slate-700 bg-slate-950"
+                />
+                <span>Include Local mollab.db Agro Pool (MoA / ApisTox / EFSA)</span>
               </label>
               <div
                 onClick={() => fileInputRef.current?.click()}
@@ -644,7 +882,16 @@ export const DiscoveryPage: React.FC<Props> = ({
                   onChange={(e) => setUse3dUsrcat(e.target.checked)}
                   className="rounded border-slate-700 bg-slate-950"
                 />
-                <span>Score 3D USRCAT Pharmacophore Shape vs Reference</span>
+                <span>Score 3D USRCAT Shape (Ref + MoA Ensemble)</span>
+              </label>
+              <label className="flex items-center gap-2 text-[11px] text-emerald-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={rewardScaffoldHops}
+                  onChange={(e) => setRewardScaffoldHops(e.target.checked)}
+                  className="rounded border-slate-700 bg-slate-950"
+                />
+                <span>Boost 3D-Match / 2D Scaffold-Hops (TSR Breakers)</span>
               </label>
             </div>
 
@@ -722,6 +969,28 @@ export const DiscoveryPage: React.FC<Props> = ({
                 />
                 <span>Prune High-Severity Alerts (ICH M7 / PFAS / OP)</span>
               </label>
+              <label className="flex items-center gap-2 text-[11px] text-amber-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={pruneEcotoxHazards}
+                  onChange={(e) => setPruneEcotoxHazards(e.target.checked)}
+                  className="rounded border-slate-700 bg-slate-950"
+                />
+                <span>Prune High Bee / EPA Aquatic / EU Banned Actives</span>
+              </label>
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-slate-300">Murcko Scaffold Cap:</span>
+                <select
+                  value={maxPerScaffold}
+                  onChange={(e) => setMaxPerScaffold(Number(e.target.value))}
+                  className="px-2 py-0.5 rounded bg-slate-950 border border-slate-700 text-slate-100"
+                >
+                  <option value={0}>Unlimited</option>
+                  <option value={3}>Max 3 / Core</option>
+                  <option value={2}>Max 2 / Core</option>
+                  <option value={1}>1 / Core (Diverse)</option>
+                </select>
+              </div>
               <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
@@ -791,30 +1060,68 @@ export const DiscoveryPage: React.FC<Props> = ({
               </div>
 
               {screenRes.hits.length > 0 && (
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      const target = selectedHitObjects.length > 0 ? selectedHitObjects : visibleHits.slice(0, 12);
                       onSendHitsToCompare(
-                        screenRes.hits.slice(0, 12).map((h) => ({
+                        target.map((h) => ({
                           name: `#${h.rank} ${h.name}`.slice(0, 28),
                           smiles: h.canonical_smiles,
                         }))
-                      )
-                    }
+                      );
+                    }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-200 font-semibold"
                   >
                     <GitCompare className="w-3.5 h-3.5" />
-                    Send Top 12 to Analog Matrix
+                    {selectedHitObjects.length > 0
+                      ? `Compare Selected (${selectedHitObjects.length})`
+                      : "Send Top 12 to Compare"}
                   </button>
                   <button
                     type="button"
                     disabled={savingHits}
-                    onClick={() => void handleSaveTopHits()}
+                    onClick={() =>
+                      void handleSaveHits(
+                        selectedHitObjects.length > 0 ? selectedHitObjects : visibleHits.slice(0, 20)
+                      )
+                    }
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-200 font-semibold disabled:opacity-50"
                   >
                     <Bookmark className="w-3.5 h-3.5" />
-                    {savingHits ? "Saving..." : "Save Top 20 to Library"}
+                    {savingHits
+                      ? "Saving..."
+                      : selectedHitObjects.length > 0
+                      ? `Save Selected (${selectedHitObjects.length})`
+                      : "Save Top 20 to Library"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleDownloadCsv(selectedHitObjects.length > 0 ? selectedHitObjects : visibleHits)
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const target = selectedHitObjects.length > 0 ? selectedHitObjects : visibleHits.slice(0, 30);
+                      try {
+                        await mollabApi.downloadSdf(
+                          target.map((h) => ({ name: h.name, smiles: h.canonical_smiles }))
+                        );
+                      } catch (e) {
+                        setScreenErr(e instanceof Error ? e.message : "SDF export failed");
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-200"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    SDF
                   </button>
                 </div>
               )}
@@ -845,14 +1152,70 @@ export const DiscoveryPage: React.FC<Props> = ({
                   </span>
                 </>
               )}
+              {(screenRes.summary.ecotox_pruned_count ?? 0) > 0 && (
+                <>
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
+                  <span className="text-rose-300">
+                    Ecotox Pruned: <strong>-{screenRes.summary.ecotox_pruned_count}</strong>
+                  </span>
+                </>
+              )}
               <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
               <span className="text-cyan-300">
-                Tier-2 GPU/3D Scored: <strong>{screenRes.summary.tier2_scored_count}</strong>
+                Tier-2 Scored: <strong>{screenRes.summary.tier2_scored_count}</strong>
               </span>
               <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
               <span className="text-emerald-300 font-semibold">
                 Ranked Hits: <strong>{screenRes.summary.returned_count}</strong>
               </span>
+              {screenRes.summary.unique_scaffolds_count != null && (
+                <span className="ml-auto px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-[10px] text-violet-200 font-semibold">
+                  {screenRes.summary.unique_scaffolds_count} Murcko Cores
+                </span>
+              )}
+            </div>
+
+            {/* Inline Results Filter Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={hitFilterText}
+                  onChange={(e) => setHitFilterText(e.target.value)}
+                  placeholder="Filter hits by name, MoA, core (S1)..."
+                  className="w-56 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500"
+                />
+                <label className="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={hideHighHazardHits}
+                    onChange={(e) => setHideHighHazardHits(e.target.checked)}
+                    className="rounded border-slate-700 bg-slate-950"
+                  />
+                  <span>Hide High Hazard</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-violet-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={novelMoaOnly}
+                    onChange={(e) => setNovelMoaOnly(e.target.checked)}
+                    className="rounded border-slate-700 bg-slate-950"
+                  />
+                  <span>Novel MoA Only</span>
+                </label>
+              </div>
+              <div className="text-slate-400">
+                Showing <strong className="text-slate-200">{visibleHits.length}</strong> / {screenRes.hits.length}
+                {selectedHitSmiles.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedHitSmiles([])}
+                    className="ml-2 text-cyan-300 hover:underline"
+                  >
+                    Clear Selection ({selectedHitSmiles.length})
+                  </button>
+                )}
+              </div>
             </div>
 
             {saveMsg && <div className="text-emerald-300">{saveMsg}</div>}
@@ -864,20 +1227,54 @@ export const DiscoveryPage: React.FC<Props> = ({
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-900 text-slate-400 uppercase text-[10px]">
                   <tr>
+                    <th className="px-2 py-2">
+                      <input
+                        type="checkbox"
+                        checked={
+                          visibleHits.length > 0 &&
+                          visibleHits.every((h) => selectedHitSmiles.includes(h.canonical_smiles))
+                        }
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedHitSmiles(visibleHits.map((h) => h.canonical_smiles));
+                          } else {
+                            setSelectedHitSmiles([]);
+                          }
+                        }}
+                        className="rounded border-slate-700 bg-slate-950"
+                      />
+                    </th>
                     <th className="px-2.5 py-2">Rank / Structure</th>
                     <th className="px-2.5 py-2">Hit / Source / SMILES</th>
                     <th className="px-2.5 py-2">Score</th>
+                    <th className="px-2.5 py-2">MoA &amp; Core</th>
                     <th className="px-2.5 py-2">
-                      {screenRes.domain_profile.startsWith("agro_") ? "Plant Mobility & Tice / Env" : "Physchem & QED"}
+                      {screenRes.domain_profile.startsWith("agro_") ? "Mobility & Env" : "Physchem & QED"}
                     </th>
-                    <th className="px-2.5 py-2">3D USRCAT / Novelty / QSAR</th>
-                    <th className="px-2.5 py-2">Mammalian Safety</th>
+                    <th className="px-2.5 py-2">3D / Novelty / QSAR</th>
+                    <th className="px-2.5 py-2">Ecotox &amp; Safety</th>
                     <th className="px-2.5 py-2">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800 tabular-nums">
-                  {screenRes.hits.map((h) => (
-                    <tr key={`${h.rank}-${h.canonical_smiles}`} className="hover:bg-slate-900/50">
+                  {visibleHits.map((h) => {
+                    const isChecked = selectedHitSmiles.includes(h.canonical_smiles);
+                    return (
+                    <tr key={`${h.rank}-${h.canonical_smiles}`} className={`hover:bg-slate-900/50 ${isChecked ? "bg-cyan-500/8" : ""}`}>
+                      <td className="px-2 py-1.5">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() =>
+                            setSelectedHitSmiles((prev) =>
+                              prev.includes(h.canonical_smiles)
+                                ? prev.filter((s) => s !== h.canonical_smiles)
+                                : [...prev, h.canonical_smiles]
+                            )
+                          }
+                          className="rounded border-slate-700 bg-slate-950"
+                        />
+                      </td>
                       <td className="px-2.5 py-1.5">
                         <div className="flex items-center gap-2">
                           <span className="font-bold text-emerald-300 w-6">#{h.rank}</span>
@@ -887,9 +1284,9 @@ export const DiscoveryPage: React.FC<Props> = ({
                           />
                         </div>
                       </td>
-                      <td className="px-2.5 py-2 max-w-[190px]">
+                      <td className="px-2.5 py-2 max-w-[180px]">
                         <div className="font-semibold text-slate-100 truncate">{h.name}</div>
-                        <div className="text-[10px] text-cyan-300">{h.source}</div>
+                        <div className="text-[10px] text-cyan-300 truncate">{h.source}</div>
                         <div className="text-[10px] text-slate-500 font-mono truncate">{h.canonical_smiles}</div>
                         {h.alerts_count > 0 && (
                           <div
@@ -905,7 +1302,43 @@ export const DiscoveryPage: React.FC<Props> = ({
                       </td>
                       <td className="px-2.5 py-2">
                         <div className="text-sm font-bold text-emerald-300">{h.composite_score}</div>
-                        <div className="text-[10px] text-slate-400">Domain {h.domain_score}</div>
+                        <div className="text-[10px] text-slate-400">Dom {h.domain_score}</div>
+                      </td>
+                      <td className="px-2.5 py-2 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1">
+                          {h.scaffold_cluster && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 font-mono text-[9.5px] text-slate-300">
+                              {h.scaffold_cluster}
+                            </span>
+                          )}
+                          {h.novel_moa_flag ? (
+                            <span
+                              title={
+                                h.moa_nearest_active
+                                  ? `Closest MoA active: ${h.moa_nearest_active} (${((h.moa_similarity ?? 0) * 100).toFixed(0)}%)`
+                                  : "Novel MoA candidate (<35% Tanimoto to HRAC/FRAC/IRAC)"
+                              }
+                              className="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-500/45 text-violet-200 text-[9.5px] font-bold cursor-help"
+                            >
+                              Novel MoA
+                            </span>
+                          ) : h.moa_code ? (
+                            <span
+                              title={`${h.moa_label || ""} (nearest: ${h.moa_nearest_active || ""}, ${((h.moa_similarity ?? 0) * 100).toFixed(0)}%)`}
+                              className="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-200 text-[9.5px] font-semibold cursor-help"
+                            >
+                              {h.moa_code}{" "}
+                              {h.moa_similarity != null ? `${Math.round(h.moa_similarity * 100)}%` : ""}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-slate-500">—</span>
+                          )}
+                        </div>
+                        {h.moa_resistance_risk && (
+                          <div className="text-[9.5px] text-slate-400">
+                            Res: {h.moa_resistance_risk}
+                          </div>
+                        )}
                       </td>
                       <td className="px-2.5 py-2">
                         {screenRes.domain_profile.startsWith("agro_") && h.agro ? (
@@ -941,18 +1374,44 @@ export const DiscoveryPage: React.FC<Props> = ({
                           </div>
                         )}
                       </td>
-                      <td className="px-2.5 py-2">
-                        {h.agro?.mammalian_safety_score != null ? (
-                          <div>
-                            <div className="font-semibold text-emerald-300">
-                              {h.agro.mammalian_safety_score}/100 Safe
-                            </div>
-                            <div className="text-[10px] text-slate-400">
-                              AMES {h.ames_prob ?? "—"} · hERG {h.herg_prob ?? "—"}
-                            </div>
+                      <td className="px-2.5 py-2 space-y-0.5">
+                        {h.agro?.mammalian_safety_score != null && (
+                          <div className="font-semibold text-emerald-300">
+                            Mam {h.agro.mammalian_safety_score}/100
                           </div>
-                        ) : (
-                          <span className="text-slate-500">—</span>
+                        )}
+                        <div className="flex flex-wrap gap-1">
+                          {h.bee_tox_risk && h.bee_tox_risk !== "Not Synced" && (
+                            <span
+                              className={`px-1 py-0.5 rounded border text-[9px] font-semibold ${
+                                h.bee_tox_risk === "High"
+                                  ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                                  : h.bee_tox_risk === "Moderate"
+                                  ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                                  : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                              }`}
+                            >
+                              Bee {h.bee_tox_risk}
+                            </span>
+                          )}
+                          {h.aquatic_ecotox_level && (
+                            <span
+                              className={`px-1 py-0.5 rounded border text-[9px] font-semibold ${
+                                h.aquatic_ecotox_level.includes("High")
+                                  ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                                  : h.aquatic_ecotox_level.includes("Moderate")
+                                  ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                                  : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                              }`}
+                            >
+                              Aq {h.aquatic_ecotox_level.replace("Neighbor ", "~")}
+                            </span>
+                          )}
+                        </div>
+                        {h.regulatory_flag && (
+                          <div className="text-[9.5px] font-semibold text-rose-300 truncate max-w-[130px]">
+                            {h.regulatory_flag}
+                          </div>
                         )}
                       </td>
                       <td className="px-2.5 py-2">
@@ -976,7 +1435,8 @@ export const DiscoveryPage: React.FC<Props> = ({
                         </div>
                       </td>
                     </tr>
-                  ))}
+                  );
+                  })}
                 </tbody>
               </table>
             </div>
