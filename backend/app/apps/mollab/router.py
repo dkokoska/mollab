@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import Response
+from fastapi.responses import HTMLResponse, Response
 from rdkit import Chem, DataStructs
 from rdkit.Chem import AllChem
 
@@ -51,6 +51,7 @@ from .doc2mol import (
     repair_doc2mol_extraction,
 )
 from .docking import dock_ligand_cached, get_docking_targets, run_selectivity_panel
+from .dossier_pack import build_portable_pack_data, render_dossier_pack_html
 from .explain import compute_atom_attribution
 from .external import _library_signature, fetch_pubchem_ghs_hazards, resolve_compound_name, run_read_across
 from .gpu_models import get_local_gpu_engines_status, run_cellgemma_perturbation, run_txgemma_consensus
@@ -1084,6 +1085,30 @@ def export_sdf(payload: SdfExportRequest):
         media_type="chemical/x-mdl-sdfile",
         headers={"Content-Disposition": 'attachment; filename="mollab_export.sdf"'},
     )
+
+
+@router.get("/export/dossier-pack")
+async def export_dossier_pack(
+    project_id: Optional[int] = Query(None),
+    demo_only: bool = Query(False),
+    max_compounds: int = Query(24, ge=1, le=60),
+):
+    def _worker() -> str:
+        conn = get_mollab_connection()
+        try:
+            pack = build_portable_pack_data(
+                conn,
+                project_id=project_id,
+                demo_only=demo_only,
+                max_compounds=max_compounds,
+                fetch_ghs=False,
+            )
+            return render_dossier_pack_html(pack)
+        finally:
+            conn.close()
+
+    html_out = await run_in_threadpool(_worker)
+    return HTMLResponse(content=html_out)
 
 
 # ── Phase 4 Routes (Lead Opt Loop, Retrosynthesis, Doc2Mol & Literature) ─────

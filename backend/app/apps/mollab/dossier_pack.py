@@ -1,0 +1,865 @@
+"""Portable Dossier & Series Pack builder and publication-grade HTML/PDF renderer for MolLab."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import html
+import sqlite3
+from typing import Any, Dict, List, Optional, Tuple
+
+from rdkit import DataStructs
+
+from .admet import get_engine_status, predict_admet
+from .agro import AGRO_REFERENCE_ACTIVES, compute_agro_profile
+from .alerts import list_custom_alerts
+from .chem import compute_full_rdkit_profile, compute_morgan_and_maccs, standardize_smiles
+from .db import load_cache
+from .discovery import get_discovery_run, list_discovery_runs
+from .external import _library_signature, fetch_pubchem_ghs_hazards
+from .gpu_models import get_local_gpu_engines_status
+from .hazard_datasets import (
+    get_hazard_datasets_status,
+    screen_crop_hazard_datasets,
+    screen_crop_hazard_summary_batch,
+)
+from .mmp import discover_mmps
+from .moa_datasets import list_moa_groups
+from .pbpk import simulate_pbpk
+from .structure3d import generate_conformers
+
+DEMO_COMPOUNDS: List[Dict[str, Any]] = [
+    {
+        "project_key": "crop",
+        "name": "Mesotrione",
+        "domain_profile": "agro_herbicide",
+        "smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+        "notes": "HRAC Group 27 HPPD inhibitor benchmark (acidic triketone with phloem mobility).",
+        "tags": ["Herbicide", "HPPD", "Group 27", "Benchmark"],
+    },
+    {
+        "project_key": "crop",
+        "name": "2,4-D",
+        "domain_profile": "agro_herbicide",
+        "smiles": "O=C(O)COc1ccc(Cl)cc1Cl",
+        "notes": "HRAC Group 4 synthetic auxin benchmark (carboxylic acid phloem-mobile active).",
+        "tags": ["Herbicide", "Auxin", "Group 4", "Benchmark"],
+    },
+    {
+        "project_key": "crop",
+        "name": "Azoxystrobin",
+        "domain_profile": "agro_fungicide",
+        "smiles": "COC=C(C(=O)OC)c1ccccc1Oc1ncnc(Oc2ccccc2C#N)c1",
+        "notes": "FRAC Group 11 QoI strobilurin systemic fungicide benchmark.",
+        "tags": ["Fungicide", "QoI", "Group 11", "Benchmark"],
+    },
+    {
+        "project_key": "crop",
+        "name": "Fluxapyroxad",
+        "domain_profile": "agro_fungicide",
+        "smiles": "Cn1nc(C(F)F)c(C(=O)Nc2ccccc2-c2cc(F)c(F)c(F)c2)c1",
+        "notes": "FRAC Group 7 SDHI pyrazole-carboxamide fungicide benchmark.",
+        "tags": ["Fungicide", "SDHI", "Group 7", "Benchmark"],
+    },
+    {
+        "project_key": "crop",
+        "name": "Chlorantraniliprole",
+        "domain_profile": "agro_insecticide",
+        "smiles": "CNC(=O)c1cc(C)cc(Cl)c1NC(=O)c1cc(Br)nn1-c1ncccc1Cl",
+        "notes": "IRAC Group 28 ryanodine receptor modulator insecticide benchmark.",
+        "tags": ["Insecticide", "RyR", "Group 28", "Benchmark"],
+    },
+    {
+        "project_key": "pharma",
+        "name": "Caffeine",
+        "domain_profile": "pharma",
+        "smiles": "CN1C=NC2=C1C(=O)N(C(=O)N2C)C",
+        "notes": "CNS-penetrant xanthine oral reference standard.",
+        "tags": ["Pharma", "CNS", "Benchmark"],
+    },
+    {
+        "project_key": "pharma",
+        "name": "Ibuprofen",
+        "domain_profile": "pharma",
+        "smiles": "CC(C)Cc1ccc(C(C)C(=O)O)cc1",
+        "notes": "Acidic NSAID oral pharmacokinetics reference standard.",
+        "tags": ["Pharma", "NSAID", "Benchmark"],
+    },
+]
+
+
+def _safe_json(raw: Any, fallback: Any) -> Any:
+    if not raw:
+        return fallback
+    if not isinstance(raw, str):
+        return raw
+    try:
+        return json.loads(raw)
+    except Exception:
+        return fallback
+
+
+import json  # noqa: E402
+
+
+def _infer_domain_for_entry(name: str, target_name: str, smiles: str) -> str:
+    tgt = (target_name or "").strip().lower()
+    if tgt in ("agro_herbicide", "agro_fungicide", "agro_insecticide", "pharma"):
+        return tgt
+    for item in DEMO_COMPOUNDS:
+        if item["smiles"] == smiles or item["name"].lower() == name.lower():
+            return item["domain_profile"]
+    for ref in AGRO_REFERENCE_ACTIVES:
+        if ref["smiles"] == smiles:
+            return ref["domain_profile"]
+    return "agro_herbicide"
+
+
+def build_portable_pack_data(
+    conn: sqlite3.Connection,
+    *,
+    project_id: Optional[int] = None,
+    demo_only: bool = False,
+    max_compounds: int = 24,
+    fetch_ghs: bool = False,
+    pack_title: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Build a self-contained portable dossier & series snapshot from SQLite or clean demo fixtures."""
+    now_iso = datetime.now(timezone.utc).isoformat()
+    cap = max(1, min(60, int(max_compounds or 24)))
+    generated_entries: List[Dict[str, Any]] = []
+    projects_out: List[Dict[str, Any]] = []
+
+    if demo_only:
+        projects_out = [
+            {
+                "id": 1,
+                "name": "Crop Protection Benchmarks",
+                "target_name": "agro_herbicide",
+                "description": "Flagship HRAC, FRAC, and IRAC agrochemical reference actives.",
+                "compound_count": 5,
+                "created_at": now_iso,
+                "updated_at": now_iso,
+            },
+            {
+                "id": 2,
+                "name": "Pharma Reference Standards",
+                "target_name": "pharma",
+                "description": "Human oral PBPK and CNS/acidic reference molecules.",
+                "compound_count": 2,
+                "created_at": now_iso,
+                "updated_at": now_iso,
+            },
+        ]
+        for idx, item in enumerate(DEMO_COMPOUNDS[:cap], start=1):
+            generated_entries.append(
+                {
+                    "id": idx,
+                    "project_id": 1 if item["project_key"] == "crop" else 2,
+                    "project_name": (
+                        "Crop Protection Benchmarks"
+                        if item["project_key"] == "crop"
+                        else "Pharma Reference Standards"
+                    ),
+                    "name": item["name"],
+                    "smiles": item["smiles"],
+                    "domain_profile": item["domain_profile"],
+                    "notes": item["notes"],
+                    "tags": item["tags"],
+                    "experimental": {},
+                    "created_at": now_iso,
+                    "updated_at": now_iso,
+                }
+            )
+    else:
+        proj_rows = conn.execute(
+            """
+            SELECT p.*, COUNT(c.id) AS compound_count
+            FROM mollab_projects p
+            LEFT JOIN mollab_compounds c ON c.project_id = p.id
+            GROUP BY p.id
+            ORDER BY p.id ASC
+            """
+        ).fetchall()
+        proj_by_id: Dict[int, Dict[str, Any]] = {}
+        for r in proj_rows:
+            if project_id is not None and int(r["id"]) != int(project_id):
+                continue
+            p_dict = {
+                "id": int(r["id"]),
+                "name": r["name"],
+                "target_name": r["target_name"] or "",
+                "description": r["description"] or "",
+                "compound_count": int(r["compound_count"] or 0),
+                "created_at": r["created_at"],
+                "updated_at": r["updated_at"],
+            }
+            projects_out.append(p_dict)
+            proj_by_id[p_dict["id"]] = p_dict
+
+        sql = """
+            SELECT c.*, p.name AS project_name, p.target_name AS project_target
+            FROM mollab_compounds c
+            LEFT JOIN mollab_projects p ON p.id = c.project_id
+        """
+        args: List[Any] = []
+        if project_id is not None:
+            sql += " WHERE c.project_id = ?"
+            args.append(int(project_id))
+        sql += " ORDER BY c.updated_at DESC, c.id DESC"
+
+        db_rows = conn.execute(sql, args).fetchall()
+        for r in db_rows:
+            p_name = r["project_name"] or ""
+            p_tgt = r["project_target"] or ""
+            generated_entries.append(
+                {
+                    "id": int(r["id"]),
+                    "project_id": int(r["project_id"]),
+                    "project_name": p_name,
+                    "name": r["name"],
+                    "smiles": r["smiles"],
+                    "domain_profile": _infer_domain_for_entry(r["name"], p_tgt, r["canonical_smiles"]),
+                    "notes": r["notes"] or "",
+                    "tags": _safe_json(r["tags_json"], []),
+                    "experimental": _safe_json(r["experimental_json"], {}),
+                    "created_at": r["created_at"],
+                    "updated_at": r["updated_at"],
+                }
+            )
+
+        if project_id is None:
+            # Ensure flagship crop actives exist for topbar quick-pills unless already covered
+            seen_canons = set()
+            for ent in generated_entries:
+                try:
+                    _, c, _, _ = standardize_smiles(ent["smiles"])
+                    seen_canons.add(c)
+                except Exception:
+                    pass
+            default_proj_id = projects_out[0]["id"] if projects_out else 1
+            default_proj_name = projects_out[0]["name"] if projects_out else "General Discovery"
+            if not projects_out:
+                projects_out.append(
+                    {
+                        "id": 1,
+                        "name": "General Discovery",
+                        "target_name": "agro_herbicide",
+                        "description": "Default benchmark collection.",
+                        "compound_count": 0,
+                        "created_at": now_iso,
+                        "updated_at": now_iso,
+                    }
+                )
+            next_synth_id = max([e["id"] for e in generated_entries] + [1000]) + 1
+            for item in DEMO_COMPOUNDS[:5]:
+                try:
+                    _, canon, _, _ = standardize_smiles(item["smiles"])
+                except Exception:
+                    continue
+                if canon not in seen_canons:
+                    seen_canons.add(canon)
+                    generated_entries.append(
+                        {
+                            "id": next_synth_id,
+                            "project_id": default_proj_id,
+                            "project_name": default_proj_name,
+                            "name": item["name"],
+                            "smiles": canon,
+                            "domain_profile": item["domain_profile"],
+                            "notes": item["notes"],
+                            "tags": item["tags"],
+                            "experimental": {},
+                            "created_at": now_iso,
+                            "updated_at": now_iso,
+                        }
+                    )
+                    next_synth_id += 1
+
+        if not generated_entries:
+            return build_portable_pack_data(
+                conn,
+                demo_only=True,
+                max_compounds=cap,
+                fetch_ghs=fetch_ghs,
+                pack_title=pack_title,
+            )
+
+    profiles: Dict[str, Dict[str, Any]] = {}
+    ghs_map: Dict[str, Dict[str, Any]] = {}
+    crop_hazards_map: Dict[str, Dict[str, Any]] = {}
+    hazard_summary_map: Dict[str, Dict[str, Any]] = {}
+    cached_panels_map: Dict[str, Dict[str, Any]] = {}
+    conformers_map: Dict[str, Dict[str, Any]] = {}
+    baseline_pbpk_map: Dict[str, Dict[str, Any]] = {}
+    fp_map: Dict[str, Any] = {}
+    alias_to_canon: Dict[str, str] = {}
+    compare_seed_list: List[Dict[str, Any]] = []
+    compounds_seed: List[Dict[str, Any]] = []
+
+    try:
+        lib_sig = _library_signature(conn) if not demo_only else None
+    except Exception:
+        lib_sig = None
+
+    for ent in generated_entries:
+        if len(profiles) >= cap:
+            break
+        try:
+            prof = compute_full_rdkit_profile(
+                ent["smiles"],
+                name=ent["name"],
+                conn=conn,
+                domain_profile=ent["domain_profile"],
+            )
+        except ValueError:
+            continue
+
+        mol = prof.pop("mol")
+        canon = prof["canonical_smiles"]
+        alias_to_canon[ent["smiles"].strip()] = canon
+        alias_to_canon[canon] = canon
+        alias_to_canon[ent["name"].strip().lower()] = canon
+
+        if canon not in profiles:
+            morgan_fp, _ = compute_morgan_and_maccs(mol)
+            fp_map[canon] = morgan_fp
+
+            admet_block = predict_admet(conn, canon, prof, force=False)
+            prof["admet"] = admet_block
+            prof["agro"] = compute_agro_profile(prof, (admet_block or {}).get("raw"))
+            profiles[canon] = prof
+
+            try:
+                hz = screen_crop_hazard_datasets(conn, smiles=canon, top_k=5)
+            except Exception:
+                hz = None
+            if hz:
+                crop_hazards_map[canon] = hz
+
+            try:
+                hz_sum = screen_crop_hazard_summary_batch(conn, [canon]).get(canon)
+            except Exception:
+                hz_sum = None
+            if hz_sum:
+                hazard_summary_map[canon] = hz_sum
+
+            inchikey = prof.get("inchikey") or ""
+            ghs_payload: Optional[Dict[str, Any]] = None
+            if fetch_ghs:
+                try:
+                    ghs_payload = fetch_pubchem_ghs_hazards(conn, canon, force=False)
+                except Exception:
+                    ghs_payload = None
+            elif inchikey:
+                cached_ghs = load_cache(conn, f"ghs:v1:{inchikey}", ttl_seconds=0)
+                if isinstance(cached_ghs, dict) and "inchikey" in cached_ghs:
+                    ghs_payload = {**cached_ghs, "cached": True}
+            if ghs_payload is None:
+                ghs_payload = {
+                    "found": False,
+                    "inchikey": inchikey,
+                    "cid": None,
+                    "source_url": None,
+                    "signal_word": None,
+                    "pictograms": [],
+                    "h_statements": [],
+                    "cached": True,
+                    "error": None,
+                }
+            ghs_map[canon] = ghs_payload
+
+            ra_payload = None
+            ra_wrap = load_cache(conn, f"ra:v1:latest:{canon}", ttl_seconds=0)
+            if isinstance(ra_wrap, dict) and (lib_sig is None or ra_wrap.get("lib_sig") == lib_sig):
+                inner = ra_wrap.get("payload")
+                if isinstance(inner, dict) and "analogs" in inner:
+                    ra_payload = {**inner, "cached": True}
+
+            ai_payload = None
+            ai_cached = load_cache(conn, f"ai_opt:v2:latest:{canon}", ttl_seconds=0)
+            if isinstance(ai_cached, dict) and ai_cached.get("proposals") is not None:
+                ai_payload = {**ai_cached, "cached": True}
+
+            metab_payload = None
+            metab_cached = load_cache(conn, f"metab:v1:latest:{canon}", ttl_seconds=0)
+            if isinstance(metab_cached, dict) and "metabolites" in metab_cached:
+                metab_payload = {**metab_cached, "cached": True}
+
+            tx_payload = None
+            tx_cached = load_cache(conn, f"txgemma_cons:v2:latest:{canon}", ttl_seconds=0)
+            if isinstance(tx_cached, dict) and "comparisons" in tx_cached:
+                tx_payload = {**tx_cached, "cached": True}
+
+            cg_payload = None
+            cg_cached = load_cache(conn, f"cellgemma:v2:latest:{canon}", ttl_seconds=0)
+            if isinstance(cg_cached, dict) and "pathways" in cg_cached:
+                cg_payload = {**cg_cached, "cached": True}
+
+            cached_panels_map[canon] = {
+                "canonical_smiles": canon,
+                "read_across": ra_payload,
+                "copilot": ai_payload,
+                "metabolites": metab_payload,
+                "txgemma": tx_payload,
+                "cellgemma": cg_payload,
+            }
+
+            try:
+                conformers_map[canon] = generate_conformers(canon, num_confs=3)
+            except Exception:
+                pass
+
+            try:
+                pbpk_res = simulate_pbpk(
+                    {"dose_mg": 100.0, "route": "oral", "sim_hours": 24.0, "use_admet_priors": True},
+                    prof,
+                    (admet_block or {}).get("pbpk_priors"),
+                )
+                baseline_pbpk_map[canon] = {
+                    "nca": pbpk_res["nca"],
+                    "inputs_used": pbpk_res["inputs_used"],
+                }
+            except Exception:
+                pass
+
+            d = prof["descriptors"]
+            compare_seed_list.append(
+                {
+                    "name": prof["name"],
+                    "canonical_smiles": canon,
+                    "mw": d["mw"],
+                    "clogp": d["clogp"],
+                    "tpsa": d["tpsa"],
+                    "qed": d["qed"],
+                    "herg_prob": ((admet_block or {}).get("raw") or {}).get("hERG"),
+                    "dili_prob": ((admet_block or {}).get("raw") or {}).get("DILI"),
+                    "pbpk_bioavail_pct": (baseline_pbpk_map.get(canon) or {}).get("nca", {}).get("bioavailability_pct"),
+                }
+            )
+
+        d_p = profiles[canon]["descriptors"]
+        pbpk_nca = (baseline_pbpk_map.get(canon) or {}).get("nca") or {}
+        compounds_seed.append(
+            {
+                "id": ent["id"],
+                "project_id": ent["project_id"],
+                "project_name": ent["project_name"],
+                "name": ent["name"],
+                "smiles": ent["smiles"],
+                "canonical_smiles": canon,
+                "inchikey": prof["inchikey"],
+                "formula": prof["formula"],
+                "mw": d_p["mw"],
+                "clogp": d_p["clogp"],
+                "tpsa": d_p["tpsa"],
+                "qed": d_p["qed"],
+                "sa_score": d_p["sa_score"],
+                "pains_count": sum(1 for a in prof["alerts"] if a.get("catalog") == "PAINS"),
+                "pbpk_summary": {
+                    "cmax_ng_ml": pbpk_nca.get("cmax_ng_ml"),
+                    "half_life_hr": pbpk_nca.get("half_life_hr"),
+                    "bioavailability_pct": pbpk_nca.get("bioavailability_pct"),
+                },
+                "experimental": ent.get("experimental") or {},
+                "notes": ent.get("notes") or "",
+                "tags": ent.get("tags") or [],
+                "created_at": ent.get("created_at") or now_iso,
+                "updated_at": ent.get("updated_at") or now_iso,
+            }
+        )
+
+    # Recompute project compound counts cleanly
+    counts_by_proj: Dict[int, int] = {}
+    for c in compounds_seed:
+        pid = int(c["project_id"])
+        counts_by_proj[pid] = counts_by_proj.get(pid, 0) + 1
+    for p in projects_out:
+        p["compound_count"] = counts_by_proj.get(int(p["id"]), 0)
+
+    # Pairwise Morgan Tanimoto matrix
+    canon_keys = list(profiles.keys())
+    tanimoto_matrix: Dict[str, Dict[str, float]] = {k: {} for k in canon_keys}
+    for i, smi_a in enumerate(canon_keys):
+        tanimoto_matrix[smi_a][smi_a] = 1.0
+        fp_a = fp_map.get(smi_a)
+        for j in range(i + 1, len(canon_keys)):
+            smi_b = canon_keys[j]
+            fp_b = fp_map.get(smi_b)
+            sim = round(float(DataStructs.TanimotoSimilarity(fp_a, fp_b)), 3) if (fp_a and fp_b) else 0.0
+            tanimoto_matrix[smi_a][smi_b] = sim
+            tanimoto_matrix[smi_b][smi_a] = sim
+
+    try:
+        mmps = discover_mmps(compare_seed_list) if len(compare_seed_list) >= 2 else []
+    except Exception:
+        mmps = []
+
+    discovery_runs: List[Dict[str, Any]] = []
+    if not demo_only:
+        try:
+            for summ in list_discovery_runs(conn, limit=3):
+                full_run = get_discovery_run(conn, summ["id"])
+                if full_run:
+                    discovery_runs.append(full_run)
+        except Exception:
+            discovery_runs = []
+
+    try:
+        custom_alerts = [] if demo_only else list_custom_alerts(conn)
+    except Exception:
+        custom_alerts = []
+
+    try:
+        moa_groups = list_moa_groups(conn)
+    except Exception:
+        moa_groups = []
+
+    try:
+        datasets_status = get_hazard_datasets_status(conn)
+    except Exception:
+        datasets_status = None
+
+    resolved_title = pack_title or (
+        "MolLab Benchmark Reference Dossier"
+        if demo_only
+        else (
+            f"MolLab Campaign Dossier — {projects_out[0]['name']}"
+            if project_id is not None and projects_out
+            else "MolLab Campaign & Ecotox Dossier Pack"
+        )
+    )
+
+    return {
+        "meta": {
+            "title": resolved_title,
+            "generated_at": now_iso,
+            "demo_only": demo_only,
+            "compound_count": len(profiles),
+            "project_count": len(projects_out),
+            "discovery_run_count": len(discovery_runs),
+        },
+        "engine_status": get_engine_status(),
+        "gpu_status": get_local_gpu_engines_status(),
+        "datasets_status": datasets_status,
+        "moa_groups": moa_groups,
+        "profiles": profiles,
+        "ghs": ghs_map,
+        "crop_hazards": crop_hazards_map,
+        "hazard_summaries": hazard_summary_map,
+        "cached_panels": cached_panels_map,
+        "conformers": conformers_map,
+        "baseline_pbpk": baseline_pbpk_map,
+        "tanimoto_matrix": tanimoto_matrix,
+        "mmps": mmps,
+        "alias_to_canon": alias_to_canon,
+        "quick_picks": [
+            {
+                "name": profiles[c]["name"],
+                "smiles": c,
+                "formula": profiles[c]["formula"],
+                "domain_profile": _infer_domain_for_entry(profiles[c]["name"], "", c),
+            }
+            for c in canon_keys
+        ],
+        "seed": {
+            "projects": projects_out,
+            "compounds": compounds_seed,
+            "custom_alerts": custom_alerts,
+            "discovery_runs": discovery_runs,
+        },
+    }
+
+
+def _render_pareto_svg(profiles: List[Dict[str, Any]]) -> str:
+    """Render an inline light-mode SVG scatter plot of cLogP vs TPSA with Tice & BOILED-Egg envelopes."""
+    w, h = 760, 320
+    pad_l, pad_r, pad_t, pad_b = 58, 28, 28, 44
+    plot_w = w - pad_l - pad_r
+    plot_h = h - pad_t - pad_b
+
+    xs = [float(p["descriptors"]["clogp"]) for p in profiles] or [0.0]
+    ys = [float(p["descriptors"]["tpsa"]) for p in profiles] or [40.0]
+    x_min = min(-1.5, min(xs) - 0.8)
+    x_max = max(6.0, max(xs) + 0.8)
+    y_min = 0.0
+    y_max = max(160.0, max(ys) + 18.0)
+
+    def sx(val: float) -> float:
+        return pad_l + ((val - x_min) / max(1e-6, x_max - x_min)) * plot_w
+
+    def sy(val: float) -> float:
+        return pad_t + plot_h - ((val - y_min) / max(1e-6, y_max - y_min)) * plot_h
+
+    # Tice Herbicide window box: cLogP <= 3.5 (and >= -1), TPSA 50..105 A^2 roughly
+    box_x1 = max(pad_l, sx(-0.5))
+    box_x2 = min(pad_l + plot_w, sx(3.5))
+    box_y1 = max(pad_t, sy(105.0))
+    box_y2 = min(pad_t + plot_h, sy(40.0))
+
+    grid_lines = []
+    for tick in range(-1, 7):
+        if x_min <= tick <= x_max:
+            gx = sx(float(tick))
+            grid_lines.append(
+                f'<line x1="{gx:.1f}" y1="{pad_t}" x2="{gx:.1f}" y2="{pad_t + plot_h}" stroke="#e2e8f0" stroke-width="1"/>'
+                f'<text x="{gx:.1f}" y="{pad_t + plot_h + 16}" text-anchor="middle" font-size="10" fill="#64748b">{tick}</text>'
+            )
+    for ytick in (0, 40, 80, 120, 160):
+        if y_min <= ytick <= y_max:
+            gy = sy(float(ytick))
+            grid_lines.append(
+                f'<line x1="{pad_l}" y1="{gy:.1f}" x2="{pad_l + plot_w}" y2="{gy:.1f}" stroke="#e2e8f0" stroke-width="1"/>'
+                f'<text x="{pad_l - 8}" y="{gy + 3:.1f}" text-anchor="end" font-size="10" fill="#64748b">{ytick}</text>'
+            )
+
+    points = []
+    for idx, prof in enumerate(profiles):
+        d = prof["descriptors"]
+        cx = sx(float(d["clogp"]))
+        cy = sy(float(d["tpsa"]))
+        n_alerts = len(prof.get("alerts") or [])
+        color = "#059669" if n_alerts == 0 else ("#d97706" if n_alerts <= 2 else "#dc2626")
+        lbl = html.escape(prof["name"][:20])
+        dy_off = -9 if idx % 2 == 0 else 14
+        anchor = "end" if cx > (pad_l + plot_w - 90) else "start"
+        dx_off = -7 if anchor == "end" else 7
+        points.append(
+            f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="5.5" fill="{color}" stroke="#ffffff" stroke-width="1.5"/>'
+            f'<text x="{cx + dx_off:.1f}" y="{cy + dy_off:.1f}" text-anchor="{anchor}" font-size="10.5" font-weight="600" fill="#0f172a">{lbl}</text>'
+        )
+
+    return (
+        f'<svg viewBox="0 0 {w} {h}" width="100%" style="max-width:{w}px;background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;">'
+        f'<rect x="{box_x1:.1f}" y="{box_y1:.1f}" width="{max(0.0, box_x2 - box_x1):.1f}" height="{max(0.0, box_y2 - box_y1):.1f}" fill="#ecfdf5" stroke="#6ee7b7" stroke-dasharray="4 3"/>'
+        f'<text x="{box_x1 + 6:.1f}" y="{box_y1 + 13:.1f}" font-size="9.5" font-weight="600" fill="#047857">Systemic Agro / Drug-Like Window (cLogP &lt;= 3.5, TPSA 40–105 Å²)</text>'
+        + "".join(grid_lines)
+        + f'<rect x="{pad_l}" y="{pad_t}" width="{plot_w}" height="{plot_h}" fill="none" stroke="#94a3b8" stroke-width="1"/>'
+        + "".join(points)
+        + f'<text x="{pad_l + plot_w / 2:.1f}" y="{h - 8}" text-anchor="middle" font-size="11" font-weight="600" fill="#334155">Lipophilicity (cLogP)</text>'
+        + f'<text x="16" y="{pad_t + plot_h / 2:.1f}" text-anchor="middle" font-size="11" font-weight="600" fill="#334155" transform="rotate(-90 16 {pad_t + plot_h / 2:.1f})">Polar Surface Area (TPSA Å²)</text>'
+        + "</svg>"
+    )
+
+
+def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
+    """Render a publication-grade light-mode HTML/PDF executive dossier from a portable pack."""
+    esc = html.escape
+    meta = pack.get("meta") or {}
+    profiles_dict: Dict[str, Dict[str, Any]] = pack.get("profiles") or {}
+    profiles_list = list(profiles_dict.values())
+    hz_summaries: Dict[str, Dict[str, Any]] = pack.get("hazard_summaries") or {}
+    crop_hazards: Dict[str, Dict[str, Any]] = pack.get("crop_hazards") or {}
+    ghs_map: Dict[str, Dict[str, Any]] = pack.get("ghs") or {}
+    pbpk_map: Dict[str, Dict[str, Any]] = pack.get("baseline_pbpk") or {}
+    discovery_runs: List[Dict[str, Any]] = (pack.get("seed") or {}).get("discovery_runs") or []
+
+    gen_at = str(meta.get("generated_at") or datetime.now(timezone.utc).isoformat())[:19].replace("T", " ") + " UTC"
+    pareto_svg = _render_pareto_svg(profiles_list)
+
+    matrix_rows: List[str] = []
+    dossier_cards: List[str] = []
+
+    for prof in profiles_list:
+        canon = prof["canonical_smiles"]
+        d = prof["descriptors"]
+        agro = prof.get("agro") or {}
+        hz_sum = hz_summaries.get(canon) or {}
+        hz_full = crop_hazards.get(canon) or {}
+        ghs = ghs_map.get(canon) or {}
+        nca = (pbpk_map.get(canon) or {}).get("nca") or {}
+
+        moa_pred = hz_full.get("moa_prediction") or {}
+        moa_exact = moa_pred.get("exact_match") or {}
+        if moa_exact:
+            moa_label = f"{moa_exact.get('code_display', '')} ({moa_exact.get('moa_label', '')})"
+        elif moa_pred.get("predicted_code"):
+            moa_label = f"{moa_pred.get('predicted_code', '')} ({moa_pred.get('predicted_moa_label', '')})"
+        else:
+            moa_label = "—"
+        bee_risk = hz_sum.get("bee_tox_risk") or (hz_full.get("bee_toxicity") or {}).get("risk_level") or "—"
+        reg_flag = hz_sum.get("regulatory_flag") or (
+            "Flagged" if (hz_full.get("efsa_regulatory") or {}).get("banned_or_flagged_proximity") else "Clean"
+        )
+        aq_min = hz_sum.get("min_aquatic_mg_l")
+        aq_str = f"{aq_min:.2f} mg/L" if isinstance(aq_min, (int, float)) else (hz_sum.get("aquatic_ecotox_level") or "—")
+        tice_pass = agro.get("tice_herbicide_pass")
+        rule_badge = (
+            '<span class="badge pass">Tice Pass</span>'
+            if tice_pass is True
+            else ('<span class="badge warn">Tice Flag</span>' if tice_pass is False else '<span class="badge">Lipinski ' + str(4 - int((prof.get("rules") or {}).get("lipinski_violations", 0))) + "/4</span>")
+        )
+        pbpk_f = f"{nca['bioavailability_pct']}%" if nca.get("bioavailability_pct") is not None else "—"
+        pbpk_t12 = f"{nca['half_life_hr']} h" if nca.get("half_life_hr") is not None else "—"
+
+        matrix_rows.append(
+            f"<tr>"
+            f'<td class="thumb-cell">{prof.get("svg") or ""}</td>'
+            f'<td><strong>{esc(prof["name"])}</strong><br/><span class="muted mono">{esc(prof["formula"])}</span></td>'
+            f"<td>{d['mw']}</td>"
+            f"<td>{d['clogp']}</td>"
+            f"<td>{d['tpsa']}</td>"
+            f"<td>{d['qed']}</td>"
+            f"<td>{rule_badge}</td>"
+            f'<td class="small">{esc(moa_label[:48])}</td>'
+            f'<td class="small">{esc(str(bee_risk))}</td>'
+            f'<td class="small">{esc(aq_str)}</td>'
+            f'<td class="small">{esc(str(reg_flag))}</td>'
+            f"<td>{esc(pbpk_f)} / {esc(pbpk_t12)}</td>"
+            f"</tr>"
+        )
+
+        alerts_list = prof.get("alerts") or []
+        alerts_html = (
+            '<ul class="alert-list">'
+            + "".join(
+                f'<li><strong>{esc(a.get("catalog", ""))}</strong> ({esc(a.get("severity", "info"))}): {esc(a.get("description", ""))}</li>'
+                for a in alerts_list[:6]
+            )
+            + "</ul>"
+            if alerts_list
+            else '<div class="muted small">No PAINS, Brenk, or agrochemical structural alerts triggered.</div>'
+        )
+        ghs_str = (
+            f"{esc(ghs.get('signal_word') or 'Listed')} ({len(ghs.get('h_statements') or [])} H-statements)"
+            if ghs.get("found")
+            else "Not cached"
+        )
+
+        dossier_cards.append(
+            f"""
+            <div class="card break-inside">
+              <div class="card-head">
+                <div>
+                  <h3>{esc(prof["name"])}</h3>
+                  <div class="muted small">{esc(prof["formula"])} · InChIKey: <code>{esc(prof["inchikey"])}</code> · pH 7.4: <strong>{esc((prof.get("ionization") or {}).get("ionization_type", "neutral"))}</strong></div>
+                </div>
+                <div class="mono smiles-pill">{esc(canon)}</div>
+              </div>
+              <div class="card-grid">
+                <div class="svg-box">{prof.get("svg_alerts") or prof.get("svg") or ""}</div>
+                <div>
+                  <div class="kpi-grid">
+                    <div class="kpi"><div class="kpi-lbl">MW</div><div class="kpi-val">{d['mw']}</div></div>
+                    <div class="kpi"><div class="kpi-lbl">cLogP / LogD7.4</div><div class="kpi-val">{d['clogp']} / {d['logd_74']}</div></div>
+                    <div class="kpi"><div class="kpi-lbl">TPSA</div><div class="kpi-val">{d['tpsa']} Å²</div></div>
+                    <div class="kpi"><div class="kpi-lbl">QED / SA</div><div class="kpi-val">{d['qed']} / {d['sa_score']}</div></div>
+                    <div class="kpi"><div class="kpi-lbl">MoA Class</div><div class="kpi-val">{esc(moa_label[:26])}</div></div>
+                    <div class="kpi"><div class="kpi-lbl">Bee ApisTox</div><div class="kpi-val">{esc(str(bee_risk))}</div></div>
+                    <div class="kpi"><div class="kpi-lbl">EPA Aquatic Min</div><div class="kpi-val">{esc(aq_str)}</div></div>
+                    <div class="kpi"><div class="kpi-lbl">Oral PBPK F% / t½</div><div class="kpi-val">{esc(pbpk_f)} / {esc(pbpk_t12)}</div></div>
+                  </div>
+                  <div class="meta-line"><strong>Regulatory / EU Watchlist:</strong> {esc(str(reg_flag))} · <strong>GHS:</strong> {ghs_str} · <strong>BOILED-Egg:</strong> {esc((prof.get("boiled_egg") or {}).get("region", ""))}</div>
+                  {alerts_html}
+                </div>
+              </div>
+            </div>
+            """
+        )
+
+    discovery_html = ""
+    if discovery_runs:
+        run_blocks = []
+        for run in discovery_runs[:2]:
+            hits = (run.get("hits") or [])[:8]
+            hit_rows = "".join(
+                f"<tr><td><strong>{esc(str(h.get('name') or ''))}</strong></td>"
+                f"<td>{h.get('composite_score', '—')}</td>"
+                f"<td>{h.get('mw', '—')}</td>"
+                f"<td>{h.get('clogp', '—')}</td>"
+                f"<td>{esc(str(h.get('scaffold_source') or '—'))}</td>"
+                f"<td>{esc(str(h.get('bee_tox_risk') or '—'))}</td></tr>"
+                for h in hits
+            )
+            run_blocks.append(
+                f'<div class="card break-inside">'
+                f'<h4>{esc(str(run.get("run_name") or "Discovery Run"))} <span class="badge">{esc(str(run.get("domain_profile") or ""))}</span></h4>'
+                f'<div class="muted small" style="margin-bottom:6px;">Screened {run.get("input_count", 0)} candidates · Returned {run.get("returned_count", 0)} top hits</div>'
+                f'<table><thead><tr><th>Hit</th><th>Score</th><th>MW</th><th>cLogP</th><th>Source</th><th>Bee Risk</th></tr></thead><tbody>{hit_rows}</tbody></table>'
+                f"</div>"
+            )
+        discovery_html = f"<h2>Wide-Net Hit Discovery Snapshots</h2>{''.join(run_blocks)}"
+
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>{esc(str(meta.get("title") or "MolLab Executive Dossier"))}</title>
+  <style>
+    @page {{ size: letter; margin: 14mm; }}
+    * {{ box-sizing: border-box; }}
+    body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; background: #ffffff; margin: 24px auto; max-width: 1080px; padding: 0 18px; line-height: 1.45; }}
+    h1 {{ font-size: 22px; margin: 0 0 4px; color: #064e3b; }}
+    h2 {{ font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: #334155; border-bottom: 2px solid #cbd5e1; padding-bottom: 4px; margin: 24px 0 10px; }}
+    h3 {{ font-size: 15px; margin: 0 0 2px; }}
+    h4 {{ font-size: 13.5px; margin: 0 0 4px; }}
+    .hero {{ border: 1px solid #cbd5e1; border-left: 5px solid #059669; border-radius: 8px; padding: 14px 16px; background: #f8fafc; }}
+    .meta {{ font-size: 12px; color: #475569; margin-top: 4px; }}
+    .disclaimer {{ margin-top: 8px; font-size: 11px; color: #64748b; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 6px 10px; }}
+    .mono {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }}
+    .small {{ font-size: 11px; }}
+    .muted {{ color: #64748b; }}
+    table {{ width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 8px; }}
+    th, td {{ border: 1px solid #e2e8f0; padding: 5px 7px; text-align: left; vertical-align: middle; }}
+    th {{ background: #f1f5f9; font-weight: 600; color: #334155; font-size: 10.5px; text-transform: uppercase; }}
+    .thumb-cell svg {{ width: 88px; height: 58px; display: block; }}
+    .badge {{ display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; border: 1px solid #cbd5e1; background: #f8fafc; }}
+    .badge.pass {{ background: #ecfdf5; border-color: #6ee7b7; color: #065f46; }}
+    .badge.warn {{ background: #fef2f2; border-color: #fca5a5; color: #991b1b; }}
+    .card {{ border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; background: #ffffff; }}
+    .break-inside {{ break-inside: avoid; page-break-inside: avoid; }}
+    .card-head {{ display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; border-bottom: 1px solid #e2e8f0; padding-bottom: 8px; margin-bottom: 10px; }}
+    .smiles-pill {{ font-size: 10px; background: #f1f5f9; border: 1px solid #cbd5e1; padding: 3px 7px; border-radius: 4px; max-width: 360px; word-break: break-all; }}
+    .card-grid {{ display: grid; grid-template-columns: 230px 1fr; gap: 14px; align-items: start; }}
+    .svg-box {{ border: 1px solid #e2e8f0; border-radius: 6px; padding: 4px; text-align: center; background: #fff; }}
+    .svg-box svg {{ max-width: 100%; height: auto; }}
+    .kpi-grid {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }}
+    .kpi {{ border: 1px solid #e2e8f0; border-radius: 6px; padding: 5px 7px; background: #f8fafc; }}
+    .kpi-lbl {{ font-size: 9.5px; color: #64748b; text-transform: uppercase; }}
+    .kpi-val {{ font-size: 12px; font-weight: 700; color: #0f172a; }}
+    .meta-line {{ font-size: 11px; color: #334155; margin: 8px 0 4px; }}
+    .alert-list {{ margin: 4px 0 0 18px; padding: 0; font-size: 11px; color: #991b1b; }}
+    @media print {{ body {{ margin: 0; max-width: none; padding: 0; }} .no-print {{ display: none; }} }}
+  </style>
+</head>
+<body>
+  <div class="hero">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+      <h1>{esc(str(meta.get("title") or "MolLab Executive Dossier"))}</h1>
+      <button class="no-print" onclick="window.print()" style="padding:6px 12px;border-radius:6px;border:1px solid #059669;background:#059669;color:#fff;font-weight:600;cursor:pointer;">Print / Save PDF</button>
+    </div>
+    <div class="meta">Generated <strong>{esc(gen_at)}</strong> · Compounds: <strong>{meta.get("compound_count", len(profiles_list))}</strong> · Projects: <strong>{meta.get("project_count", 0)}</strong> · Discovery Snapshots: <strong>{meta.get("discovery_run_count", 0)}</strong></div>
+    <div class="disclaimer"><strong>Research Disclaimer:</strong> In silico descriptors, ADMET-AI predictions, ecotoxicology read-across scores, MoA assignments, and Rodgers &amp; Rowland PBPK projections are for early-stage discovery triage only. Verify critical hazard and regulatory decisions against authoritative experimental dossier data.</div>
+  </div>
+
+  <h2>Series Comparison &amp; Hazard Triage Matrix</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:96px;">Structure</th>
+        <th>Compound</th>
+        <th>MW</th>
+        <th>cLogP</th>
+        <th>TPSA</th>
+        <th>QED</th>
+        <th>Rules</th>
+        <th>HRAC / FRAC / IRAC MoA</th>
+        <th>Bee ApisTox</th>
+        <th>EPA Aquatic</th>
+        <th>EU Status</th>
+        <th>PBPK F% / t½</th>
+      </tr>
+    </thead>
+    <tbody>
+      {"".join(matrix_rows)}
+    </tbody>
+  </table>
+
+  <h2>Physicochemical Property Space (cLogP vs TPSA)</h2>
+  <div style="text-align:center;">{pareto_svg}</div>
+
+  <h2>Compound Dossier Cards ({len(profiles_list)})</h2>
+  {"".join(dossier_cards)}
+
+  {discovery_html}
+</body>
+</html>"""

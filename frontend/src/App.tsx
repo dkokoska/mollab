@@ -11,6 +11,7 @@ import {
   Radar,
   Sparkles,
 } from "lucide-react";
+import { IS_STANDALONE } from "./apps/mollab/api";
 import { MolLabApp } from "./apps/mollab/MolLabApp";
 import { Sidebar } from "./core/components/Sidebar";
 import type { AppNavItem } from "./core/types";
@@ -32,25 +33,42 @@ const MOLLAB_NAV_ITEMS: AppNavItem[] = [
   { id: "mollab_agent", label: "MedChem Agent", hash: "#/mollab/agent", icon: <Bot className="w-4 h-4" /> },
 ];
 
-function resolveRoute(hash: string): { isSettings: boolean; tab: string } {
+const STANDALONE_TABS = new Set([
+  "mollab_profiler",
+  "mollab_pbpk",
+  "mollab_compare",
+  "mollab_discovery",
+  "mollab_docking",
+  "mollab_library",
+]);
+
+function resolveRoute(hash: string, visibleNavItems: AppNavItem[]): { isSettings: boolean; tab: string } {
   const clean = (hash || "").split("?")[0].trim().replace(/\/+$/, "");
-  if (clean === "#/settings" || clean === "#/system") {
+  if (!IS_STANDALONE && (clean === "#/settings" || clean === "#/system")) {
     return { isSettings: true, tab: "settings" };
   }
   if (clean === "" || clean === "#" || clean === "#/mollab") {
     return { isSettings: false, tab: "mollab_profiler" };
   }
-  const exact = MOLLAB_NAV_ITEMS.find((n) => n.hash === clean);
+  const exact = visibleNavItems.find((n) => n.hash === clean);
   if (exact) {
     return { isSettings: false, tab: exact.id };
   }
   const suffix = clean.replace(/^#\//, "");
-  const alias = MOLLAB_NAV_ITEMS.find((n) => n.hash === `#/mollab/${suffix}`);
+  const alias = visibleNavItems.find((n) => n.hash === `#/mollab/${suffix}`);
   return { isSettings: false, tab: alias ? alias.id : "mollab_profiler" };
 }
 
 export function App() {
   const [hash, setHash] = useState<string>(() => window.location.hash || "");
+
+  const visibleNavItems = useMemo(
+    () =>
+      IS_STANDALONE
+        ? MOLLAB_NAV_ITEMS.filter((item) => STANDALONE_TABS.has(item.id))
+        : MOLLAB_NAV_ITEMS,
+    []
+  );
 
   useEffect(() => {
     const onHashChange = () => setHash(window.location.hash || "");
@@ -62,7 +80,7 @@ export function App() {
     window.scrollTo({ top: 0, behavior: "auto" });
   }, [hash]);
 
-  const route = useMemo(() => resolveRoute(hash), [hash]);
+  const route = useMemo(() => resolveRoute(hash, visibleNavItems), [hash, visibleNavItems]);
 
   const navigateHash = useCallback((targetHash: string) => {
     if (window.location.hash !== targetHash) {
@@ -81,9 +99,10 @@ export function App() {
   return (
     <div className="min-h-screen flex bg-[#0b1120] text-slate-100">
       <Sidebar
-        navItems={MOLLAB_NAV_ITEMS}
+        navItems={visibleNavItems}
         activeTab={route.tab}
         isSettingsActive={route.isSettings}
+        isStandalone={IS_STANDALONE}
         onNavigateHash={navigateHash}
       />
 

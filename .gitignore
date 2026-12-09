@@ -6,6 +6,8 @@
 *.sqlite3
 backend/mollab_data/
 .run/
+exports/
+frontend/src/apps/mollab/standalone/embeddedData.local.json
 
 # Environment & secrets
 .env

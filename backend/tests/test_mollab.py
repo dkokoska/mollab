@@ -2824,6 +2824,37 @@ def test_mollab_docking_numpy_fallback_without_torch(mollab_client, monkeypatch)
     assert any(r.get("best_affinity_kcal_mol") is not None and r.get("error") is None for r in sel["results"])
 
 
+def test_mollab_portable_pack_and_dossier_html(mollab_client):
+    from app.apps.mollab.dossier_pack import build_portable_pack_data
+
+    _, lab_db, client, _ = mollab_client
+    conn = mollab_db.get_mollab_connection(lab_db)
+    try:
+        pack = build_portable_pack_data(conn, demo_only=True, max_compounds=7)
+    finally:
+        conn.close()
+
+    assert pack["meta"]["demo_only"] is True
+    assert pack["meta"]["compound_count"] >= 5
+    canons = list(pack["profiles"].keys())
+    assert len(canons) >= 5
+    first = canons[0]
+    assert pack["tanimoto_matrix"][first][first] == 1.0
+    assert first in pack["conformers"]
+    assert len(pack["conformers"][first]["conformers"]) >= 1
+    assert len(pack["seed"]["projects"]) == 2
+    assert len(pack["seed"]["compounds"]) >= 5
+
+    res = client.get("/api/mollab/export/dossier-pack?demo_only=true")
+    assert res.status_code == 200, res.text
+    html_out = res.text
+    assert "Series Comparison" in html_out
+    assert "Physicochemical Property Space" in html_out
+    assert "Research Disclaimer" in html_out
+    assert "2,4-D" in html_out
+    assert "Mesotrione" in html_out
+
+
 
 
 

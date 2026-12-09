@@ -6,6 +6,7 @@ interface Props {
   navItems: AppNavItem[];
   activeTab: string;
   isSettingsActive: boolean;
+  isStandalone?: boolean;
   onNavigateHash: (hash: string) => void;
 }
 
@@ -13,6 +14,7 @@ export const Sidebar: React.FC<Props> = ({
   navItems,
   activeTab,
   isSettingsActive,
+  isStandalone = false,
   onNavigateHash,
 }) => {
   return (
@@ -62,27 +64,29 @@ export const Sidebar: React.FC<Props> = ({
       </div>
 
       <div className="mt-auto">
-        <div className="px-3 pb-3">
-          <button
-            onClick={() => onNavigateHash("#/settings")}
-            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[13px] font-medium text-left transition ${
-              isSettingsActive
-                ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                : "text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 border border-transparent"
-            }`}
-          >
-            <span className="flex items-center gap-2.5 min-w-0">
-              <span className="shrink-0">
-                <Wrench className="w-4 h-4" />
+        {!isStandalone && (
+          <div className="px-3 pb-3">
+            <button
+              onClick={() => onNavigateHash("#/settings")}
+              className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[13px] font-medium text-left transition ${
+                isSettingsActive
+                  ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                  : "text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 border border-transparent"
+              }`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <span className="shrink-0">
+                  <Wrench className="w-4 h-4" />
+                </span>
+                <span className="leading-snug text-left">Settings</span>
               </span>
-              <span className="leading-snug text-left">Settings</span>
-            </span>
-          </button>
-        </div>
+            </button>
+          </div>
+        )}
 
         <div className="p-4 border-t border-slate-800/80 text-[11px] text-slate-500 space-y-1">
-          <div>MolLab Standalone</div>
-          <div>Local SQLite + RTX GPU</div>
+          <div>{isStandalone ? "MolLab Portable Pack" : "MolLab Standalone"}</div>
+          <div>{isStandalone ? "Offline HTML + Live PBPK" : "Local SQLite + RTX GPU"}</div>
         </div>
       </div>
     </aside>

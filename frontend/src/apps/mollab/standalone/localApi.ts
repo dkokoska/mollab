@@ -1,0 +1,1196 @@
+import embeddedDataRaw from "@mollab-embedded-data";
+import type {
+  AgentChatResponse,
+  AgentThreadDetailResponse,
+  AgentThreadSummary,
+  AlertScreenResponse,
+  BricsHopResponse,
+  CacheClearResponse,
+  CachedPanelsResponse,
+  CacheStatsResponse,
+  CalibratedTriageResponse,
+  CellGemmaPerturbationResponse,
+  CofoldingJobResponse,
+  CofoldingPrepareResponse,
+  CompareResponse,
+  CompareRow,
+  CompoundProfileResponse,
+  CompoundRecord,
+  ConformersResponse,
+  CropHazardDatasetsResponse,
+  CustomAlertRecord,
+  DeepResearchJobResponse,
+  DiscoveryRunSummary,
+  DockingResponse,
+  DockingTargetItem,
+  Doc2MolExtractJobStatus,
+  Doc2MolExtractResponse,
+  Doc2MolExtractionSummary,
+  Doc2MolRepairRequest,
+  Doc2MolSarAnalyticsResponse,
+  DomainProfileId,
+  EngineStatusResponse,
+  EnumerateResponse,
+  EnumerationPresetsResponse,
+  ExplainResponse,
+  GhsHazardResponse,
+  GpuEnginesStatusResponse,
+  HazardDatasetsStatusResponse,
+  LeadOptLoopResponse,
+  LiteratureDossierResponse,
+  MedChemCopilotResponse,
+  MemoryReindexResponse,
+  MemorySearchResponse,
+  MemoryStatusResponse,
+  MetabolitesResponse,
+  MmpTransformItem,
+  MoaGroupItem,
+  PbpkOverlayResponse,
+  PbpkResponse,
+  ProjectRecord,
+  QsarModelSummary,
+  ReadAcrossResponse,
+  ResolveNameResponse,
+  RetrosynthesisResponse,
+  SelectivityPanelResponse,
+  SketchGraphResponse,
+  TxGemmaConsensusResponse,
+  WideNetScreenResponse,
+} from "../types";
+import { simulatePbpkLocal, simulatePbpkOverlayLocal } from "./pbpkEngine";
+
+const STORAGE_KEY = "mollab_portable_state_v1";
+
+interface SeedCompoundEntry {
+  id: number;
+  project_id: number;
+  project_name: string;
+  name: string;
+  smiles: string;
+  canonical_smiles: string;
+  inchikey: string;
+  formula: string;
+  mw?: number | null;
+  clogp?: number | null;
+  tpsa?: number | null;
+  qed?: number | null;
+  sa_score?: number | null;
+  pains_count: number;
+  pbpk_summary: Record<string, any>;
+  experimental: Record<string, any>;
+  notes: string;
+  tags: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+interface EmbeddedPackShape {
+  meta: {
+    title: string;
+    generated_at: string;
+    demo_only: boolean;
+    compound_count: number;
+    project_count: number;
+    discovery_run_count: number;
+  };
+  engine_status?: EngineStatusResponse;
+  gpu_status?: GpuEnginesStatusResponse;
+  datasets_status?: HazardDatasetsStatusResponse | null;
+  moa_groups?: MoaGroupItem[];
+  profiles: Record<string, CompoundProfileResponse>;
+  ghs: Record<string, GhsHazardResponse>;
+  crop_hazards: Record<string, CropHazardDatasetsResponse>;
+  hazard_summaries: Record<string, Record<string, any>>;
+  cached_panels: Record<string, CachedPanelsResponse>;
+  conformers: Record<string, ConformersResponse>;
+  baseline_pbpk: Record<string, { nca: Record<string, any>; inputs_used: Record<string, any> }>;
+  tanimoto_matrix: Record<string, Record<string, number>>;
+  mmps?: MmpTransformItem[];
+  alias_to_canon: Record<string, string>;
+  quick_picks: { name: string; smiles: string; formula: string; domain_profile: DomainProfileId }[];
+  seed: {
+    projects: ProjectRecord[];
+    compounds: SeedCompoundEntry[];
+    custom_alerts: CustomAlertRecord[];
+    discovery_runs: WideNetScreenResponse[];
+  };
+}
+
+interface PortableState {
+  nextId: number;
+  projects: ProjectRecord[];
+  compounds: SeedCompoundEntry[];
+  custom_alerts: CustomAlertRecord[];
+  discovery_runs: WideNetScreenResponse[];
+}
+
+const embedded = embeddedDataRaw as unknown as EmbeddedPackShape;
+
+function cloneSeedState(): PortableState {
+  const s = JSON.parse(JSON.stringify(embedded.seed || {})) as EmbeddedPackShape["seed"];
+  const projects = Array.isArray(s.projects) ? s.projects : [];
+  const compounds = Array.isArray(s.compounds) ? s.compounds : [];
+  const alerts = Array.isArray(s.custom_alerts) ? s.custom_alerts : [];
+  const runs = Array.isArray(s.discovery_runs) ? s.discovery_runs : [];
+  const allIds = [
+    ...projects.map((p) => p.id),
+    ...compounds.map((c) => c.id),
+    ...alerts.map((a) => a.id),
+    ...runs.map((r) => r.id || 0),
+  ];
+  return {
+    nextId: Math.max(100, ...allIds) + 1,
+    projects,
+    compounds,
+    custom_alerts: alerts,
+    discovery_runs: runs,
+  };
+}
+
+function loadState(): PortableState {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      const fresh = cloneSeedState();
+      saveState(fresh);
+      return fresh;
+    }
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && Array.isArray(parsed.projects)) {
+      return parsed as PortableState;
+    }
+  } catch {
+    // ignore corrupted local storage
+  }
+  const fresh = cloneSeedState();
+  saveState(fresh);
+  return fresh;
+}
+
+function saveState(state: PortableState): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function resolveCanonicalFromPack(rawQuery: string): string | null {
+  const q = (rawQuery || "").trim();
+  if (!q) return null;
+  if (embedded.profiles?.[q]) return q;
+  if (embedded.alias_to_canon?.[q]) return embedded.alias_to_canon[q];
+  const low = q.toLowerCase();
+  if (embedded.alias_to_canon?.[low]) return embedded.alias_to_canon[low];
+
+  for (const [canon, prof] of Object.entries(embedded.profiles || {})) {
+    if (
+      canon.toLowerCase() === low ||
+      prof.name.toLowerCase() === low ||
+      (prof.inchikey && prof.inchikey.toLowerCase() === low)
+    ) {
+      return canon;
+    }
+  }
+  for (const [canon, prof] of Object.entries(embedded.profiles || {})) {
+    if (prof.name.toLowerCase().includes(low)) {
+      return canon;
+    }
+  }
+  return null;
+}
+
+function requirePackedProfile(smilesOrName: string, overrideName?: string): CompoundProfileResponse {
+  const canon =
+    resolveCanonicalFromPack(smilesOrName) ||
+    (overrideName ? resolveCanonicalFromPack(overrideName) : null);
+  if (!canon || !embedded.profiles?.[canon]) {
+    const sampleNames = (embedded.quick_picks || [])
+      .slice(0, 6)
+      .map((q) => q.name)
+      .join(", ");
+    throw new Error(
+      `Structure "${smilesOrName.slice(0, 36)}" is not pre-baked in this Portable Pack. Pick a compound from Quick Picks / Library (${sampleNames}) or run the full MolLab backend for arbitrary new SMILES.`
+    );
+  }
+  const prof = embedded.profiles[canon];
+  return overrideName?.trim() && overrideName.trim() !== prof.name
+    ? { ...prof, name: overrideName.trim() }
+    : prof;
+}
+
+function hydrateCompoundRecord(entry: SeedCompoundEntry): CompoundRecord {
+  const prof = embedded.profiles?.[entry.canonical_smiles];
+  return {
+    id: entry.id,
+    project_id: entry.project_id,
+    project_name: entry.project_name,
+    name: entry.name,
+    smiles: entry.smiles,
+    canonical_smiles: entry.canonical_smiles,
+    inchikey: entry.inchikey || prof?.inchikey || "",
+    formula: entry.formula || prof?.formula || "",
+    svg: prof?.svg || "",
+    mw: entry.mw ?? prof?.descriptors?.mw ?? null,
+    clogp: entry.clogp ?? prof?.descriptors?.clogp ?? null,
+    tpsa: entry.tpsa ?? prof?.descriptors?.tpsa ?? null,
+    qed: entry.qed ?? prof?.descriptors?.qed ?? null,
+    sa_score: entry.sa_score ?? prof?.descriptors?.sa_score ?? null,
+    pains_count: entry.pains_count ?? 0,
+    profile: (prof as unknown as Record<string, any>) || {},
+    admet: (prof?.admet as unknown as Record<string, any>) || {},
+    pbpk_summary: entry.pbpk_summary || {},
+    experimental: entry.experimental || {},
+    notes: entry.notes || "",
+    tags: Array.isArray(entry.tags) ? entry.tags : [],
+    created_at: entry.created_at,
+    updated_at: entry.updated_at,
+  };
+}
+
+function requireLiveServer(featureName: string): never {
+  throw new Error(
+    `${featureName} requires a running MolLab Python backend server (not available in Portable Offline HTML mode).`
+  );
+}
+
+function escapeHtml(raw: string): string {
+  return String(raw || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export function getPortablePackInfo() {
+  return {
+    meta: embedded.meta,
+    quickPicks: embedded.quick_picks || [],
+  };
+}
+
+export function exportPortableWorkspaceJson(): string {
+  return JSON.stringify(loadState(), null, 2);
+}
+
+export function importPortableWorkspaceJson(rawJson: string): void {
+  const parsed = JSON.parse(rawJson);
+  if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.projects) || !Array.isArray(parsed.compounds)) {
+    throw new Error("Invalid MolLab portable workspace JSON file.");
+  }
+  saveState(parsed as PortableState);
+}
+
+export function restoreSamplePack(): void {
+  saveState(cloneSeedState());
+}
+
+export function startCleanWorkspace(): void {
+  const now = new Date().toISOString();
+  saveState({
+    nextId: 10,
+    projects: [
+      {
+        id: 1,
+        name: "My Clean Workspace",
+        target_name: "agro_herbicide",
+        description: "Clean portable workspace.",
+        compound_count: 0,
+        created_at: now,
+        updated_at: now,
+      },
+    ],
+    compounds: [],
+    custom_alerts: [],
+    discovery_runs: [],
+  });
+}
+
+export function renderLocalDossierHtml(): string {
+  const st = loadState();
+  const seen = new Set<string>();
+  const targetProfiles: CompoundProfileResponse[] = [];
+  for (const c of st.compounds) {
+    const p = embedded.profiles?.[c.canonical_smiles];
+    if (p && !seen.has(c.canonical_smiles)) {
+      seen.add(c.canonical_smiles);
+      targetProfiles.push(c.name && c.name !== p.name ? { ...p, name: c.name } : p);
+    }
+  }
+  if (targetProfiles.length === 0) {
+    targetProfiles.push(...Object.values(embedded.profiles || {}));
+  }
+
+  const rowsHtml = targetProfiles
+    .map((p) => {
+      const d = p.descriptors;
+      const hz = embedded.hazard_summaries?.[p.canonical_smiles] || {};
+      const pb = embedded.baseline_pbpk?.[p.canonical_smiles]?.nca || {};
+      const ticePass = p.agro?.tice_herbicide_pass;
+      const ruleBadge =
+        ticePass === true
+          ? '<span class="badge pass">Tice Pass</span>'
+          : ticePass === false
+          ? '<span class="badge warn">Tice Flag</span>'
+          : `<span class="badge">Lipinski ${4 - (p.rules?.lipinski_violations ?? 0)}/4</span>`;
+      const aq = typeof hz.min_aquatic_mg_l === "number" ? `${hz.min_aquatic_mg_l.toFixed(2)} mg/L` : hz.aquatic_ecotox_level || "—";
+      const fPct = pb.bioavailability_pct != null ? `${pb.bioavailability_pct}%` : "—";
+      const t12 = pb.half_life_hr != null ? `${pb.half_life_hr} h` : "—";
+      return `<tr>
+        <td class="thumb">${p.svg || ""}</td>
+        <td><strong>${escapeHtml(p.name)}</strong><br/><span class="muted mono">${escapeHtml(p.formula)}</span></td>
+        <td>${d.mw}</td>
+        <td>${d.clogp}</td>
+        <td>${d.tpsa}</td>
+        <td>${d.qed}</td>
+        <td>${ruleBadge}</td>
+        <td>${escapeHtml(String(hz.bee_tox_risk || "—"))}</td>
+        <td>${escapeHtml(String(aq))}</td>
+        <td>${escapeHtml(String(hz.regulatory_flag || "Clean"))}</td>
+        <td>${escapeHtml(fPct)} / ${escapeHtml(t12)}</td>
+      </tr>`;
+    })
+    .join("");
+
+  const cardsHtml = targetProfiles
+    .map((p) => {
+      const d = p.descriptors;
+      const hz = embedded.hazard_summaries?.[p.canonical_smiles] || {};
+      const pb = embedded.baseline_pbpk?.[p.canonical_smiles]?.nca || {};
+      const alertsHtml =
+        p.alerts?.length > 0
+          ? `<ul class="alert-list">${p.alerts
+              .slice(0, 6)
+              .map((a) => `<li><strong>${escapeHtml(a.catalog)}:</strong> ${escapeHtml(a.description)}</li>`)
+              .join("")}</ul>`
+          : `<div class="muted small">No PAINS, Brenk, or agrochemical structural alerts triggered.</div>`;
+      return `<div class="card">
+        <div class="card-head">
+          <div><h3>${escapeHtml(p.name)}</h3><div class="muted small">${escapeHtml(p.formula)} · <code>${escapeHtml(p.inchikey)}</code></div></div>
+          <div class="mono smiles-pill">${escapeHtml(p.canonical_smiles)}</div>
+        </div>
+        <div class="card-grid">
+          <div class="svg-box">${p.svg_alerts || p.svg}</div>
+          <div>
+            <div class="kpi-grid">
+              <div class="kpi"><div class="kpi-lbl">MW</div><div class="kpi-val">${d.mw}</div></div>
+              <div class="kpi"><div class="kpi-lbl">cLogP / LogD</div><div class="kpi-val">${d.clogp} / ${d.logd_74}</div></div>
+              <div class="kpi"><div class="kpi-lbl">TPSA</div><div class="kpi-val">${d.tpsa} Å²</div></div>
+              <div class="kpi"><div class="kpi-lbl">QED / SA</div><div class="kpi-val">${d.qed} / ${d.sa_score}</div></div>
+              <div class="kpi"><div class="kpi-lbl">Bee ApisTox</div><div class="kpi-val">${escapeHtml(String(hz.bee_tox_risk || "—"))}</div></div>
+              <div class="kpi"><div class="kpi-lbl">Regulatory</div><div class="kpi-val">${escapeHtml(String(hz.regulatory_flag || "Clean"))}</div></div>
+              <div class="kpi"><div class="kpi-lbl">Oral F%</div><div class="kpi-val">${pb.bioavailability_pct != null ? `${pb.bioavailability_pct}%` : "—"}</div></div>
+              <div class="kpi"><div class="kpi-lbl">t½</div><div class="kpi-val">${pb.half_life_hr != null ? `${pb.half_life_hr} h` : "—"}</div></div>
+            </div>
+            ${alertsHtml}
+          </div>
+        </div>
+      </div>`;
+    })
+    .join("");
+
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8" />
+<title>${escapeHtml(embedded.meta?.title || "MolLab Portable Dossier")}</title>
+<style>
+  @page { size: letter; margin: 14mm; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 22px auto; max-width: 1060px; padding: 0 16px; line-height: 1.45; }
+  h1 { font-size: 21px; margin: 0 0 4px; color: #064e3b; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: #334155; border-bottom: 2px solid #cbd5e1; padding-bottom: 4px; margin: 22px 0 8px; }
+  h3 { font-size: 15px; margin: 0 0 2px; }
+  .hero { border: 1px solid #cbd5e1; border-left: 5px solid #059669; border-radius: 8px; padding: 12px 16px; background: #f8fafc; }
+  .muted { color: #64748b; }
+  .small { font-size: 11px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  table { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 8px; }
+  th, td { border: 1px solid #e2e8f0; padding: 5px 7px; text-align: left; vertical-align: middle; }
+  th { background: #f1f5f9; font-weight: 600; font-size: 10.5px; text-transform: uppercase; }
+  .thumb svg { width: 84px; height: 54px; display: block; }
+  .badge { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; border: 1px solid #cbd5e1; }
+  .badge.pass { background: #ecfdf5; border-color: #6ee7b7; color: #065f46; }
+  .badge.warn { background: #fef2f2; border-color: #fca5a5; color: #991b1b; }
+  .card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; break-inside: avoid; }
+  .card-head { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid #e2e8f0; padding-bottom: 7px; margin-bottom: 9px; }
+  .smiles-pill { font-size: 10px; background: #f1f5f9; border: 1px solid #cbd5e1; padding: 3px 6px; border-radius: 4px; max-width: 340px; word-break: break-all; }
+  .card-grid { display: grid; grid-template-columns: 220px 1fr; gap: 14px; }
+  .svg-box { border: 1px solid #e2e8f0; border-radius: 6px; padding: 4px; text-align: center; }
+  .svg-box svg { max-width: 100%; height: auto; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 6px; }
+  .kpi { border: 1px solid #e2e8f0; border-radius: 6px; padding: 5px 7px; background: #f8fafc; }
+  .kpi-lbl { font-size: 9.5px; color: #64748b; text-transform: uppercase; }
+  .kpi-val { font-size: 12px; font-weight: 700; }
+  .alert-list { margin: 4px 0 0 18px; padding: 0; font-size: 11px; color: #991b1b; }
+  @media print { .no-print { display: none; } body { margin: 0; padding: 0; } }
+</style></head>
+<body>
+  <div class="hero">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <h1>${escapeHtml(embedded.meta?.title || "MolLab Portable Dossier")}</h1>
+      <button class="no-print" onclick="window.print()" style="padding:6px 12px;border-radius:6px;border:1px solid #059669;background:#059669;color:#fff;font-weight:600;cursor:pointer;">Print / Save PDF</button>
+    </div>
+    <div class="small muted">Portable Offline Snapshot · Compounds included: <strong>${targetProfiles.length}</strong> · Print date: ${escapeHtml(new Date().toLocaleString())}</div>
+  </div>
+  <h2>Series Triage Matrix</h2>
+  <table><thead><tr><th style="width:90px;">Structure</th><th>Compound</th><th>MW</th><th>cLogP</th><th>TPSA</th><th>QED</th><th>Rules</th><th>Bee Risk</th><th>EPA Aquatic</th><th>EU Flag</th><th>PBPK F% / t½</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+  <h2>Compound Dossier Cards</h2>
+  ${cardsHtml}
+</body></html>`;
+}
+
+export const localMolLabApi = {
+  getStatus: async (): Promise<EngineStatusResponse> => ({
+    rdkit_available: true,
+    scipy_available: true,
+    torch_available: false,
+    cuda_available: Boolean(embedded.engine_status?.cuda_available),
+    gpu_name: "Portable Offline Pack · Live PBPK + 3Dmol",
+    admet_ai_available: true,
+    admet_ai_loaded: true,
+    db_path: "localStorage (mollab_portable_state_v1)",
+  }),
+
+  resolveName: async (q: string): Promise<ResolveNameResponse> => {
+    const canon = resolveCanonicalFromPack(q);
+    if (!canon) {
+      throw new Error(
+        `"${q}" was not found in this Portable Offline Pack. Try selecting one of the Quick Picks or Library compounds.`
+      );
+    }
+    const prof = embedded.profiles[canon];
+    return {
+      query: q,
+      name: prof.name,
+      smiles: prof.canonical_smiles,
+      canonical_smiles: prof.canonical_smiles,
+      inchikey: prof.inchikey,
+      cid: null,
+      chembl_id: null,
+      source: "Portable Offline Pack",
+    };
+  },
+
+  profileCompound: async (payload: {
+    smiles: string;
+    name?: string;
+    include_admet?: boolean;
+    force_admet?: boolean;
+    domain_profile?: DomainProfileId;
+    alert_suites?: string[];
+  }): Promise<CompoundProfileResponse> => {
+    return requirePackedProfile(payload.smiles, payload.name);
+  },
+
+  runPbpk: async (payload: {
+    smiles: string;
+    name?: string;
+    dose_mg?: number;
+    route?: string;
+    infusion_hours?: number;
+    interval_hours?: number;
+    num_doses?: number;
+    sim_hours?: number;
+    body_weight_kg?: number;
+    use_admet_priors?: boolean;
+    fup?: number | null;
+    cl_int_ul_min_mg?: number | null;
+    ka_per_hr?: number | null;
+    fa?: number | null;
+    rbp?: number | null;
+    pka?: number | null;
+    ionization_type?: string | null;
+    renal_gfr_scale?: number;
+    ddi_mode?: string;
+    hepatic_impairment?: string;
+    renal_impairment?: string;
+    food_state?: string;
+    mec_ng_ml?: number | null;
+    mtc_ng_ml?: number | null;
+    save_run?: boolean;
+    compound_id?: number | null;
+  }): Promise<PbpkResponse> => {
+    const prof = requirePackedProfile(payload.smiles, payload.name);
+    return simulatePbpkLocal(payload, prof, prof.admet?.pbpk_priors);
+  },
+
+  runPbpkOverlay: async (payload: {
+    compounds: { smiles: string; name?: string }[];
+    dose_mg?: number;
+    route?: string;
+    infusion_hours?: number;
+    interval_hours?: number;
+    num_doses?: number;
+    sim_hours?: number;
+    body_weight_kg?: number;
+    use_admet_priors?: boolean;
+  }): Promise<PbpkOverlayResponse> => {
+    const items = payload.compounds.map((c) => {
+      const prof = requirePackedProfile(c.smiles, c.name);
+      return { profile: prof, priors: prof.admet?.pbpk_priors };
+    });
+    return simulatePbpkOverlayLocal(items, payload);
+  },
+
+  compare: async (payload: {
+    compounds: { name?: string; smiles: string }[];
+    reference_index?: number;
+    include_admet?: boolean;
+    include_pbpk?: boolean;
+    dose_mg?: number;
+    route?: string;
+    domain_profile?: DomainProfileId;
+  }): Promise<CompareResponse> => {
+    const validEntries: { idx: number; profile: CompoundProfileResponse }[] = [];
+    const errors: string[] = [];
+
+    payload.compounds.forEach((item, idx) => {
+      try {
+        const prof = requirePackedProfile(item.smiles, item.name);
+        validEntries.push({ idx, profile: prof });
+      } catch (e) {
+        errors.push(`Row ${idx + 1} (${item.name || item.smiles.slice(0, 20)}): ${e instanceof Error ? e.message : "Not in portable pack"}`);
+      }
+    });
+
+    if (validEntries.length === 0) {
+      throw new Error(errors[0] || "No compounds from this Compare list are present in the Portable Pack.");
+    }
+
+    const refEntry =
+      validEntries.find((e) => e.idx === (payload.reference_index ?? 0)) || validEntries[0];
+    const refProf = refEntry.profile;
+    const refDesc = refProf.descriptors;
+    const refCanon = refProf.canonical_smiles;
+
+    const rows: CompareRow[] = validEntries.map((e) => {
+      const p = e.profile;
+      const d = p.descriptors;
+      const cSmi = p.canonical_smiles;
+      const sim = embedded.tanimoto_matrix?.[refCanon]?.[cSmi] ?? (refCanon === cSmi ? 1.0 : 0.0);
+      const rawAdmet = p.admet?.raw || {};
+      const pbpkRes = payload.include_pbpk
+        ? simulatePbpkLocal(
+            { dose_mg: payload.dose_mg ?? 100, route: payload.route ?? "oral", sim_hours: 24.0 },
+            p,
+            p.admet?.pbpk_priors
+          )
+        : null;
+
+      const painsCnt = (p.alerts || []).filter((a) => a.catalog === "PAINS").length;
+      const brenkCnt = (p.alerts || []).filter((a) => a.catalog === "Brenk").length;
+      const highCnt = (p.alerts || []).filter((a) => a.severity === "high").length;
+      const alertTags = (p.alerts || []).slice(0, 8).map((a) => `${a.catalog}: ${a.description}`);
+      const hz = embedded.hazard_summaries?.[cSmi] || {};
+
+      return {
+        index: e.idx,
+        name: p.name,
+        canonical_smiles: cSmi,
+        inchikey: p.inchikey,
+        svg: p.svg,
+        mw: d.mw,
+        clogp: d.clogp,
+        logd_74: d.logd_74,
+        tpsa: d.tpsa,
+        hbd: d.hbd,
+        hba: d.hba,
+        rotb: d.rotb,
+        fsp3: d.fsp3,
+        qed: d.qed,
+        sa_score: d.sa_score,
+        cns_mpo: d.cns_mpo,
+        esol_logs: p.solubility.esol_logs,
+        boiled_egg: p.boiled_egg,
+        lipinski_pass: p.rules.lipinski_pass,
+        pains_count: painsCnt,
+        brenk_count: brenkCnt,
+        high_alerts_count: highCnt,
+        alert_tags: alertTags,
+        similarity_to_ref: sim,
+        delta_mw: Number((d.mw - refDesc.mw).toFixed(2)),
+        delta_clogp: Number((d.clogp - refDesc.clogp).toFixed(2)),
+        delta_tpsa: Number((d.tpsa - refDesc.tpsa).toFixed(2)),
+        delta_qed: Number((d.qed - refDesc.qed).toFixed(3)),
+        hia_prob: payload.include_admet !== false ? rawAdmet.HIA_Hou ?? null : null,
+        bbb_prob: payload.include_admet !== false ? rawAdmet.BBB_Martins ?? null : null,
+        herg_prob: payload.include_admet !== false ? rawAdmet.hERG ?? null : null,
+        ames_prob: payload.include_admet !== false ? rawAdmet.AMES ?? null : null,
+        dili_prob: payload.include_admet !== false ? rawAdmet.DILI ?? null : null,
+        ppbr_pct: payload.include_admet !== false ? rawAdmet.PPBR_AZ ?? null : null,
+        clearance_hep: payload.include_admet !== false ? rawAdmet.Clearance_Hepatocyte_AZ ?? null : null,
+        cyp3a4_inh: payload.include_admet !== false ? rawAdmet.CYP3A4_Veith ?? null : null,
+        pbpk_cmax_ng_ml: pbpkRes?.nca.cmax_ng_ml ?? null,
+        pbpk_tmax_hr: pbpkRes?.nca.tmax_hr ?? null,
+        pbpk_auc_inf: pbpkRes?.nca.auc_0_inf_ng_hr_ml ?? null,
+        pbpk_half_life_hr: pbpkRes?.nca.half_life_hr ?? null,
+        pbpk_bioavail_pct: pbpkRes?.nca.bioavailability_pct ?? null,
+        agro: p.agro ?? null,
+        bee_tox_risk: hz.bee_tox_risk ?? null,
+        bee_tox_prob: hz.bee_tox_prob ?? null,
+        regulatory_flag: hz.regulatory_flag ?? null,
+        regulatory_detail: hz.regulatory_detail ?? null,
+        aquatic_ecotox_level: hz.aquatic_ecotox_level ?? null,
+        min_aquatic_mg_l: hz.min_aquatic_mg_l ?? null,
+        dtxsid: hz.dtxsid ?? null,
+        error: null,
+      };
+    });
+
+    const activeNames = new Set(rows.map((r) => r.name));
+    const mmps = (embedded.mmps || []).filter((m) =>
+      m.example_pairs.some((pairStr) => {
+        const parts = pairStr.split(/->|↔/).map((s) => s.trim());
+        return parts.length >= 2 && activeNames.has(parts[0]) && activeNames.has(parts[1]);
+      })
+    );
+
+    return {
+      reference_name: refProf.name,
+      reference_smiles: refCanon,
+      rows,
+      mmps,
+      errors,
+    };
+  },
+
+  getCachedPanels: async (smiles: string): Promise<CachedPanelsResponse> => {
+    const canon = resolveCanonicalFromPack(smiles);
+    if (canon && embedded.cached_panels?.[canon]) {
+      return embedded.cached_panels[canon];
+    }
+    return {
+      canonical_smiles: canon || smiles,
+      read_across: null,
+      copilot: null,
+      metabolites: null,
+      txgemma: null,
+      cellgemma: null,
+    };
+  },
+
+  readAcross: async (payload: {
+    smiles: string;
+    min_similarity?: number;
+    limit?: number;
+    include_chembl?: boolean;
+    force?: boolean;
+  }): Promise<ReadAcrossResponse> => {
+    const canon = resolveCanonicalFromPack(payload.smiles);
+    const cached = canon ? embedded.cached_panels?.[canon]?.read_across : null;
+    if (cached) return cached;
+    requireLiveServer("Live ChEMBL / Library Read-Across");
+  },
+
+  optimizeWithAi: async (): Promise<MedChemCopilotResponse> =>
+    requireLiveServer("MedChem AI Copilot"),
+
+  listProjects: async (): Promise<ProjectRecord[]> => {
+    const st = loadState();
+    return st.projects.map((p) => ({
+      ...p,
+      compound_count: st.compounds.filter((c) => c.project_id === p.id).length,
+    }));
+  },
+
+  createProject: async (payload: {
+    name: string;
+    target_name?: string;
+    description?: string;
+  }): Promise<ProjectRecord> => {
+    const st = loadState();
+    const now = new Date().toISOString();
+    const proj: ProjectRecord = {
+      id: st.nextId++,
+      name: payload.name.trim() || `Project ${st.nextId}`,
+      target_name: payload.target_name?.trim() || "",
+      description: payload.description?.trim() || "",
+      compound_count: 0,
+      created_at: now,
+      updated_at: now,
+    };
+    st.projects.push(proj);
+    saveState(st);
+    return proj;
+  },
+
+  deleteProject: async (projectId: number): Promise<{ deleted: boolean; id: number }> => {
+    const st = loadState();
+    st.projects = st.projects.filter((p) => p.id !== projectId);
+    st.compounds = st.compounds.filter((c) => c.project_id !== projectId);
+    saveState(st);
+    return { deleted: true, id: projectId };
+  },
+
+  listCompounds: async (projectId?: number | null, q = ""): Promise<CompoundRecord[]> => {
+    const st = loadState();
+    const low = q.trim().toLowerCase();
+    return st.compounds
+      .filter((c) => (projectId != null ? c.project_id === projectId : true))
+      .filter((c) =>
+        !low
+          ? true
+          : c.name.toLowerCase().includes(low) ||
+            c.canonical_smiles.toLowerCase().includes(low) ||
+            c.notes.toLowerCase().includes(low) ||
+            c.tags.some((t) => t.toLowerCase().includes(low))
+      )
+      .map(hydrateCompoundRecord);
+  },
+
+  saveCompound: async (payload: {
+    project_id?: number | null;
+    name?: string;
+    smiles: string;
+    notes?: string;
+    tags?: string[];
+    experimental?: Record<string, any>;
+    include_admet?: boolean;
+  }): Promise<CompoundRecord> => {
+    const prof = requirePackedProfile(payload.smiles, payload.name);
+    const st = loadState();
+    const pid = payload.project_id ?? st.projects[0]?.id ?? 1;
+    const proj = st.projects.find((p) => p.id === pid);
+    const now = new Date().toISOString();
+    const pb = embedded.baseline_pbpk?.[prof.canonical_smiles]?.nca || {};
+
+    const entry: SeedCompoundEntry = {
+      id: st.nextId++,
+      project_id: pid,
+      project_name: proj?.name || "Workspace",
+      name: payload.name?.trim() || prof.name,
+      smiles: payload.smiles.trim() || prof.canonical_smiles,
+      canonical_smiles: prof.canonical_smiles,
+      inchikey: prof.inchikey,
+      formula: prof.formula,
+      mw: prof.descriptors.mw,
+      clogp: prof.descriptors.clogp,
+      tpsa: prof.descriptors.tpsa,
+      qed: prof.descriptors.qed,
+      sa_score: prof.descriptors.sa_score,
+      pains_count: prof.alerts.filter((a) => a.catalog === "PAINS").length,
+      pbpk_summary: {
+        cmax_ng_ml: pb.cmax_ng_ml,
+        half_life_hr: pb.half_life_hr,
+        bioavailability_pct: pb.bioavailability_pct,
+      },
+      experimental: payload.experimental || {},
+      notes: payload.notes || "",
+      tags: payload.tags || [],
+      created_at: now,
+      updated_at: now,
+    };
+    st.compounds.unshift(entry);
+    saveState(st);
+    return hydrateCompoundRecord(entry);
+  },
+
+  updateCompound: async (
+    compoundId: number,
+    payload: {
+      name?: string;
+      project_id?: number;
+      notes?: string;
+      tags?: string[];
+      experimental?: Record<string, any>;
+    }
+  ): Promise<CompoundRecord> => {
+    const st = loadState();
+    const target = st.compounds.find((c) => c.id === compoundId);
+    if (!target) throw new Error(`Compound #${compoundId} not found.`);
+    if (payload.name !== undefined) target.name = payload.name;
+    if (payload.project_id !== undefined) {
+      target.project_id = payload.project_id;
+      const p = st.projects.find((pr) => pr.id === payload.project_id);
+      if (p) target.project_name = p.name;
+    }
+    if (payload.notes !== undefined) target.notes = payload.notes;
+    if (payload.tags !== undefined) target.tags = payload.tags;
+    if (payload.experimental !== undefined) target.experimental = payload.experimental;
+    target.updated_at = new Date().toISOString();
+    saveState(st);
+    return hydrateCompoundRecord(target);
+  },
+
+  deleteCompound: async (compoundId: number): Promise<{ deleted: boolean; id: number }> => {
+    const st = loadState();
+    st.compounds = st.compounds.filter((c) => c.id !== compoundId);
+    saveState(st);
+    return { deleted: true, id: compoundId };
+  },
+
+  getSketchGraph: async (): Promise<SketchGraphResponse> =>
+    requireLiveServer("Interactive 2D Bond Sketcher"),
+
+  mutateSketch: async (): Promise<SketchGraphResponse> =>
+    requireLiveServer("Interactive 2D Bond Sketcher"),
+
+  explainCompound: async (): Promise<ExplainResponse> =>
+    requireLiveServer("Atom Attribution Explanations"),
+
+  predictMetabolites: async (payload: { smiles: string }): Promise<MetabolitesResponse> => {
+    const canon = resolveCanonicalFromPack(payload.smiles);
+    const cached = canon ? embedded.cached_panels?.[canon]?.metabolites : null;
+    if (cached) return cached;
+    requireLiveServer("Phase I Metabolite Screening");
+  },
+
+  generateConformers: async (payload: { smiles: string }): Promise<ConformersResponse> => {
+    const prof = requirePackedProfile(payload.smiles);
+    const conf = embedded.conformers?.[prof.canonical_smiles];
+    if (!conf) {
+      throw new Error(`No pre-computed 3D conformers found for ${prof.name} in this pack.`);
+    }
+    return conf;
+  },
+
+  listDockingTargets: async (): Promise<DockingTargetItem[]> => [],
+
+  runDocking: async (): Promise<DockingResponse> =>
+    requireLiveServer("3D Molecular Docking (Vina / smina)"),
+
+  runSelectivityPanel: async (): Promise<SelectivityPanelResponse> =>
+    requireLiveServer("Target Selectivity Docking Panel"),
+
+  getEnumerationPresets: async (): Promise<EnumerationPresetsResponse> => ({
+    templates: [],
+    r_groups: [],
+  }),
+
+  enumerateRGroups: async (): Promise<EnumerateResponse> =>
+    requireLiveServer("R-Group Combinatorial Enumeration"),
+
+  downloadSdf: async (compounds: { name?: string; smiles: string }[]): Promise<void> => {
+    const blocks: string[] = [];
+    for (const item of compounds) {
+      const canon = resolveCanonicalFromPack(item.smiles) || (item.name ? resolveCanonicalFromPack(item.name) : null);
+      if (!canon) continue;
+      const conf = embedded.conformers?.[canon];
+      const mb = conf?.conformers?.[0]?.molblock;
+      if (!mb) continue;
+      const label = item.name || embedded.profiles?.[canon]?.name || canon;
+      blocks.push(`${mb}>  <Canonical_SMILES>\n${canon}\n\n>  <Name>\n${label}\n\n$$$$\n`);
+    }
+    if (blocks.length === 0) {
+      throw new Error("No pre-baked 3D structures found for these compounds in this Portable Pack.");
+    }
+    const blob = new Blob([blocks.join("")], { type: "chemical/x-mdl-sdfile" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "mollab_structures.sdf";
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+
+  runLeadOptLoop: async (): Promise<LeadOptLoopResponse> =>
+    requireLiveServer("Lead Optimization Loop"),
+
+  getLatestLeadOpt: async (): Promise<LeadOptLoopResponse | null> => null,
+
+  planRetrosynthesis: async (): Promise<RetrosynthesisResponse> =>
+    requireLiveServer("Retrosynthesis Route Planner"),
+
+  getLatestRetrosynthesis: async (): Promise<RetrosynthesisResponse | null> => null,
+
+  extractSarDocument: async (): Promise<Doc2MolExtractResponse> =>
+    requireLiveServer("Doc2Mol Document Extraction"),
+
+  startSarDocumentExtract: async (): Promise<Doc2MolExtractJobStatus> =>
+    requireLiveServer("Doc2Mol Document Extraction"),
+
+  getSarExtractJob: async (): Promise<Doc2MolExtractJobStatus> =>
+    requireLiveServer("Doc2Mol Document Extraction"),
+
+  listDoc2MolExtractions: async (): Promise<Doc2MolExtractionSummary[]> => [],
+
+  getDoc2MolExtraction: async (): Promise<Doc2MolExtractResponse> =>
+    requireLiveServer("Doc2Mol Document Archive"),
+
+  deleteDoc2MolExtraction: async (): Promise<{ deleted: boolean; id: number }> =>
+    requireLiveServer("Doc2Mol Document Archive"),
+
+  repairDoc2MolExtraction: async (
+    _extractionId: number,
+    _payload: Doc2MolRepairRequest
+  ): Promise<Doc2MolExtractResponse> => requireLiveServer("Doc2Mol Repair"),
+
+  analyzeDoc2MolExtraction: async (): Promise<Doc2MolSarAnalyticsResponse> =>
+    requireLiveServer("Doc2Mol SAR Analytics"),
+
+  downloadDoc2MolExport: async (): Promise<void> =>
+    requireLiveServer("Doc2Mol File Export"),
+
+  buildLiteratureDossier: async (): Promise<LiteratureDossierResponse> =>
+    requireLiveServer("Literature PubMed/OpenAlex Dossier"),
+
+  getLatestLiteratureDossier: async (): Promise<LiteratureDossierResponse | null> => null,
+
+  listAgentThreads: async (): Promise<AgentThreadSummary[]> => [],
+
+  getAgentThread: async (): Promise<AgentThreadDetailResponse> =>
+    requireLiveServer("MedChem Agent Chat"),
+
+  deleteAgentThread: async (): Promise<{ deleted: boolean; id: number }> =>
+    requireLiveServer("MedChem Agent Chat"),
+
+  chatWithAgent: async (): Promise<AgentChatResponse> =>
+    requireLiveServer("MedChem Agent Chat"),
+
+  startDeepResearch: async (): Promise<DeepResearchJobResponse> =>
+    requireLiveServer("Gemini Deep Research"),
+
+  listDeepResearchJobs: async (): Promise<DeepResearchJobResponse[]> => [],
+
+  pollDeepResearchJob: async (): Promise<DeepResearchJobResponse> =>
+    requireLiveServer("Gemini Deep Research"),
+
+  runCalibratedTriage: async (): Promise<CalibratedTriageResponse> =>
+    requireLiveServer("Calibrated AI Triage"),
+
+  getMemoryStatus: async (): Promise<MemoryStatusResponse> => ({
+    indexed_compounds: 0,
+    total_compounds: 0,
+    indexed_reports: 0,
+    total_reports: 0,
+    model: "offline",
+    dimensions: 0,
+  }),
+
+  reindexMemory: async (): Promise<MemoryReindexResponse> =>
+    requireLiveServer("Semantic Memory Indexing"),
+
+  searchMemory: async (): Promise<MemorySearchResponse> =>
+    requireLiveServer("Semantic Memory Search"),
+
+  getGpuEnginesStatus: async (): Promise<GpuEnginesStatusResponse> =>
+    embedded.gpu_status || {
+      cuda_available: false,
+      gpu_name: null,
+      vram_gb: null,
+      torch_version: "offline",
+      transformers_installed: false,
+      accelerate_installed: false,
+      boltz_installed: false,
+      hf_token_configured: false,
+      boltz_api_configured: false,
+      engines: [],
+    },
+
+  runTxGemmaConsensus: async (payload: { smiles: string }): Promise<TxGemmaConsensusResponse> => {
+    const canon = resolveCanonicalFromPack(payload.smiles);
+    const cached = canon ? embedded.cached_panels?.[canon]?.txgemma : null;
+    if (cached) return cached;
+    requireLiveServer("TxGemma Inference");
+  },
+
+  runCellGemmaPerturbation: async (payload: {
+    smiles: string;
+  }): Promise<CellGemmaPerturbationResponse> => {
+    const canon = resolveCanonicalFromPack(payload.smiles);
+    const cached = canon ? embedded.cached_panels?.[canon]?.cellgemma : null;
+    if (cached) return cached;
+    requireLiveServer("CellGemma Perturbation");
+  },
+
+  prepareCofolding: async (): Promise<CofoldingPrepareResponse> =>
+    requireLiveServer("Boltz-2 / AF3 Co-folding Prep"),
+
+  runCofolding: async (): Promise<CofoldingJobResponse> =>
+    requireLiveServer("Boltz-2 Co-folding Execution"),
+
+  importCofoldingResult: async (): Promise<CofoldingJobResponse> =>
+    requireLiveServer("Co-folding Result Import"),
+
+  listCofoldingJobs: async (): Promise<CofoldingJobResponse[]> => [],
+
+  generateBricsHops: async (): Promise<BricsHopResponse> =>
+    requireLiveServer("BRICS Scaffold Hopping"),
+
+  trainQsarModel: async (): Promise<QsarModelSummary> =>
+    requireLiveServer("Local QSAR Training"),
+
+  listQsarModels: async (): Promise<QsarModelSummary[]> => [],
+
+  deleteQsarModel: async (): Promise<{ deleted: boolean; id: number }> =>
+    requireLiveServer("Local QSAR Training"),
+
+  listMoaGroups: async (system?: string): Promise<MoaGroupItem[]> => {
+    const list = embedded.moa_groups || [];
+    if (!system) return list;
+    const up = system.trim().toUpperCase();
+    return list.filter((m) => m.system.toUpperCase() === up);
+  },
+
+  runWideNetScreen: async (): Promise<WideNetScreenResponse> =>
+    requireLiveServer("Wide-Net Hit Discovery Funnel"),
+
+  listDiscoveryRuns: async (limit = 30): Promise<DiscoveryRunSummary[]> => {
+    const st = loadState();
+    return st.discovery_runs.slice(0, limit).map((r, idx) => ({
+      id: r.id || idx + 1,
+      run_name: r.run_name,
+      domain_profile: r.domain_profile,
+      input_count: r.summary?.raw_input_count ?? r.hits?.length ?? 0,
+      returned_count: r.summary?.returned_count ?? r.hits?.length ?? 0,
+      summary: r.summary,
+      created_at: r.created_at || new Date().toISOString(),
+    }));
+  },
+
+  getDiscoveryRun: async (runId: number): Promise<WideNetScreenResponse> => {
+    const st = loadState();
+    const found =
+      st.discovery_runs.find((r, idx) => (r.id || idx + 1) === runId) || st.discovery_runs[0];
+    if (!found) {
+      throw new Error(`Discovery snapshot #${runId} not found.`);
+    }
+    return found;
+  },
+
+  deleteDiscoveryRun: async (runId: number): Promise<{ deleted: boolean; id: number }> => {
+    const st = loadState();
+    st.discovery_runs = st.discovery_runs.filter((r, idx) => (r.id || idx + 1) !== runId);
+    saveState(st);
+    return { deleted: true, id: runId };
+  },
+
+  listCustomAlerts: async (): Promise<CustomAlertRecord[]> => loadState().custom_alerts,
+
+  createCustomAlert: async (payload: {
+    name: string;
+    smarts: string;
+    severity?: string;
+    category?: string;
+    domain?: string;
+    remediation?: string;
+    enabled?: boolean;
+  }): Promise<CustomAlertRecord> => {
+    const st = loadState();
+    const now = new Date().toISOString();
+    const rec: CustomAlertRecord = {
+      id: st.nextId++,
+      name: payload.name,
+      smarts: payload.smarts,
+      severity: payload.severity || "medium",
+      category: payload.category || "Custom",
+      domain: payload.domain || "all",
+      remediation: payload.remediation || "",
+      enabled: payload.enabled !== false,
+      created_at: now,
+      updated_at: now,
+    };
+    st.custom_alerts.unshift(rec);
+    saveState(st);
+    return rec;
+  },
+
+  updateCustomAlert: async (
+    alertId: number,
+    payload: Partial<{
+      name: string;
+      smarts: string;
+      severity: string;
+      category: string;
+      domain: string;
+      remediation: string;
+      enabled: boolean;
+    }>
+  ): Promise<CustomAlertRecord> => {
+    const st = loadState();
+    const rec = st.custom_alerts.find((a) => a.id === alertId);
+    if (!rec) throw new Error(`Custom alert #${alertId} not found.`);
+    Object.assign(rec, payload, { updated_at: new Date().toISOString() });
+    saveState(st);
+    return rec;
+  },
+
+  deleteCustomAlert: async (alertId: number): Promise<{ deleted: boolean; id: number }> => {
+    const st = loadState();
+    st.custom_alerts = st.custom_alerts.filter((a) => a.id !== alertId);
+    saveState(st);
+    return { deleted: true, id: alertId };
+  },
+
+  screenAlerts: async (payload: { smiles: string }): Promise<AlertScreenResponse> => {
+    const prof = requirePackedProfile(payload.smiles);
+    const counts = { high: 0, medium: 0, info: 0 };
+    for (const a of prof.alerts) {
+      if (a.severity === "high") counts.high++;
+      else if (a.severity === "medium") counts.medium++;
+      else counts.info++;
+    }
+    return {
+      canonical_smiles: prof.canonical_smiles,
+      svg_clean: prof.svg,
+      svg_alerts: prof.svg_alerts,
+      alerts: prof.alerts,
+      severity_counts: counts,
+      test_smarts_match_count: 0,
+      test_smarts_svg: null,
+    };
+  },
+
+  getCacheStats: async (): Promise<CacheStatsResponse> => ({
+    db_path: "localStorage (mollab_portable_state_v1)",
+    db_size_kb: 0,
+    total_cache_entries: Object.keys(embedded.profiles || {}).length,
+    categories: [],
+    table_counts: {},
+  }),
+
+  clearCache: async (): Promise<CacheClearResponse> => ({
+    category: "all",
+    deleted_count: 0,
+    remaining_count: Object.keys(embedded.profiles || {}).length,
+  }),
+
+  getGhsHazards: async (smiles: string): Promise<GhsHazardResponse> => {
+    const canon = resolveCanonicalFromPack(smiles);
+    if (canon && embedded.ghs?.[canon]) {
+      return embedded.ghs[canon];
+    }
+    return {
+      found: false,
+      inchikey: "",
+      cid: null,
+      source_url: null,
+      signal_word: null,
+      pictograms: [],
+      h_statements: [],
+      high_concern_codes: [],
+      cached: true,
+      error: null,
+    };
+  },
+
+  getHazardDatasetsStatus: async (): Promise<HazardDatasetsStatusResponse> =>
+    embedded.datasets_status || { datasets: [] },
+
+  syncHazardDatasets: async (): Promise<HazardDatasetsStatusResponse> =>
+    requireLiveServer("Hazard Dataset Download & Sync"),
+
+  getCropHazardDatasets: async (smiles: string): Promise<CropHazardDatasetsResponse> => {
+    const canon = resolveCanonicalFromPack(smiles);
+    if (canon && embedded.crop_hazards?.[canon]) {
+      return embedded.crop_hazards[canon];
+    }
+    return {
+      canonical_smiles: canon || smiles,
+      inchikey: "",
+      bee_toxicity: {
+        dataset_synced: false,
+        dataset_count: 0,
+        risk_level: "Unknown",
+        neighbors: [],
+      },
+      efsa_regulatory: {
+        dataset_count: 0,
+        banned_or_flagged_proximity: false,
+        proximity_summary: "Not cached in pack",
+        neighbors: [],
+      },
+      epa_ecotox: null,
+      moa_prediction: null,
+    };
+  },
+};

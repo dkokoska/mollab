@@ -119,6 +119,14 @@ cd frontend
 npm run build
 ```
 
+### Generate Shareable Portable HTML & Executive Dossier PDF
+
+Generates `exports/mollab-portable.html` (self-contained offline interactive workbench with live Rodgers & Rowland PBPK and `3Dmol.js`), `exports/mollab-dossier.html`, and `exports/mollab-dossier.pdf`:
+
+```powershell
+.\build-shareables.ps1
+```
+
 ---
 
 ## Data Sources & Attributions

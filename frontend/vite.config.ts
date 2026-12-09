@@ -1,8 +1,17 @@
+import fs from "node:fs";
+import path from "node:path";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
+const DEMO_DATA = path.resolve(__dirname, "src/apps/mollab/standalone/embeddedData.demo.json");
+
 export default defineConfig({
   plugins: [react()],
+  resolve: {
+    alias: {
+      "@mollab-embedded-data": fs.existsSync(DEMO_DATA) ? DEMO_DATA : DEMO_DATA,
+    },
+  },
   build: {
     rollupOptions: {
       output: {

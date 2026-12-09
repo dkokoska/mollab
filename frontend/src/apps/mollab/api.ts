@@ -1,4 +1,13 @@
 import { request } from "../../core/http";
+import {
+  exportPortableWorkspaceJson,
+  getPortablePackInfo,
+  importPortableWorkspaceJson,
+  localMolLabApi,
+  renderLocalDossierHtml,
+  restoreSamplePack,
+  startCleanWorkspace,
+} from "./standalone/localApi";
 import type {
   AgentChatResponse,
   AgentThreadDetailResponse,
@@ -167,7 +176,11 @@ export const EXAMPLE_DRUGS: { name: string; smiles: string; tag: string }[] = [
   },
 ];
 
-export const mollabApi = {
+export const IS_STANDALONE =
+  import.meta.env.VITE_STANDALONE === "true" ||
+  (typeof window !== "undefined" && window.location.protocol === "file:");
+
+export const serverMolLabApi = {
   getStatus: () => request<EngineStatusResponse>("/api/mollab/status"),
 
   resolveName: (q: string) =>
@@ -984,3 +997,46 @@ export const mollabApi = {
       `/api/mollab/hazards/datasets?smiles=${encodeURIComponent(smiles)}&top_k=${topK}`
     ),
 };
+
+export const mollabApi: typeof serverMolLabApi = IS_STANDALONE ? localMolLabApi : serverMolLabApi;
+
+export { getPortablePackInfo };
+
+export function openDossierPack(projectId?: number | ""): void {
+  if (IS_STANDALONE) {
+    const htmlStr = renderLocalDossierHtml();
+    const win = window.open("", "_blank");
+    if (win) {
+      win.document.open();
+      win.document.write(htmlStr);
+      win.document.close();
+    }
+    return;
+  }
+  const qs = typeof projectId === "number" ? `?project_id=${projectId}` : "";
+  window.open(`/api/mollab/export/dossier-pack${qs}`, "_blank", "noopener");
+}
+
+export function downloadWorkspaceSnapshot(): void {
+  const jsonText = exportPortableWorkspaceJson();
+  const blob = new Blob([jsonText], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `mollab-workspace-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export async function importWorkspaceSnapshot(file: File): Promise<void> {
+  const text = await file.text();
+  importPortableWorkspaceJson(text);
+}
+
+export function restorePortablePack(): void {
+  restoreSamplePack();
+}
+
+export function startCleanPortableWorkspace(): void {
+  startCleanWorkspace();
+}
