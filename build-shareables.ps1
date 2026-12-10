@@ -2,7 +2,7 @@ param(
     [switch]$SkipPdf,
     [switch]$DemoOnly,
     [int]$ProjectId = 0,
-    [int]$MaxCompounds = 24
+    [int]$MaxCompounds = 30
 )
 
 $ErrorActionPreference = "Stop"

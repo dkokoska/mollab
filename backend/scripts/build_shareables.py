@@ -72,7 +72,7 @@ def main() -> int:
     parser.add_argument("--demo-only", action="store_true", help="Build clean benchmark demo pack (no personal DB data).")
     parser.add_argument("--demo-data-only", action="store_true", help="Only write embeddedData.demo.json (skip exports/).")
     parser.add_argument("--project-id", type=int, default=None, help="Restrict pack to a single project ID.")
-    parser.add_argument("--max-compounds", type=int, default=24, help="Maximum unique compounds to embed.")
+    parser.add_argument("--max-compounds", type=int, default=30, help="Maximum unique compounds to embed.")
     parser.add_argument("--fetch-ghs", action="store_true", help="Allow live PubChem GHS lookups when not cached.")
     parser.add_argument("--skip-pdf", action="store_true", help="Skip headless PDF conversion.")
     parser.add_argument("--pdf-only", action="store_true", help="Only convert existing exports/mollab-dossier.html to PDF.")

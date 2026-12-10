@@ -19,7 +19,7 @@ import {
   ShieldAlert,
   Sparkles,
 } from "lucide-react";
-import { DOMAIN_PROFILES, EXAMPLE_DRUGS, mollabApi } from "../api";
+import { DOMAIN_PROFILES, EXAMPLE_DRUGS, IS_STANDALONE, mollabApi } from "../api";
 import { AdmetScorecard } from "../components/AdmetScorecard";
 import { BoiledEggChart } from "../components/BoiledEggChart";
 import { InfoTooltip } from "../components/InfoTooltip";
@@ -741,22 +741,26 @@ export const ProfilerPage: React.FC<Props> = ({
                 <Box className="w-3.5 h-3.5" />
                 3D Dock
               </button>
-              <button
-                type="button"
-                onClick={() => onOpenInLeadLab(profile.canonical_smiles, profile.name)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 font-semibold"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                Lead Lab
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenInAgent(profile.canonical_smiles, profile.name)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/40 text-teal-200 font-semibold"
-              >
-                <Bot className="w-3.5 h-3.5" />
-                Ask Agent
-              </button>
+              {!IS_STANDALONE && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onOpenInLeadLab(profile.canonical_smiles, profile.name)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 font-semibold"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Lead Lab
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenInAgent(profile.canonical_smiles, profile.name)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/40 text-teal-200 font-semibold"
+                  >
+                    <Bot className="w-3.5 h-3.5" />
+                    Ask Agent
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => onAddToCompare(profile.canonical_smiles, profile.name)}
@@ -1682,16 +1686,18 @@ export const ProfilerPage: React.FC<Props> = ({
                               <strong>{al.catalog}:</strong> {al.description}
                             </span>
                           </div>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onOpenInLeadLab(profile.canonical_smiles, profile.name);
-                            }}
-                            className="shrink-0 text-[10px] px-2 py-0.5 rounded bg-slate-950/75 hover:bg-slate-900 border border-slate-700 text-emerald-300 font-semibold"
-                          >
-                            Fix in Lead Lab
-                          </button>
+                          {!IS_STANDALONE && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenInLeadLab(profile.canonical_smiles, profile.name);
+                              }}
+                              className="shrink-0 text-[10px] px-2 py-0.5 rounded bg-slate-950/75 hover:bg-slate-900 border border-slate-700 text-emerald-300 font-semibold"
+                            >
+                              Fix in Lead Lab
+                            </button>
+                          )}
                         </div>
                         {al.remediation && (
                           <div className="text-[10.5px] text-slate-300/90 pl-5">

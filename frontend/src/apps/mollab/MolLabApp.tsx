@@ -393,7 +393,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
           )}
         </div>
 
-        {!isCompactWorkspace && domainProfile.startsWith("agro_") && (
+        {!isCompactWorkspace && !IS_STANDALONE && domainProfile.startsWith("agro_") && (
           <div className="w-full pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-1.5 text-[10.5px]">
             <span className="text-emerald-300 font-semibold mr-1">Crop Actives:</span>
             {EXAMPLE_AGRO_ACTIVES.map((ag) => (

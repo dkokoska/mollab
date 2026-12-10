@@ -15,7 +15,7 @@ import {
   Tag,
   Trash2,
 } from "lucide-react";
-import { mollabApi } from "../api";
+import { IS_STANDALONE, mollabApi } from "../api";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
@@ -320,6 +320,52 @@ export const LibraryPage: React.FC<Props> = ({
     }
   };
 
+  const handleDownloadCsv = () => {
+    const csvEscape = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const headers = [
+      "Name",
+      "Project",
+      "Canonical_SMILES",
+      "InChIKey",
+      "Formula",
+      "MW",
+      "cLogP",
+      "TPSA",
+      "QED",
+      "SA_Score",
+      "PAINS_Count",
+      "Tags",
+      "Notes",
+    ];
+    const lines = [
+      headers.join(","),
+      ...compounds.map((c) =>
+        [
+          csvEscape(c.name),
+          csvEscape(c.project_name),
+          csvEscape(c.canonical_smiles),
+          csvEscape(c.inchikey),
+          csvEscape(c.formula),
+          c.mw ?? "",
+          c.clogp ?? "",
+          c.tpsa ?? "",
+          c.qed ?? "",
+          c.sa_score ?? "",
+          c.pains_count ?? 0,
+          csvEscape((c.tags || []).join("; ")),
+          csvEscape(c.notes || ""),
+        ].join(",")
+      ),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "mollab_library.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const csvUrl =
     selectedProjectId === "all"
       ? "/api/mollab/compounds/export.csv"
@@ -611,13 +657,24 @@ export const LibraryPage: React.FC<Props> = ({
                   <GitCompare className="w-3.5 h-3.5" />
                   Compare All
                 </button>
-                <a
-                  href={csvUrl}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  CSV
-                </a>
+                {IS_STANDALONE ? (
+                  <button
+                    type="button"
+                    onClick={handleDownloadCsv}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    CSV
+                  </button>
+                ) : (
+                  <a
+                    href={csvUrl}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    CSV
+                  </a>
+                )}
                 <button
                   type="button"
                   onClick={async () => {
