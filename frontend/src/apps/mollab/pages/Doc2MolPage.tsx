@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -11,11 +11,14 @@ import {
   FlaskConical,
   GitCompare,
   Layers,
+  LayoutGrid,
   Loader2,
   Pencil,
   Plus,
   RotateCw,
+  Search,
   Sparkles,
+  Table2,
   Trash2,
   Wrench,
   X,
@@ -161,6 +164,24 @@ export const Doc2MolPage: React.FC<Props> = ({
   const [retryingIdx, setRetryingIdx] = useState<number | null>(null);
   const [batchRetrying, setBatchRetrying] = useState(false);
 
+  // Curated Compounds Filter & Table/Card Grid View
+  const [compoundFilter, setCompoundFilter] = useState("");
+  const [compoundsViewMode, setCompoundsViewMode] = useState<"table" | "grid">(() => {
+    try {
+      return localStorage.getItem("mollab_doc2mol_view_v1") === "grid" ? "grid" : "table";
+    } catch {
+      return "table";
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("mollab_doc2mol_view_v1", compoundsViewMode);
+    } catch {
+      // non-fatal
+    }
+  }, [compoundsViewMode]);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -190,7 +211,10 @@ export const Doc2MolPage: React.FC<Props> = ({
       if (!extractRes && list.length > 0) {
         void mollabApi
           .getDoc2MolExtraction(list[0].id)
-          .then((loaded) => setExtractRes(loaded))
+          .then((loaded) => {
+            setExtractRes(loaded);
+            setShowIngestForm(false);
+          })
           .catch(() => {});
       }
     });
@@ -221,13 +245,15 @@ export const Doc2MolPage: React.FC<Props> = ({
     try {
       const res = await mollabApi.getDoc2MolExtraction(id);
       setExtractRes(res);
+      setShowIngestForm(false);
+      setCompoundFilter("");
     } catch (e) {
       setExtractErr(e instanceof Error ? e.message : "Could not load saved extraction.");
     }
   };
 
-  const handleDeleteExtraction = async (id: number, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleDeleteExtraction = async (id: number, e?: React.MouseEvent) => {
+    e?.stopPropagation();
     try {
       await mollabApi.deleteDoc2MolExtraction(id);
       const list = await refreshHistory();
@@ -235,6 +261,8 @@ export const Doc2MolPage: React.FC<Props> = ({
         if (list.length > 0) {
           const next = await mollabApi.getDoc2MolExtraction(list[0].id);
           setExtractRes(next);
+          setShowIngestForm(false);
+          setCompoundFilter("");
         } else {
           setExtractRes(null);
           setShowIngestForm(true);
@@ -273,6 +301,8 @@ export const Doc2MolPage: React.FC<Props> = ({
       const finishWithResult = async (res: Doc2MolExtractResponse) => {
         setExtractRes(res);
         setAnalytics(null);
+        setShowIngestForm(false);
+        setCompoundFilter("");
         await refreshHistory();
         if (mountedRef.current) {
           setExtractLoading(false);
@@ -621,79 +651,124 @@ export const Doc2MolPage: React.FC<Props> = ({
           reason: entry,
         }));
 
+  const filteredCompounds = useMemo(() => {
+    const all = extractRes?.compounds ?? [];
+    const q = compoundFilter.trim().toLowerCase();
+    if (!q) return all;
+    return all.filter((c) => {
+      const hay = `${c.compound_id} ${c.name} ${c.r_group_label ?? ""} ${c.canonical_smiles} ${c.assay_type ?? ""} ${c.assay_value ?? ""}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [extractRes?.compounds, compoundFilter]);
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
-      {/* LEFT RAIL: PERSISTENT EXTRACTION HISTORY */}
-      <aside className="lg:col-span-3 bg-[#0d1424] border border-slate-800 rounded-xl p-3.5 space-y-3 h-fit">
-        <div className="flex items-center justify-between gap-2">
-          <div className="font-semibold text-slate-200 uppercase text-[11px] tracking-wider flex items-center gap-1.5">
-            <Layers className="w-3.5 h-3.5 text-emerald-400" />
-            Saved Extractions ({history.length})
+    <div className="space-y-4 text-xs">
+      {/* COMPACT TOP SWITCHER BAR: SAVED EXTRACTIONS + NEW EXTRACTION TOGGLE */}
+      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-300 uppercase tracking-wider shrink-0">
+              <Layers className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Saved Extractions ({history.length})</span>
+            </div>
+            <select
+              value={extractRes?.id ?? ""}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val) void handleLoadExtraction(Number(val));
+              }}
+              className="flex-1 min-w-[220px] max-w-2xl px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 text-[11.5px]"
+            >
+              {historyLoading && history.length === 0 ? (
+                <option value="">Loading saved series...</option>
+              ) : history.length === 0 ? (
+                <option value="">No saved extractions yet</option>
+              ) : (
+                <>
+                  {!extractRes?.id && <option value="">Select a saved extraction...</option>}
+                  {history.map((h) => (
+                    <option key={h.id} value={h.id}>
+                      {h.document_title} — {h.validated_count} mols
+                      {h.target_name ? ` · ${h.target_name}` : ""}
+                      {h.unparsed_count > 0 ? ` · ${h.unparsed_count} err` : ""}
+                    </option>
+                  ))}
+                </>
+              )}
+            </select>
+            {extractRes?.id && (
+              <button
+                type="button"
+                title="Delete active extraction"
+                onClick={(e) => void handleDeleteExtraction(extractRes.id!, e)}
+                className="p-1.5 rounded-lg bg-slate-900 hover:bg-rose-500/20 border border-slate-700 hover:border-rose-500/40 text-slate-400 hover:text-rose-300 transition shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setShowIngestForm(true);
-              setExtractErr(null);
-            }}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 font-semibold text-[10.5px]"
-          >
-            <Plus className="w-3 h-3" />
-            New
-          </button>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {extractRes && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowIngestForm((v) => !v);
+                  setExtractErr(null);
+                }}
+                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-semibold text-[11px] border transition ${
+                  showIngestForm
+                    ? "bg-slate-800 border-slate-600 text-slate-100"
+                    : "bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-500/45 text-emerald-200"
+                }`}
+              >
+                {showIngestForm ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                {showIngestForm ? "Hide Ingest" : "New Extraction"}
+              </button>
+            )}
+          </div>
         </div>
 
-        {historyLoading && history.length === 0 ? (
-          <div className="text-slate-500 py-4 text-center">Loading saved series...</div>
-        ) : history.length === 0 ? (
-          <div className="text-slate-500 py-4 text-center">
-            Extracted papers, patents, and Markush tables are saved automatically here.
-          </div>
-        ) : (
-          <div className="space-y-1.5 max-h-[620px] overflow-y-auto pr-0.5">
-            {history.map((h) => {
+        {/* Quick Recent Extraction Pills */}
+        {history.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold mr-1">
+              Recent:
+            </span>
+            {history.slice(0, 6).map((h) => {
               const active = extractRes?.id === h.id;
               return (
-                <div
+                <button
                   key={h.id}
+                  type="button"
                   onClick={() => void handleLoadExtraction(h.id)}
-                  className={`group cursor-pointer p-2.5 rounded-lg border transition space-y-1 ${
+                  title={`${h.document_title}${h.target_name ? ` · ${h.target_name}` : ""} (${h.validated_count} mols)`}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] transition ${
                     active
-                      ? "bg-emerald-500/15 border-emerald-500/50 text-slate-100"
-                      : "bg-slate-900/70 border-slate-800 text-slate-300 hover:bg-slate-800/80"
+                      ? "bg-emerald-500/20 border-emerald-500/55 text-emerald-100 font-semibold"
+                      : "bg-slate-900/80 hover:bg-slate-800 border-slate-800 text-slate-300"
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-1.5">
-                    <div className="font-semibold leading-snug line-clamp-2">{h.document_title}</div>
-                    <button
-                      type="button"
-                      title="Delete extraction"
-                      onClick={(e) => void handleDeleteExtraction(h.id, e)}
-                      className="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-rose-400 p-0.5 transition shrink-0"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400">
-                    <span>
-                      {h.source_type || "Document"}
-                      {h.target_name ? ` · ${h.target_name}` : ""}
+                  <span className="max-w-[220px] truncate">{h.document_title}</span>
+                  <span className="px-1.5 py-0.2 rounded-full bg-slate-950/80 text-emerald-300 font-mono text-[10px]">
+                    {h.validated_count} mols
+                  </span>
+                  {h.unparsed_count > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-rose-500/20 text-rose-300 font-mono text-[10px]">
+                      {h.unparsed_count} err
                     </span>
-                    <span className="text-emerald-300 font-semibold">
-                      {h.validated_count} mols
-                      {h.unparsed_count > 0 ? ` · ${h.unparsed_count} err` : ""}
-                    </span>
-                  </div>
-                </div>
+                  )}
+                </button>
               );
             })}
           </div>
         )}
-      </aside>
+      </div>
 
       {/* MAIN DOC2MOL WORKSPACE */}
-      <section className="lg:col-span-9 space-y-4">
-        {/* DOCUMENT / PATENT INGEST CARD */}
+      <section className="space-y-4">
+        {/* DOCUMENT / PATENT INGEST CARD (COLLAPSIBLE WHEN AN EXTRACTION IS LOADED) */}
+        {(showIngestForm || !extractRes || extractLoading) && (
         <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -710,16 +785,15 @@ export const Doc2MolPage: React.FC<Props> = ({
             {extractRes && (
               <button
                 type="button"
-                onClick={() => setShowIngestForm((v) => !v)}
+                onClick={() => setShowIngestForm(false)}
                 className="text-[11px] text-slate-400 hover:text-slate-200 underline"
               >
-                {showIngestForm ? "Hide Ingest Form" : "Show Ingest Form"}
+                Hide Ingest Form
               </button>
             )}
           </div>
 
-          {showIngestForm && (
-            <div className="space-y-3 pt-1">
+          <div className="space-y-3 pt-1">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
                 <div
                   onClick={() => fileInputRef.current?.click()}
@@ -874,9 +948,15 @@ export const Doc2MolPage: React.FC<Props> = ({
                   {extractErr}
                 </div>
               )}
-            </div>
-          )}
+          </div>
         </div>
+        )}
+
+        {!(showIngestForm || !extractRes || extractLoading) && extractErr && (
+          <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-rose-300">
+            {extractErr}
+          </div>
+        )}
 
         {/* ACTIVE EXTRACTED SERIES CURATION & ANALYTICS */}
         {extractRes && (
@@ -1254,86 +1334,261 @@ export const Doc2MolPage: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* CURATED COMPOUNDS TABLE */}
+              {/* CURATED COMPOUNDS LIST: FILTER + TABLE / CARD GRID */}
               {extractRes.compounds.length > 0 && (
-                <div className="overflow-x-auto border border-slate-800 rounded-lg">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-slate-900 text-slate-400 uppercase text-[10px]">
-                      <tr>
-                        <th className="px-2.5 py-2">Structure</th>
-                        <th className="px-2.5 py-2">ID / Name / SMILES</th>
-                        <th className="px-2.5 py-2">Bioassay / pChEMBL / LLE</th>
-                        <th className="px-2.5 py-2">MW / cLogP / TPSA</th>
-                        <th className="px-2.5 py-2">QED / SA / ADMET</th>
-                        <th className="px-2.5 py-2">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800 tabular-nums">
-                      {extractRes.compounds.map((c) => {
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div className="relative flex-1 min-w-[220px] max-w-sm">
+                      <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={compoundFilter}
+                        onChange={(e) => setCompoundFilter(e.target.value)}
+                        placeholder="Filter by ID, name, R-group, SMILES..."
+                        className="w-full pl-8 pr-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500"
+                      />
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="text-slate-400">
+                        Showing <strong className="text-slate-200">{filteredCompounds.length}</strong> /{" "}
+                        {extractRes.compounds.length}
+                      </span>
+                      <div className="inline-flex rounded-lg bg-slate-900 border border-slate-700 p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setCompoundsViewMode("table")}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10.5px] font-semibold transition ${
+                            compoundsViewMode === "table"
+                              ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
+                              : "text-slate-400 hover:text-slate-200 border border-transparent"
+                          }`}
+                        >
+                          <Table2 className="w-3.5 h-3.5" />
+                          Table
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCompoundsViewMode("grid")}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10.5px] font-semibold transition ${
+                            compoundsViewMode === "grid"
+                              ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
+                              : "text-slate-400 hover:text-slate-200 border border-transparent"
+                          }`}
+                        >
+                          <LayoutGrid className="w-3.5 h-3.5" />
+                          Cards
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {compoundsViewMode === "table" ? (
+                    <div className="overflow-x-auto max-h-[68vh] overflow-y-auto border border-slate-800 rounded-lg">
+                      <table className="w-full text-xs text-left">
+                        <thead className="sticky top-0 z-10 bg-slate-900 text-slate-400 uppercase text-[10px] border-b border-slate-800">
+                          <tr>
+                            <th className="w-[120px] px-2.5 py-2.5">Structure</th>
+                            <th className="min-w-[220px] max-w-[300px] px-2.5 py-2.5">ID / Name / SMILES</th>
+                            <th className="min-w-[155px] px-2.5 py-2.5">Bioassay / pChEMBL / LLE</th>
+                            <th className="min-w-[140px] px-2.5 py-2.5">MW / cLogP / TPSA</th>
+                            <th className="min-w-[185px] px-2.5 py-2.5">QED / SA / ADMET</th>
+                            <th className="w-[140px] px-2.5 py-2.5">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800 tabular-nums">
+                          {filteredCompounds.map((c) => {
+                            const isEditing = editingCanon === c.canonical_smiles;
+                            if (isEditing) {
+                              return (
+                                <tr key={`edit-${c.canonical_smiles}`} className="bg-slate-900/90">
+                                  <td className="px-2.5 py-2 align-top">
+                                    <div
+                                      className="w-24 h-16 rounded-md bg-white p-1 border border-slate-700 overflow-hidden [&>svg]:w-full [&>svg]:h-full"
+                                      dangerouslySetInnerHTML={{ __html: c.svg }}
+                                    />
+                                  </td>
+                                  <td colSpan={4} className="px-2.5 py-2 space-y-1.5 align-top">
+                                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5">
+                                      <input
+                                        type="text"
+                                        value={editForm.compound_id}
+                                        onChange={(e) => setEditForm({ ...editForm, compound_id: e.target.value })}
+                                        placeholder="ID"
+                                        className="sm:col-span-2 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100"
+                                      />
+                                      <input
+                                        type="text"
+                                        value={editForm.name}
+                                        onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                                        placeholder="Name"
+                                        className="sm:col-span-3 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100"
+                                      />
+                                      <input
+                                        type="text"
+                                        value={editForm.r_group_label}
+                                        onChange={(e) => setEditForm({ ...editForm, r_group_label: e.target.value })}
+                                        placeholder="R-group"
+                                        className="sm:col-span-2 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-violet-200"
+                                      />
+                                      <input
+                                        type="text"
+                                        value={editForm.assay_type}
+                                        onChange={(e) => setEditForm({ ...editForm, assay_type: e.target.value })}
+                                        placeholder="Type"
+                                        className="sm:col-span-1 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-slate-200"
+                                      />
+                                      <input
+                                        type="text"
+                                        value={editForm.assay_value}
+                                        onChange={(e) => setEditForm({ ...editForm, assay_value: e.target.value })}
+                                        placeholder="Value"
+                                        className="sm:col-span-2 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-cyan-200"
+                                      />
+                                      <input
+                                        type="text"
+                                        value={editForm.assay_units}
+                                        onChange={(e) => setEditForm({ ...editForm, assay_units: e.target.value })}
+                                        placeholder="Units"
+                                        className="sm:col-span-2 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-slate-200"
+                                      />
+                                    </div>
+                                    <input
+                                      type="text"
+                                      value={editForm.smiles}
+                                      onChange={(e) => setEditForm({ ...editForm, smiles: e.target.value })}
+                                      placeholder="SMILES or compound name"
+                                      className="w-full px-2 py-1 rounded bg-slate-950 border border-emerald-500/40 font-mono text-emerald-200 text-[11px]"
+                                    />
+                                  </td>
+                                  <td className="px-2.5 py-2 align-top">
+                                    <div className="flex gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={repairBusy}
+                                        onClick={() => void handleSaveRowEdit()}
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-500 text-slate-950 font-semibold text-[10.5px]"
+                                      >
+                                        <Check className="w-3 h-3" />
+                                        Save
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingCanon(null)}
+                                        className="p-1 rounded bg-slate-800 text-slate-300"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            }
+
+                            return (
+                              <tr key={`${c.compound_id}-${c.canonical_smiles}`} className="hover:bg-slate-900/50">
+                                <td className="px-2.5 py-2 align-top">
+                                  <div
+                                    className="w-24 h-16 rounded-md bg-white p-1 border border-slate-700 overflow-hidden [&>svg]:w-full [&>svg]:h-full"
+                                    dangerouslySetInnerHTML={{ __html: c.svg }}
+                                  />
+                                </td>
+                                <td className="px-2.5 py-2.5 align-top min-w-[220px] max-w-[300px]">
+                                  <div className="font-semibold text-slate-100 truncate" title={`${c.compound_id}: ${c.name}`}>
+                                    {c.compound_id}: {c.name}
+                                  </div>
+                                  {c.r_group_label && (
+                                    <div className="text-[10px] text-violet-300">{c.r_group_label}</div>
+                                  )}
+                                  <div className="text-[10px] text-slate-500 font-mono truncate" title={c.canonical_smiles}>
+                                    {c.canonical_smiles}
+                                  </div>
+                                </td>
+                                <td className="px-2.5 py-2.5 align-top">
+                                  {c.assay_value ? (
+                                    <div className="font-semibold text-cyan-200">
+                                      {c.assay_type} {c.assay_value} {c.assay_units}
+                                    </div>
+                                  ) : (
+                                    <div className="text-slate-500">—</div>
+                                  )}
+                                  {(c.pchembl_est != null || c.lle != null) && (
+                                    <div className="text-[10px] text-emerald-300">
+                                      {c.pchembl_est != null ? `pChEMBL ${c.pchembl_est}` : ""}
+                                      {c.lle != null ? ` · LLE ${c.lle}` : ""}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="px-2.5 py-2.5 align-top text-slate-300">
+                                  {c.mw} / {c.clogp} / {c.tpsa}
+                                </td>
+                                <td className="px-2.5 py-2.5 align-top">
+                                  <div className="text-emerald-300">
+                                    {c.qed} / {c.sa_score} · {c.lipinski_pass ? "Ro5 Pass" : "Ro5 Warn"} ({c.alerts_count} alerts)
+                                  </div>
+                                  {(c.herg_prob != null || c.dili_prob != null) && (
+                                    <div className="text-[10px] text-slate-300 mt-0.5">
+                                      <span className={(c.herg_prob ?? 0) >= 0.5 ? "text-rose-300" : "text-emerald-300"}>
+                                        hERG {c.herg_prob != null ? c.herg_prob.toFixed(2) : "—"}
+                                      </span>{" "}
+                                      ·{" "}
+                                      <span className={(c.dili_prob ?? 0) >= 0.5 ? "text-rose-300" : "text-emerald-300"}>
+                                        DILI {c.dili_prob != null ? c.dili_prob.toFixed(2) : "—"}
+                                      </span>
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="px-2.5 py-2.5 align-top">
+                                  <div className="flex flex-wrap gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenProfiler(c.canonical_smiles, c.name)}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px]"
+                                    >
+                                      <FlaskConical className="w-3 h-3" />
+                                      Profile
+                                    </button>
+                                    {extractRes.id && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          onClick={() => startEditRow(c)}
+                                          title="Edit structure or assay inline"
+                                          className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+                                        >
+                                          <Pencil className="w-3 h-3" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => void handleRemoveCompound(c.canonical_smiles)}
+                                          title="Remove compound"
+                                          className="p-1 rounded bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
+                                        >
+                                          <Trash2 className="w-3 h-3" />
+                                        </button>
+                                      </>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                      {filteredCompounds.map((c) => {
                         const isEditing = editingCanon === c.canonical_smiles;
                         if (isEditing) {
                           return (
-                            <tr key={`edit-${c.canonical_smiles}`} className="bg-slate-900/90">
-                              <td className="px-2.5 py-2">
-                                <div
-                                  className="w-20 h-14 rounded bg-white p-0.5 border border-slate-700 overflow-hidden [&>svg]:w-full [&>svg]:h-full"
-                                  dangerouslySetInnerHTML={{ __html: c.svg }}
-                                />
-                              </td>
-                              <td colSpan={4} className="px-2.5 py-2 space-y-1.5">
-                                <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5">
-                                  <input
-                                    type="text"
-                                    value={editForm.compound_id}
-                                    onChange={(e) => setEditForm({ ...editForm, compound_id: e.target.value })}
-                                    placeholder="ID"
-                                    className="sm:col-span-2 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100"
-                                  />
-                                  <input
-                                    type="text"
-                                    value={editForm.name}
-                                    onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
-                                    placeholder="Name"
-                                    className="sm:col-span-3 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100"
-                                  />
-                                  <input
-                                    type="text"
-                                    value={editForm.r_group_label}
-                                    onChange={(e) => setEditForm({ ...editForm, r_group_label: e.target.value })}
-                                    placeholder="R-group"
-                                    className="sm:col-span-2 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-violet-200"
-                                  />
-                                  <input
-                                    type="text"
-                                    value={editForm.assay_type}
-                                    onChange={(e) => setEditForm({ ...editForm, assay_type: e.target.value })}
-                                    placeholder="Type"
-                                    className="sm:col-span-1 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-slate-200"
-                                  />
-                                  <input
-                                    type="text"
-                                    value={editForm.assay_value}
-                                    onChange={(e) => setEditForm({ ...editForm, assay_value: e.target.value })}
-                                    placeholder="Value"
-                                    className="sm:col-span-2 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-cyan-200"
-                                  />
-                                  <input
-                                    type="text"
-                                    value={editForm.assay_units}
-                                    onChange={(e) => setEditForm({ ...editForm, assay_units: e.target.value })}
-                                    placeholder="Units"
-                                    className="sm:col-span-2 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-slate-200"
-                                  />
-                                </div>
-                                <input
-                                  type="text"
-                                  value={editForm.smiles}
-                                  onChange={(e) => setEditForm({ ...editForm, smiles: e.target.value })}
-                                  placeholder="SMILES or compound name"
-                                  className="w-full px-2 py-1 rounded bg-slate-950 border border-emerald-500/40 font-mono text-emerald-200 text-[11px]"
-                                />
-                              </td>
-                              <td className="px-2.5 py-2">
+                            <div
+                              key={`edit-card-${c.canonical_smiles}`}
+                              className="rounded-xl border border-emerald-500/50 bg-slate-900/90 p-3 space-y-2"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold text-emerald-300 text-[11px]">
+                                  Edit Compound
+                                </span>
                                 <div className="flex gap-1">
                                   <button
                                     type="button"
@@ -1352,101 +1607,178 @@ export const Doc2MolPage: React.FC<Props> = ({
                                     <X className="w-3 h-3" />
                                   </button>
                                 </div>
-                              </td>
-                            </tr>
+                              </div>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <input
+                                  type="text"
+                                  value={editForm.compound_id}
+                                  onChange={(e) => setEditForm({ ...editForm, compound_id: e.target.value })}
+                                  placeholder="ID"
+                                  className="px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100"
+                                />
+                                <input
+                                  type="text"
+                                  value={editForm.r_group_label}
+                                  onChange={(e) => setEditForm({ ...editForm, r_group_label: e.target.value })}
+                                  placeholder="R-group"
+                                  className="px-2 py-1 rounded bg-slate-950 border border-slate-700 text-violet-200"
+                                />
+                              </div>
+                              <input
+                                type="text"
+                                value={editForm.name}
+                                onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                                placeholder="Name"
+                                className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100"
+                              />
+                              <div className="grid grid-cols-3 gap-1">
+                                <input
+                                  type="text"
+                                  value={editForm.assay_type}
+                                  onChange={(e) => setEditForm({ ...editForm, assay_type: e.target.value })}
+                                  placeholder="Type"
+                                  className="px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-slate-200"
+                                />
+                                <input
+                                  type="text"
+                                  value={editForm.assay_value}
+                                  onChange={(e) => setEditForm({ ...editForm, assay_value: e.target.value })}
+                                  placeholder="Value"
+                                  className="px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-cyan-200"
+                                />
+                                <input
+                                  type="text"
+                                  value={editForm.assay_units}
+                                  onChange={(e) => setEditForm({ ...editForm, assay_units: e.target.value })}
+                                  placeholder="Units"
+                                  className="px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-slate-200"
+                                />
+                              </div>
+                              <input
+                                type="text"
+                                value={editForm.smiles}
+                                onChange={(e) => setEditForm({ ...editForm, smiles: e.target.value })}
+                                placeholder="SMILES or compound name"
+                                className="w-full px-2 py-1 rounded bg-slate-950 border border-emerald-500/40 font-mono text-emerald-200 text-[10.5px]"
+                              />
+                            </div>
                           );
                         }
 
                         return (
-                          <tr key={`${c.compound_id}-${c.canonical_smiles}`} className="hover:bg-slate-900/50">
-                            <td className="px-2.5 py-1.5">
-                              <div
-                                className="w-20 h-14 rounded bg-white p-0.5 border border-slate-700 overflow-hidden [&>svg]:w-full [&>svg]:h-full"
-                                dangerouslySetInnerHTML={{ __html: c.svg }}
-                              />
-                            </td>
-                            <td className="px-2.5 py-2 max-w-[200px]">
-                              <div className="font-semibold text-slate-100 truncate">
-                                {c.compound_id}: {c.name}
-                              </div>
-                              {c.r_group_label && (
-                                <div className="text-[10px] text-violet-300">{c.r_group_label}</div>
-                              )}
-                              <div className="text-[10px] text-slate-500 font-mono truncate">
-                                {c.canonical_smiles}
-                              </div>
-                            </td>
-                            <td className="px-2.5 py-2">
-                              {c.assay_value ? (
-                                <div className="font-semibold text-cyan-200">
-                                  {c.assay_type} {c.assay_value} {c.assay_units}
-                                </div>
-                              ) : (
-                                <div className="text-slate-500">—</div>
-                              )}
-                              {(c.pchembl_est != null || c.lle != null) && (
-                                <div className="text-[10px] text-emerald-300">
-                                  {c.pchembl_est != null ? `pChEMBL ${c.pchembl_est}` : ""}
-                                  {c.lle != null ? ` · LLE ${c.lle}` : ""}
-                                </div>
-                              )}
-                            </td>
-                            <td className="px-2.5 py-2 text-slate-300">
-                              {c.mw} / {c.clogp} / {c.tpsa}
-                            </td>
-                            <td className="px-2.5 py-2">
-                              <div className="text-emerald-300">
-                                {c.qed} / {c.sa_score} · {c.lipinski_pass ? "Ro5 Pass" : "Ro5 Warn"} ({c.alerts_count} alerts)
-                              </div>
-                              {(c.herg_prob != null || c.dili_prob != null) && (
-                                <div className="text-[10px] text-slate-300 mt-0.5">
-                                  <span className={(c.herg_prob ?? 0) >= 0.5 ? "text-rose-300" : "text-emerald-300"}>
-                                    hERG {c.herg_prob != null ? c.herg_prob.toFixed(2) : "—"}
-                                  </span>{" "}
-                                  ·{" "}
-                                  <span className={(c.dili_prob ?? 0) >= 0.5 ? "text-rose-300" : "text-emerald-300"}>
-                                    DILI {c.dili_prob != null ? c.dili_prob.toFixed(2) : "—"}
+                          <div
+                            key={`${c.compound_id}-${c.canonical_smiles}`}
+                            className="rounded-xl border border-slate-800 bg-slate-900/65 hover:border-slate-700 p-3 flex flex-col justify-between gap-2.5 transition"
+                          >
+                            <div className="space-y-2">
+                              {/* Top Bar */}
+                              <div className="flex items-center justify-between gap-1.5">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="font-bold text-slate-100 font-mono text-[11px] truncate">
+                                    {c.compound_id}
                                   </span>
+                                  {c.r_group_label && (
+                                    <span className="px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-500/35 text-violet-200 text-[9.5px] truncate">
+                                      {c.r_group_label}
+                                    </span>
+                                  )}
                                 </div>
-                              )}
-                            </td>
-                            <td className="px-2.5 py-2">
-                              <div className="flex flex-wrap gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenProfiler(c.canonical_smiles, c.name)}
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px]"
-                                >
-                                  <FlaskConical className="w-3 h-3" />
-                                  Profile
-                                </button>
-                                {extractRes.id && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={() => startEditRow(c)}
-                                      title="Edit structure or assay inline"
-                                      className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
-                                    >
-                                      <Pencil className="w-3 h-3" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleRemoveCompound(c.canonical_smiles)}
-                                      title="Remove compound"
-                                      className="p-1 rounded bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
-                                    >
-                                      <Trash2 className="w-3 h-3" />
-                                    </button>
-                                  </>
+                                {c.assay_value ? (
+                                  <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-cyan-200 font-semibold text-[10px] shrink-0">
+                                    {c.assay_type} {c.assay_value} {c.assay_units}
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] text-slate-500">—</span>
                                 )}
                               </div>
-                            </td>
-                          </tr>
+
+                              {/* Structure Box */}
+                              <div
+                                className="w-full h-28 rounded-lg bg-white p-1.5 border border-slate-700 overflow-hidden flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
+                                dangerouslySetInnerHTML={{ __html: c.svg }}
+                              />
+
+                              {/* Name & SMILES */}
+                              <div>
+                                <div className="font-semibold text-slate-100 truncate" title={c.name}>
+                                  {c.name}
+                                </div>
+                                <div className="text-[10px] text-slate-500 font-mono truncate" title={c.canonical_smiles}>
+                                  {c.canonical_smiles}
+                                </div>
+                              </div>
+
+                              {/* Metrics */}
+                              <div className="bg-slate-950/60 border border-slate-800/80 rounded-lg px-2 py-1.5 space-y-1 text-[10.5px]">
+                                <div className="flex items-center justify-between gap-2 text-slate-300">
+                                  <span>MW {c.mw} · cLogP {c.clogp}</span>
+                                  <span>TPSA {c.tpsa}</span>
+                                </div>
+                                <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
+                                  {(c.pchembl_est != null || c.lle != null) ? (
+                                    <span className="text-emerald-300 font-semibold">
+                                      {c.pchembl_est != null ? `pChEMBL ${c.pchembl_est}` : ""}
+                                      {c.lle != null ? ` · LLE ${c.lle}` : ""}
+                                    </span>
+                                  ) : (
+                                    <span className="text-emerald-300">
+                                      QED {c.qed} · SA {c.sa_score}
+                                    </span>
+                                  )}
+                                  <span className={c.lipinski_pass ? "text-slate-400" : "text-amber-300"}>
+                                    {c.lipinski_pass ? "Ro5 Pass" : "Ro5 Warn"} · {c.alerts_count} alerts
+                                  </span>
+                                </div>
+                                {(c.herg_prob != null || c.dili_prob != null) && (
+                                  <div className="text-[10px] text-slate-300">
+                                    <span className={(c.herg_prob ?? 0) >= 0.5 ? "text-rose-300" : "text-emerald-300"}>
+                                      hERG {c.herg_prob != null ? c.herg_prob.toFixed(2) : "—"}
+                                    </span>{" "}
+                                    ·{" "}
+                                    <span className={(c.dili_prob ?? 0) >= 0.5 ? "text-rose-300" : "text-emerald-300"}>
+                                      DILI {c.dili_prob != null ? c.dili_prob.toFixed(2) : "—"}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Actions */}
+                            <div className="flex items-center gap-1.5 pt-1 border-t border-slate-800/80">
+                              <button
+                                type="button"
+                                onClick={() => onOpenProfiler(c.canonical_smiles, c.name)}
+                                className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10.5px] font-semibold"
+                              >
+                                <FlaskConical className="w-3 h-3" />
+                                Profile
+                              </button>
+                              {extractRes.id && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditRow(c)}
+                                    title="Edit structure or assay inline"
+                                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleRemoveCompound(c.canonical_smiles)}
+                                    title="Remove compound"
+                                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
                         );
                       })}
-                    </tbody>
-                  </table>
+                    </div>
+                  )}
                 </div>
               )}
 

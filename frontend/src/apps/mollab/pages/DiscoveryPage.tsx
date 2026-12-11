@@ -11,10 +11,13 @@ import {
   FlaskConical,
   GitCompare,
   Layers,
+  LayoutGrid,
   Plus,
   Radar,
   ShieldAlert,
+  SlidersHorizontal,
   Sparkles,
+  Table2,
   Trash2,
 } from "lucide-react";
 import { DOMAIN_PROFILES, EXAMPLE_AGRO_ACTIVES, mollabApi } from "../api";
@@ -162,8 +165,24 @@ export const DiscoveryPage: React.FC<Props> = ({
   const [qsarCliffsLoading, setQsarCliffsLoading] = useState(false);
   const [qsarCliffsErr, setQsarCliffsErr] = useState<string | null>(null);
   const [selectedMoaCode, setSelectedMoaCode] = useState<string>("");
+  const [showFunnelConfig, setShowFunnelConfig] = useState(true);
+  const [hitsViewMode, setHitsViewMode] = useState<"table" | "grid">(() => {
+    try {
+      return localStorage.getItem("mollab_discovery_view_v1") === "grid" ? "grid" : "table";
+    } catch {
+      return "table";
+    }
+  });
   const screenElapsed = useElapsedSeconds(screening);
   const qsarElapsed = useElapsedSeconds(qsarBusy);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("mollab_discovery_view_v1", hitsViewMode);
+    } catch {
+      // non-fatal
+    }
+  }, [hitsViewMode]);
 
   const refreshMetadata = useCallback(async () => {
     const [rRuns, rQsar, rDoc, rMoa] = await Promise.allSettled([
@@ -175,7 +194,13 @@ export const DiscoveryPage: React.FC<Props> = ({
     if (rRuns.status === "fulfilled") {
       setRuns(rRuns.value);
       if (!screenRes && rRuns.value.length > 0) {
-        mollabApi.getDiscoveryRun(rRuns.value[0].id).then(setScreenRes).catch(() => {});
+        mollabApi
+          .getDiscoveryRun(rRuns.value[0].id)
+          .then((loaded) => {
+            setScreenRes(loaded);
+            setShowFunnelConfig(false);
+          })
+          .catch(() => {});
       }
     }
     if (rQsar.status === "fulfilled") setQsarModels(rQsar.value);
@@ -202,6 +227,7 @@ export const DiscoveryPage: React.FC<Props> = ({
     }
     if (incomingHandOff.excludeExtractionId) {
       const id = incomingHandOff.excludeExtractionId;
+      setShowFunnelConfig(true);
       setFilterPatentOverlaps(true);
       setExcludeDoc2molIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
     }
@@ -261,11 +287,56 @@ export const DiscoveryPage: React.FC<Props> = ({
       });
       setScreenRes(res);
       setSelectedHitSmiles([]);
+      setShowFunnelConfig(false);
       await refreshMetadata();
     } catch (e) {
       setScreenErr(e instanceof Error ? e.message : "Wide-net discovery screen failed");
     } finally {
       setScreening(false);
+    }
+  };
+
+  const handleLoadRun = async (id: number) => {
+    setScreenErr(null);
+    try {
+      const res = await mollabApi.getDiscoveryRun(id);
+      setScreenRes(res);
+      setSelectedHitSmiles([]);
+      setShowFunnelConfig(false);
+    } catch (e) {
+      setScreenErr(e instanceof Error ? e.message : "Could not load screening campaign");
+    }
+  };
+
+  const handleDeleteRun = async (id: number) => {
+    try {
+      await mollabApi.deleteDiscoveryRun(id);
+      const remaining = runs.filter((r) => r.id !== id);
+      setRuns(remaining);
+      if (screenRes?.id === id) {
+        if (remaining.length > 0) {
+          await handleLoadRun(remaining[0].id);
+        } else {
+          setScreenRes(null);
+          setShowFunnelConfig(true);
+        }
+      }
+    } catch {
+      // non-fatal
+    }
+  };
+
+  const handleDeleteQsarModel = async (id: number) => {
+    try {
+      await mollabApi.deleteQsarModel(id);
+      if (selectedQsarId === id) {
+        setSelectedQsarId("");
+        setQsarCliffsData(null);
+        setQsarCliffsErr(null);
+      }
+      await refreshMetadata();
+    } catch {
+      // non-fatal
     }
   };
 
@@ -442,184 +513,259 @@ export const DiscoveryPage: React.FC<Props> = ({
   const isAgro = domainProfile.startsWith("agro_");
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
-      {/* LEFT RAIL: CAMPAIGN HISTORY + LOCAL QSAR MODELS */}
-      <aside className="lg:col-span-3 space-y-4">
-        <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-3.5 space-y-2.5">
-          <div className="font-semibold text-slate-200 uppercase text-[11px] tracking-wider flex items-center gap-1.5">
-            <Radar className="w-3.5 h-3.5 text-emerald-400" />
-            Screening Campaigns ({runs.length})
-          </div>
-          {runs.length === 0 ? (
-            <div className="text-slate-500 py-3 text-center">
-              Run a wide-net funnel on the right to save ranked hit lists here.
-            </div>
-          ) : (
-            <div className="space-y-1.5 max-h-[260px] overflow-y-auto pr-0.5">
-              {runs.map((r) => (
-                <div
-                  key={r.id}
-                  onClick={() => void mollabApi.getDiscoveryRun(r.id).then(setScreenRes).catch(() => {})}
-                  className={`group cursor-pointer p-2 rounded-lg border transition space-y-0.5 ${
-                    screenRes?.id === r.id
-                      ? "bg-emerald-500/15 border-emerald-500/50 text-slate-100"
-                      : "bg-slate-900/70 border-slate-800 text-slate-300 hover:bg-slate-800"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-1">
-                    <div className="font-semibold truncate">{r.run_name}</div>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void mollabApi.deleteDiscoveryRun(r.id).then(refreshMetadata);
-                      }}
-                      className="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-rose-400"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
-                  <div className="flex justify-between text-[10px] text-slate-400">
-                    <span>{r.domain_profile}</span>
-                    <span className="text-emerald-300 font-semibold">
-                      {r.input_count} &rarr; {r.returned_count} hits
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* LOCAL SERIES QSAR MODELS */}
-        <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <div className="font-semibold text-slate-200 uppercase text-[11px] tracking-wider flex items-center gap-1.5">
-              <Brain className="w-3.5 h-3.5 text-violet-400" />
-              Local QSAR Models ({qsarModels.length})
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowQsarForm((v) => !v)}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/40 text-violet-200 font-semibold text-[10px]"
-            >
-              {showQsarForm ? <ChevronDown className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
-              Train
-            </button>
-          </div>
-
-          {showQsarForm && (
-            <div className="bg-slate-900/70 border border-slate-800 rounded-lg p-2.5 space-y-2">
-              <input
-                type="text"
-                value={qsarName}
-                onChange={(e) => setQsarName(e.target.value)}
-                placeholder="Model name (e.g. HPPD Triketone QSAR)"
-                className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100"
-              />
-              <input
-                type="text"
-                value={qsarTarget}
-                onChange={(e) => setQsarTarget(e.target.value)}
-                placeholder="Target (e.g. HPPD / SDHI / COX-2)"
-                className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-200"
-              />
-              {doc2molRuns.length > 0 && (
-                <div className="space-y-1">
-                  <div className="text-[10px] text-slate-400">From Doc2Mol Patents/Papers:</div>
-                  <div className="max-h-24 overflow-y-auto space-y-1">
-                    {doc2molRuns.map((d) => (
-                      <label key={d.id} className="flex items-center gap-1.5 text-[10.5px] text-slate-300 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={qsarDoc2molIds.includes(d.id)}
-                          onChange={() => toggleDoc2molId(d.id, qsarDoc2molIds, setQsarDoc2molIds)}
-                          className="rounded border-slate-700 bg-slate-950"
-                        />
-                        <span className="truncate">{d.document_title}</span>
-                      </label>
+    <div className="space-y-4 text-xs">
+      {/* COMPACT TOP SWITCHER BAR: CAMPAIGNS + LOCAL QSAR + SETUP TOGGLE */}
+      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
+            {/* Campaign Switcher */}
+            <div className="flex items-center gap-1.5 min-w-[240px] flex-1 max-w-md">
+              <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 uppercase tracking-wider shrink-0">
+                <Radar className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Campaign ({runs.length})</span>
+              </div>
+              <select
+                value={screenRes?.id ?? ""}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val) void handleLoadRun(Number(val));
+                }}
+                className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 text-[11.5px]"
+              >
+                {runs.length === 0 ? (
+                  <option value="">No saved campaigns yet</option>
+                ) : (
+                  <>
+                    {!screenRes?.id && <option value="">Select a saved campaign...</option>}
+                    {runs.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.run_name} — {r.returned_count} hits · {r.domain_profile}
+                      </option>
                     ))}
-                  </div>
-                </div>
-              )}
-              {projects.length > 0 && (
-                <select
-                  value={qsarProjectId}
-                  onChange={(e) => setQsarProjectId(e.target.value ? Number(e.target.value) : "")}
-                  className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-200"
+                  </>
+                )}
+              </select>
+              {screenRes?.id != null && (
+                <button
+                  type="button"
+                  title="Delete active campaign"
+                  onClick={() => {
+                    if (screenRes?.id != null) void handleDeleteRun(screenRes.id);
+                  }}
+                  className="p-1.5 rounded-lg bg-slate-900 hover:bg-rose-500/20 border border-slate-700 hover:border-rose-500/40 text-slate-400 hover:text-rose-300 transition shrink-0"
                 >
-                  <option value="">Optional: Library Project...</option>
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
               )}
-              <textarea
-                rows={3}
-                value={qsarLabeledText}
-                onChange={(e) => setQsarLabeledText(e.target.value)}
-                placeholder={"Optional rows (>=6 total SMILES, pChEMBL):\nO=C(O)COc1ccc(Cl)cc1Cl, 6.4\n..."}
-                className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-[10.5px] text-emerald-200"
-              />
-              {qsarErr && <div className="text-[10.5px] text-rose-300">{qsarErr}</div>}
+            </div>
+
+            {/* Local QSAR Switcher */}
+            <div className="flex items-center gap-1.5 min-w-[230px] flex-1 max-w-md">
+              <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 uppercase tracking-wider shrink-0">
+                <Brain className="w-3.5 h-3.5 text-violet-400" />
+                <span>QSAR ({qsarModels.length})</span>
+              </div>
+              <select
+                value={selectedQsarId}
+                onChange={(e) => {
+                  setSelectedQsarId(e.target.value ? Number(e.target.value) : "");
+                  setQsarCliffsData(null);
+                  setQsarCliffsErr(null);
+                }}
+                className="flex-1 min-w-[150px] px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-violet-200 text-[11.5px]"
+              >
+                <option value="">No Local QSAR Model</option>
+                {qsarModels.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} (n={m.n_train}
+                    {m.r2_cv != null ? `, R²=${m.r2_cv}` : ""})
+                  </option>
+                ))}
+              </select>
+              {selectedQsarId !== "" && (
+                <button
+                  type="button"
+                  title="Delete selected QSAR model"
+                  onClick={() => void handleDeleteQsarModel(Number(selectedQsarId))}
+                  className="p-1.5 rounded-lg bg-slate-900 hover:bg-rose-500/20 border border-slate-700 hover:border-rose-500/40 text-slate-400 hover:text-rose-300 transition shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
               <button
                 type="button"
-                disabled={qsarBusy}
-                onClick={() => void handleTrainQsar()}
-                className="w-full py-1.5 rounded bg-violet-500 hover:bg-violet-400 text-slate-950 font-semibold"
+                onClick={() => setShowQsarForm((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border font-semibold text-[11px] shrink-0 transition ${
+                  showQsarForm
+                    ? "bg-violet-500/25 border-violet-500/60 text-violet-100"
+                    : "bg-violet-500/15 hover:bg-violet-500/25 border-violet-500/40 text-violet-200"
+                }`}
               >
-                {qsarBusy
-                  ? `Fitting Ridge + RF Ensemble... (${formatElapsed(qsarElapsed)})`
-                  : "Train Local QSAR"}
+                {showQsarForm ? <ChevronDown className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
+                Train QSAR
               </button>
             </div>
-          )}
+          </div>
 
-          {qsarModels.length === 0 ? (
-            <div className="text-slate-500 text-[11px]">
-              Train a Ridge+RandomForest QSAR regressor from Doc2Mol extractions or bioassay rows.
-            </div>
-          ) : (
-            <div className="space-y-1.5 max-h-[220px] overflow-y-auto">
-              {qsarModels.map((m) => (
-                <div
-                  key={m.id}
-                  onClick={() => setSelectedQsarId(selectedQsarId === m.id ? "" : m.id)}
-                  className={`group cursor-pointer p-2 rounded-lg border transition space-y-0.5 ${
-                    selectedQsarId === m.id
-                      ? "bg-violet-500/15 border-violet-500/50 text-slate-100"
-                      : "bg-slate-900/70 border-slate-800 text-slate-300 hover:bg-slate-800"
+          {/* Right-side Funnel Setup Controls */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span className="px-2.5 py-1 rounded-lg bg-slate-900 border border-emerald-500/35 text-emerald-200 font-semibold text-[11px]">
+              {DOMAIN_PROFILES.find((p) => p.id === domainProfile)?.label ?? domainProfile}
+            </span>
+            {screenRes && (
+              <button
+                type="button"
+                onClick={() => setShowFunnelConfig((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-semibold text-[11px] transition ${
+                  showFunnelConfig
+                    ? "bg-slate-800 border-slate-600 text-slate-100"
+                    : "bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200"
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-400" />
+                {showFunnelConfig ? "Hide Config" : "Configure Screen"}
+              </button>
+            )}
+            {screenRes && !showFunnelConfig && (
+              <button
+                type="button"
+                onClick={() => setShowFunnelConfig(true)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-[11px]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                New Screen
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Quick Recent Campaign Pills */}
+        {runs.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold mr-1">
+              Recent:
+            </span>
+            {runs.slice(0, 6).map((r) => {
+              const active = screenRes?.id === r.id;
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => void handleLoadRun(r.id)}
+                  title={`${r.run_name} · ${r.domain_profile} (${r.input_count} -> ${r.returned_count} hits)`}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] transition ${
+                    active
+                      ? "bg-emerald-500/20 border-emerald-500/55 text-emerald-100 font-semibold"
+                      : "bg-slate-900/80 hover:bg-slate-800 border-slate-800 text-slate-300"
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-1">
-                    <div className="font-semibold truncate">{m.name}</div>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void mollabApi.deleteQsarModel(m.id).then(refreshMetadata);
-                      }}
-                      className="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-rose-400"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
-                  <div className="text-[10px] text-slate-400">
-                    n={m.n_train}
-                    {m.r2_cv != null ? ` · CV R²=${m.r2_cv}` : ""}
-                    {m.rmse_cv != null ? ` · RMSE=${m.rmse_cv}` : ""}
-                  </div>
-                </div>
-              ))}
+                  <span className="max-w-[200px] truncate">{r.run_name}</span>
+                  <span className="px-1.5 py-0.2 rounded-full bg-slate-950/80 text-emerald-300 font-mono text-[10px]">
+                    {r.returned_count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* COLLAPSIBLE INLINE QSAR TRAINER */}
+        {showQsarForm && (
+          <div className="bg-slate-900/75 border border-violet-500/35 rounded-xl p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-semibold text-violet-200 uppercase text-[11px] tracking-wider flex items-center gap-1.5">
+                <Brain className="w-3.5 h-3.5 text-violet-400" />
+                Train Local Series QSAR Regressor (Ridge + RandomForest + Conformal 90% CI)
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowQsarForm(false)}
+                className="text-[11px] text-slate-400 hover:text-slate-200 underline"
+              >
+                Close
+              </button>
             </div>
-          )}
-        </div>
-      </aside>
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+              <div className="md:col-span-5 space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={qsarName}
+                    onChange={(e) => setQsarName(e.target.value)}
+                    placeholder="Model name (e.g. HPPD Triketone QSAR)"
+                    className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100"
+                  />
+                  <input
+                    type="text"
+                    value={qsarTarget}
+                    onChange={(e) => setQsarTarget(e.target.value)}
+                    placeholder="Target (e.g. HPPD / SDHI / COX-2)"
+                    className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-200"
+                  />
+                </div>
+                {doc2molRuns.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="text-[10.5px] text-slate-400">From Doc2Mol Patents/Papers:</div>
+                    <div className="max-h-24 overflow-y-auto space-y-1 bg-slate-950/60 border border-slate-800 rounded p-2">
+                      {doc2molRuns.map((d) => (
+                        <label key={d.id} className="flex items-center gap-1.5 text-[10.5px] text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={qsarDoc2molIds.includes(d.id)}
+                            onChange={() => toggleDoc2molId(d.id, qsarDoc2molIds, setQsarDoc2molIds)}
+                            className="rounded border-slate-700 bg-slate-950"
+                          />
+                          <span className="truncate">{d.document_title}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="md:col-span-7 space-y-2">
+                {projects.length > 0 && (
+                  <select
+                    value={qsarProjectId}
+                    onChange={(e) => setQsarProjectId(e.target.value ? Number(e.target.value) : "")}
+                    className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-200"
+                  >
+                    <option value="">Optional: Library Project...</option>
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <textarea
+                  rows={3}
+                  value={qsarLabeledText}
+                  onChange={(e) => setQsarLabeledText(e.target.value)}
+                  placeholder={"Optional rows (>=6 total SMILES, pChEMBL):\nO=C(O)COc1ccc(Cl)cc1Cl, 6.4\n..."}
+                  className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 font-mono text-[10.5px] text-emerald-200"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {qsarErr ? <div className="text-[10.5px] text-rose-300">{qsarErr}</div> : <span />}
+                  <button
+                    type="button"
+                    disabled={qsarBusy}
+                    onClick={() => void handleTrainQsar()}
+                    className="px-4 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 font-semibold disabled:opacity-50"
+                  >
+                    {qsarBusy
+                      ? `Fitting Ridge + RF Ensemble... (${formatElapsed(qsarElapsed)})`
+                      : "Train Local QSAR"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* MAIN WIDE-NET DISCOVERY FUNNEL */}
-      <section className="lg:col-span-9 space-y-4">
+      <section className="space-y-4">
+        {(showFunnelConfig || !screenRes) && (
         <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -1143,6 +1289,13 @@ export const DiscoveryPage: React.FC<Props> = ({
             </div>
           )}
         </div>
+        )}
+
+        {!(showFunnelConfig || !screenRes) && screenErr && (
+          <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-rose-300">
+            {screenErr}
+          </div>
+        )}
 
         {/* SCREENING RESULTS & FUNNEL TELEMETRY */}
         {screenRes && (
@@ -1276,15 +1429,15 @@ export const DiscoveryPage: React.FC<Props> = ({
               )}
             </div>
 
-            {/* Inline Results Filter Bar */}
+            {/* Inline Results Filter Bar + View Toggle */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <input
                   type="text"
                   value={hitFilterText}
                   onChange={(e) => setHitFilterText(e.target.value)}
                   placeholder="Filter hits by name, MoA, core (S1)..."
-                  className="w-56 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500"
+                  className="w-60 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500"
                 />
                 <label className="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer">
                   <input
@@ -1305,17 +1458,45 @@ export const DiscoveryPage: React.FC<Props> = ({
                   <span>Novel MoA Only</span>
                 </label>
               </div>
-              <div className="text-slate-400">
-                Showing <strong className="text-slate-200">{visibleHits.length}</strong> / {screenRes.hits.length}
-                {selectedHitSmiles.length > 0 && (
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="text-slate-400">
+                  Showing <strong className="text-slate-200">{visibleHits.length}</strong> / {screenRes.hits.length}
+                  {selectedHitSmiles.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedHitSmiles([])}
+                      className="ml-2 text-cyan-300 hover:underline"
+                    >
+                      Clear Selection ({selectedHitSmiles.length})
+                    </button>
+                  )}
+                </div>
+                <div className="inline-flex rounded-lg bg-slate-900 border border-slate-700 p-0.5">
                   <button
                     type="button"
-                    onClick={() => setSelectedHitSmiles([])}
-                    className="ml-2 text-cyan-300 hover:underline"
+                    onClick={() => setHitsViewMode("table")}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10.5px] font-semibold transition ${
+                      hitsViewMode === "table"
+                        ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
+                        : "text-slate-400 hover:text-slate-200 border border-transparent"
+                    }`}
                   >
-                    Clear Selection ({selectedHitSmiles.length})
+                    <Table2 className="w-3.5 h-3.5" />
+                    Table
                   </button>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => setHitsViewMode("grid")}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10.5px] font-semibold transition ${
+                      hitsViewMode === "grid"
+                        ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
+                        : "text-slate-400 hover:text-slate-200 border border-transparent"
+                    }`}
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" />
+                    Cards
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -1324,208 +1505,414 @@ export const DiscoveryPage: React.FC<Props> = ({
               <div className="text-[11px] text-amber-300">{screenRes.warnings.join(" | ")}</div>
             )}
 
-            <div className="overflow-x-auto border border-slate-800 rounded-lg">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-slate-900 text-slate-400 uppercase text-[10px]">
-                  <tr>
-                    <th className="px-2 py-2">
-                      <input
-                        type="checkbox"
-                        checked={
-                          visibleHits.length > 0 &&
-                          visibleHits.every((h) => selectedHitSmiles.includes(h.canonical_smiles))
-                        }
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setSelectedHitSmiles(visibleHits.map((h) => h.canonical_smiles));
-                          } else {
-                            setSelectedHitSmiles([]);
-                          }
-                        }}
-                        className="rounded border-slate-700 bg-slate-950"
-                      />
-                    </th>
-                    <th className="px-2.5 py-2">Rank / Structure</th>
-                    <th className="px-2.5 py-2">Hit / Source / SMILES</th>
-                    <th className="px-2.5 py-2">Score</th>
-                    <th className="px-2.5 py-2">MoA &amp; Core</th>
-                    <th className="px-2.5 py-2">
-                      {screenRes.domain_profile.startsWith("agro_") ? "Mobility & Env" : "Physchem & QED"}
-                    </th>
-                    <th className="px-2.5 py-2">3D / Novelty / QSAR</th>
-                    <th className="px-2.5 py-2">Ecotox &amp; Safety</th>
-                    <th className="px-2.5 py-2">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800 tabular-nums">
-                  {visibleHits.map((h) => {
-                    const isChecked = selectedHitSmiles.includes(h.canonical_smiles);
-                    return (
-                    <tr key={`${h.rank}-${h.canonical_smiles}`} className={`hover:bg-slate-900/50 ${isChecked ? "bg-cyan-500/8" : ""}`}>
-                      <td className="px-2 py-1.5">
+            {hitsViewMode === "table" ? (
+              <div className="overflow-x-auto max-h-[70vh] overflow-y-auto border border-slate-800 rounded-lg">
+                <table className="w-full text-xs text-left">
+                  <thead className="sticky top-0 z-10 bg-slate-900 text-slate-400 uppercase text-[10px] border-b border-slate-800">
+                    <tr>
+                      <th className="w-8 px-2.5 py-2.5">
                         <input
                           type="checkbox"
-                          checked={isChecked}
-                          onChange={() =>
-                            setSelectedHitSmiles((prev) =>
-                              prev.includes(h.canonical_smiles)
-                                ? prev.filter((s) => s !== h.canonical_smiles)
-                                : [...prev, h.canonical_smiles]
-                            )
+                          checked={
+                            visibleHits.length > 0 &&
+                            visibleHits.every((h) => selectedHitSmiles.includes(h.canonical_smiles))
                           }
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedHitSmiles(visibleHits.map((h) => h.canonical_smiles));
+                            } else {
+                              setSelectedHitSmiles([]);
+                            }
+                          }}
                           className="rounded border-slate-700 bg-slate-950"
                         />
-                      </td>
-                      <td className="px-2.5 py-1.5">
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-emerald-300 w-6">#{h.rank}</span>
-                          <div
-                            className="w-20 h-14 rounded bg-white p-0.5 border border-slate-700 overflow-hidden [&>svg]:w-full [&>svg]:h-full"
-                            dangerouslySetInnerHTML={{ __html: h.svg }}
-                          />
-                        </div>
-                      </td>
-                      <td className="px-2.5 py-2 max-w-[180px]">
-                        <div className="font-semibold text-slate-100 truncate">{h.name}</div>
-                        <div className="text-[10px] text-cyan-300 truncate">{h.source}</div>
-                        <div className="text-[10px] text-slate-500 font-mono truncate">{h.canonical_smiles}</div>
-                        {h.alerts_count > 0 && (
-                          <div
-                            title={(h.alert_tags || []).join("\n")}
-                            className={`text-[10px] font-semibold mt-0.5 ${
-                              (h.high_alerts_count ?? 0) > 0 ? "text-rose-300" : "text-amber-300"
-                            }`}
-                          >
-                            {h.alerts_count} alert{h.alerts_count > 1 ? "s" : ""}
-                            {(h.high_alerts_count ?? 0) > 0 ? ` (${h.high_alerts_count} high)` : ""}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-2.5 py-2">
-                        <div className="text-sm font-bold text-emerald-300">{h.composite_score}</div>
-                        <div className="text-[10px] text-slate-400">Dom {h.domain_score}</div>
-                      </td>
-                      <td className="px-2.5 py-2 space-y-1">
-                        <div className="flex flex-wrap items-center gap-1">
-                          {h.scaffold_cluster && (
-                            <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 font-mono text-[9.5px] text-slate-300">
-                              {h.scaffold_cluster}
-                            </span>
-                          )}
-                          {h.novel_moa_flag ? (
-                            <span
-                              title={
-                                h.moa_nearest_active
-                                  ? `Closest MoA active: ${h.moa_nearest_active} (${((h.moa_similarity ?? 0) * 100).toFixed(0)}%)`
-                                  : "Novel MoA candidate (<35% Tanimoto to HRAC/FRAC/IRAC)"
+                      </th>
+                      <th className="w-[148px] px-2.5 py-2.5">Rank &amp; Structure</th>
+                      <th className="min-w-[190px] max-w-[260px] px-2.5 py-2.5">Hit / Source / SMILES</th>
+                      <th className="min-w-[155px] px-2.5 py-2.5">Score &amp; QSAR</th>
+                      <th className="min-w-[170px] px-2.5 py-2.5">MoA &amp; Scaffold</th>
+                      <th className="min-w-[225px] px-2.5 py-2.5">
+                        {screenRes.domain_profile.startsWith("agro_") ? "Mobility, Env & Safety" : "Physchem & Safety"}
+                      </th>
+                      <th className="w-[96px] px-2.5 py-2.5">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800 tabular-nums">
+                    {visibleHits.map((h) => {
+                      const isChecked = selectedHitSmiles.includes(h.canonical_smiles);
+                      return (
+                        <tr
+                          key={`${h.rank}-${h.canonical_smiles}`}
+                          className={`hover:bg-slate-900/50 ${isChecked ? "bg-cyan-500/8" : ""}`}
+                        >
+                          <td className="px-2.5 py-2.5 align-top">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() =>
+                                setSelectedHitSmiles((prev) =>
+                                  prev.includes(h.canonical_smiles)
+                                    ? prev.filter((s) => s !== h.canonical_smiles)
+                                    : [...prev, h.canonical_smiles]
+                                )
                               }
-                              className="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-500/45 text-violet-200 text-[9.5px] font-bold cursor-help"
-                            >
-                              Novel MoA
+                              className="rounded border-slate-700 bg-slate-950 mt-1"
+                            />
+                          </td>
+                          <td className="px-2.5 py-2 align-top">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-emerald-300 w-7 shrink-0">#{h.rank}</span>
+                              <div
+                                className="w-24 h-16 rounded-md bg-white p-1 border border-slate-700 overflow-hidden shrink-0 [&>svg]:w-full [&>svg]:h-full"
+                                dangerouslySetInnerHTML={{ __html: h.svg }}
+                              />
+                            </div>
+                          </td>
+                          <td className="px-2.5 py-2.5 align-top min-w-[190px] max-w-[260px]">
+                            <div className="font-semibold text-slate-100 truncate" title={h.name}>
+                              {h.name}
+                            </div>
+                            <div className="text-[10px] text-cyan-300 truncate">{h.source}</div>
+                            <div className="text-[10px] text-slate-500 font-mono truncate" title={h.canonical_smiles}>
+                              {h.canonical_smiles}
+                            </div>
+                            {h.alerts_count > 0 && (
+                              <div
+                                title={(h.alert_tags || []).join("\n")}
+                                className={`text-[10px] font-semibold mt-0.5 ${
+                                  (h.high_alerts_count ?? 0) > 0 ? "text-rose-300" : "text-amber-300"
+                                }`}
+                              >
+                                {h.alerts_count} alert{h.alerts_count > 1 ? "s" : ""}
+                                {(h.high_alerts_count ?? 0) > 0 ? ` (${h.high_alerts_count} high)` : ""}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-2.5 py-2.5 align-top space-y-1">
+                            <div className="flex items-baseline gap-2">
+                              <span className="text-sm font-bold text-emerald-300">{h.composite_score}</span>
+                              <span className="text-[10px] text-slate-400">Dom {h.domain_score}</span>
+                            </div>
+                            {(h.usrcat_sim != null || h.tanimoto_2d != null) && (
+                              <div className="text-[10.5px] text-slate-300">
+                                {h.usrcat_sim != null ? `3D ${h.usrcat_sim}` : ""}
+                                {h.usrcat_sim != null && h.tanimoto_2d != null ? " · " : ""}
+                                {h.tanimoto_2d != null ? `2D ${h.tanimoto_2d}` : ""}
+                              </div>
+                            )}
+                            <div className="text-[10px] text-amber-200">{h.patent_novelty_flag}</div>
+                            {h.predicted_pchembl != null && (
+                              <div className="space-y-0.5">
+                                <div className="text-[10.5px] text-violet-300 font-semibold">
+                                  Pred pChEMBL {h.predicted_pchembl}
+                                  {h.qsar_ci_low != null && h.qsar_ci_high != null
+                                    ? ` [${h.qsar_ci_low}–${h.qsar_ci_high}]`
+                                    : h.qsar_uncertainty != null
+                                    ? ` (±${h.qsar_uncertainty})`
+                                    : ""}
+                                </div>
+                                {h.qsar_ad_status && (
+                                  <span
+                                    className={`inline-block px-1 py-0.5 rounded border text-[9px] font-semibold ${
+                                      h.qsar_ad_status === "In-Domain"
+                                        ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+                                        : h.qsar_ad_status === "Borderline"
+                                        ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
+                                        : "bg-rose-500/15 border-rose-500/40 text-rose-200"
+                                    }`}
+                                  >
+                                    AD: {h.qsar_ad_status}
+                                    {h.qsar_train_sim != null ? ` (${Math.round(h.qsar_train_sim * 100)}%)` : ""}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-2.5 py-2.5 align-top space-y-1">
+                            <div className="flex flex-wrap items-center gap-1">
+                              {h.scaffold_cluster && (
+                                <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 font-mono text-[9.5px] text-slate-300">
+                                  {h.scaffold_cluster}
+                                </span>
+                              )}
+                              {h.novel_moa_flag ? (
+                                <span
+                                  title={
+                                    h.moa_nearest_active
+                                      ? `Closest MoA active: ${h.moa_nearest_active} (${((h.moa_similarity ?? 0) * 100).toFixed(0)}%)`
+                                      : "Novel MoA candidate (<35% Tanimoto to HRAC/FRAC/IRAC)"
+                                  }
+                                  className="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-500/45 text-violet-200 text-[9.5px] font-bold cursor-help"
+                                >
+                                  Novel MoA
+                                </span>
+                              ) : h.moa_code ? (
+                                <span
+                                  title={`${h.moa_label || ""} (nearest: ${h.moa_nearest_active || ""}, ${((h.moa_similarity ?? 0) * 100).toFixed(0)}%)`}
+                                  className="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-200 text-[9.5px] font-semibold cursor-help"
+                                >
+                                  {h.moa_code}{" "}
+                                  {h.moa_similarity != null ? `${Math.round(h.moa_similarity * 100)}%` : ""}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] text-slate-500">—</span>
+                              )}
+                            </div>
+                            {h.moa_resistance_risk && (
+                              <div className="text-[9.5px] text-slate-400">
+                                Res: {h.moa_resistance_risk}
+                              </div>
+                            )}
+                            {(h.ml_moa_code || h.ood_novel_moa_score != null) && (
+                              <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                                {h.ml_moa_code && (
+                                  <span
+                                    title={`Multi-Class ML ensemble prediction (${((h.ml_moa_prob ?? 0) * 100).toFixed(0)}%)`}
+                                    className="px-1 py-0.5 rounded bg-slate-900 border border-slate-700 text-[9px] text-indigo-200 font-mono"
+                                  >
+                                    ML {h.ml_moa_code} {h.ml_moa_prob != null ? `${Math.round(h.ml_moa_prob * 100)}%` : ""}
+                                  </span>
+                                )}
+                                {h.ood_novel_moa_score != null && (
+                                  <span
+                                    title="Out-of-Distribution Novel-MoA Score (0-100)"
+                                    className={`px-1 py-0.5 rounded border text-[9px] font-mono ${
+                                      h.ood_novel_moa_score >= 65
+                                        ? "bg-fuchsia-500/20 border-fuchsia-500/45 text-fuchsia-200"
+                                        : "bg-slate-900 border-slate-700 text-slate-300"
+                                    }`}
+                                  >
+                                    OOD {h.ood_novel_moa_score}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-2.5 py-2.5 align-top space-y-1.5">
+                            {screenRes.domain_profile.startsWith("agro_") && h.agro ? (
+                              <div className="space-y-0.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-cyan-200 font-semibold">{h.agro.mobility_class}</span>
+                                  {h.agro.mammalian_safety_score != null && (
+                                    <span className="font-semibold text-emerald-300">
+                                      Mam {h.agro.mammalian_safety_score}/100
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] text-slate-400">
+                                  Koc {h.agro.log_koc} ({h.agro.leaching_risk}) · BCF {h.agro.log_bcf}
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="space-y-0.5">
+                                <div className="text-slate-200">
+                                  MW {h.mw} · cLogP {h.clogp}
+                                </div>
+                                <div className="text-[10px] text-emerald-300">
+                                  QED {h.qed} · SA {h.sa_score} · {h.lipinski_pass ? "Ro5" : "Ro5 Warn"}
+                                </div>
+                              </div>
+                            )}
+                            <div className="flex flex-wrap gap-1">
+                              {h.bee_tox_risk && h.bee_tox_risk !== "Not Synced" && (
+                                <span
+                                  className={`px-1 py-0.5 rounded border text-[9px] font-semibold ${
+                                    h.bee_tox_risk === "High"
+                                      ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                                      : h.bee_tox_risk === "Moderate"
+                                      ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                                      : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                                  }`}
+                                >
+                                  Bee {h.bee_tox_risk}
+                                </span>
+                              )}
+                              {h.eu_verdict && (
+                                <span
+                                  className={`px-1 py-0.5 rounded border text-[9px] font-semibold ${
+                                    h.eu_verdict.includes("Not Approvable")
+                                      ? "bg-rose-500/20 border-rose-500/45 text-rose-200"
+                                      : h.eu_verdict.includes("Mitigation")
+                                      ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
+                                      : "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+                                  }`}
+                                >
+                                  EU: {h.eu_verdict}
+                                </span>
+                              )}
+                              {h.pmt_status && (
+                                <span className="px-1 py-0.5 rounded bg-slate-900 border border-slate-700 text-[9px] text-slate-300">
+                                  PMT: {h.pmt_status}
+                                </span>
+                              )}
+                              {h.aquatic_ecotox_level && (
+                                <span
+                                  className={`px-1 py-0.5 rounded border text-[9px] font-semibold ${
+                                    h.aquatic_ecotox_level.includes("High")
+                                      ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                                      : h.aquatic_ecotox_level.includes("Moderate")
+                                      ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                                      : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                                  }`}
+                                >
+                                  Aq {h.aquatic_ecotox_level.replace("Neighbor ", "~")}
+                                </span>
+                              )}
+                            </div>
+                            {h.regulatory_flag && (
+                              <div className="text-[9.5px] font-semibold text-rose-300 truncate max-w-[215px]" title={h.regulatory_flag}>
+                                {h.regulatory_flag}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-2.5 py-2.5 align-top">
+                            <div className="flex flex-col gap-1">
+                              <button
+                                type="button"
+                                onClick={() => onOpenProfiler(h.canonical_smiles, h.name)}
+                                className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px]"
+                              >
+                                <FlaskConical className="w-3 h-3" />
+                                Profile
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onOpenInLeadLab(h.canonical_smiles, h.name)}
+                                className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 text-[10px]"
+                              >
+                                <Activity className="w-3 h-3" />
+                                Evolve
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                {visibleHits.map((h) => {
+                  const isChecked = selectedHitSmiles.includes(h.canonical_smiles);
+                  return (
+                    <div
+                      key={`${h.rank}-${h.canonical_smiles}`}
+                      className={`rounded-xl border p-3 flex flex-col justify-between gap-2.5 transition ${
+                        isChecked
+                          ? "bg-cyan-500/10 border-cyan-500/50"
+                          : "bg-slate-900/65 border-slate-800 hover:border-slate-700"
+                      }`}
+                    >
+                      <div className="space-y-2">
+                        {/* Card Top Bar */}
+                        <div className="flex items-center justify-between gap-1.5">
+                          <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() =>
+                                setSelectedHitSmiles((prev) =>
+                                  prev.includes(h.canonical_smiles)
+                                    ? prev.filter((s) => s !== h.canonical_smiles)
+                                    : [...prev, h.canonical_smiles]
+                                )
+                              }
+                              className="rounded border-slate-700 bg-slate-950"
+                            />
+                            <span className="font-bold text-emerald-300 text-xs">#{h.rank}</span>
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            {h.novel_moa_flag ? (
+                              <span className="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-500/45 text-violet-200 text-[9.5px] font-bold">
+                                Novel MoA
+                              </span>
+                            ) : h.moa_code ? (
+                              <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-200 text-[9.5px] font-semibold">
+                                {h.moa_code}
+                              </span>
+                            ) : null}
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-bold font-mono text-[10.5px]">
+                              {h.composite_score}
                             </span>
-                          ) : h.moa_code ? (
-                            <span
-                              title={`${h.moa_label || ""} (nearest: ${h.moa_nearest_active || ""}, ${((h.moa_similarity ?? 0) * 100).toFixed(0)}%)`}
-                              className="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-200 text-[9.5px] font-semibold cursor-help"
-                            >
-                              {h.moa_code}{" "}
-                              {h.moa_similarity != null ? `${Math.round(h.moa_similarity * 100)}%` : ""}
-                            </span>
+                          </div>
+                        </div>
+
+                        {/* Structure Canvas */}
+                        <div
+                          className="w-full h-28 rounded-lg bg-white p-1.5 border border-slate-700 overflow-hidden flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
+                          dangerouslySetInnerHTML={{ __html: h.svg }}
+                        />
+
+                        {/* Title + Source + SMILES */}
+                        <div>
+                          <div className="font-semibold text-slate-100 truncate" title={h.name}>
+                            {h.name}
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-[10px]">
+                            <span className="text-cyan-300 truncate">{h.source}</span>
+                            {h.scaffold_cluster && (
+                              <span className="font-mono text-slate-400 shrink-0">{h.scaffold_cluster}</span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-slate-500 font-mono truncate" title={h.canonical_smiles}>
+                            {h.canonical_smiles}
+                          </div>
+                        </div>
+
+                        {/* Metric Strip */}
+                        <div className="bg-slate-950/60 border border-slate-800/80 rounded-lg px-2 py-1.5 space-y-1 text-[10.5px]">
+                          {screenRes.domain_profile.startsWith("agro_") && h.agro ? (
+                            <div className="flex items-center justify-between gap-2 text-slate-300">
+                              <span className="text-cyan-200 font-semibold truncate">{h.agro.mobility_class}</span>
+                              <span className="text-slate-400 shrink-0">Koc {h.agro.log_koc}</span>
+                            </div>
                           ) : (
-                            <span className="text-[10px] text-slate-500">—</span>
+                            <div className="flex items-center justify-between gap-2 text-slate-300">
+                              <span>MW {h.mw} · cLogP {h.clogp}</span>
+                              <span className="text-emerald-300">QED {h.qed}</span>
+                            </div>
+                          )}
+                          {(h.predicted_pchembl != null || h.usrcat_sim != null) && (
+                            <div className="flex items-center justify-between gap-2 text-[10px]">
+                              {h.predicted_pchembl != null ? (
+                                <span className="text-violet-300 font-semibold">
+                                  pChEMBL {h.predicted_pchembl}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">{h.patent_novelty_flag}</span>
+                              )}
+                              {h.usrcat_sim != null && (
+                                <span className="text-slate-400">3D {h.usrcat_sim}</span>
+                              )}
+                            </div>
                           )}
                         </div>
-                        {h.moa_resistance_risk && (
-                          <div className="text-[9.5px] text-slate-400">
-                            Res: {h.moa_resistance_risk}
-                          </div>
-                        )}
-                        {(h.ml_moa_code || h.ood_novel_moa_score != null) && (
-                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                            {h.ml_moa_code && (
-                              <span
-                                title={`Multi-Class ML ensemble prediction (${((h.ml_moa_prob ?? 0) * 100).toFixed(0)}%)`}
-                                className="px-1 py-0.5 rounded bg-slate-900 border border-slate-700 text-[9px] text-indigo-200 font-mono"
-                              >
-                                ML {h.ml_moa_code} {h.ml_moa_prob != null ? `${Math.round(h.ml_moa_prob * 100)}%` : ""}
-                              </span>
-                            )}
-                            {h.ood_novel_moa_score != null && (
-                              <span
-                                title="Out-of-Distribution Novel-MoA Score (0-100)"
-                                className={`px-1 py-0.5 rounded border text-[9px] font-mono ${
-                                  h.ood_novel_moa_score >= 65
-                                    ? "bg-fuchsia-500/20 border-fuchsia-500/45 text-fuchsia-200"
-                                    : "bg-slate-900 border-slate-700 text-slate-300"
-                                }`}
-                              >
-                                OOD {h.ood_novel_moa_score}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-2.5 py-2">
-                        {screenRes.domain_profile.startsWith("agro_") && h.agro ? (
-                          <div className="space-y-0.5">
-                            <div className="text-cyan-200 font-semibold">{h.agro.mobility_class}</div>
-                            <div className="text-[10px] text-slate-400">
-                              Koc {h.agro.log_koc} ({h.agro.leaching_risk}) · BCF {h.agro.log_bcf}
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="space-y-0.5">
-                            <div className="text-slate-200">
-                              MW {h.mw} · cLogP {h.clogp}
-                            </div>
-                            <div className="text-[10px] text-emerald-300">
-                              QED {h.qed} · SA {h.sa_score} · {h.lipinski_pass ? "Ro5" : "Ro5 Warn"}
-                            </div>
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-2.5 py-2 space-y-0.5">
-                        {(h.usrcat_sim != null || h.tanimoto_2d != null) && (
-                          <div className="text-[10.5px] text-slate-200">
-                            {h.usrcat_sim != null ? `3D ${h.usrcat_sim}` : ""}{" "}
-                            {h.tanimoto_2d != null ? `· 2D ${h.tanimoto_2d}` : ""}
-                          </div>
-                        )}
-                        <div className="text-[10px] text-amber-200">{h.patent_novelty_flag}</div>
-                        {h.predicted_pchembl != null && (
-                          <div className="space-y-0.5">
-                            <div className="text-[10.5px] text-violet-300 font-semibold">
-                              Pred pChEMBL {h.predicted_pchembl}
-                              {h.qsar_ci_low != null && h.qsar_ci_high != null
-                                ? ` [${h.qsar_ci_low}–${h.qsar_ci_high}]`
-                                : h.qsar_uncertainty != null
-                                ? ` (±${h.qsar_uncertainty})`
-                                : ""}
-                            </div>
-                            {h.qsar_ad_status && (
-                              <span
-                                className={`inline-block px-1 py-0.5 rounded border text-[9px] font-semibold ${
-                                  h.qsar_ad_status === "In-Domain"
-                                    ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
-                                    : h.qsar_ad_status === "Borderline"
-                                    ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
-                                    : "bg-rose-500/15 border-rose-500/40 text-rose-200"
-                                }`}
-                              >
-                                AD: {h.qsar_ad_status}
-                                {h.qsar_train_sim != null ? ` (${Math.round(h.qsar_train_sim * 100)}%)` : ""}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-2.5 py-2 space-y-0.5">
-                        {h.agro?.mammalian_safety_score != null && (
-                          <div className="font-semibold text-emerald-300">
-                            Mam {h.agro.mammalian_safety_score}/100
-                          </div>
-                        )}
+
+                        {/* Badges */}
                         <div className="flex flex-wrap gap-1">
+                          {h.alerts_count > 0 && (
+                            <span
+                              className={`px-1 py-0.5 rounded border text-[9px] font-semibold ${
+                                (h.high_alerts_count ?? 0) > 0
+                                  ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                                  : "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                              }`}
+                            >
+                              {h.alerts_count} alert{h.alerts_count > 1 ? "s" : ""}
+                            </span>
+                          )}
+                          {h.ood_novel_moa_score != null && (
+                            <span
+                              className={`px-1 py-0.5 rounded border text-[9px] font-mono ${
+                                h.ood_novel_moa_score >= 65
+                                  ? "bg-fuchsia-500/20 border-fuchsia-500/45 text-fuchsia-200"
+                                  : "bg-slate-950 border-slate-700 text-slate-300"
+                              }`}
+                            >
+                              OOD {h.ood_novel_moa_score}
+                            </span>
+                          )}
                           {h.bee_tox_risk && h.bee_tox_risk !== "Not Synced" && (
                             <span
                               className={`px-1 py-0.5 rounded border text-[9px] font-semibold ${
@@ -1552,57 +1939,33 @@ export const DiscoveryPage: React.FC<Props> = ({
                               EU: {h.eu_verdict}
                             </span>
                           )}
-                          {h.pmt_status && (
-                            <span className="px-1 py-0.5 rounded bg-slate-900 border border-slate-700 text-[9px] text-slate-300">
-                              PMT: {h.pmt_status}
-                            </span>
-                          )}
-                          {h.aquatic_ecotox_level && (
-                            <span
-                              className={`px-1 py-0.5 rounded border text-[9px] font-semibold ${
-                                h.aquatic_ecotox_level.includes("High")
-                                  ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
-                                  : h.aquatic_ecotox_level.includes("Moderate")
-                                  ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
-                                  : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                              }`}
-                            >
-                              Aq {h.aquatic_ecotox_level.replace("Neighbor ", "~")}
-                            </span>
-                          )}
                         </div>
-                        {h.regulatory_flag && (
-                          <div className="text-[9.5px] font-semibold text-rose-300 truncate max-w-[130px]">
-                            {h.regulatory_flag}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-2.5 py-2">
-                        <div className="flex flex-col gap-1">
-                          <button
-                            type="button"
-                            onClick={() => onOpenProfiler(h.canonical_smiles, h.name)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px]"
-                          >
-                            <FlaskConical className="w-3 h-3" />
-                            Profile
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onOpenInLeadLab(h.canonical_smiles, h.name)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 text-[10px]"
-                          >
-                            <Activity className="w-3 h-3" />
-                            Evolve
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
+                      </div>
+
+                      {/* Card Footer Actions */}
+                      <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-800/80">
+                        <button
+                          type="button"
+                          onClick={() => onOpenProfiler(h.canonical_smiles, h.name)}
+                          className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10.5px] font-semibold"
+                        >
+                          <FlaskConical className="w-3 h-3" />
+                          Profile
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenInLeadLab(h.canonical_smiles, h.name)}
+                          className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 text-[10.5px] font-semibold"
+                        >
+                          <Activity className="w-3 h-3" />
+                          Evolve
+                        </button>
+                      </div>
+                    </div>
                   );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                })}
+              </div>
+            )}
           </div>
         )}
       </section>
