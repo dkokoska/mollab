@@ -171,12 +171,15 @@ export const HomePage: React.FC<Props> = ({
       <div className="bg-gradient-to-br from-[#0d1424] via-[#0e1729] to-[#0d1f26] border border-emerald-500/25 rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-xl font-bold text-slate-100 flex items-center gap-2">
+            <h1 className="text-xl font-bold text-slate-100 flex flex-wrap items-center gap-2">
               <FlaskConical className="w-5 h-5 text-emerald-400" />
-              <span>MolLab Discovery &amp; Regulatory Workbench</span>
+              <span>MolLab · Molecule Learning Center</span>
+              <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-200 text-[10px] font-semibold">
+                Educational Sandbox
+              </span>
             </h1>
             <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-              Discover novel crop-protection and therapeutic actives, predict Modes of Action across HRAC / FRAC / IRAC, screen target-site resistance mutations, and verify EU / US / Brazil regulatory safety before synthesis.
+              Explore how crop-protection and therapeutic molecules work — inspect Modes of Action (HRAC / FRAC / IRAC), target-site resistance mutations, ADMET, PBPK, and regulatory safety concepts in a local sandbox.
             </p>
           </div>
           <div className="flex flex-wrap gap-1.5">

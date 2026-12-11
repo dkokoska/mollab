@@ -469,7 +469,7 @@ export const AgentPage: React.FC<Props> = ({
       </aside>
 
       {/* Main Agent Conversation & Prompt Library */}
-      <section className="lg:col-span-9 bg-[#0d1424] border border-slate-800 rounded-xl flex flex-col h-[calc(100vh-11.5rem)] min-h-[460px] max-h-[760px]">
+      <section className="lg:col-span-9 bg-[#0d1424] border border-slate-800 rounded-xl flex flex-col h-[calc(100vh-13.5rem)] min-h-[430px] max-h-[760px]">
         {/* Header Bar */}
         <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2">

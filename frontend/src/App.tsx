@@ -8,6 +8,7 @@ import {
   FileUp,
   FlaskConical,
   GitCompare,
+  GraduationCap,
   Home,
   Radar,
   Sparkles,
@@ -99,36 +100,65 @@ export function App() {
 
   useEffect(() => {
     document.title = route.isSettings
-      ? "Settings — MolLab"
-      : "MolLab — In Silico Molecule Discovery, ADMET-AI & PBPK";
+      ? "Settings — Molecule Learning Center (MolLab)"
+      : "Molecule Learning Center — MolLab (Educational Sandbox)";
   }, [route.isSettings]);
 
   return (
-    <div className="min-h-screen flex bg-[#0b1120] text-slate-100">
-      <Sidebar
-        navItems={visibleNavItems}
-        activeTab={route.tab}
-        isSettingsActive={route.isSettings}
-        isStandalone={IS_STANDALONE}
-        onNavigateHash={navigateHash}
-      />
+    <div className="min-h-screen flex flex-col bg-[#0b1120] text-slate-100">
+      <header className="sticky top-0 z-40 min-h-[36px] bg-gradient-to-r from-[#091224] via-[#0f1d32] to-[#091224] border-b border-amber-500/30 px-3 lg:px-5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <GraduationCap className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+          <span className="font-bold tracking-wide text-amber-200">
+            Molecule Learning Center
+          </span>
+          <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-200 text-[10px] font-semibold">
+            Non-Commercial Educational Sandbox
+          </span>
+          <span className="text-slate-400 hidden sm:inline">
+            Personal open-source learning environment — not a commercial product.
+          </span>
+        </div>
+        <span className="text-[10.5px] text-slate-400 hidden lg:inline">
+          For learning &amp; exploratory modeling only · Not for regulatory or clinical decisions
+        </span>
+      </header>
 
-      <div className="flex-1 flex flex-col min-w-0">
-        {route.isSettings ? (
-          <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto">
-            <Suspense
-              fallback={
-                <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-8 text-center text-xs text-slate-400">
-                  Loading settings...
-                </div>
-              }
-            >
-              <SettingsPage />
-            </Suspense>
-          </main>
-        ) : (
-          <MolLabApp activeTab={route.tab} hash={hash} onNavigateHash={navigateHash} />
-        )}
+      <div className="flex-1 flex min-w-0">
+        <Sidebar
+          navItems={visibleNavItems}
+          activeTab={route.tab}
+          isSettingsActive={route.isSettings}
+          isStandalone={IS_STANDALONE}
+          onNavigateHash={navigateHash}
+        />
+
+        <div className="flex-1 flex flex-col min-w-0">
+          <div className="flex-1 flex flex-col min-w-0">
+            {route.isSettings ? (
+              <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto">
+                <Suspense
+                  fallback={
+                    <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-8 text-center text-xs text-slate-400">
+                      Loading settings...
+                    </div>
+                  }
+                >
+                  <SettingsPage />
+                </Suspense>
+              </main>
+            ) : (
+              <MolLabApp activeTab={route.tab} hash={hash} onNavigateHash={navigateHash} />
+            )}
+          </div>
+
+          <footer className="mt-auto border-t border-slate-800/80 bg-[#090f1d] px-4 lg:px-6 py-2.5 text-[10.5px] text-slate-500 flex flex-wrap items-center justify-between gap-2">
+            <span>Molecule Learning Center (MolLab) · Personal Open-Source Project (Apache 2.0)</span>
+            <span>
+              In silico estimates are for education &amp; exploration only — not validated for commercial, clinical, or regulatory use.
+            </span>
+          </footer>
+        </div>
       </div>
     </div>
   );

@@ -1876,7 +1876,7 @@ export const ProfilerPage: React.FC<Props> = ({
       {profile && (
         <div
           ref={tabsSectionRef}
-          className="sticky top-0 z-20 bg-[#080d1a]/95 backdrop-blur-md border border-slate-800 rounded-xl px-2.5 py-2 shadow-lg flex items-center justify-between gap-2 text-xs"
+          className="sticky top-9 z-20 bg-[#080d1a]/95 backdrop-blur-md border border-slate-800 rounded-xl px-2.5 py-2 shadow-lg flex items-center justify-between gap-2 text-xs"
         >
           <div className="flex items-center gap-1 overflow-x-auto min-w-0">
             {[

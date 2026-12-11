@@ -43,7 +43,7 @@ export const Sidebar: React.FC<Props> = ({
     <aside
       className={`${
         collapsed ? "w-16" : "w-56"
-      } shrink-0 border-r border-slate-800 bg-[#0d1424] flex flex-col justify-between sticky top-0 h-screen overflow-y-auto overflow-x-hidden transition-[width] duration-200`}
+      } shrink-0 border-r border-slate-800 bg-[#0d1424] flex flex-col justify-between sticky top-9 h-[calc(100vh-2.25rem)] overflow-y-auto overflow-x-hidden transition-[width] duration-200`}
     >
       <div>
         <div
@@ -77,7 +77,7 @@ export const Sidebar: React.FC<Props> = ({
                     MolLab
                   </div>
                   <div className="text-[10px] text-slate-400 truncate">
-                    Discovery, MoA &amp; Safety
+                    Molecule Learning Center
                   </div>
                 </div>
               </button>
@@ -162,8 +162,8 @@ export const Sidebar: React.FC<Props> = ({
 
         {!collapsed && (
           <div className="p-4 border-t border-slate-800/80 text-[11px] text-slate-500 space-y-1">
-            <div>{isStandalone ? "MolLab Portable Pack" : "MolLab Standalone"}</div>
-            <div>{isStandalone ? "Offline HTML + Live PBPK" : "Local SQLite + RTX GPU"}</div>
+            <div>{isStandalone ? "Offline Learning Pack" : "Educational Sandbox"}</div>
+            <div>{isStandalone ? "Non-Commercial · Offline HTML" : "Non-Commercial · Local GPU"}</div>
           </div>
         )}
       </div>
