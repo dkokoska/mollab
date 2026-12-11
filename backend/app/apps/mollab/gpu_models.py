@@ -313,7 +313,7 @@ def get_local_gpu_engines_status() -> Dict[str, Any]:
             "name": "TxGemma (google/txgemma-2b-predict / 9b)",
             "category": "Consensus ADMET",
             "ready": tx_ready,
-            "mode": "Local RTX 5090" if tx_ready else "Weights not installed (Gemini 4 Carbon TDC second-opinion available)",
+            "mode": "Local GPU" if tx_ready else "Weights not installed (Gemini 4 Carbon TDC second-opinion available)",
             "license": "Gemma Terms of Use",
             "model_ref": tx_cached or "google/txgemma-2b-predict (~5.5 GB VRAM; 9b needs ~19.5 GB)",
             "reason": (
@@ -335,7 +335,7 @@ def get_local_gpu_engines_status() -> Dict[str, Any]:
             "name": "CellGemma (Gemma 4 E4B Perturbation)",
             "category": "Cellular Response",
             "ready": cell_ready,
-            "mode": "Local RTX 5090" if cell_ready else "Weights / transformers not installed (Gemini 4 Carbon pathway estimate available)",
+            "mode": "Local GPU" if cell_ready else "Weights / transformers not installed (Gemini 4 Carbon pathway estimate available)",
             "license": "Gemma Terms of Use",
             "model_ref": cell_cached or "google/cellgemma-e4b (Gemma 4 E4B)",
             "reason": (
@@ -350,7 +350,7 @@ def get_local_gpu_engines_status() -> Dict[str, Any]:
             "name": "Boltz-2 Co-Folding + Affinity",
             "category": "3D Structure Co-Folding",
             "ready": boltz_local_ready or boltz_api_present,
-            "mode": "Local RTX 5090 CLI" if boltz_local_ready else ("Hosted Boltz API" if boltz_api_present else "YAML/AF3 Export Ready (local boltz CLI not installed)"),
+            "mode": "Local GPU CLI" if boltz_local_ready else ("Hosted Boltz API" if boltz_api_present else "YAML/AF3 Export Ready (local boltz CLI not installed)"),
             "license": "MIT (Boltz-2) / CC-BY-NC-SA 4.0 (AF3 Export)",
             "model_ref": "boltz (MIT) / AlphaFold 3 JSON export",
             "reason": (
@@ -488,7 +488,7 @@ def run_txgemma_consensus(
     if local_ready and tx_cached_id:
         local_preds, local_err = _try_local_txgemma_inference(tx_cached_id, canon, selected, snapshot_dir=tx_snap_dir)
         if local_preds:
-            engine_used = f"Local RTX 5090 ({tx_cached_id})"
+            engine_used = f"Local GPU ({tx_cached_id})"
             for item in local_preds:
                 secondary_by_key[item["key"]] = item
         else:
@@ -645,7 +645,7 @@ def _try_local_cellgemma_inference(
     cell_line: str,
     dose_um: float,
 ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
-    """Run local Google DeepMind CellGemma (Gemma 4 E4B) perturbation prediction on RTX 5090."""
+    """Run local Google DeepMind CellGemma (Gemma 4 E4B) perturbation prediction on local GPU."""
     if importlib.util.find_spec("transformers") is None or snapshot_dir is None:
         return None, "transformers or local CellGemma snapshot missing."
     try:
@@ -751,7 +751,7 @@ def _try_local_cellgemma_inference(
             f"and {len(down_genes)} downregulated residual differentially expressed genes at {dose_um} uM."
         )
         return {
-            "engine_used": f"Local RTX 5090 ({model_id} · {ctx['dataset']})",
+            "engine_used": f"Local GPU ({model_id} · {ctx['dataset']})",
             "cytotoxicity_risk": cyto_risk,
             "summary": summary,
             "upregulated_genes": up_genes[:10],

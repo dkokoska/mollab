@@ -479,7 +479,7 @@ export const AgentPage: React.FC<Props> = ({
             <div>
               <div className="font-bold text-slate-100">Autonomous MedChem &amp; DMPK Agent</div>
               <div className="text-[10.5px] text-slate-400">
-                Tool-grounded across RDKit, RTX 5090 ADMET-AI, Atom Occlusion, Metabolism, PBPK, 3D Docking, Retrosynthesis &amp; PubMed
+                Tool-grounded across RDKit, Local GPU ADMET-AI, Atom Occlusion, Metabolism, PBPK, 3D Docking, Retrosynthesis &amp; PubMed
               </div>
             </div>
           </div>
@@ -584,7 +584,7 @@ export const AgentPage: React.FC<Props> = ({
                     : "Guided MedChem Workflows — Start with a Sample Prompt"}
                 </div>
                 <p className="text-slate-400 text-[11px]">
-                  Every prompt below triggers live local calculations (RDKit, RTX 5090 ADMET-AI, PBPK ODEs, PyTorch GPU Docking, Retrosynthesis) tailored to{" "}
+                  Every prompt below triggers live local calculations (RDKit, Local GPU ADMET-AI, PBPK ODEs, PyTorch GPU Docking, Retrosynthesis) tailored to{" "}
                   <strong className="text-slate-200">{activeName || "your active molecule"}</strong>. Turn{" "}
                   <strong className="text-emerald-300">Learning Mode</strong> on in the left sidebar to get plain-English intuition behind every metric.
                 </p>

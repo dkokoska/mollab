@@ -44,3 +44,4 @@ jobs:
         run: |
           npm ci
           npm run build
+          MOLLAB_PORTABLE_DEMO=1 npm run build:portable

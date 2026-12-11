@@ -520,7 +520,7 @@ def run_cofolding_job(
                 affinity_pred=aff_v,
                 boltz_yaml=prep["boltz_yaml"],
                 af3_json=prep["af3_json"],
-                notes="Executed locally via Boltz-2 CLI on RTX 5090.",
+                notes="Executed locally via Boltz-2 CLI on local GPU.",
             )
 
     # Prepared export record when local CLI/API isn't configured (honest status, zero fabrication)

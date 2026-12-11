@@ -297,7 +297,7 @@ export const LeadLabPage: React.FC<Props> = ({
             <InfoTooltip term={tab === "optimizer" ? "evolutionary_opt" : "retrosynthesis"} showIcon>
               <span>
                 {tab === "optimizer"
-                  ? "Closed-loop Gemini design + RTX 5090 multi-generation selection"
+                  ? "Closed-loop Gemini design + local GPU multi-generation selection"
                   : "RDKit-validated multi-step lab synthesis & ICH M7 screening"}
               </span>
             </InfoTooltip>
@@ -648,7 +648,7 @@ export const LeadLabPage: React.FC<Props> = ({
               <div className="text-[11px] text-slate-400">
                 Evaluated <strong className="text-slate-200">{optRes.total_evaluated}</strong> RDKit-validated analogs across{" "}
                 <strong className="text-slate-200">{optRes.generations.length - 1}</strong> generation(s) using{" "}
-                <span className="text-violet-300">{optRes.model}</span> + RTX 5090 ADMET-AI/PBPK.
+                <span className="text-violet-300">{optRes.model}</span> + local GPU ADMET-AI/PBPK.
               </div>
             </div>
 

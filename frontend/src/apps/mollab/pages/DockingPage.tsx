@@ -778,7 +778,7 @@ export const DockingPage: React.FC<Props> = ({
                 {gpuStatus && (
                   <span className="px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-[10.5px] text-slate-300">
                     {gpuStatus.boltz_installed
-                      ? "RTX 5090 Local Boltz-2 CLI Ready"
+                      ? "Local GPU Boltz-2 CLI Ready"
                       : "Boltz-2 CLI Not Installed · YAML/AF3 Export + .cif/.pdb Import Ready"}
                   </span>
                 )}
@@ -803,7 +803,7 @@ export const DockingPage: React.FC<Props> = ({
                   {cofoldLoading
                     ? `Running Co-Fold... (${formatElapsed(cofoldElapsed)})`
                     : gpuStatus?.boltz_installed
-                    ? "Run Boltz-2 on RTX 5090"
+                    ? "Run Boltz-2 on Local GPU"
                     : "Save Prepared Job"}
                 </button>
               </div>

@@ -390,7 +390,7 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
   },
   gpu_occlusion: {
     title: "Counterfactual GPU Toxicity Occlusion",
-    summary: "Ablates or neutralizes one atom at a time and re-scores every analog in batch on your RTX 5090 to measure each atom's causal impact on the deep learning model.",
+    summary: "Ablates or neutralizes one atom at a time and re-scores every analog in batch on your local GPU to measure each atom's causal impact on the deep learning model.",
     why: "Highlights the exact functional group responsible for hERG, DILI, AMES, or CYP3A4 flags.",
   },
   pmi_shape: {
@@ -473,7 +473,7 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
   },
   evolutionary_opt: {
     title: "Closed-Loop Evolutionary Lead Optimization",
-    summary: "Alternates between Gemini med-chem ideation and RTX 5090 multi-parameter scoring across multiple generations, feeding top elites and exact failure reasons into each next round.",
+    summary: "Alternates between Gemini med-chem ideation and local GPU multi-parameter scoring across multiple generations, feeding top elites and exact failure reasons into each next round.",
   },
   retrosynthesis: {
     title: "Retrosynthesis & Forward Route Planner",

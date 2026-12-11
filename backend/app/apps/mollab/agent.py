@@ -44,7 +44,7 @@ AGENT_TOOL_DECLARATIONS: List[Dict[str, Any]] = [
     },
     {
         "name": "profile_molecule",
-        "description": "Compute exact RDKit physicochemical descriptors, Lipinski/Veber/BBB rules, ESOL solubility, pH 7.4 ionization, PAINS/Brenk alerts, and RTX 5090 ADMET-AI probabilities for any SMILES string.",
+        "description": "Compute exact RDKit physicochemical descriptors, Lipinski/Veber/BBB rules, ESOL solubility, pH 7.4 ionization, PAINS/Brenk alerts, and Local GPU ADMET-AI probabilities for any SMILES string.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -939,7 +939,7 @@ def run_agent_chat(
     )
     system_instruction = (
         "You are MolLab's autonomous Medicinal Chemistry & DMPK Research Agent.\n"
-        "You have direct tool access to local RDKit, RTX 5090 GPU ADMET-AI, Atom Attribution, Phase I Metabolites, Rodgers-Rowland PBPK, PyTorch CUDA Vina Docking, ChEMBL Read-Across, Retrosynthesis, PubMed/OpenAlex Literature, and the SQLite Library.\n"
+        "You have direct tool access to local RDKit, Local GPU ADMET-AI, Atom Attribution, Phase I Metabolites, Rodgers-Rowland PBPK, PyTorch CUDA Vina Docking, ChEMBL Read-Across, Retrosynthesis, PubMed/OpenAlex Literature, and the SQLite Library.\n"
         "Rules:\n"
         "1. NEVER invent or guess molecular descriptors, ADMET probabilities, PBPK numbers, docking scores, or citations — always invoke tools and cite only verified tool outputs.\n"
         "2. Whenever you propose new analogs, ALWAYS run them through `compare_analogs_batch` or `profile_molecule` before recommending them, so every analog SMILES is RDKit-validated and scored.\n"

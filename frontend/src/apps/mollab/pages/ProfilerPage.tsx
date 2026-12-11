@@ -3817,7 +3817,7 @@ export const ProfilerPage: React.FC<Props> = ({
         </div>
       )}
 
-      {/* RTX 5090 Bio-Models Hub: TxGemma Consensus ADMET & CellGemma Perturbation */}
+      {/* Local GPU Bio-Models Hub: TxGemma Consensus ADMET & CellGemma Perturbation */}
       {profile && sectionTab === "readacross" && (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 text-xs">
           {/* TxGemma Consensus ADMET */}
@@ -3838,7 +3838,7 @@ export const ProfilerPage: React.FC<Props> = ({
                       }`}
                     >
                       {gpuStatus.engines.find((e) => e.id === "txgemma")?.ready
-                        ? "Local RTX 5090 Ready"
+                        ? "Local GPU Ready"
                         : "Local Weights Not Cached"}
                     </span>
                   )}
@@ -3907,7 +3907,7 @@ export const ProfilerPage: React.FC<Props> = ({
 
                 {!txData.local_txgemma_ready && (
                   <div className="text-[10.5px] bg-slate-900/60 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-400 font-mono">
-                    Setup local RTX 5090 TxGemma: <span className="text-slate-200">{txData.setup_command}</span>
+                    Setup local GPU TxGemma: <span className="text-slate-200">{txData.setup_command}</span>
                   </div>
                 )}
 
@@ -3980,7 +3980,7 @@ export const ProfilerPage: React.FC<Props> = ({
                       }`}
                     >
                       {gpuStatus.engines.find((e) => e.id === "cellgemma")?.ready
-                        ? "Local RTX 5090 Ready"
+                        ? "Local GPU Ready"
                         : "Local Weights Not Cached"}
                     </span>
                   )}
@@ -4074,7 +4074,7 @@ export const ProfilerPage: React.FC<Props> = ({
 
                 {!cellData.local_cellgemma_ready && cellData.setup_command && (
                   <div className="text-[10.5px] bg-slate-900/60 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-400 font-mono">
-                    Setup local RTX 5090 CellGemma: <span className="text-slate-200">{cellData.setup_command}</span>
+                    Setup local GPU CellGemma: <span className="text-slate-200">{cellData.setup_command}</span>
                   </div>
                 )}
 
