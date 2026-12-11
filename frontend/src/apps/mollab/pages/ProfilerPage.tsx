@@ -3445,6 +3445,12 @@ export const ProfilerPage: React.FC<Props> = ({
                   </span>
                 </div>
 
+                {!cellData.local_cellgemma_ready && cellData.setup_command && (
+                  <div className="text-[10.5px] bg-slate-900/60 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-400 font-mono">
+                    Setup local RTX 5090 CellGemma: <span className="text-slate-200">{cellData.setup_command}</span>
+                  </div>
+                )}
+
                 <p className="text-slate-200 leading-relaxed">{cellData.summary}</p>
 
                 {cellData.pathways.length > 0 && (

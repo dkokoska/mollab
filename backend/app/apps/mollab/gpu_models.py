@@ -224,13 +224,20 @@ def get_local_gpu_engines_status() -> Dict[str, Any]:
             "ready": tx_ready,
             "mode": "Local RTX 5090" if tx_ready else "Weights / transformers not installed (Gemini 4 Carbon TDC second-opinion available)",
             "license": "Gemma Terms of Use",
-            "model_ref": tx_cached or "google/txgemma-2b-predict",
+            "model_ref": tx_cached or "google/txgemma-9b-predict (or 2b-predict)",
             "reason": (
                 f"Cached {tx_cached} ready on GPU."
                 if tx_ready
-                else f"Missing {'transformers ' if not transformers_ok else ''}{'& local HF weights (google/txgemma-2b-predict)' if not tx_cached else ''}."
+                else " ".join(
+                    p
+                    for p in (
+                        "Missing transformers;" if not transformers_ok else "",
+                        "Missing local HF weights (google/txgemma-9b-predict or 2b-predict)." if not tx_cached else "",
+                    )
+                    if p
+                )
             ).strip(),
-            "setup_command": "pip install transformers accelerate huggingface_hub; huggingface-cli download google/txgemma-2b-predict",
+            "setup_command": "pip install transformers accelerate huggingface_hub; hf download google/txgemma-9b-predict",
         },
         {
             "id": "cellgemma",
@@ -472,7 +479,7 @@ def run_txgemma_consensus(
         "engine_used": engine_used,
         "is_llm_second_opinion": is_llm_second_opinion,
         "agreement_pct": agreement_pct,
-        "setup_command": "pip install transformers accelerate huggingface_hub; huggingface-cli download google/txgemma-2b-predict",
+        "setup_command": "pip install transformers accelerate huggingface_hub; hf download google/txgemma-9b-predict",
         "warnings": warnings,
         "comparisons": comparisons,
         "cached": False,

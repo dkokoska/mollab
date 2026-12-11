@@ -334,6 +334,14 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
                 <div className="text-[10.5px] text-slate-400 truncate" title={eng.reason}>
                   {eng.reason}
                 </div>
+                {!eng.ready && eng.setup_command && (
+                  <div
+                    className="text-[10px] font-mono text-slate-300 bg-slate-950/70 border border-slate-800 rounded px-2 py-1 truncate"
+                    title={eng.setup_command}
+                  >
+                    {eng.setup_command}
+                  </div>
+                )}
               </div>
             ))}
         </div>
