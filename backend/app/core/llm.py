@@ -81,6 +81,10 @@ AVAILABLE_GEMINI_LIVE_MODELS: List[Dict[str, str]] = [
 
 VALID_GEMINI_MODEL_IDS = {m["id"] for m in AVAILABLE_GEMINI_MODELS}
 VALID_GEMINI_LIVE_MODEL_IDS = {m["id"] for m in AVAILABLE_GEMINI_LIVE_MODELS}
+VALID_LLM_PROVIDERS = {"gemini", "local_openai"}
+LOCAL_LLM_SENTINEL = "__LOCAL_LLM__"
+DEFAULT_LOCAL_LLM_BASE_URL = "http://127.0.0.1:11434/v1"
+DEFAULT_LOCAL_LLM_MODEL = "gemma4:latest"
 
 
 def get_active_gemini_model() -> str:
@@ -136,6 +140,266 @@ def require_gemini_key(conn: sqlite3.Connection) -> str:
 
 
 _require_gemini_key = require_gemini_key
+
+
+def get_active_llm_config(conn: Optional[sqlite3.Connection] = None) -> Dict[str, str]:
+    close_after = conn is None
+    if conn is None:
+        conn = get_connection()
+    try:
+        cfg = get_core_settings(conn)
+    except Exception:
+        cfg = {}
+    finally:
+        if close_after:
+            try:
+                conn.close()
+            except Exception:
+                pass
+    prov = str(cfg.get("llm_provider") or "gemini").strip().lower()
+    if prov not in VALID_LLM_PROVIDERS:
+        prov = "gemini"
+    gem_model = str(cfg.get("gemini_model") or "").strip()
+    if gem_model not in VALID_GEMINI_MODEL_IDS:
+        gem_model = DEFAULT_GEMINI_MODEL
+    base_url = str(cfg.get("local_llm_base_url") or DEFAULT_LOCAL_LLM_BASE_URL).strip() or DEFAULT_LOCAL_LLM_BASE_URL
+    local_model = str(cfg.get("local_llm_model") or DEFAULT_LOCAL_LLM_MODEL).strip() or DEFAULT_LOCAL_LLM_MODEL
+    local_api_key = str(cfg.get("local_llm_api_key") or "").strip()
+    return {
+        "provider": prov,
+        "gemini_model": gem_model,
+        "local_base_url": base_url.rstrip("/"),
+        "local_model": local_model,
+        "local_api_key": local_api_key,
+    }
+
+
+def require_llm_credentials(conn: sqlite3.Connection) -> tuple[str, str, str]:
+    """Return (provider, credential_or_sentinel, model_label) supporting both Gemini Cloud and Local OpenAI-compatible servers."""
+    cfg = get_active_llm_config(conn)
+    if cfg["provider"] == "local_openai":
+        return "local_openai", LOCAL_LLM_SENTINEL, f"local:{cfg['local_model']}"
+    return "gemini", require_gemini_key(conn), cfg["gemini_model"]
+
+
+def list_local_llm_models(base_url: Optional[str] = None, api_key: Optional[str] = None) -> Dict[str, Any]:
+    cfg = get_active_llm_config()
+    target_base = (base_url or cfg["local_base_url"] or DEFAULT_LOCAL_LLM_BASE_URL).strip().rstrip("/")
+    tok = api_key if api_key is not None else cfg["local_api_key"]
+    headers = {"Content-Type": "application/json"}
+    if tok:
+        headers["Authorization"] = f"Bearer {tok}"
+    models_url = f"{target_base}/models"
+    try:
+        resp = requests.get(models_url, headers=headers, timeout=4)
+        if resp.status_code != 200:
+            return {
+                "reachable": False,
+                "base_url": target_base,
+                "models": [],
+                "error": f"HTTP {resp.status_code} from {models_url}",
+            }
+        data = resp.json() if resp.content else {}
+        raw_list = data.get("data") or data.get("models") or []
+        names: List[str] = []
+        for item in raw_list:
+            if isinstance(item, dict):
+                mid = str(item.get("id") or item.get("name") or item.get("model") or "").strip()
+                if mid and mid not in names:
+                    names.append(mid)
+            elif isinstance(item, str) and item.strip():
+                names.append(item.strip())
+        return {
+            "reachable": True,
+            "base_url": target_base,
+            "models": names,
+            "error": None,
+        }
+    except requests.RequestException as exc:
+        return {
+            "reachable": False,
+            "base_url": target_base,
+            "models": [],
+            "error": str(exc),
+        }
+
+
+def _convert_gemini_schema_to_openai(schema: Any) -> Any:
+    if isinstance(schema, dict):
+        out: Dict[str, Any] = {}
+        for k, v in schema.items():
+            if k == "type" and isinstance(v, str):
+                out[k] = v.lower()
+            elif k == "properties" and isinstance(v, dict):
+                out[k] = {pk: _convert_gemini_schema_to_openai(pv) for pk, pv in v.items()}
+            elif k == "items":
+                out[k] = _convert_gemini_schema_to_openai(v)
+            else:
+                out[k] = v
+        return out
+    return schema
+
+
+def _post_local_openai_chat(
+    messages: List[Dict[str, Any]],
+    *,
+    temperature: float = 0.25,
+    timeout: int = 90,
+    tools: Optional[List[Dict[str, Any]]] = None,
+    json_mode: bool = False,
+) -> Dict[str, Any]:
+    cfg = get_active_llm_config()
+    url = f"{cfg['local_base_url']}/chat/completions"
+    headers = {"Content-Type": "application/json"}
+    if cfg["local_api_key"]:
+        headers["Authorization"] = f"Bearer {cfg['local_api_key']}"
+
+    body: Dict[str, Any] = {
+        "model": cfg["local_model"],
+        "messages": messages,
+        "temperature": temperature,
+    }
+    if tools:
+        body["tools"] = tools
+    if json_mode:
+        body["response_format"] = {"type": "json_object"}
+
+    try:
+        resp = requests.post(url, headers=headers, json=body, timeout=(10, max(60, int(timeout))))
+        # Retry once without response_format if the local server doesn't support OpenAI json_object mode
+        if json_mode and resp.status_code in (400, 422):
+            body.pop("response_format", None)
+            resp = requests.post(url, headers=headers, json=body, timeout=(10, max(60, int(timeout))))
+    except requests.RequestException as exc:
+        raise ValueError(f"Local LLM error ({cfg['local_base_url']}): {exc}") from exc
+
+    if resp.status_code != 200:
+        raise ValueError(_extract_http_error(resp, f"Local LLM error ({cfg['local_model']})"))
+
+    try:
+        return resp.json()
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Local LLM returned invalid JSON response: {exc}") from exc
+
+
+def _post_local_openai_json(
+    prompt: str,
+    temperature: float = 0.2,
+    timeout: int = 90,
+) -> Dict[str, Any]:
+    messages = [
+        {"role": "system", "content": "You are a precise scientific assistant. Output valid JSON only."},
+        {"role": "user", "content": prompt},
+    ]
+    data = _post_local_openai_chat(messages, temperature=temperature, timeout=timeout, json_mode=True)
+    choices = data.get("choices") or []
+    msg = (choices[0].get("message") or {}) if choices else {}
+    raw_text = str(msg.get("content") or "").strip()
+    return _parse_gemini_json_text(raw_text)
+
+
+def _post_local_openai_tool_turn(
+    contents: List[Dict[str, Any]],
+    function_declarations: List[Dict[str, Any]],
+    system_instruction: str = "",
+    temperature: float = 0.25,
+    timeout: int = 90,
+) -> Dict[str, Any]:
+    oai_messages: List[Dict[str, Any]] = []
+    if system_instruction.strip():
+        oai_messages.append({"role": "system", "content": system_instruction.strip()})
+
+    tool_call_seq = 0
+    for turn in contents:
+        role = str(turn.get("role") or "user")
+        parts = turn.get("parts") or []
+        if role == "model":
+            txt_parts = [str(p.get("text") or "") for p in parts if isinstance(p, dict) and p.get("text")]
+            fcalls = [p["functionCall"] for p in parts if isinstance(p, dict) and isinstance(p.get("functionCall"), dict)]
+            msg_obj: Dict[str, Any] = {"role": "assistant", "content": "\n".join(txt_parts).strip() or None}
+            if fcalls:
+                oai_calls = []
+                for fc in fcalls:
+                    cid = str(fc.get("id") or f"call_{tool_call_seq}")
+                    tool_call_seq += 1
+                    oai_calls.append(
+                        {
+                            "id": cid,
+                            "type": "function",
+                            "function": {
+                                "name": str(fc.get("name") or ""),
+                                "arguments": json.dumps(fc.get("args") or {}),
+                            },
+                        }
+                    )
+                msg_obj["tool_calls"] = oai_calls
+            oai_messages.append(msg_obj)
+        else:
+            fresps = [p["functionResponse"] for p in parts if isinstance(p, dict) and isinstance(p.get("functionResponse"), dict)]
+            if fresps:
+                for idx_f, fr in enumerate(fresps):
+                    oai_messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": str(fr.get("id") or f"call_{max(0, tool_call_seq - len(fresps) + idx_f)}"),
+                            "name": str(fr.get("name") or ""),
+                            "content": json.dumps(fr.get("response") or {}),
+                        }
+                    )
+            else:
+                txt = "\n".join(str(p.get("text") or "") for p in parts if isinstance(p, dict) and p.get("text")).strip()
+                oai_messages.append({"role": "user", "content": txt})
+
+    oai_tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": str(fd.get("name") or ""),
+                "description": str(fd.get("description") or ""),
+                "parameters": _convert_gemini_schema_to_openai(fd.get("parameters") or {"type": "object", "properties": {}}),
+            },
+        }
+        for fd in function_declarations
+    ] if function_declarations else None
+
+    data = _post_local_openai_chat(
+        oai_messages,
+        temperature=temperature,
+        timeout=timeout,
+        tools=oai_tools,
+        json_mode=False,
+    )
+    choices = data.get("choices") or []
+    msg = (choices[0].get("message") or {}) if choices else {}
+    text_out = str(msg.get("content") or "").strip()
+    tool_calls = msg.get("tool_calls") or []
+
+    gem_parts: List[Dict[str, Any]] = []
+    fn_calls_out: List[Dict[str, Any]] = []
+    if text_out:
+        gem_parts.append({"text": text_out})
+    for tc in tool_calls:
+        fn = tc.get("function") or {}
+        fn_name = str(fn.get("name") or "")
+        raw_args = fn.get("arguments")
+        if isinstance(raw_args, str):
+            try:
+                parsed_args = json.loads(raw_args) if raw_args.strip() else {}
+            except Exception:
+                parsed_args = {}
+        elif isinstance(raw_args, dict):
+            parsed_args = raw_args
+        else:
+            parsed_args = {}
+        if fn_name:
+            fn_calls_out.append({"name": fn_name, "args": parsed_args})
+            gem_parts.append({"functionCall": {"name": fn_name, "args": parsed_args}})
+
+    return {
+        "content": {"role": "model", "parts": gem_parts},
+        "function_calls": fn_calls_out,
+        "text": text_out,
+    }
 
 
 def _parse_gemini_json_text(raw_text: str) -> Dict[str, Any]:
@@ -298,6 +562,14 @@ def call_gemini_tool_turn(
     temperature: float = 0.25,
     timeout: int = 60,
 ) -> Dict[str, Any]:
+    if api_key == LOCAL_LLM_SENTINEL:
+        return _post_local_openai_tool_turn(
+            contents=contents,
+            function_declarations=function_declarations,
+            system_instruction=system_instruction,
+            temperature=temperature,
+            timeout=max(timeout, 90),
+        )
     payload_body: Dict[str, Any] = {
         "contents": contents,
         "generationConfig": {
@@ -348,6 +620,8 @@ def call_gemini_json(
     thinking_level: Optional[str] = None,
     url_context: bool = False,
 ) -> Dict[str, Any]:
+    if api_key == LOCAL_LLM_SENTINEL:
+        return _post_local_openai_json(prompt, temperature=temperature, timeout=max(timeout, 90))
     return _post_gemini_json(
         api_key,
         [{"text": prompt}],

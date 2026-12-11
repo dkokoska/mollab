@@ -1,5 +1,5 @@
 import { request } from "./http";
-import type { SystemSettingsResponse, SystemSettingsUpdate } from "./types";
+import type { LocalLlmModelsResponse, SystemSettingsResponse, SystemSettingsUpdate } from "./types";
 
 export const coreApi = {
   getSystemSettings: () => request<SystemSettingsResponse>("/api/system/settings"),
@@ -8,4 +8,8 @@ export const coreApi = {
       method: "PUT",
       body: JSON.stringify(payload),
     }),
+  detectLocalLlmModels: (baseUrl?: string) =>
+    request<LocalLlmModelsResponse>(
+      `/api/system/local-llm/models${baseUrl ? `?base_url=${encodeURIComponent(baseUrl)}` : ""}`
+    ),
 };

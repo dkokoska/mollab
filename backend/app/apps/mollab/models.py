@@ -842,6 +842,10 @@ class LeadOptLoopRequest(BaseModel):
     target_f_min: float = Field(50.0, ge=5.0, le=95.0)
     target_cns_mpo_min: Optional[float] = Field(None, ge=1.0, le=6.0)
     use_deep_reasoning: bool = False
+    enforce_reg_safe_gates: bool = True
+    avoid_pmt_vpvm: bool = True
+    avoid_tfa_triazole: bool = True
+    max_gus: float = Field(2.8, ge=0.0, le=10.0)
     force: bool = False
 
 
@@ -872,7 +876,17 @@ class LeadOptCandidate(BaseModel):
     passes_herg: bool = False
     passes_dili: bool = False
     passes_f: bool = False
+    passes_reg_safe: Optional[bool] = None
     passes_all: bool = False
+    eu_verdict: Optional[str] = None
+    us_verdict: Optional[str] = None
+    brazil_class: Optional[str] = None
+    pmt_status: Optional[str] = None
+    gus_score: Optional[float] = None
+    tfa_or_triazole_flag: Optional[bool] = None
+    degradate_trap_count: Optional[int] = None
+    aquatic_rq: Optional[float] = None
+    bee_rq: Optional[float] = None
 
 
 class LeadOptGeneration(BaseModel):
@@ -1502,6 +1516,10 @@ class WideNetScreenHit(BaseModel):
     nearest_patent_ref: str = ""
     predicted_pchembl: Optional[float] = None
     qsar_uncertainty: Optional[float] = None
+    qsar_ci_low: Optional[float] = None
+    qsar_ci_high: Optional[float] = None
+    qsar_ad_status: Optional[str] = None
+    qsar_train_sim: Optional[float] = None
     herg_prob: Optional[float] = None
     dili_prob: Optional[float] = None
     ames_prob: Optional[float] = None
@@ -1525,6 +1543,14 @@ class WideNetScreenHit(BaseModel):
     min_aquatic_mg_l: Optional[float] = None
     regulatory_flag: Optional[str] = None
     dtxsid: Optional[str] = None
+    pmt_status: Optional[str] = None
+    gus_score: Optional[float] = None
+    eu_verdict: Optional[str] = None
+    us_verdict: Optional[str] = None
+    brazil_class: Optional[str] = None
+    tfa_or_triazole_flag: Optional[bool] = None
+    aquatic_rq: Optional[float] = None
+    bee_rq: Optional[float] = None
 
 
 class WideNetScreenResponse(BaseModel):
@@ -2027,6 +2053,69 @@ class TargetSelectivityResponse(BaseModel):
     warnings: List[str] = Field(default_factory=list)
     runtime_ms: float = 0.0
     cached: bool = False
+
+
+class QsarMmpTransformItem(BaseModel):
+    transform: str
+    from_group: str
+    to_group: str
+    pair_count: int
+    mean_delta_pchembl: float
+    max_delta_pchembl: float
+    cliff_count: int = 0
+    example_pairs: List[str] = Field(default_factory=list)
+
+
+class QsarActivityCliffItem(BaseModel):
+    transform: str
+    core_scaffold: str
+    compound_a_name: str
+    compound_a_smiles: str
+    pchembl_a: float
+    compound_b_name: str
+    compound_b_smiles: str
+    pchembl_b: float
+    delta_pchembl: float
+
+
+class QsarActivityCliffsResponse(BaseModel):
+    model_id: int
+    model_name: str
+    target_name: str = ""
+    n_train: int
+    r2_cv: Optional[float] = None
+    rmse_cv: Optional[float] = None
+    cliff_threshold: float = 0.8
+    transforms: List[QsarMmpTransformItem] = Field(default_factory=list)
+    activity_cliffs: List[QsarActivityCliffItem] = Field(default_factory=list)
+
+
+class CofoldingSelectivityPairPreset(BaseModel):
+    target_pdb_id: str
+    target_label: str
+    offtarget_pdb_id: str
+    offtarget_label: str
+    moa_code: str = ""
+
+
+class CofoldingSelectivityPairRequest(BaseModel):
+    ligand_smiles: str
+    ligand_name: str = ""
+    target_pdb_id: str = "6J63"
+    offtarget_pdb_id: Optional[str] = None
+    engine: str = "boltz2"
+
+
+class CofoldingSelectivityPairResponse(BaseModel):
+    ligand_smiles: str
+    ligand_name: str = ""
+    target_pdb_id: str
+    offtarget_pdb_id: str
+    delta_iptm: Optional[float] = None
+    delta_affinity_pred: Optional[float] = None
+    selectivity_verdict: str
+    target_job: CofoldingJobResponse
+    offtarget_job: CofoldingJobResponse
 
 
 CachedPanelsResponse.model_rebuild()

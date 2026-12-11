@@ -27,10 +27,18 @@ from .alerts import (
     update_custom_alert,
 )
 from .chem import compute_full_rdkit_profile, compute_morgan_and_maccs, morgan_fp_bytes, render_svg, standardize_smiles
-from .cofolding import import_cofolded_complex, list_cofolding_jobs, prepare_cofolding_inputs, run_cofolding_job
+from .cofolding import (
+    import_cofolded_complex,
+    list_cofolding_jobs,
+    list_selectivity_homolog_pairs,
+    prepare_cofolding_inputs,
+    run_cofolding_job,
+    run_cofolding_selectivity_pair,
+)
 from .db import get_mollab_connection, load_cache
 from .discovery import (
     AGRO_NP_STARTER_LIBRARY,
+    analyze_qsar_activity_cliffs,
     delete_discovery_run,
     delete_qsar_model,
     generate_brics_scaffold_hops,
@@ -105,6 +113,9 @@ from .models import (
     CofoldingPrepareRequest,
     CofoldingPrepareResponse,
     CofoldingRunRequest,
+    CofoldingSelectivityPairPreset,
+    CofoldingSelectivityPairRequest,
+    CofoldingSelectivityPairResponse,
     CompareRequest,
     CompareResponse,
     CompoundProfileRequest,
@@ -163,6 +174,7 @@ from .models import (
     PbpkResponse,
     ProjectCreateRequest,
     ProjectRecord,
+    QsarActivityCliffsResponse,
     QsarModelSummary,
     QsarTrainRequest,
     ReadAcrossRequest,
@@ -1162,6 +1174,10 @@ def optimize_lead_loop(payload: LeadOptLoopRequest):
             use_deep_reasoning=payload.use_deep_reasoning,
             force=payload.force,
             domain_profile=payload.domain_profile,
+            enforce_reg_safe_gates=payload.enforce_reg_safe_gates,
+            avoid_pmt_vpvm=payload.avoid_pmt_vpvm,
+            avoid_tfa_triazole=payload.avoid_tfa_triazole,
+            max_gus=payload.max_gus,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1804,6 +1820,33 @@ def list_cofolding_history(limit: int = Query(20, ge=1, le=50)):
         conn.close()
 
 
+@router.get("/cofolding/selectivity-pairs", response_model=List[CofoldingSelectivityPairPreset])
+def get_cofolding_selectivity_pairs():
+    return list_selectivity_homolog_pairs()
+
+
+@router.post("/cofolding/selectivity-pair", response_model=CofoldingSelectivityPairResponse)
+async def execute_cofolding_selectivity_pair(payload: CofoldingSelectivityPairRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return run_cofolding_selectivity_pair(
+                conn,
+                ligand_smiles=payload.ligand_smiles,
+                ligand_name=payload.ligand_name,
+                target_pdb_id=payload.target_pdb_id,
+                offtarget_pdb_id=payload.offtarget_pdb_id,
+                engine=payload.engine,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 # ── Agro Mode & Wide-Net Hit Discovery Funnel Routes ─────────────────────────
 
 
@@ -1861,6 +1904,17 @@ def remove_qsar_model(model_id: int):
         conn.close()
 
 
+@router.get("/discovery/qsar/{model_id}/cliffs", response_model=QsarActivityCliffsResponse)
+def get_qsar_activity_cliffs(model_id: int, cliff_threshold: float = Query(0.8, ge=0.2, le=4.0)):
+    conn = get_mollab_connection()
+    try:
+        return analyze_qsar_activity_cliffs(conn, model_id, cliff_threshold=cliff_threshold)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
 @router.get("/discovery/moa-groups", response_model=List[MoaGroupItem])
 def get_discovery_moa_groups(system: Optional[str] = Query(None)):
     conn = get_mollab_connection()
@@ -1895,6 +1949,9 @@ async def execute_wide_net_screen(
     alert_suites: str = Form(""),
     prune_high_alerts: bool = Form(False),
     prune_ecotox_hazards: bool = Form(False),
+    prune_pmt_vpvm: bool = Form(False),
+    prune_tfa_triazole: bool = Form(False),
+    prune_eu_non_approvable: bool = Form(False),
     max_per_scaffold: int = Form(0),
     reward_scaffold_hops: bool = Form(False),
 ):
@@ -1942,6 +1999,9 @@ async def execute_wide_net_screen(
                 alert_suites=suite_list or None,
                 prune_high_alerts=prune_high_alerts,
                 prune_ecotox_hazards=prune_ecotox_hazards,
+                prune_pmt_vpvm=prune_pmt_vpvm,
+                prune_tfa_triazole=prune_tfa_triazole,
+                prune_eu_non_approvable=prune_eu_non_approvable,
                 max_per_scaffold=max_per_scaffold,
                 reward_scaffold_hops=reward_scaffold_hops,
             )

@@ -679,7 +679,17 @@ export interface LeadOptCandidate {
   passes_herg: boolean;
   passes_dili: boolean;
   passes_f: boolean;
+  passes_reg_safe?: boolean | null;
   passes_all: boolean;
+  eu_verdict?: string | null;
+  us_verdict?: string | null;
+  brazil_class?: string | null;
+  pmt_status?: string | null;
+  gus_score?: number | null;
+  tfa_or_triazole_flag?: boolean | null;
+  degradate_trap_count?: number | null;
+  aquatic_rq?: number | null;
+  bee_rq?: number | null;
 }
 
 export interface LeadOptGeneration {
@@ -1217,6 +1227,10 @@ export interface WideNetScreenHit {
   nearest_patent_ref: string;
   predicted_pchembl?: number | null;
   qsar_uncertainty?: number | null;
+  qsar_ci_low?: number | null;
+  qsar_ci_high?: number | null;
+  qsar_ad_status?: string | null;
+  qsar_train_sim?: number | null;
   herg_prob?: number | null;
   dili_prob?: number | null;
   ames_prob?: number | null;
@@ -1240,6 +1254,14 @@ export interface WideNetScreenHit {
   min_aquatic_mg_l?: number | null;
   regulatory_flag?: string | null;
   dtxsid?: string | null;
+  pmt_status?: string | null;
+  gus_score?: number | null;
+  eu_verdict?: string | null;
+  us_verdict?: string | null;
+  brazil_class?: string | null;
+  tfa_or_triazole_flag?: boolean | null;
+  aquatic_rq?: number | null;
+  bee_rq?: number | null;
 }
 
 export interface WideNetScreenResponse {
@@ -1254,6 +1276,7 @@ export interface WideNetScreenResponse {
     patent_filtered_count?: number;
     alerts_pruned_count?: number;
     ecotox_pruned_count?: number;
+    reg_pruned_count?: number;
     scaffold_capped_count?: number;
     unique_scaffolds_count?: number;
     tier1_survivor_count?: number;
@@ -1681,4 +1704,59 @@ export interface TargetSelectivityResponse {
   warnings: string[];
   runtime_ms: number;
   cached: boolean;
+}
+
+export interface QsarMmpTransformItem {
+  transform: string;
+  from_group: string;
+  to_group: string;
+  pair_count: number;
+  mean_delta_pchembl: number;
+  max_delta_pchembl: number;
+  cliff_count: number;
+  example_pairs: string[];
+}
+
+export interface QsarActivityCliffItem {
+  transform: string;
+  core_scaffold: string;
+  compound_a_name: string;
+  compound_a_smiles: string;
+  pchembl_a: number;
+  compound_b_name: string;
+  compound_b_smiles: string;
+  pchembl_b: number;
+  delta_pchembl: number;
+}
+
+export interface QsarActivityCliffsResponse {
+  model_id: number;
+  model_name: string;
+  target_name: string;
+  n_train: number;
+  r2_cv?: number | null;
+  rmse_cv?: number | null;
+  cliff_threshold: number;
+  transforms: QsarMmpTransformItem[];
+  activity_cliffs: QsarActivityCliffItem[];
+}
+
+export interface CofoldingSelectivityPairPreset {
+  target_pdb_id: string;
+  target_label: string;
+  offtarget_pdb_id: string;
+  offtarget_label: string;
+  moa_code: string;
+}
+
+export interface CofoldingSelectivityPairResponse {
+  ligand_smiles: string;
+  ligand_name: string;
+  target_pdb_id: string;
+  offtarget_pdb_id: string;
+  delta_iptm?: number | null;
+  delta_affinity_pred?: number | null;
+  selectivity_verdict: string;
+  target_job: CofoldingJobResponse;
+  offtarget_job: CofoldingJobResponse;
 }

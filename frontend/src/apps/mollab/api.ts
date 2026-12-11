@@ -21,6 +21,8 @@ import type {
   CellGemmaPerturbationResponse,
   CofoldingJobResponse,
   CofoldingPrepareResponse,
+  CofoldingSelectivityPairPreset,
+  CofoldingSelectivityPairResponse,
   CompareResponse,
   CompoundProfileResponse,
   CompoundRecord,
@@ -58,6 +60,7 @@ import type {
   PbpkOverlayResponse,
   PbpkResponse,
   ProjectRecord,
+  QsarActivityCliffsResponse,
   QsarModelSummary,
   ReadAcrossResponse,
   ResolveNameResponse,
@@ -490,6 +493,10 @@ export const serverMolLabApi = {
     target_f_min?: number;
     target_cns_mpo_min?: number | null;
     use_deep_reasoning?: boolean;
+    enforce_reg_safe_gates?: boolean;
+    avoid_pmt_vpvm?: boolean;
+    avoid_tfa_triazole?: boolean;
+    max_gus?: number;
     force?: boolean;
   }) =>
     request<LeadOptLoopResponse>("/api/mollab/optimize/loop", {
@@ -808,6 +815,22 @@ export const serverMolLabApi = {
   listCofoldingJobs: (limit = 20) =>
     request<CofoldingJobResponse[]>(`/api/mollab/cofolding/jobs?limit=${limit}`),
 
+  listCofoldingSelectivityPairs: () =>
+    request<CofoldingSelectivityPairPreset[]>("/api/mollab/cofolding/selectivity-pairs"),
+
+  runCofoldingSelectivityPair: (payload: {
+    ligand_smiles: string;
+    ligand_name?: string;
+    target_pdb_id: string;
+    offtarget_pdb_id?: string;
+    engine?: string;
+  }) =>
+    request<CofoldingSelectivityPairResponse>("/api/mollab/cofolding/selectivity-pair", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 600_000,
+    }),
+
   // ── Wide-Net Hit Discovery, BRICS, 3D USRCAT & Local QSAR ──────────────────
 
   generateBricsHops: (payload: { seed_smiles: string[]; max_generated?: number }) =>
@@ -838,6 +861,11 @@ export const serverMolLabApi = {
       method: "DELETE",
     }),
 
+  getQsarActivityCliffs: (modelId: number, cliffThreshold = 0.8) =>
+    request<QsarActivityCliffsResponse>(
+      `/api/mollab/discovery/qsar/${modelId}/cliffs?cliff_threshold=${cliffThreshold}`
+    ),
+
   listMoaGroups: (system?: string) =>
     request<MoaGroupItem[]>(
       `/api/mollab/discovery/moa-groups${system ? `?system=${encodeURIComponent(system)}` : ""}`
@@ -867,6 +895,9 @@ export const serverMolLabApi = {
     alertSuites?: string[];
     pruneHighAlerts?: boolean;
     pruneEcotoxHazards?: boolean;
+    prunePmtVpvm?: boolean;
+    pruneTfaTriazole?: boolean;
+    pruneEuNonApprovable?: boolean;
     maxPerScaffold?: number;
     rewardScaffoldHops?: boolean;
   }) => {
@@ -908,6 +939,9 @@ export const serverMolLabApi = {
     }
     fd.append("prune_high_alerts", payload.pruneHighAlerts ? "true" : "false");
     fd.append("prune_ecotox_hazards", payload.pruneEcotoxHazards ? "true" : "false");
+    fd.append("prune_pmt_vpvm", payload.prunePmtVpvm ? "true" : "false");
+    fd.append("prune_tfa_triazole", payload.pruneTfaTriazole ? "true" : "false");
+    fd.append("prune_eu_non_approvable", payload.pruneEuNonApprovable ? "true" : "false");
     if (payload.maxPerScaffold != null) fd.append("max_per_scaffold", String(payload.maxPerScaffold));
     fd.append("reward_scaffold_hops", payload.rewardScaffoldHops ? "true" : "false");
     return request<WideNetScreenResponse>("/api/mollab/discovery/screen", {

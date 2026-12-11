@@ -25,7 +25,12 @@ import {
 import { DOMAIN_PROFILES, mollabApi } from "../api";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
-import type { DomainProfileId, LeadOptLoopResponse, RetrosynthesisResponse } from "../types";
+import type {
+  CofoldingSelectivityPairResponse,
+  DomainProfileId,
+  LeadOptLoopResponse,
+  RetrosynthesisResponse,
+} from "../types";
 
 interface Props {
   activeSmiles: string;
@@ -38,11 +43,17 @@ interface Props {
 }
 
 const TARGET_PDB_OPTIONS = [
-  { id: "6J63", label: "6J63 · HPPD (Agro Herbicide)" },
-  { id: "1YHY", label: "1YHY · ALS / AHAS (Agro)" },
-  { id: "1SEZ", label: "1SEZ · PPO (Agro)" },
-  { id: "1G6S", label: "1G6S · EPSPS (Agro)" },
-  { id: "2FBW", label: "2FBW · SDHI (Agro Fungicide)" },
+  { id: "6J63", label: "6J63 · HPPD (HRAC 27 Herbicide)" },
+  { id: "1YHY", label: "1YHY · ALS / AHAS (HRAC 2)" },
+  { id: "1SEZ", label: "1SEZ · PPO (HRAC 14)" },
+  { id: "1G6S", label: "1G6S · EPSPS (HRAC 9)" },
+  { id: "2P1N", label: "2P1N · TIR1 Auxin (HRAC 4)" },
+  { id: "1UYR", label: "1UYR · ACCase CT (HRAC 1)" },
+  { id: "2FBW", label: "2FBW · SDHI Complex II (FRAC 7)" },
+  { id: "1SQB", label: "1SQB · Cytochrome bc1 Qo (FRAC 11)" },
+  { id: "4WMZ", label: "4WMZ · Fungal CYP51 (FRAC 3)" },
+  { id: "3C79", label: "3C79 · AChBP / nAChR (IRAC 4A)" },
+  { id: "1QON", label: "1QON · Insect AChE (IRAC 1A/1B)" },
   { id: "3LN1", label: "3LN1 · COX-2 (Human)" },
   { id: "1M17", label: "1M17 · EGFR Kinase (Human)" },
   { id: "1UDT", label: "1UDT · PDE5A (Human)" },
@@ -81,6 +92,13 @@ export const LeadLabPage: React.FC<Props> = ({
     domainProfile.startsWith("agro_") ? "6J63" : "3LN1"
   );
   const [useDeepReasoning, setUseDeepReasoning] = useState(false);
+  const [enforceRegSafeGates, setEnforceRegSafeGates] = useState(true);
+  const [avoidPmtVpvm, setAvoidPmtVpvm] = useState(true);
+  const [avoidTfaTriazole, setAvoidTfaTriazole] = useState(true);
+  const [maxGus, setMaxGus] = useState(2.8);
+  const [cofoldValBySmiles, setCofoldValBySmiles] = useState<Record<string, CofoldingSelectivityPairResponse>>({});
+  const [cofoldValBusySmiles, setCofoldValBusySmiles] = useState<string | null>(null);
+  const [cofoldValErr, setCofoldValErr] = useState<string | null>(null);
 
   const [optRes, setOptRes] = useState<LeadOptLoopResponse | null>(null);
   const [optLoading, setOptLoading] = useState(false);
@@ -173,6 +191,10 @@ export const LeadLabPage: React.FC<Props> = ({
         target_f_min: targetF,
         target_cns_mpo_min: useCnsTarget ? targetCns : null,
         use_deep_reasoning: useDeepReasoning,
+        enforce_reg_safe_gates: enforceRegSafeGates,
+        avoid_pmt_vpvm: avoidPmtVpvm,
+        avoid_tfa_triazole: avoidTfaTriazole,
+        max_gus: maxGus,
         force,
       });
       if (seq !== optSeqRef.current) return;
@@ -447,6 +469,54 @@ export const LeadLabPage: React.FC<Props> = ({
               )}
             </div>
 
+            {domainProfile.startsWith("agro_") && (
+              <div className="flex flex-wrap items-center gap-3 pt-1.5 border-t border-slate-800/70 text-[11px]">
+                <label className="inline-flex items-center gap-1.5 text-emerald-200 font-semibold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={enforceRegSafeGates}
+                    onChange={(e) => setEnforceRegSafeGates(e.target.checked)}
+                    className="rounded border-slate-700 bg-slate-950"
+                  />
+                  <span>Enforce Regulatory-Safe Agro Gates</span>
+                </label>
+                {enforceRegSafeGates && (
+                  <>
+                    <label className="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={avoidPmtVpvm}
+                        onChange={(e) => setAvoidPmtVpvm(e.target.checked)}
+                        className="rounded border-slate-700 bg-slate-950"
+                      />
+                      <span>Penalize PMT/vPvM</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={avoidTfaTriazole}
+                        onChange={(e) => setAvoidTfaTriazole(e.target.checked)}
+                        className="rounded border-slate-700 bg-slate-950"
+                      />
+                      <span>Penalize CF3/Triazole</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 text-slate-300">
+                      <span>Max GUS:</span>
+                      <input
+                        type="number"
+                        step={0.2}
+                        min={1.0}
+                        max={6.0}
+                        value={maxGus}
+                        onChange={(e) => setMaxGus(Number(e.target.value) || 2.8)}
+                        className="w-14 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-cyan-200"
+                      />
+                    </label>
+                  </>
+                )}
+              </div>
+            )}
+
             {optErr && (
               <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-rose-300">
                 {optErr}
@@ -684,42 +754,119 @@ export const LeadLabPage: React.FC<Props> = ({
                       </div>
 
                       <p className="text-[11px] text-slate-300 leading-snug">{cand.rationale}</p>
+
+                      {cand.eu_verdict && (
+                        <div className="flex flex-wrap gap-1 text-[9.5px]">
+                          <span
+                            className={`px-1.5 py-0.5 rounded border font-semibold ${
+                              cand.eu_verdict.includes("Not Approvable")
+                                ? "bg-rose-500/20 border-rose-500/45 text-rose-200"
+                                : cand.eu_verdict.includes("Mitigation")
+                                ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
+                                : "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+                            }`}
+                          >
+                            EU: {cand.eu_verdict}
+                          </span>
+                          {cand.pmt_status && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-200">
+                              PMT: {cand.pmt_status}
+                            </span>
+                          )}
+                          {cand.gus_score != null && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-cyan-200 font-mono">
+                              GUS {cand.gus_score}
+                            </span>
+                          )}
+                          {cand.degradate_trap_count != null && cand.degradate_trap_count > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/45 text-rose-200 font-semibold">
+                              {cand.degradate_trap_count} Deg Trap(s)
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
 
-                    <div className="grid grid-cols-4 gap-1 pt-1">
+                    <div className="space-y-1.5 pt-1">
+                      <div className="grid grid-cols-4 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onOpenProfiler(cand.canonical_smiles, cand.name)}
+                          className="px-1.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 text-[10px] font-semibold"
+                        >
+                          Profile
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleRunRetro(cand.canonical_smiles, cand.name, false)}
+                          className="px-1.5 py-1 rounded bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/40 text-violet-200 text-[10px] font-semibold"
+                        >
+                          Synth
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenPbpkOverlay([
+                              { name: optRes.parent_name, smiles: optRes.parent_smiles },
+                              { name: cand.name, smiles: cand.canonical_smiles },
+                            ])
+                          }
+                          className="px-1.5 py-1 rounded bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-[10px] font-semibold"
+                        >
+                          PBPK
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onAddToCompare(cand.canonical_smiles, cand.name)}
+                          className="px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px]"
+                        >
+                          + Comp
+                        </button>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => onOpenProfiler(cand.canonical_smiles, cand.name)}
-                        className="px-1.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 text-[10px] font-semibold"
+                        disabled={cofoldValBusySmiles === cand.canonical_smiles}
+                        onClick={async () => {
+                          setCofoldValBusySmiles(cand.canonical_smiles);
+                          setCofoldValErr(null);
+                          try {
+                            const res = await mollabApi.runCofoldingSelectivityPair({
+                              ligand_smiles: cand.canonical_smiles,
+                              ligand_name: cand.name,
+                              target_pdb_id: dockingPdb || (domainProfile.startsWith("agro_") ? "6J63" : "3LN1"),
+                              engine: "boltz2",
+                            });
+                            setCofoldValBySmiles((prev) => ({ ...prev, [cand.canonical_smiles]: res }));
+                          } catch (err) {
+                            setCofoldValErr(err instanceof Error ? err.message : "Boltz-2 selectivity check failed.");
+                          } finally {
+                            setCofoldValBusySmiles(null);
+                          }
+                        }}
+                        className="w-full px-2 py-1 rounded bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/40 text-indigo-200 text-[10px] font-semibold disabled:opacity-50"
                       >
-                        Profile
+                        {cofoldValBusySmiles === cand.canonical_smiles
+                          ? "Running Boltz-2 Target vs. Off-Target..."
+                          : "Validate Hit (Boltz-2 Selectivity)"}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleRunRetro(cand.canonical_smiles, cand.name, false)}
-                        className="px-1.5 py-1 rounded bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/40 text-violet-200 text-[10px] font-semibold"
-                      >
-                        Synth
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onOpenPbpkOverlay([
-                            { name: optRes.parent_name, smiles: optRes.parent_smiles },
-                            { name: cand.name, smiles: cand.canonical_smiles },
-                          ])
-                        }
-                        className="px-1.5 py-1 rounded bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-[10px] font-semibold"
-                      >
-                        PBPK
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onAddToCompare(cand.canonical_smiles, cand.name)}
-                        className="px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px]"
-                      >
-                        + Comp
-                      </button>
+                      {cofoldValErr && cofoldValBusySmiles === null && (
+                        <div className="text-[10px] text-rose-300">{cofoldValErr}</div>
+                      )}
+                      {cofoldValBySmiles[cand.canonical_smiles] && (
+                        <div className="px-2 py-1 rounded bg-slate-950/80 border border-indigo-500/35 text-[10px] text-indigo-100 flex items-center justify-between gap-2">
+                          <span>
+                            {cofoldValBySmiles[cand.canonical_smiles].target_pdb_id} vs{" "}
+                            {cofoldValBySmiles[cand.canonical_smiles].offtarget_pdb_id}:{" "}
+                            <strong>{cofoldValBySmiles[cand.canonical_smiles].selectivity_verdict}</strong>
+                          </span>
+                          {cofoldValBySmiles[cand.canonical_smiles].delta_iptm != null && (
+                            <span className="font-mono text-emerald-300">
+                              ΔipTM {cofoldValBySmiles[cand.canonical_smiles].delta_iptm! >= 0 ? "+" : ""}
+                              {cofoldValBySmiles[cand.canonical_smiles].delta_iptm}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))}

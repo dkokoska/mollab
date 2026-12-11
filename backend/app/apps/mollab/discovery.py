@@ -19,11 +19,22 @@ from sklearn.linear_model import Ridge
 from sklearn.model_selection import KFold
 
 from .admet import predict_admet_batch
-from .agro import compute_agro_profile, normalize_domain_profile, score_for_domain_profile
+from .agro import (
+    compute_agro_profile,
+    compute_endocrine_disruption,
+    normalize_domain_profile,
+    score_for_domain_profile,
+)
 from .alerts import evaluate_structural_alerts
 from .chem import compute_full_rdkit_profile, compute_morgan_and_maccs, standardize_smiles
 from .doc2mol import get_doc2mol_extraction, parse_pchembl_from_assay
+from .env_fate import (
+    build_jurisdiction_scorecard,
+    compute_environmental_fate_summary,
+    compute_tier1_exposure_and_risk,
+)
 from .hazard_datasets import screen_crop_hazard_summary_batch
+from .mmp import discover_activity_cliff_mmps
 from .moa_datasets import (
     CHEMBL_MOA_TARGET_HINTS,
     get_moa_group_smiles,
@@ -352,11 +363,17 @@ def _featurize_smiles(smiles: str) -> Optional[np.ndarray]:
 def _fit_qsar_bundle(training_pairs: List[Dict[str, Any]]) -> Dict[str, Any]:
     xs: List[np.ndarray] = []
     ys: List[float] = []
+    train_fps: List[Any] = []
     for item in training_pairs:
-        vec = _featurize_smiles(item["canonical_smiles"])
+        smi = str(item.get("canonical_smiles") or "")
+        vec = _featurize_smiles(smi)
         if vec is not None:
             xs.append(vec)
             ys.append(float(item["pchembl"]))
+            mol = Chem.MolFromSmiles(smi)
+            if mol is not None:
+                fp, _ = compute_morgan_and_maccs(mol)
+                train_fps.append(fp)
     X = np.vstack(xs)
     y = np.array(ys, dtype=np.float32)
 
@@ -366,23 +383,48 @@ def _fit_qsar_bundle(training_pairs: List[Dict[str, Any]]) -> Dict[str, Any]:
     n_splits = min(5, len(X))
     r2_cv: Optional[float] = None
     rmse_cv: Optional[float] = None
+    conformal_q90 = 0.65
+    conformal_q80 = 0.45
     if n_splits >= 3:
         kf = KFold(n_splits=n_splits, shuffle=True, random_state=42)
         oof = np.zeros_like(y)
+        oof_unc = np.zeros_like(y)
         for tr_idx, va_idx in kf.split(X):
             r_cv = Ridge(alpha=10.0).fit(X[tr_idx], y[tr_idx])
             f_cv = RandomForestRegressor(n_estimators=40, max_depth=8, random_state=42, n_jobs=1).fit(
                 X[tr_idx], y[tr_idx]
             )
-            oof[va_idx] = 0.5 * r_cv.predict(X[va_idx]) + 0.5 * f_cv.predict(X[va_idx])
+            pr_va = r_cv.predict(X[va_idx])
+            tree_va = np.vstack([t.predict(X[va_idx]) for t in f_cv.estimators_])
+            pf_va = np.mean(tree_va, axis=0)
+            pfs_va = np.std(tree_va, axis=0)
+            oof[va_idx] = 0.5 * pr_va + 0.5 * pf_va
+            oof_unc[va_idx] = 0.5 * np.abs(pr_va - pf_va) + 0.5 * pfs_va
         mse = float(np.mean((y - oof) ** 2))
         rmse_cv = round(math.sqrt(mse), 3)
         var = float(np.var(y))
         r2_cv = round(1.0 - mse / var, 3) if var > 1e-8 else 0.0
 
+        # Split-conformal normalized nonconformity quantile |y - yhat| / (unc + 0.15)
+        n_cal = len(y)
+        nonconf = np.sort(np.abs(y - oof) / np.maximum(0.15, oof_unc + 0.15))
+        idx_90 = min(n_cal - 1, max(0, int(math.ceil((n_cal + 1) * 0.90)) - 1))
+        idx_80 = min(n_cal - 1, max(0, int(math.ceil((n_cal + 1) * 0.80)) - 1))
+        conformal_q90 = round(float(nonconf[idx_90]), 3)
+        conformal_q80 = round(float(nonconf[idx_80]), 3)
+
     ridge.fit(X, y)
     rf.fit(X, y)
-    return {"ridge": ridge, "rf": rf, "r2_cv": r2_cv, "rmse_cv": rmse_cv, "n_train": len(X)}
+    return {
+        "ridge": ridge,
+        "rf": rf,
+        "r2_cv": r2_cv,
+        "rmse_cv": rmse_cv,
+        "conformal_q90": conformal_q90,
+        "conformal_q80": conformal_q80,
+        "train_fps": train_fps,
+        "n_train": len(X),
+    }
 
 
 def train_local_qsar(
@@ -401,6 +443,7 @@ def train_local_qsar(
         raise ValueError("Provide a QSAR model name.")
 
     pairs_by_smiles: Dict[str, float] = {}
+    names_by_smiles: Dict[str, str] = {}
     sources: List[str] = []
 
     for ext_id in doc2mol_extraction_ids or []:
@@ -414,10 +457,12 @@ def train_local_qsar(
                 p = parse_pchembl_from_assay(c.get("assay_value", ""), c.get("assay_units", ""), c.get("assay_type", ""))
             if p is not None and c.get("canonical_smiles"):
                 pairs_by_smiles[c["canonical_smiles"]] = float(p)
+                if c.get("name"):
+                    names_by_smiles[c["canonical_smiles"]] = str(c["name"])
 
     if project_id is not None:
         rows = conn.execute(
-            "SELECT canonical_smiles, experimental_json FROM mollab_compounds WHERE project_id = ?",
+            "SELECT name, canonical_smiles, experimental_json FROM mollab_compounds WHERE project_id = ?",
             (int(project_id),),
         ).fetchall()
         if rows:
@@ -440,10 +485,12 @@ def train_local_qsar(
                             break
             if p_val is not None:
                 pairs_by_smiles[r["canonical_smiles"]] = p_val
+                if r["name"]:
+                    names_by_smiles[r["canonical_smiles"]] = str(r["name"])
 
     if (labeled_text or "").strip():
         sources.append("Pasted Assay Rows")
-        for ln in labeled_text.strip().splitlines():
+        for idx_ln, ln in enumerate(labeled_text.strip().splitlines(), start=1):
             clean_ln = ln.strip()
             if not clean_ln:
                 continue
@@ -459,8 +506,15 @@ def train_local_qsar(
                 continue
             if 1.0 <= p_num <= 14.0:
                 pairs_by_smiles[canon] = round(p_num, 2)
+                if len(parts) >= 3 and parts[2]:
+                    names_by_smiles[canon] = str(parts[2])
+                elif canon not in names_by_smiles:
+                    names_by_smiles[canon] = f"Train-{idx_ln}"
 
-    training_pairs = [{"canonical_smiles": s, "pchembl": round(v, 3)} for s, v in pairs_by_smiles.items()]
+    training_pairs = [
+        {"canonical_smiles": s, "pchembl": round(v, 3), "name": names_by_smiles.get(s, s[:20])}
+        for s, v in pairs_by_smiles.items()
+    ]
     if len(training_pairs) < 6:
         raise ValueError(
             f"Need at least 6 valid SMILES + pChEMBL compounds to train a QSAR model (found {len(training_pairs)})."
@@ -536,8 +590,8 @@ def predict_with_qsar(
     conn: sqlite3.Connection,
     model_id: int,
     smiles_list: List[str],
-) -> Dict[str, Dict[str, float]]:
-    """Predict pChEMBL and ensemble uncertainty across Ridge + RandomForest estimators."""
+) -> Dict[str, Dict[str, Any]]:
+    """Predict pChEMBL, 90% split-conformal prediction intervals, and Tanimoto Applicability Domain."""
     row = conn.execute("SELECT * FROM mollab_qsar_models WHERE id = ?", (int(model_id),)).fetchone()
     if not row:
         raise KeyError(f"QSAR model #{model_id} not found.")
@@ -553,15 +607,24 @@ def predict_with_qsar(
 
     ridge = bundle["ridge"]
     rf = bundle["rf"]
-    preds: Dict[str, Dict[str, float]] = {}
+    q90 = float(bundle.get("conformal_q90") or 0.65)
+    train_fps: List[Any] = bundle.get("train_fps") or []
+    preds: Dict[str, Dict[str, Any]] = {}
 
     feats: List[np.ndarray] = []
     valid_smiles: List[str] = []
+    valid_fps: List[Optional[Any]] = []
     for smi in smiles_list:
         v = _featurize_smiles(smi)
         if v is not None:
             feats.append(v)
             valid_smiles.append(smi)
+            mol = Chem.MolFromSmiles(smi)
+            if mol is not None:
+                qfp, _ = compute_morgan_and_maccs(mol)
+                valid_fps.append(qfp)
+            else:
+                valid_fps.append(None)
 
     if not feats:
         return preds
@@ -575,11 +638,60 @@ def predict_with_qsar(
     for idx, smi in enumerate(valid_smiles):
         ens = 0.5 * float(p_ridge[idx]) + 0.5 * float(p_rf[idx])
         unc = 0.5 * abs(float(p_ridge[idx]) - float(p_rf[idx])) + 0.5 * float(p_rf_std[idx])
+
+        max_sim = 0.0
+        qfp = valid_fps[idx]
+        if qfp is not None and train_fps:
+            sims = DataStructs.BulkTanimotoSimilarity(qfp, train_fps)
+            if sims:
+                max_sim = round(float(max(sims)), 3)
+
+        if max_sim >= 0.45:
+            ad_status = "In-Domain"
+        elif max_sim >= 0.30:
+            ad_status = "Borderline"
+        else:
+            ad_status = "Out-of-Domain"
+
+        ad_scale = 1.0 if ad_status == "In-Domain" else 1.25 if ad_status == "Borderline" else 1.65
+        hw = round(max(0.15, q90 * max(0.15, unc + 0.15) * ad_scale), 2)
+        ci_low = round(max(1.0, ens - hw), 2)
+        ci_high = round(min(14.0, ens + hw), 2)
+
         preds[smi] = {
             "predicted_pchembl": round(ens, 2),
             "uncertainty": round(unc, 2),
+            "conformal_half_width": hw,
+            "ci_low": ci_low,
+            "ci_high": ci_high,
+            "qsar_train_sim": max_sim,
+            "qsar_ad_status": ad_status,
         }
     return preds
+
+
+def analyze_qsar_activity_cliffs(
+    conn: sqlite3.Connection,
+    model_id: int,
+    cliff_threshold: float = 0.8,
+) -> Dict[str, Any]:
+    """Mine MMP R-group potency transforms and steepest activity cliffs from a trained QSAR series."""
+    row = conn.execute("SELECT * FROM mollab_qsar_models WHERE id = ?", (int(model_id),)).fetchone()
+    if not row:
+        raise KeyError(f"QSAR model #{model_id} not found.")
+    training_pairs = json.loads(row["training_data_json"] or "[]")
+    mined = discover_activity_cliff_mmps(training_pairs, cliff_threshold=cliff_threshold)
+    return {
+        "model_id": int(row["id"]),
+        "model_name": str(row["name"]),
+        "target_name": str(row["target_name"] or ""),
+        "n_train": int(row["n_train"]),
+        "r2_cv": row["r2_cv"],
+        "rmse_cv": row["rmse_cv"],
+        "cliff_threshold": float(cliff_threshold),
+        "transforms": mined["transforms"],
+        "activity_cliffs": mined["activity_cliffs"],
+    }
 
 
 def _load_patent_exclusion_fps(
@@ -706,6 +818,9 @@ def run_wide_net_screen(
     alert_suites: Optional[List[str]] = None,
     prune_high_alerts: bool = False,
     prune_ecotox_hazards: bool = False,
+    prune_pmt_vpvm: bool = False,
+    prune_tfa_triazole: bool = False,
+    prune_eu_non_approvable: bool = False,
     max_per_scaffold: int = 0,
     reward_scaffold_hops: bool = False,
 ) -> Dict[str, Any]:
@@ -911,6 +1026,7 @@ def run_wide_net_screen(
 
     hits: List[Dict[str, Any]] = []
     ecotox_pruned_count = 0
+    reg_pruned_count = 0
     for r in tier2_pool:
         canon = r["canonical_smiles"]
         prof = r["prof"]
@@ -943,6 +1059,78 @@ def run_wide_net_screen(
                 ecotox_pruned_count += 1
                 continue
 
+        # Phase 1 Environmental Fate, PMT/vPvM, TFA/Triazole & EU/US/Brazil Regulatory Screening
+        pmt_status: Optional[str] = None
+        gus_score_val: Optional[float] = None
+        eu_verdict: Optional[str] = None
+        us_verdict: Optional[str] = None
+        brazil_class: Optional[str] = None
+        tfa_or_triazole_flag = False
+        aquatic_rq: Optional[float] = None
+        bee_rq: Optional[float] = None
+
+        if dom.startswith("agro_") or prune_pmt_vpvm or prune_tfa_triazole or prune_eu_non_approvable:
+            mol_c = Chem.MolFromSmiles(canon)
+            ed_blk = compute_endocrine_disruption(raw if raw else None)
+            alerts_c = prof.get("alerts") or []
+            fate_c = compute_environmental_fate_summary(
+                mol_c,
+                d,
+                prof["ionization"],
+                alerts_c,
+                admet_raw=raw if raw else None,
+                endocrine_blk=ed_blk,
+                canon_smiles=canon,
+            )
+            pmt_status = str(fate_c.get("pmt_status") or "Low")
+            gus_score_val = round(float(fate_c.get("gus_score") or 0.0), 2)
+            tfa_or_triazole_flag = bool(fate_c.get("tfa_precursor") or fate_c.get("triazole_precursor"))
+            mini_hz = (
+                {"efsa_regulatory": {"banned_or_flagged_proximity": bool(reg_flag and any(k in reg_flag.lower() for k in ("non-approved", "banned", "pop")))}}
+                if reg_flag
+                else {}
+            )
+            exp_c = compute_tier1_exposure_and_risk(
+                application_rate_g_ha=100.0,
+                use_pattern="foliar_spray",
+                soil_ph=6.5,
+                num_applications=1,
+                buffer_zone_m=5.0,
+                fate_summary=fate_c,
+                desc=d,
+                ion=prof["ionization"],
+                alerts=alerts_c,
+                hazard_ds=mini_hz,
+                admet_raw=raw if raw else None,
+                canon_smiles=canon,
+            )
+            aquatic_rq = round(float(exp_c.get("aquatic_rq") or 0.0), 4)
+            bee_rq = round(float(exp_c.get("bee_rq_beerex") or 0.0), 3)
+            jurs_c, _, _ = build_jurisdiction_scorecard(
+                fate_summary=fate_c,
+                exposure=exp_c,
+                degradates=[],
+                alerts=alerts_c,
+                admet_raw=raw if raw else None,
+                endocrine_blk=ed_blk,
+                hazard_ds=mini_hz,
+                agro_blk=agro_blk,
+            )
+            jmap = {j["jurisdiction"]: j["verdict"] for j in jurs_c}
+            eu_verdict = jmap.get("EU")
+            us_verdict = jmap.get("US")
+            brazil_class = jmap.get("Brazil")
+
+            if prune_pmt_vpvm and pmt_status and ("vPvM" in pmt_status or "PMT" in pmt_status):
+                reg_pruned_count += 1
+                continue
+            if prune_tfa_triazole and tfa_or_triazole_flag:
+                reg_pruned_count += 1
+                continue
+            if prune_eu_non_approvable and eu_verdict and "Not Approvable" in eu_verdict:
+                reg_pruned_count += 1
+                continue
+
         usrcat_sim_val: Optional[float] = None
         if ref_usrcat_vecs:
             cand_vec = compute_usrcat_vector(canon)
@@ -954,6 +1142,10 @@ def run_wide_net_screen(
         q_pred = qsar_map.get(canon) or {}
         pred_pchembl = q_pred.get("predicted_pchembl")
         qsar_unc = q_pred.get("uncertainty")
+        qsar_ci_low = q_pred.get("ci_low")
+        qsar_ci_high = q_pred.get("ci_high")
+        qsar_ad_status = q_pred.get("qsar_ad_status")
+        qsar_train_sim = q_pred.get("qsar_train_sim")
 
         # Weighted composite discovery score (0-100)
         comp = 0.55 * dom_score
@@ -975,7 +1167,7 @@ def run_wide_net_screen(
         else:
             comp += 0.20 * dom_score
 
-        # Clean-active hazard adjustments & 3D/2D scaffold-hop bonus
+        # Clean-active hazard & regulatory safety adjustments + 3D/2D scaffold-hop bonus
         if bee_risk == "High":
             comp -= 8.0
         if aq_lvl == "High":
@@ -984,6 +1176,10 @@ def run_wide_net_screen(
             comp -= 12.0
         if agro_blk.get("endocrine_risk_level") == "High":
             comp -= 6.0
+        if pmt_status and ("vPvM" in pmt_status or "PMT" in pmt_status):
+            comp -= 6.0
+        if tfa_or_triazole_flag:
+            comp -= 4.0
         if reward_scaffold_hops and usrcat_sim_val is not None and r["tanimoto_2d"] is not None:
             hop_delta = max(0.0, float(usrcat_sim_val) - float(r["tanimoto_2d"]))
             comp += min(12.0, hop_delta * 25.0)
@@ -1014,6 +1210,10 @@ def run_wide_net_screen(
                 "nearest_patent_ref": r["nearest_patent_ref"],
                 "predicted_pchembl": pred_pchembl,
                 "qsar_uncertainty": qsar_unc,
+                "qsar_ci_low": qsar_ci_low,
+                "qsar_ci_high": qsar_ci_high,
+                "qsar_ad_status": qsar_ad_status,
+                "qsar_train_sim": qsar_train_sim,
                 "herg_prob": round(float(raw["hERG"]), 3) if "hERG" in raw else None,
                 "dili_prob": round(float(raw["DILI"]), 3) if "DILI" in raw else None,
                 "ames_prob": round(float(raw["AMES"]), 3) if "AMES" in raw else None,
@@ -1037,6 +1237,14 @@ def run_wide_net_screen(
                 "min_aquatic_mg_l": hz.get("min_aquatic_mg_l"),
                 "regulatory_flag": reg_flag,
                 "dtxsid": hz.get("dtxsid"),
+                "pmt_status": pmt_status,
+                "gus_score": gus_score_val,
+                "eu_verdict": eu_verdict,
+                "us_verdict": us_verdict,
+                "brazil_class": brazil_class,
+                "tfa_or_triazole_flag": tfa_or_triazole_flag,
+                "aquatic_rq": aquatic_rq,
+                "bee_rq": bee_rq,
             }
         )
 
@@ -1071,6 +1279,7 @@ def run_wide_net_screen(
         "patent_filtered_count": patent_filtered_count,
         "alerts_pruned_count": alerts_pruned_count,
         "ecotox_pruned_count": ecotox_pruned_count,
+        "reg_pruned_count": reg_pruned_count,
         "scaffold_capped_count": scaffold_capped_count,
         "unique_scaffolds_count": unique_scaffolds_count,
         "tier1_survivor_count": tier1_survivor_count,

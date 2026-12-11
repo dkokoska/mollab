@@ -12,6 +12,8 @@ import type {
   CellGemmaPerturbationResponse,
   CofoldingJobResponse,
   CofoldingPrepareResponse,
+  CofoldingSelectivityPairPreset,
+  CofoldingSelectivityPairResponse,
   CompareResponse,
   CompareRow,
   CompoundProfileResponse,
@@ -51,6 +53,7 @@ import type {
   PbpkOverlayResponse,
   PbpkResponse,
   ProjectRecord,
+  QsarActivityCliffsResponse,
   QsarModelSummary,
   ReadAcrossResponse,
   ResolveNameResponse,
@@ -1016,6 +1019,11 @@ export const localMolLabApi = {
 
   listCofoldingJobs: async (): Promise<CofoldingJobResponse[]> => [],
 
+  listCofoldingSelectivityPairs: async (): Promise<CofoldingSelectivityPairPreset[]> => [],
+
+  runCofoldingSelectivityPair: async (): Promise<CofoldingSelectivityPairResponse> =>
+    requireLiveServer("Boltz-2 Target vs. Off-Target Co-Folding Validation"),
+
   generateBricsHops: async (): Promise<BricsHopResponse> =>
     requireLiveServer("BRICS Scaffold Hopping"),
 
@@ -1026,6 +1034,9 @@ export const localMolLabApi = {
 
   deleteQsarModel: async (): Promise<{ deleted: boolean; id: number }> =>
     requireLiveServer("Local QSAR Training"),
+
+  getQsarActivityCliffs: async (): Promise<QsarActivityCliffsResponse> =>
+    requireLiveServer("QSAR Activity-Cliff MMP Analysis"),
 
   listMoaGroups: async (system?: string): Promise<MoaGroupItem[]> => {
     const list = embedded.moa_groups || [];

@@ -302,3 +302,126 @@ def discover_mmps(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         key=lambda x: (-x["pair_count"], -x["mean_delta_qed"], -abs(x["mean_delta_clogp"]))
     )
     return summarized[:24]
+
+
+def discover_activity_cliff_mmps(
+    labeled_rows: List[Dict[str, Any]],
+    cliff_threshold: float = 0.8,
+) -> Dict[str, Any]:
+    """Mine 1-cut R-group MMP potency shifts and activity cliffs across a labeled pChEMBL dataset."""
+    core_buckets: Dict[str, List[Tuple[str, Dict[str, Any]]]] = defaultdict(list)
+
+    for row in labeled_rows:
+        smi = str(row.get("canonical_smiles") or "").strip()
+        p_val = row.get("pchembl")
+        if not smi or p_val is None:
+            continue
+        try:
+            p_float = float(p_val)
+        except (TypeError, ValueError):
+            continue
+        mol = Chem.MolFromSmiles(smi)
+        if mol is None:
+            continue
+        try:
+            frags = rdMMPA.FragmentMol(mol, maxCuts=1, resultsAsMols=False)
+        except Exception:
+            continue
+
+        row_clean = {
+            "name": str(row.get("name") or smi[:20]),
+            "canonical_smiles": smi,
+            "pchembl": p_float,
+        }
+        seen_for_row: set[Tuple[str, str]] = set()
+        for f1, f2 in frags:
+            if f1 and f2:
+                pieces = [f1, f2]
+            elif f2 and "." in f2:
+                pieces = f2.split(".")
+            elif f1 and "." in f1:
+                pieces = f1.split(".")
+            else:
+                continue
+            if len(pieces) != 2 or not pieces[0] or not pieces[1]:
+                continue
+            parts = sorted(pieces, key=lambda s: len(s))
+            sidechain, core = parts[0], parts[1]
+            if (core, sidechain) in seen_for_row:
+                continue
+            seen_for_row.add((core, sidechain))
+            core_buckets[core].append((_clean_frag_label(sidechain), row_clean))
+
+    transforms: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    cliffs: List[Dict[str, Any]] = []
+    seen_pairs: set[Tuple[str, str, str]] = set()
+    seen_cliff_pairs: set[Tuple[str, str]] = set()
+
+    for core, entries in core_buckets.items():
+        if len(entries) < 2:
+            continue
+        for i in range(len(entries)):
+            r_a, row_a = entries[i]
+            for j in range(len(entries)):
+                if i == j:
+                    continue
+                r_b, row_b = entries[j]
+                if r_a == r_b or row_a["canonical_smiles"] == row_b["canonical_smiles"]:
+                    continue
+                delta_p = round(row_b["pchembl"] - row_a["pchembl"], 3)
+                t_key = f"{r_a} >> {r_b}"
+                pid = (row_a["canonical_smiles"], row_b["canonical_smiles"], t_key)
+                if pid in seen_pairs:
+                    continue
+                seen_pairs.add(pid)
+                pair_label = f"{row_a['name']} ({row_a['pchembl']:.2f}) -> {row_b['name']} ({row_b['pchembl']:.2f})"
+                transforms[t_key].append(
+                    {
+                        "pair_label": pair_label,
+                        "delta_pchembl": delta_p,
+                    }
+                )
+                if delta_p >= float(cliff_threshold):
+                    cp = (row_a["canonical_smiles"], row_b["canonical_smiles"])
+                    if cp not in seen_cliff_pairs:
+                        seen_cliff_pairs.add(cp)
+                        cliffs.append(
+                            {
+                                "transform": t_key,
+                                "core_scaffold": _clean_frag_label(core),
+                                "compound_a_name": row_a["name"],
+                                "compound_a_smiles": row_a["canonical_smiles"],
+                                "pchembl_a": round(row_a["pchembl"], 2),
+                                "compound_b_name": row_b["name"],
+                                "compound_b_smiles": row_b["canonical_smiles"],
+                                "pchembl_b": round(row_b["pchembl"], 2),
+                                "delta_pchembl": round(delta_p, 2),
+                            }
+                        )
+
+    summarized_transforms: List[Dict[str, Any]] = []
+    for t_key, p_list in transforms.items():
+        r_from, r_to = t_key.split(" >> ", 1)
+        deltas = [p["delta_pchembl"] for p in p_list]
+        mean_d = round(sum(deltas) / len(deltas), 3)
+        if mean_d <= 0:
+            continue
+        summarized_transforms.append(
+            {
+                "transform": t_key,
+                "from_group": r_from,
+                "to_group": r_to,
+                "pair_count": len(p_list),
+                "mean_delta_pchembl": mean_d,
+                "max_delta_pchembl": round(max(deltas), 2),
+                "cliff_count": sum(1 for d in deltas if d >= float(cliff_threshold)),
+                "example_pairs": [p["pair_label"] for p in p_list[:2]],
+            }
+        )
+
+    summarized_transforms.sort(key=lambda x: (-x["cliff_count"], -x["mean_delta_pchembl"], -x["pair_count"]))
+    cliffs.sort(key=lambda x: -x["delta_pchembl"])
+    return {
+        "transforms": summarized_transforms[:20],
+        "activity_cliffs": cliffs[:15],
+    }

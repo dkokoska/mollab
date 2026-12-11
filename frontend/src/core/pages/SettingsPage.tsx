@@ -20,6 +20,13 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
   const [clearGeminiKey, setClearGeminiKey] = useState(false);
   const [geminiModel, setGeminiModel] = useState("gemini-3.5-flash-lite");
   const [geminiLiveModel, setGeminiLiveModel] = useState("gemini-4-live");
+  const [llmProvider, setLlmProvider] = useState<"gemini" | "local_openai">("gemini");
+  const [localLlmBaseUrl, setLocalLlmBaseUrl] = useState("http://127.0.0.1:11434/v1");
+  const [localLlmModel, setLocalLlmModel] = useState("gemma4:latest");
+  const [newLocalLlmKey, setNewLocalLlmKey] = useState("");
+  const [detectedLocalModels, setDetectedLocalModels] = useState<string[]>([]);
+  const [detectingLocalModels, setDetectingLocalModels] = useState(false);
+  const [localDetectMsg, setLocalDetectMsg] = useState<string | null>(null);
   const [engineStatus, setEngineStatus] = useState<EngineStatusResponse | null>(null);
   const [gpuStatus, setGpuStatus] = useState<GpuEnginesStatusResponse | null>(null);
   const [cacheStats, setCacheStats] = useState<CacheStatsResponse | null>(null);
@@ -53,6 +60,9 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
         setClearGeminiKey(false);
         setGeminiModel(res.gemini_model || "gemini-3.5-flash-lite");
         setGeminiLiveModel(res.gemini_live_model || "gemini-4-live");
+        setLlmProvider(res.llm_provider === "local_openai" ? "local_openai" : "gemini");
+        setLocalLlmBaseUrl(res.local_llm_base_url || "http://127.0.0.1:11434/v1");
+        setLocalLlmModel(res.local_llm_model || "gemma4:latest");
       })
       .catch((err) => setErrorMsg(err instanceof Error ? err.message : "Failed to load settings"));
   };
@@ -113,23 +123,55 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
     return <div className="py-10 text-center text-sm text-slate-400">Loading MolLab settings...</div>;
   }
 
+  const handleDetectLocalModels = async () => {
+    setDetectingLocalModels(true);
+    setLocalDetectMsg(null);
+    try {
+      const res = await coreApi.detectLocalLlmModels(localLlmBaseUrl.trim() || undefined);
+      setDetectedLocalModels(res.models || []);
+      if (res.reachable && res.models.length > 0) {
+        if (!res.models.includes(localLlmModel)) {
+          setLocalLlmModel(res.models[0]);
+        }
+        setLocalDetectMsg(`Connected to ${res.base_url} (${res.models.length} model(s) detected).`);
+      } else if (res.reachable) {
+        setLocalDetectMsg(`Connected to ${res.base_url}, but no loaded model names were returned.`);
+      } else {
+        setLocalDetectMsg(`Unreachable: ${res.error || "no response from /models"}`);
+      }
+    } catch (err) {
+      setLocalDetectMsg(err instanceof Error ? err.message : "Failed to query local server");
+    } finally {
+      setDetectingLocalModels(false);
+    }
+  };
+
   const handleSave = async () => {
     setSaving(true);
     setSavedMsg(false);
     setErrorMsg(null);
     try {
       const trimmedKey = newGeminiKey.trim();
+      const trimmedLocalKey = newLocalLlmKey.trim();
       const updated = await coreApi.saveSystemSettings({
         gemini_api_key: clearGeminiKey ? undefined : trimmedKey || undefined,
         clear_gemini_api_key: clearGeminiKey,
         gemini_model: geminiModel,
         gemini_live_model: geminiLiveModel,
+        llm_provider: llmProvider,
+        local_llm_base_url: localLlmBaseUrl.trim() || "http://127.0.0.1:11434/v1",
+        local_llm_model: localLlmModel.trim() || "gemma4:latest",
+        local_llm_api_key: trimmedLocalKey || undefined,
       });
       setSettings(updated);
       setNewGeminiKey("");
+      setNewLocalLlmKey("");
       setClearGeminiKey(false);
       setGeminiModel(updated.gemini_model || geminiModel);
       setGeminiLiveModel(updated.gemini_live_model || geminiLiveModel);
+      setLlmProvider(updated.llm_provider === "local_openai" ? "local_openai" : "gemini");
+      if (updated.local_llm_base_url) setLocalLlmBaseUrl(updated.local_llm_base_url);
+      if (updated.local_llm_model) setLocalLlmModel(updated.local_llm_model);
       setSavedMsg(true);
       onSettingsSaved?.(updated);
     } catch (err) {
@@ -255,6 +297,132 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
               Used when clicking Live Voice inside MedChem Agent.
             </p>
           </div>
+        </div>
+      </div>
+
+      {/* LLM Backend Provider: Gemini Cloud vs. Local llama-server / Ollama */}
+      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-200">
+              LLM Execution Backend (Copilot, Lead Lab &amp; MedChem Agent)
+            </h2>
+            <p className="text-[11px] text-slate-400">
+              Run offline via local llama.cpp <code className="text-cyan-300">llama-server</code> or Ollama, or use Gemini Cloud.
+            </p>
+          </div>
+          <div className="flex rounded-lg bg-slate-950 border border-slate-800 p-0.5 text-[11px] font-semibold">
+            <button
+              type="button"
+              onClick={() => setLlmProvider("gemini")}
+              className={`px-3 py-1 rounded-md transition ${
+                llmProvider === "gemini" ? "bg-emerald-500 text-slate-950" : "text-slate-300 hover:text-white"
+              }`}
+            >
+              Gemini Cloud
+            </button>
+            <button
+              type="button"
+              onClick={() => setLlmProvider("local_openai")}
+              className={`px-3 py-1 rounded-md transition ${
+                llmProvider === "local_openai" ? "bg-cyan-400 text-slate-950" : "text-slate-300 hover:text-white"
+              }`}
+            >
+              Local LLM (llama-server / Ollama)
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="font-medium text-slate-300">OpenAI-Compatible Base URL</label>
+              <div className="flex gap-1.5 text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => setLocalLlmBaseUrl("http://127.0.0.1:11434/v1")}
+                  className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-cyan-300 hover:border-cyan-500"
+                >
+                  Ollama :11434/v1
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLocalLlmBaseUrl("http://127.0.0.1:8080/v1")}
+                  className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-cyan-300 hover:border-cyan-500"
+                >
+                  llama-server :8080/v1
+                </button>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={localLlmBaseUrl}
+                onChange={(e) => setLocalLlmBaseUrl(e.target.value)}
+                placeholder="http://127.0.0.1:11434/v1"
+                className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-100"
+              />
+              <button
+                type="button"
+                disabled={detectingLocalModels}
+                onClick={() => void handleDetectLocalModels()}
+                className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-200 font-semibold whitespace-nowrap disabled:opacity-50"
+              >
+                {detectingLocalModels ? "Checking..." : "Detect Models"}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="font-medium text-slate-300 block">Local Model ID</label>
+            {detectedLocalModels.length > 0 ? (
+              <div className="flex gap-2">
+                <select
+                  value={localLlmModel}
+                  onChange={(e) => setLocalLlmModel(e.target.value)}
+                  className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 font-mono"
+                >
+                  {detectedLocalModels.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={localLlmModel}
+                  onChange={(e) => setLocalLlmModel(e.target.value)}
+                  placeholder="or custom"
+                  className="w-36 bg-slate-900 border border-slate-700 rounded-lg px-2 py-2 text-slate-100 font-mono"
+                />
+              </div>
+            ) : (
+              <input
+                type="text"
+                value={localLlmModel}
+                onChange={(e) => setLocalLlmModel(e.target.value)}
+                placeholder="gemma4:latest"
+                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-100"
+              />
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            type="password"
+            value={newLocalLlmKey}
+            onChange={(e) => setNewLocalLlmKey(e.target.value)}
+            placeholder={
+              settings.local_llm_api_key_configured
+                ? `Optional Bearer Key stored (${settings.local_llm_api_key_masked})`
+                : "Optional Bearer Token (leave blank for local Ollama / llama-server)"
+            }
+            className="flex-1 min-w-[260px] bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-600"
+          />
+          {localDetectMsg && (
+            <span className="text-[11px] text-cyan-200">{localDetectMsg}</span>
+          )}
         </div>
       </div>
 

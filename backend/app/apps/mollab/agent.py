@@ -5,7 +5,13 @@ import time
 from typing import Any, Dict, List, Optional
 
 from ...core.database import get_connection
-from ...core.llm import DEFAULT_GEMINI_MODEL, call_gemini_tool_turn, get_active_gemini_model, require_gemini_key
+from ...core.llm import (
+    DEFAULT_GEMINI_MODEL,
+    call_gemini_tool_turn,
+    get_active_gemini_model,
+    require_gemini_key,
+    require_llm_credentials,
+)
 from .admet import predict_admet, predict_admet_batch
 from .agro import compute_agro_profile, normalize_domain_profile
 from .chem import compute_full_rdkit_profile, morgan_fp_bytes
@@ -868,7 +874,7 @@ def run_agent_chat(
 
     core_conn = get_connection()
     try:
-        api_key = require_gemini_key(core_conn)
+        _llm_prov, api_key, active_agent_model = require_llm_credentials(core_conn)
     finally:
         core_conn.close()
 
@@ -1039,7 +1045,7 @@ def run_agent_chat(
             final_text,
             json.dumps(tool_steps),
             json.dumps(mol_list),
-            DEFAULT_GEMINI_MODEL if not tid else get_active_gemini_model(),
+            active_agent_model,
             msg_ts,
         ),
     )

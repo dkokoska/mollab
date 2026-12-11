@@ -3232,6 +3232,321 @@ def test_phase2_chembl_cross_species_selectivity(mollab_client, monkeypatch):
     assert groups["Mammalian / Human"]["median_ic50_nm"] == 3000.0
 
 
+def test_phase3_local_llm_settings_and_routing(mollab_client, monkeypatch):
+    from app.core import llm
+
+    core_db, _, client, _ = mollab_client
+
+    # Clear Gemini key and switch to local_openai provider
+    r_put = client.put(
+        "/api/system/settings",
+        json={
+            "clear_gemini_api_key": True,
+            "llm_provider": "local_openai",
+            "local_llm_base_url": "http://127.0.0.1:8080/v1",
+            "local_llm_model": "gemma-4-local.gguf",
+        },
+    )
+    assert r_put.status_code == 200, r_put.text
+    st = r_put.json()
+    assert st["llm_provider"] == "local_openai"
+    assert st["local_llm_base_url"] == "http://127.0.0.1:8080/v1"
+    assert st["local_llm_model"] == "gemma-4-local.gguf"
+    assert st["gemini_api_key_configured"] is False
+
+    class FakeResp:
+        def __init__(self, status_code, body):
+            self.status_code = status_code
+            self._body = body
+            self.content = json.dumps(body).encode("utf-8")
+            self.text = json.dumps(body)
+
+        def json(self):
+            return self._body
+
+    monkeypatch.setattr(
+        llm.requests,
+        "get",
+        lambda url, headers=None, timeout=4: FakeResp(200, {"data": [{"id": "gemma-4-local.gguf"}]}),
+    )
+    r_mods = client.get("/api/system/local-llm/models", params={"base_url": "http://127.0.0.1:8080/v1"})
+    assert r_mods.status_code == 200, r_mods.text
+    assert r_mods.json()["reachable"] is True
+    assert r_mods.json()["models"] == ["gemma-4-local.gguf"]
+
+    called_urls = []
+
+    def fake_local_post(url, headers=None, json=None, timeout=90):
+        called_urls.append(url)
+        import json as _json
+
+        return FakeResp(
+            200,
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "content": _json.dumps(
+                                {
+                                    "executive_summary": "Local LLM diagnosis complete.",
+                                    "key_liabilities": ["Moderate lipophilicity"],
+                                    "proposals": [
+                                        {
+                                            "name": "Para-Fluoro Analog",
+                                            "modification": "Para F substitution",
+                                            "proposed_smiles": "O=C(O)COc1ccc(F)cc1Cl",
+                                            "rationale": "Blocks oxidative metabolism.",
+                                            "expected_impact": "Lower clearance",
+                                        }
+                                    ],
+                                }
+                            )
+                        }
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(llm.requests, "post", fake_local_post)
+    r_opt = client.post(
+        "/api/mollab/ai/optimize",
+        json={"smiles": "O=C(O)COc1ccc(Cl)cc1Cl", "objective": "Reduce persistence", "force": True},
+    )
+    assert r_opt.status_code == 200, r_opt.text
+    opt_data = r_opt.json()
+    assert opt_data["model"] == "local:gemma-4-local.gguf"
+    assert len(opt_data["proposals"]) == 1
+    assert called_urls[0] == "http://127.0.0.1:8080/v1/chat/completions"
+
+    # Restore Gemini provider cleanly
+    client.put("/api/system/settings", json={"llm_provider": "gemini"})
+
+
+def test_phase3_regulatory_safe_discovery_and_lead_lab(mollab_client, monkeypatch):
+    from app.apps.mollab import optimizer as opt_mod
+
+    core_db, _, client, _ = mollab_client
+    c_conn = database.get_connection(core_db)
+    database.save_core_settings(c_conn, {"llm_provider": "gemini", "gemini_api_key": "fake-key"})
+    c_conn.close()
+
+    # 1. Wide-Net Discovery with prune_tfa_triazole hard gate drops CF3/triazole precursors & emits reg fields
+    r_scr = client.post(
+        "/api/mollab/discovery/screen",
+        data={
+            "run_name": "RegSafe Gate Check",
+            "domain_profile": "agro_herbicide",
+            "include_starter_library": "false",
+            "raw_smiles_text": "FC(F)(F)c1ccc(CC(=O)O)cc1 CF3AcidTrap\nO=C(O)c1ccccc1 BenzoicClean",
+            "prune_tfa_triazole": "true",
+            "run_admet": "false",
+            "top_n": "10",
+        },
+    )
+    assert r_scr.status_code == 200, r_scr.text
+    scr = r_scr.json()
+    assert scr["summary"]["reg_pruned_count"] >= 1
+    names = [h["name"] for h in scr["hits"]]
+    assert "BenzoicClean" in names
+    assert "CF3AcidTrap" not in names
+    clean_hit = next(h for h in scr["hits"] if h["name"] == "BenzoicClean")
+    assert clean_hit["eu_verdict"] is not None
+    assert clean_hit["pmt_status"] is not None
+    assert clean_hit["gus_score"] is not None
+
+    # 2. Lead Lab regulatory scoring penalizes TFA/triazole traps vs clean analogs & populates reg fields
+    monkeypatch.setattr(
+        opt_mod,
+        "call_gemini_json",
+        lambda api_key, prompt, **kwargs: {
+            "proposals": [
+                {
+                    "name": "CleanHydroxy",
+                    "modification": "Add phenolic OH",
+                    "proposed_smiles": "O=C(O)c1ccc(O)cc1",
+                    "rationale": "Improves degradability and avoids TFA persistence.",
+                },
+                {
+                    "name": "CF3Trap",
+                    "modification": "Add trifluoromethyl",
+                    "proposed_smiles": "O=C(O)c1ccc(C(F)(F)F)cc1",
+                    "rationale": "Adds metabolic blocker.",
+                },
+            ]
+        },
+    )
+    r_loop = client.post(
+        "/api/mollab/optimize/loop",
+        json={
+            "smiles": "O=C(O)c1ccccc1",
+            "name": "BenzoicBase",
+            "domain_profile": "agro_herbicide",
+            "objective": "Keep registrable in EU",
+            "generations": 1,
+            "candidates_per_gen": 4,
+            "enforce_reg_safe_gates": True,
+            "avoid_pmt_vpvm": True,
+            "avoid_tfa_triazole": True,
+            "max_gus": 2.8,
+            "force": True,
+        },
+    )
+    assert r_loop.status_code == 200, r_loop.text
+    loop_res = r_loop.json()
+    cands = {c["name"]: c for c in loop_res["generations"][1]["candidates"]}
+    assert "CleanHydroxy" in cands and "CF3Trap" in cands
+    assert cands["CF3Trap"]["tfa_or_triazole_flag"] is True
+    assert cands["CF3Trap"]["eu_verdict"] is not None
+    assert cands["CleanHydroxy"]["mpo_score"] > cands["CF3Trap"]["mpo_score"]
+
+
+def test_phase3_conformal_qsar_and_activity_cliff_mmps(mollab_client):
+    _, _, client, _ = mollab_client
+
+    # 8-compound phenylpropionic/benzoic series with a sharp R-group activity cliff (H -> Cl/F/CF3 boosts pChEMBL)
+    labeled_rows = "\n".join(
+        [
+            "O=C(O)c1ccccc1,4.5,BenzoicH",
+            "O=C(O)c1ccc(F)cc1,5.2,BenzoicF",
+            "O=C(O)c1ccc(Cl)cc1,7.4,BenzoicCl",
+            "O=C(O)c1ccc(Br)cc1,7.6,BenzoicBr",
+            "O=C(O)c1ccc(C)cc1,5.0,BenzoicMe",
+            "O=C(O)c1ccc(OC)cc1,4.8,BenzoicOMe",
+            "O=C(O)c1ccc(C#N)cc1,6.5,BenzoicCN",
+            "O=C(O)c1ccc(O)cc1,4.4,BenzoicOH",
+        ]
+    )
+    r_train = client.post(
+        "/api/mollab/discovery/qsar/train",
+        json={
+            "name": "ConformalBenzoicSAR",
+            "target_name": "Plant Target",
+            "domain_profile": "agro_herbicide",
+            "labeled_text": labeled_rows,
+        },
+    )
+    assert r_train.status_code == 200, r_train.text
+    model_id = r_train.json()["id"]
+
+    # Score an in-domain analog and an out-of-domain polycycle -> conformal CI & AD status verified
+    r_scr = client.post(
+        "/api/mollab/discovery/screen",
+        data={
+            "run_name": "Conformal AD Test",
+            "domain_profile": "agro_herbicide",
+            "include_starter_library": "false",
+            "raw_smiles_text": "O=C(O)c1ccc(I)cc1 InDomI\nC1C2CC3CC1CC(C2)(C3)N OutDomCage",
+            "qsar_model_id": str(model_id),
+            "run_admet": "false",
+            "top_n": "10",
+        },
+    )
+    assert r_scr.status_code == 200, r_scr.text
+    hits = {h["name"]: h for h in r_scr.json()["hits"]}
+    assert hits["InDomI"]["qsar_ci_low"] <= hits["InDomI"]["predicted_pchembl"] <= hits["InDomI"]["qsar_ci_high"]
+    assert hits["OutDomCage"]["qsar_ad_status"] == "Out-of-Domain"
+    assert hits["InDomI"]["qsar_ad_status"] in ("In-Domain", "Borderline")
+
+    # Mine activity cliffs & potency-boosting R-group swaps
+    r_cliffs = client.get(f"/api/mollab/discovery/qsar/{model_id}/cliffs", params={"cliff_threshold": 0.8})
+    assert r_cliffs.status_code == 200, r_cliffs.text
+    cl = r_cliffs.json()
+    assert len(cl["transforms"]) >= 1
+    assert len(cl["activity_cliffs"]) >= 1
+    assert cl["activity_cliffs"][0]["delta_pchembl"] >= 0.8
+
+
+def test_phase3_cofolding_selectivity_pair(mollab_client, monkeypatch):
+    from app.apps.mollab import cofolding
+
+    _, _, client, _ = mollab_client
+
+    synthetic_pdb = "\n".join(
+        [
+            "ATOM      1  N   ALA A   1       1.000   1.000   1.000  1.00 20.00           N",
+            "ATOM      2  CA  ALA A   1       2.000   1.000   1.000  1.00 20.00           C",
+            "ATOM      3  CA  GLY A   2       3.500   1.500   1.200  1.00 20.00           C",
+            "ATOM      4  CA  SER A   3       5.000   2.000   1.500  1.00 20.00           C",
+            "ATOM      5  CA  LEU A   4       6.500   2.500   1.800  1.00 20.00           C",
+            "ATOM      6  CA  PHE A   5       8.000   3.000   2.100  1.00 20.00           C",
+            "ATOM      7  CA  VAL A   6       9.500   3.500   2.400  1.00 20.00           C",
+            "ATOM      8  CA  TRP A   7      11.000   4.000   2.700  1.00 20.00           C",
+            "ATOM      9  CA  HIS A   8      12.500   4.500   3.000  1.00 20.00           C",
+            "ATOM     10  CA  TYR A   9      14.000   5.000   3.300  1.00 20.00           C",
+            "ATOM     11  CA  ARG A  10      15.500   5.500   3.600  1.00 20.00           C",
+            "END",
+        ]
+    )
+    monkeypatch.setattr(cofolding, "fetch_pdb_text", lambda _pid: synthetic_pdb)
+    monkeypatch.setattr(cofolding, "find_boltz_executable", lambda: None)
+
+    r_pairs = client.get("/api/mollab/cofolding/selectivity-pairs")
+    assert r_pairs.status_code == 200, r_pairs.text
+    assert len(r_pairs.json()) >= 6
+
+    r_prep = client.post(
+        "/api/mollab/cofolding/selectivity-pair",
+        json={
+            "ligand_smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+            "ligand_name": "Mesotrione",
+            "target_pdb_id": "6J63",
+            "engine": "boltz2",
+        },
+    )
+    assert r_prep.status_code == 200, r_prep.text
+    pr = r_prep.json()
+    assert pr["target_pdb_id"] == "6J63"
+    assert pr["offtarget_pdb_id"] == "3ISQ"
+    assert pr["selectivity_verdict"] == "Export Ready (Run Boltz-2 CLI)"
+    assert pr["target_job"]["status"] == "prepared_export_ready"
+    assert pr["offtarget_job"]["status"] == "prepared_export_ready"
+
+    # Mock completed Boltz jobs to verify Target-Selective margin calculation
+    def fake_run_job(conn, **kwargs):
+        pid = kwargs.get("pdb_id")
+        is_target = pid == "6J63"
+        return {
+            "id": 101 if is_target else 102,
+            "engine": "boltz2",
+            "license_notice": "MIT",
+            "pdb_id": pid,
+            "target_name": "Plant HPPD" if is_target else "Human HPPD",
+            "protein_sequence": "AGSLFVWHYR",
+            "ligand_smiles": kwargs["ligand_smiles"],
+            "ligand_name": kwargs.get("ligand_name") or "Mesotrione",
+            "status": "completed",
+            "iptm": 0.89 if is_target else 0.62,
+            "plddt": 91.2 if is_target else 82.5,
+            "affinity_pred": -8.4 if is_target else -5.1,
+            "complex_format": "cif",
+            "complex_text": "",
+            "ligand_molblock": "",
+            "pocket_center": [],
+            "plif": [],
+            "boltz_yaml": "",
+            "af3_json": "",
+            "notes": "mock",
+            "created_at": "2026-12-11T00:00:00Z",
+        }
+
+    monkeypatch.setattr(cofolding, "run_cofolding_job", fake_run_job)
+    r_done = client.post(
+        "/api/mollab/cofolding/selectivity-pair",
+        json={
+            "ligand_smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+            "ligand_name": "Mesotrione",
+            "target_pdb_id": "6J63",
+            "engine": "boltz2",
+        },
+    )
+    assert r_done.status_code == 200, r_done.text
+    dn = r_done.json()
+    assert dn["delta_iptm"] == 0.27
+    assert dn["delta_affinity_pred"] == -3.3
+    assert dn["selectivity_verdict"] == "Target-Selective"
+
+
+
 
 
 

@@ -564,3 +564,151 @@ def list_cofolding_jobs(conn: sqlite3.Connection, limit: int = 20) -> List[Dict[
         (max(1, min(50, int(limit))),),
     ).fetchall()
     return [_row_to_cofolding_job(r) for r in rows]
+
+
+AGRO_SELECTIVITY_HOMOLOG_PAIRS: List[Dict[str, str]] = [
+    {
+        "target_pdb_id": "6J63",
+        "target_label": "Plant HPPD (HRAC 27)",
+        "offtarget_pdb_id": "3ISQ",
+        "offtarget_label": "Human HPPD Homolog (Tyrosinemia Risk)",
+        "moa_code": "HRAC 27",
+    },
+    {
+        "target_pdb_id": "4WMZ",
+        "target_label": "Fungal CYP51 (FRAC 3)",
+        "offtarget_pdb_id": "1TQN",
+        "offtarget_label": "Human CYP3A4 (DDI / Endocrine Risk)",
+        "moa_code": "FRAC 3",
+    },
+    {
+        "target_pdb_id": "1QON",
+        "target_label": "Insect AChE (IRAC 1A/1B)",
+        "offtarget_pdb_id": "4EY7",
+        "offtarget_label": "Human AChE Homolog (Mammalian Neurotox)",
+        "moa_code": "IRAC 1A/1B",
+    },
+    {
+        "target_pdb_id": "1YHY",
+        "target_label": "Plant ALS / AHAS (HRAC 2)",
+        "offtarget_pdb_id": "1TQN",
+        "offtarget_label": "Human CYP3A4 Off-Target",
+        "moa_code": "HRAC 2",
+    },
+    {
+        "target_pdb_id": "1SEZ",
+        "target_label": "Plant PPO (HRAC 14)",
+        "offtarget_pdb_id": "5VA2",
+        "offtarget_label": "Human hERG Channel Off-Target",
+        "moa_code": "HRAC 14",
+    },
+    {
+        "target_pdb_id": "2FBW",
+        "target_label": "Complex II SDHI (FRAC 7)",
+        "offtarget_pdb_id": "1TQN",
+        "offtarget_label": "Human CYP3A4 Off-Target",
+        "moa_code": "FRAC 7",
+    },
+    {
+        "target_pdb_id": "1SQB",
+        "target_label": "Cytochrome bc1 QoI (FRAC 11)",
+        "offtarget_pdb_id": "5VA2",
+        "offtarget_label": "Human hERG Channel Off-Target",
+        "moa_code": "FRAC 11",
+    },
+    {
+        "target_pdb_id": "3C79",
+        "target_label": "nAChR / AChBP (IRAC 4A)",
+        "offtarget_pdb_id": "5VA2",
+        "offtarget_label": "Human hERG Channel Off-Target",
+        "moa_code": "IRAC 4A",
+    },
+    {
+        "target_pdb_id": "2P1N",
+        "target_label": "TIR1 Auxin Receptor (HRAC 4)",
+        "offtarget_pdb_id": "1TQN",
+        "offtarget_label": "Human CYP3A4 Off-Target",
+        "moa_code": "HRAC 4",
+    },
+    {
+        "target_pdb_id": "1UYR",
+        "target_label": "ACCase CT Domain (HRAC 1)",
+        "offtarget_pdb_id": "1TQN",
+        "offtarget_label": "Human CYP3A4 Off-Target",
+        "moa_code": "HRAC 1",
+    },
+]
+_PAIR_BY_TARGET = {p["target_pdb_id"]: p for p in AGRO_SELECTIVITY_HOMOLOG_PAIRS}
+
+
+def list_selectivity_homolog_pairs() -> List[Dict[str, str]]:
+    return [dict(p) for p in AGRO_SELECTIVITY_HOMOLOG_PAIRS]
+
+
+def run_cofolding_selectivity_pair(
+    conn: sqlite3.Connection,
+    *,
+    ligand_smiles: str,
+    target_pdb_id: str = "6J63",
+    offtarget_pdb_id: Optional[str] = None,
+    ligand_name: str = "",
+    engine: str = "boltz2",
+) -> Dict[str, Any]:
+    """Run (or prepare YAML/AF3 when Boltz CLI absent) paired co-folding on Primary Target vs. Human Off-Target Homolog."""
+    _, canon_smiles, _, _ = standardize_smiles(ligand_smiles)
+    clean_target = (target_pdb_id or "6J63").strip().upper()
+    preset = _PAIR_BY_TARGET.get(clean_target)
+    clean_off = (offtarget_pdb_id or (preset["offtarget_pdb_id"] if preset else "1TQN")).strip().upper()
+
+    target_job = run_cofolding_job(
+        conn,
+        pdb_id=clean_target,
+        ligand_smiles=canon_smiles,
+        ligand_name=ligand_name,
+        target_name=preset["target_label"] if preset else "",
+        engine=engine,
+    )
+    offtarget_job = run_cofolding_job(
+        conn,
+        pdb_id=clean_off,
+        ligand_smiles=canon_smiles,
+        ligand_name=ligand_name,
+        target_name=preset["offtarget_label"] if (preset and clean_off == preset["offtarget_pdb_id"]) else "",
+        engine=engine,
+    )
+
+    t_iptm = target_job.get("iptm")
+    o_iptm = offtarget_job.get("iptm")
+    delta_iptm = round(float(t_iptm) - float(o_iptm), 3) if (t_iptm is not None and o_iptm is not None) else None
+
+    t_aff = target_job.get("affinity_pred")
+    o_aff = offtarget_job.get("affinity_pred")
+    delta_aff = round(float(t_aff) - float(o_aff), 3) if (t_aff is not None and o_aff is not None) else None
+
+    if target_job.get("status") == "completed" and offtarget_job.get("status") == "completed":
+        if delta_iptm is not None:
+            if delta_iptm >= 0.12:
+                verdict = "Target-Selective"
+            elif delta_iptm >= 0.02:
+                verdict = "Marginal Selectivity"
+            else:
+                verdict = "Off-Target Risk"
+        elif delta_aff is not None:
+            verdict = "Target-Selective" if delta_aff <= -0.5 else "Marginal Selectivity" if delta_aff <= 0.2 else "Off-Target Risk"
+        else:
+            verdict = "Completed (Check 3D Complex)"
+    else:
+        verdict = "Export Ready (Run Boltz-2 CLI)"
+
+    return {
+        "ligand_smiles": canon_smiles,
+        "ligand_name": ligand_name or "Candidate",
+        "target_pdb_id": clean_target,
+        "offtarget_pdb_id": clean_off,
+        "delta_iptm": delta_iptm,
+        "delta_affinity_pred": delta_aff,
+        "selectivity_verdict": verdict,
+        "target_job": target_job,
+        "offtarget_job": offtarget_job,
+    }
+

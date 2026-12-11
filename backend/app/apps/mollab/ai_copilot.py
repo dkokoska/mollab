@@ -9,6 +9,7 @@ from ...core.llm import (
     call_gemini_json,
     get_active_gemini_model,
     require_gemini_key,
+    require_llm_credentials,
 )
 from .admet import predict_admet, predict_admet_batch
 from .chem import compute_full_rdkit_profile
@@ -26,19 +27,25 @@ def generate_medchem_optimization(
     prof = compute_full_rdkit_profile(smiles)
     canon = prof["canonical_smiles"]
     clean_obj = (objective or "Balanced drug-like optimization").strip()
-    active_model = CARBON_GEMINI_MODEL if use_deep_reasoning else get_active_gemini_model()
-    cache_key = f"ai_opt:v2:{canon}:{clean_obj.lower()[:80]}" + (":carbon" if use_deep_reasoning else "")
+
+    core_conn = get_connection()
+    try:
+        llm_prov, api_key, active_model = require_llm_credentials(core_conn)
+    finally:
+        core_conn.close()
+    if llm_prov == "gemini" and use_deep_reasoning:
+        active_model = CARBON_GEMINI_MODEL
+
+    cache_key = (
+        f"ai_opt:v2:{canon}:{clean_obj.lower()[:80]}"
+        + (f":{active_model}" if llm_prov == "local_openai" else (":carbon" if use_deep_reasoning else ""))
+    )
 
     if not force:
         cached = load_cache(conn, cache_key, ttl_seconds=604800)
         if isinstance(cached, dict) and cached.get("proposals") is not None:
             return {**cached, "cached": True}
 
-    core_conn = get_connection()
-    try:
-        api_key = require_gemini_key(core_conn)
-    finally:
-        core_conn.close()
     admet_block = predict_admet(conn, canon, prof, force=False)
     priors = admet_block.get("pbpk_priors") or {}
     pbpk_res = simulate_pbpk(

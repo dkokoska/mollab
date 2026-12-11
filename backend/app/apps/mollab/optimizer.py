@@ -3,19 +3,124 @@ import sqlite3
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+from rdkit import Chem
+
 from ...core.database import get_connection
 from ...core.llm import (
     CARBON_GEMINI_MODEL,
     call_gemini_json,
     get_active_gemini_model,
     require_gemini_key,
+    require_llm_credentials,
 )
 from .admet import predict_admet, predict_admet_batch
-from .agro import compute_agro_profile, normalize_domain_profile
+from .agro import compute_agro_profile, compute_endocrine_disruption, normalize_domain_profile
 from .chem import compute_full_rdkit_profile
 from .db import load_cache, save_cache
 from .docking import dock_ligand_cached
+from .env_fate import (
+    build_jurisdiction_scorecard,
+    compute_environmental_fate_summary,
+    compute_tier1_exposure_and_risk,
+    predict_environmental_degradates,
+)
 from .pbpk import simulate_pbpk
+
+
+def _evaluate_agro_reg_summary(
+    conn: Optional[sqlite3.Connection],
+    prof: Dict[str, Any],
+    admet_blk: Dict[str, Any],
+    dom: str,
+    max_gus: float = 2.8,
+) -> Dict[str, Any]:
+    """Fast Phase-1 fate, Gen-1 degradate trap, Tier-1 RQ & EU/US/Brazil verdict summary for evolutionary scoring."""
+    canon = prof["canonical_smiles"]
+    raw = (admet_blk or {}).get("raw") or {}
+    alerts = prof.get("alerts") or []
+    mol = Chem.MolFromSmiles(canon)
+    ed_blk = compute_endocrine_disruption(raw)
+    agro_blk = compute_agro_profile(prof, raw)
+    fate = compute_environmental_fate_summary(
+        mol,
+        prof["descriptors"],
+        prof["ionization"],
+        alerts,
+        admet_raw=raw,
+        endocrine_blk=ed_blk,
+        canon_smiles=canon,
+    )
+    degradates: List[Dict[str, Any]] = []
+    trap_count = 0
+    if conn is not None and mol is not None:
+        try:
+            prof_copy = {**prof, "admet": admet_blk}
+            degradates, trap_count = predict_environmental_degradates(
+                conn,
+                prof_copy,
+                mol,
+                fate,
+                soil_ph=6.5,
+                include_admet=False,
+                max_degradates=6,
+                domain_profile=dom,
+            )
+        except Exception:
+            degradates, trap_count = [], 0
+
+    exposure = compute_tier1_exposure_and_risk(
+        application_rate_g_ha=100.0,
+        use_pattern="foliar_spray",
+        soil_ph=6.5,
+        num_applications=1,
+        buffer_zone_m=5.0,
+        fate_summary=fate,
+        desc=prof["descriptors"],
+        ion=prof["ionization"],
+        alerts=alerts,
+        hazard_ds={},
+        admet_raw=raw,
+        canon_smiles=canon,
+    )
+    jurisdictions, _, _ = build_jurisdiction_scorecard(
+        fate_summary=fate,
+        exposure=exposure,
+        degradates=degradates,
+        alerts=alerts,
+        admet_raw=raw,
+        endocrine_blk=ed_blk,
+        hazard_ds={},
+        agro_blk=agro_blk,
+    )
+    jur_map = {j["jurisdiction"]: j["verdict"] for j in jurisdictions}
+    tfa_or_tri = bool(fate.get("tfa_precursor") or fate.get("triazole_precursor"))
+    pmt_st = str(fate.get("pmt_status") or "Low")
+    gus_val = float(fate.get("gus_score") or 0.0)
+    aq_rq = float(exposure.get("aquatic_rq") or 0.0)
+    bee_rq = float(exposure.get("bee_rq_beerex") or 0.0)
+    eu_v = jur_map.get("EU", "Unknown")
+
+    passes_reg_safe = (
+        ("vPvM" not in pmt_st and "PMT" not in pmt_st)
+        and (not tfa_or_tri)
+        and trap_count == 0
+        and gus_val <= float(max_gus)
+        and ("Not Approvable" not in eu_v)
+        and aq_rq <= 1.0
+        and bee_rq <= 1.0
+    )
+    return {
+        "eu_verdict": eu_v,
+        "us_verdict": jur_map.get("US", "Unknown"),
+        "brazil_class": jur_map.get("Brazil", "Unknown"),
+        "pmt_status": pmt_st,
+        "gus_score": round(gus_val, 2),
+        "tfa_or_triazole_flag": tfa_or_tri,
+        "degradate_trap_count": int(trap_count),
+        "aquatic_rq": round(aq_rq, 4),
+        "bee_rq": round(bee_rq, 3),
+        "passes_reg_safe": passes_reg_safe,
+    }
 
 
 def _score_candidate(
@@ -29,6 +134,11 @@ def _score_candidate(
     target_cns_mpo_min: Optional[float],
     include_docking: bool,
     domain_profile: str = "agro_herbicide",
+    reg_blk: Optional[Dict[str, Any]] = None,
+    enforce_reg_safe_gates: bool = True,
+    avoid_pmt_vpvm: bool = True,
+    avoid_tfa_triazole: bool = True,
+    max_gus: float = 2.8,
 ) -> Tuple[float, Dict[str, bool]]:
     desc = prof["descriptors"]
     raw = (admet_blk or {}).get("raw") or {}
@@ -54,15 +164,33 @@ def _score_candidate(
         else:
             final_score = base_score
 
+        if enforce_reg_safe_gates and reg_blk:
+            pmt_s = str(reg_blk.get("pmt_status") or "")
+            if avoid_pmt_vpvm and ("vPvM" in pmt_s or "PMT" in pmt_s):
+                final_score -= 18.0
+            if avoid_tfa_triazole and reg_blk.get("tfa_or_triazole_flag"):
+                final_score -= 12.0
+            if int(reg_blk.get("degradate_trap_count") or 0) > 0:
+                final_score -= 10.0
+            if "Not Approvable" in str(reg_blk.get("eu_verdict") or ""):
+                final_score -= 15.0
+            if float(reg_blk.get("gus_score") or 0.0) > float(max_gus):
+                final_score -= 8.0
+            if float(reg_blk.get("aquatic_rq") or 0.0) > 1.0 or float(reg_blk.get("bee_rq") or 0.0) > 1.0:
+                final_score -= 8.0
+            final_score = max(0.0, min(100.0, final_score))
+
         tice_key = f"tice_{dom.replace('agro_', '')}_pass"
         passes_tice = bool(agro_blk.get(tice_key, True))
         mam = agro_blk.get("mammalian_safety_score")
         passes_mam = True if mam is None else float(mam) >= 65.0
-        passes_all = passes_tice and passes_mam and len(alerts) == 0
+        passes_reg = True if (not enforce_reg_safe_gates or not reg_blk) else bool(reg_blk.get("passes_reg_safe", True))
+        passes_all = passes_tice and passes_mam and passes_reg and len(alerts) == 0
         return round(float(final_score), 1), {
             "passes_herg": passes_mam,
             "passes_dili": passes_tice,
             "passes_f": agro_blk["leaching_risk"] != "High" and agro_blk["aquatic_bioaccum_risk"] != "High",
+            "passes_reg_safe": passes_reg,
             "passes_all": passes_all,
         }
 
@@ -134,6 +262,7 @@ def _candidate_record(
     dock_aff: Optional[float],
     mpo_score: float,
     flags: Dict[str, bool],
+    reg_blk: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     d = prof["descriptors"]
     raw = (admet_blk or {}).get("raw") or {}
@@ -165,7 +294,17 @@ def _candidate_record(
         "passes_herg": flags["passes_herg"],
         "passes_dili": flags["passes_dili"],
         "passes_f": flags["passes_f"],
+        "passes_reg_safe": flags.get("passes_reg_safe"),
         "passes_all": flags["passes_all"],
+        "eu_verdict": reg_blk.get("eu_verdict") if reg_blk else None,
+        "us_verdict": reg_blk.get("us_verdict") if reg_blk else None,
+        "brazil_class": reg_blk.get("brazil_class") if reg_blk else None,
+        "pmt_status": reg_blk.get("pmt_status") if reg_blk else None,
+        "gus_score": reg_blk.get("gus_score") if reg_blk else None,
+        "tfa_or_triazole_flag": reg_blk.get("tfa_or_triazole_flag") if reg_blk else None,
+        "degradate_trap_count": reg_blk.get("degradate_trap_count") if reg_blk else None,
+        "aquatic_rq": reg_blk.get("aquatic_rq") if reg_blk else None,
+        "bee_rq": reg_blk.get("bee_rq") if reg_blk else None,
     }
 
 
@@ -185,6 +324,10 @@ def run_lead_optimization_loop(
     use_deep_reasoning: bool = False,
     force: bool = False,
     domain_profile: str = "agro_herbicide",
+    enforce_reg_safe_gates: bool = True,
+    avoid_pmt_vpvm: bool = True,
+    avoid_tfa_triazole: bool = True,
+    max_gus: float = 2.8,
 ) -> Dict[str, Any]:
     dom = normalize_domain_profile(domain_profile)
     parent_prof = compute_full_rdkit_profile(smiles, name=name, conn=conn, domain_profile=dom)
@@ -194,24 +337,27 @@ def run_lead_optimization_loop(
     n_gens = max(1, min(5, int(generations)))
     n_cands = max(4, min(12, int(candidates_per_gen)))
     clean_pdb = (docking_pdb_id or "3LN1").strip().upper()
-    active_model = CARBON_GEMINI_MODEL if use_deep_reasoning else get_active_gemini_model()
 
+    core_conn = get_connection()
+    try:
+        llm_prov, api_key, active_model = require_llm_credentials(core_conn)
+    finally:
+        core_conn.close()
+    if llm_prov == "gemini" and use_deep_reasoning:
+        active_model = CARBON_GEMINI_MODEL
+
+    reg_sig = f":reg{int(enforce_reg_safe_gates)}{int(avoid_pmt_vpvm)}{int(avoid_tfa_triazole)}{round(float(max_gus), 1)}" if dom.startswith("agro_") else ""
     cache_key = (
         f"lead_opt:v1:{parent_canon}:{clean_obj.lower()[:60]}:{n_gens}:{n_cands}:"
         f"{int(include_docking)}:{clean_pdb}:{target_herg_max}:{target_dili_max}:{target_f_min}:{target_cns_mpo_min}"
         + (f":{dom}" if dom != "pharma" else "")
-        + (":carbon" if use_deep_reasoning else "")
+        + reg_sig
+        + (f":{active_model}" if llm_prov == "local_openai" else (":carbon" if use_deep_reasoning else ""))
     )
     if not force:
         cached = load_cache(conn, cache_key, ttl_seconds=604800)
         if isinstance(cached, dict) and cached.get("generations"):
             return {**cached, "cached": True}
-
-    core_conn = get_connection()
-    try:
-        api_key = require_gemini_key(core_conn)
-    finally:
-        core_conn.close()
 
     # Gen 0: Parent baseline
     p_admet = predict_admet(conn, parent_canon, parent_prof, force=False)
@@ -236,6 +382,11 @@ def run_lead_optimization_loop(
         except Exception:
             p_dock = None
 
+    p_reg = (
+        _evaluate_agro_reg_summary(conn, parent_prof, p_admet, dom, max_gus=max_gus)
+        if dom.startswith("agro_")
+        else None
+    )
     p_score, p_flags = _score_candidate(
         parent_prof,
         p_admet,
@@ -247,6 +398,11 @@ def run_lead_optimization_loop(
         target_cns_mpo_min,
         include_docking,
         dom,
+        reg_blk=p_reg,
+        enforce_reg_safe_gates=enforce_reg_safe_gates,
+        avoid_pmt_vpvm=avoid_pmt_vpvm,
+        avoid_tfa_triazole=avoid_tfa_triazole,
+        max_gus=max_gus,
     )
     parent_rec = _candidate_record(
         0,
@@ -259,6 +415,7 @@ def run_lead_optimization_loop(
         p_dock,
         p_score,
         p_flags,
+        reg_blk=p_reg,
     )
 
     seen_smiles: set[str] = {parent_canon}
@@ -289,7 +446,13 @@ def run_lead_optimization_loop(
         fail_txt = "\n".join(prior_failures[-5:]) if prior_failures else "None yet."
 
         domain_note = (
-            f"Crop-protection discovery domain: {dom} (prioritize Tice agrochemical envelope, Briggs phloem/xylem plant mobility, low soil leaching/aquatic BCF, and high mammalian safety)."
+            f"Crop-protection discovery domain: {dom} (prioritize Tice agrochemical envelope, Briggs phloem/xylem plant mobility, low soil leaching/aquatic BCF, and high mammalian safety"
+            + (
+                f"; HARD REGULATORY GATES: avoid EU CLP PMT/vPvM, avoid -CF3/TFA & 1,2,4-triazole persistent precursors, keep GUS <= {max_gus}, minimize toxic/groundwater degradate traps, and keep Aquatic/Bee RQ <= 1.0"
+                if enforce_reg_safe_gates
+                else ""
+            )
+            + ")."
             if dom.startswith("agro_")
             else f"Target Thresholds: hERG <= {target_herg_max}, DILI <= {target_dili_max}, Oral F% >= {target_f_min}%"
             + (f", CNS MPO >= {target_cns_mpo_min}" if target_cns_mpo_min is not None else "")
@@ -403,6 +566,11 @@ def run_lead_optimization_loop(
                     except Exception:
                         d_aff = None
 
+                c_reg = (
+                    _evaluate_agro_reg_summary(conn, c_prof, a_blk, dom, max_gus=max_gus)
+                    if dom.startswith("agro_")
+                    else None
+                )
                 sc, flags = _score_candidate(
                     c_prof,
                     a_blk,
@@ -414,8 +582,13 @@ def run_lead_optimization_loop(
                     target_cns_mpo_min,
                     include_docking,
                     dom,
+                    reg_blk=c_reg,
+                    enforce_reg_safe_gates=enforce_reg_safe_gates,
+                    avoid_pmt_vpvm=avoid_pmt_vpvm,
+                    avoid_tfa_triazole=avoid_tfa_triazole,
+                    max_gus=max_gus,
                 )
-                rec = _candidate_record(gen_idx, c_name, mod, rat, c_prof, a_blk, pb_nca, d_aff, sc, flags)
+                rec = _candidate_record(gen_idx, c_name, mod, rat, c_prof, a_blk, pb_nca, d_aff, sc, flags, reg_blk=c_reg)
                 gen_candidates.append(rec)
                 elite_pool.append(rec)
 
@@ -429,6 +602,19 @@ def run_lead_optimization_loop(
                     misses.append(f"F={rec['pbpk_bioavail_pct']}%")
                 if rec["alerts_count"] > 0:
                     misses.append(f"{rec['alerts_count']} structural alert(s)")
+                if c_reg and enforce_reg_safe_gates and not c_reg.get("passes_reg_safe"):
+                    if "Not Approvable" in str(c_reg.get("eu_verdict") or ""):
+                        misses.append(f"EU {c_reg['eu_verdict']}")
+                    if c_reg.get("tfa_or_triazole_flag"):
+                        misses.append("CF3/triazole persistent precursor")
+                    if "PMT" in str(c_reg.get("pmt_status") or "") or "vPvM" in str(c_reg.get("pmt_status") or ""):
+                        misses.append(f"CLP {c_reg['pmt_status']}")
+                    if float(c_reg.get("gus_score") or 0.0) > float(max_gus):
+                        misses.append(f"GUS={c_reg['gus_score']} > {max_gus}")
+                    if int(c_reg.get("degradate_trap_count") or 0) > 0:
+                        misses.append(f"{c_reg['degradate_trap_count']} degradate trap(s)")
+                    if float(c_reg.get("aquatic_rq") or 0.0) > 1.0:
+                        misses.append(f"Aquatic RQ={c_reg['aquatic_rq']}")
                 if misses:
                     prior_failures.append(f"{c_name} ({mod}) missed: {', '.join(misses)}")
 

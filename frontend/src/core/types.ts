@@ -30,6 +30,11 @@ export interface SystemSettingsResponse {
   gemini_live_model?: string;
   available_gemini_models?: GeminiModelMeta[];
   available_gemini_live_models?: GeminiModelMeta[];
+  llm_provider?: "gemini" | "local_openai" | string;
+  local_llm_base_url?: string;
+  local_llm_model?: string;
+  local_llm_api_key_configured?: boolean;
+  local_llm_api_key_masked?: string;
 }
 
 export interface SystemSettingsUpdate {
@@ -37,4 +42,16 @@ export interface SystemSettingsUpdate {
   clear_gemini_api_key?: boolean;
   gemini_model?: string;
   gemini_live_model?: string;
+  llm_provider?: "gemini" | "local_openai" | string;
+  local_llm_base_url?: string;
+  local_llm_model?: string;
+  local_llm_api_key?: string;
+  clear_local_llm_api_key?: boolean;
+}
+
+export interface LocalLlmModelsResponse {
+  reachable: boolean;
+  base_url: string;
+  models: string[];
+  error?: string | null;
 }

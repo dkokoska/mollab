@@ -26,6 +26,7 @@ import type {
   DomainProfileId,
   MoaGroupItem,
   ProjectRecord,
+  QsarActivityCliffsResponse,
   QsarModelSummary,
   WideNetScreenHit,
   WideNetScreenResponse,
@@ -126,6 +127,9 @@ export const DiscoveryPage: React.FC<Props> = ({
   const [patentCutoff, setPatentCutoff] = useState(0.55);
   const [pruneHighAlerts, setPruneHighAlerts] = useState(false);
   const [pruneEcotoxHazards, setPruneEcotoxHazards] = useState(false);
+  const [prunePmtVpvm, setPrunePmtVpvm] = useState(false);
+  const [pruneTfaTriazole, setPruneTfaTriazole] = useState(false);
+  const [pruneEuNonApprovable, setPruneEuNonApprovable] = useState(false);
   const [maxPerScaffold, setMaxPerScaffold] = useState(0);
   const [strictAlertSuites, setStrictAlertSuites] = useState(false);
   const [runAdmet, setRunAdmet] = useState(true);
@@ -154,6 +158,9 @@ export const DiscoveryPage: React.FC<Props> = ({
   const [qsarLabeledText, setQsarLabeledText] = useState("");
   const [qsarBusy, setQsarBusy] = useState(false);
   const [qsarErr, setQsarErr] = useState<string | null>(null);
+  const [qsarCliffsData, setQsarCliffsData] = useState<QsarActivityCliffsResponse | null>(null);
+  const [qsarCliffsLoading, setQsarCliffsLoading] = useState(false);
+  const [qsarCliffsErr, setQsarCliffsErr] = useState<string | null>(null);
   const [selectedMoaCode, setSelectedMoaCode] = useState<string>("");
   const screenElapsed = useElapsedSeconds(screening);
   const qsarElapsed = useElapsedSeconds(qsarBusy);
@@ -246,6 +253,9 @@ export const DiscoveryPage: React.FC<Props> = ({
           : undefined,
         pruneHighAlerts,
         pruneEcotoxHazards,
+        prunePmtVpvm,
+        pruneTfaTriazole,
+        pruneEuNonApprovable,
         maxPerScaffold,
         rewardScaffoldHops,
       });
@@ -939,18 +949,78 @@ export const DiscoveryPage: React.FC<Props> = ({
                   className="w-16 px-2 py-0.5 rounded bg-slate-950 border border-slate-700 text-amber-200"
                 />
               </div>
-              <select
-                value={selectedQsarId}
-                onChange={(e) => setSelectedQsarId(e.target.value ? Number(e.target.value) : "")}
-                className="w-full px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-violet-200"
-              >
-                <option value="">No Local QSAR Model</option>
-                {qsarModels.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} (n={m.n_train})
-                  </option>
-                ))}
-              </select>
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={selectedQsarId}
+                  onChange={(e) => {
+                    setSelectedQsarId(e.target.value ? Number(e.target.value) : "");
+                    setQsarCliffsData(null);
+                    setQsarCliffsErr(null);
+                  }}
+                  className="flex-1 px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-violet-200"
+                >
+                  <option value="">No Local QSAR Model</option>
+                  {qsarModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} (n={m.n_train})
+                    </option>
+                  ))}
+                </select>
+                {selectedQsarId !== "" && (
+                  <button
+                    type="button"
+                    disabled={qsarCliffsLoading}
+                    onClick={async () => {
+                      setQsarCliffsLoading(true);
+                      setQsarCliffsErr(null);
+                      try {
+                        const res = await mollabApi.getQsarActivityCliffs(Number(selectedQsarId));
+                        setQsarCliffsData(res);
+                      } catch (err) {
+                        setQsarCliffsErr(err instanceof Error ? err.message : "Could not analyze MMP cliffs");
+                      } finally {
+                        setQsarCliffsLoading(false);
+                      }
+                    }}
+                    className="px-2 py-1.5 rounded bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/40 text-violet-200 text-[10.5px] font-semibold whitespace-nowrap disabled:opacity-50"
+                  >
+                    {qsarCliffsLoading ? "Mining..." : "MMP Cliffs"}
+                  </button>
+                )}
+              </div>
+              {qsarCliffsErr && (
+                <div className="text-[10.5px] text-rose-300">{qsarCliffsErr}</div>
+              )}
+              {qsarCliffsData && (
+                <div className="bg-slate-950/80 border border-violet-500/35 rounded-lg p-2 space-y-1.5 text-[10.5px]">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-violet-200">
+                      R-Group Activity-Cliff Guidance ({qsarCliffsData.model_name})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setQsarCliffsData(null)}
+                      className="text-slate-400 hover:text-white text-[10px]"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  {qsarCliffsData.transforms.length > 0 ? (
+                    <div className="space-y-1 max-h-28 overflow-y-auto">
+                      {qsarCliffsData.transforms.slice(0, 5).map((tr) => (
+                        <div key={tr.transform} className="flex items-center justify-between gap-2 text-slate-300">
+                          <span className="font-mono truncate">{tr.transform}</span>
+                          <span className="text-emerald-300 font-mono shrink-0">
+                            +{tr.mean_delta_pchembl} pChEMBL ({tr.pair_count})
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="text-slate-400">No shared 1-cut MMP cores mined yet in this training set.</div>
+                  )}
+                </div>
+              )}
               <label className="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer">
                 <input
                   type="checkbox"
@@ -978,6 +1048,37 @@ export const DiscoveryPage: React.FC<Props> = ({
                 />
                 <span>Prune High Bee / EPA Aquatic / EU Banned Actives</span>
               </label>
+              {isAgro && (
+                <div className="grid grid-cols-1 gap-1 pl-2 border-l-2 border-emerald-500/35 text-[10.5px]">
+                  <label className="flex items-center gap-1.5 text-emerald-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={prunePmtVpvm}
+                      onChange={(e) => setPrunePmtVpvm(e.target.checked)}
+                      className="rounded border-slate-700 bg-slate-950"
+                    />
+                    <span>Reg Gate: Drop CLP PMT / vPvM</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 text-emerald-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={pruneTfaTriazole}
+                      onChange={(e) => setPruneTfaTriazole(e.target.checked)}
+                      className="rounded border-slate-700 bg-slate-950"
+                    />
+                    <span>Reg Gate: Drop -CF3 / Triazole Precursors</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 text-emerald-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={pruneEuNonApprovable}
+                      onChange={(e) => setPruneEuNonApprovable(e.target.checked)}
+                      className="rounded border-slate-700 bg-slate-950"
+                    />
+                    <span>Reg Gate: Drop EU Not Approvable</span>
+                  </label>
+                </div>
+              )}
               <div className="flex items-center justify-between gap-2 text-[11px]">
                 <span className="text-slate-300">Murcko Scaffold Cap:</span>
                 <select
@@ -1392,9 +1493,29 @@ export const DiscoveryPage: React.FC<Props> = ({
                         )}
                         <div className="text-[10px] text-amber-200">{h.patent_novelty_flag}</div>
                         {h.predicted_pchembl != null && (
-                          <div className="text-[10.5px] text-violet-300 font-semibold">
-                            Pred pChEMBL {h.predicted_pchembl}
-                            {h.qsar_uncertainty != null ? ` (±${h.qsar_uncertainty})` : ""}
+                          <div className="space-y-0.5">
+                            <div className="text-[10.5px] text-violet-300 font-semibold">
+                              Pred pChEMBL {h.predicted_pchembl}
+                              {h.qsar_ci_low != null && h.qsar_ci_high != null
+                                ? ` [${h.qsar_ci_low}–${h.qsar_ci_high}]`
+                                : h.qsar_uncertainty != null
+                                ? ` (±${h.qsar_uncertainty})`
+                                : ""}
+                            </div>
+                            {h.qsar_ad_status && (
+                              <span
+                                className={`inline-block px-1 py-0.5 rounded border text-[9px] font-semibold ${
+                                  h.qsar_ad_status === "In-Domain"
+                                    ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+                                    : h.qsar_ad_status === "Borderline"
+                                    ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
+                                    : "bg-rose-500/15 border-rose-500/40 text-rose-200"
+                                }`}
+                              >
+                                AD: {h.qsar_ad_status}
+                                {h.qsar_train_sim != null ? ` (${Math.round(h.qsar_train_sim * 100)}%)` : ""}
+                              </span>
+                            )}
                           </div>
                         )}
                       </td>
@@ -1416,6 +1537,24 @@ export const DiscoveryPage: React.FC<Props> = ({
                               }`}
                             >
                               Bee {h.bee_tox_risk}
+                            </span>
+                          )}
+                          {h.eu_verdict && (
+                            <span
+                              className={`px-1 py-0.5 rounded border text-[9px] font-semibold ${
+                                h.eu_verdict.includes("Not Approvable")
+                                  ? "bg-rose-500/20 border-rose-500/45 text-rose-200"
+                                  : h.eu_verdict.includes("Mitigation")
+                                  ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
+                                  : "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+                              }`}
+                            >
+                              EU: {h.eu_verdict}
+                            </span>
+                          )}
+                          {h.pmt_status && (
+                            <span className="px-1 py-0.5 rounded bg-slate-900 border border-slate-700 text-[9px] text-slate-300">
+                              PMT: {h.pmt_status}
                             </span>
                           )}
                           {h.aquatic_ecotox_level && (

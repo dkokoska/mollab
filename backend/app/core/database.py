@@ -38,6 +38,10 @@ def _default_core_settings() -> Dict[str, Any]:
         "gemini_api_key": "",
         "gemini_model": "gemini-3.5-flash-lite",
         "gemini_live_model": "gemini-4-live",
+        "llm_provider": "gemini",
+        "local_llm_base_url": "http://127.0.0.1:11434/v1",
+        "local_llm_model": "gemma4:latest",
+        "local_llm_api_key": "",
     }
 
 
@@ -81,7 +85,16 @@ def get_core_settings(conn: sqlite3.Connection) -> Dict[str, Any]:
 
 
 def save_core_settings(conn: sqlite3.Connection, payload: Dict[str, Any]) -> Dict[str, Any]:
-    for key in ("gemini_api_key", "gemini_model", "gemini_live_model"):
+    allowed = (
+        "gemini_api_key",
+        "gemini_model",
+        "gemini_live_model",
+        "llm_provider",
+        "local_llm_base_url",
+        "local_llm_model",
+        "local_llm_api_key",
+    )
+    for key in allowed:
         if key in payload and payload[key] is not None:
             conn.execute(
                 "INSERT INTO core_settings (key, value) VALUES (?, ?) "

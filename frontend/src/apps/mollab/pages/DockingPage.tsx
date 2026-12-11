@@ -8,6 +8,8 @@ import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   CofoldingJobResponse,
   CofoldingPrepareResponse,
+  CofoldingSelectivityPairPreset,
+  CofoldingSelectivityPairResponse,
   ConformersResponse,
   DockingResistanceScanResponse,
   DockingResponse,
@@ -87,6 +89,11 @@ export const DockingPage: React.FC<Props> = ({
   const [activeCofoldJob, setActiveCofoldJob] = useState<CofoldingJobResponse | null>(null);
   const [cofoldLoading, setCofoldLoading] = useState(false);
   const [cofoldErr, setCofoldErr] = useState<string | null>(null);
+  const [selectivityPairs, setSelectivityPairs] = useState<CofoldingSelectivityPairPreset[]>([]);
+  const [selectedPairTarget, setSelectedPairTarget] = useState("6J63");
+  const [pairRes, setPairRes] = useState<CofoldingSelectivityPairResponse | null>(null);
+  const [pairLoading, setPairLoading] = useState(false);
+  const [pairErr, setPairErr] = useState<string | null>(null);
   const cofoldFileRef = useRef<HTMLInputElement>(null);
   const [importIptm, setImportIptm] = useState("");
   const [importPlddt, setImportPlddt] = useState("");
@@ -167,6 +174,13 @@ export const DockingPage: React.FC<Props> = ({
         setCofoldJobs(jobs);
         const completed = jobs.find((j) => j.status === "completed" && j.complex_text);
         if (completed) setActiveCofoldJob(completed);
+      })
+      .catch(() => {});
+    mollabApi
+      .listCofoldingSelectivityPairs()
+      .then((pairs) => {
+        setSelectivityPairs(pairs);
+        if (pairs.length > 0) setSelectedPairTarget(pairs[0].target_pdb_id);
       })
       .catch(() => {});
   }, []);
@@ -840,6 +854,92 @@ export const DockingPage: React.FC<Props> = ({
                 {cofoldErr}
               </div>
             )}
+
+            <div className="bg-slate-900/60 border border-indigo-500/35 rounded-lg p-3 space-y-2 text-[11px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-semibold text-indigo-200 uppercase text-[10.5px] tracking-wider">
+                    Target vs. Off-Target Co-Fold Selectivity Validation (Boltz-2)
+                  </span>
+                  <div className="text-[10.5px] text-slate-400">
+                    Runs or prepares paired Boltz-2 inputs for primary agro target vs. mammalian homolog to measure ΔipTM margin.
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={selectedPairTarget}
+                    onChange={(e) => setSelectedPairTarget(e.target.value)}
+                    className="px-2.5 py-1 rounded bg-slate-950 border border-slate-700 text-indigo-100 text-[11px]"
+                  >
+                    {(selectivityPairs.length > 0
+                      ? selectivityPairs
+                      : [{ target_pdb_id: "6J63", target_label: "Plant HPPD (HRAC 27)", offtarget_pdb_id: "3ISQ", offtarget_label: "Human HPPD Homolog", moa_code: "HRAC 27" }]
+                    ).map((p) => (
+                      <option key={p.target_pdb_id} value={p.target_pdb_id}>
+                        {p.target_pdb_id} ({p.target_label}) vs {p.offtarget_pdb_id} ({p.offtarget_label})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={pairLoading}
+                    onClick={async () => {
+                      setPairLoading(true);
+                      setPairErr(null);
+                      try {
+                        const res = await mollabApi.runCofoldingSelectivityPair({
+                          ligand_smiles: smilesInput.trim(),
+                          ligand_name: nameInput.trim(),
+                          target_pdb_id: selectedPairTarget,
+                          engine: cofoldEngine,
+                        });
+                        setPairRes(res);
+                        setCofoldJobs((prev) => [res.target_job, res.offtarget_job, ...prev]);
+                        if (res.target_job.complex_text) {
+                          setActiveCofoldJob(res.target_job);
+                        }
+                      } catch (e) {
+                        setPairErr(e instanceof Error ? e.message : "Selectivity pair co-folding failed.");
+                      } finally {
+                        setPairLoading(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded bg-indigo-500 hover:bg-indigo-400 text-slate-950 font-semibold disabled:opacity-50"
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    {pairLoading ? "Running Paired Co-Fold..." : "Run / Prepare Selectivity Pair"}
+                  </button>
+                </div>
+              </div>
+              {pairErr && (
+                <div className="p-2 rounded bg-rose-500/10 border border-rose-500/35 text-rose-300">{pairErr}</div>
+              )}
+              {pairRes && (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2 pt-1">
+                  <div className="p-2 rounded bg-slate-950/70 border border-slate-800">
+                    <div className="text-[10px] text-slate-400">Primary ({pairRes.target_pdb_id})</div>
+                    <div className="font-semibold text-emerald-200">{pairRes.target_job.target_name}</div>
+                    <div className="text-[10px] font-mono text-slate-300 mt-0.5">
+                      ipTM: {pairRes.target_job.iptm ?? "—"} · pLDDT: {pairRes.target_job.plddt ?? "—"}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded bg-slate-950/70 border border-slate-800">
+                    <div className="text-[10px] text-slate-400">Off-Target ({pairRes.offtarget_pdb_id})</div>
+                    <div className="font-semibold text-amber-200">{pairRes.offtarget_job.target_name}</div>
+                    <div className="text-[10px] font-mono text-slate-300 mt-0.5">
+                      ipTM: {pairRes.offtarget_job.iptm ?? "—"} · pLDDT: {pairRes.offtarget_job.plddt ?? "—"}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded bg-slate-950/70 border border-indigo-500/35 flex flex-col justify-between">
+                    <div className="text-[10px] text-slate-400">Selectivity Verdict</div>
+                    <div className="font-bold text-indigo-200">{pairRes.selectivity_verdict}</div>
+                    <div className="text-[10px] font-mono text-cyan-200">
+                      {pairRes.delta_iptm != null ? `ΔipTM: ${pairRes.delta_iptm >= 0 ? "+" : ""}${pairRes.delta_iptm}` : "Download YAMLs in Prep/Jobs"}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
 
             {cofoldPrep && (
               <div className="bg-slate-900/70 border border-slate-800 rounded-lg p-3 space-y-2 text-[11px]">
