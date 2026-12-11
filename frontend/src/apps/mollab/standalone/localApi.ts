@@ -21,6 +21,7 @@ import type {
   CustomAlertRecord,
   DeepResearchJobResponse,
   DiscoveryRunSummary,
+  DockingResistanceScanResponse,
   DockingResponse,
   DockingTargetItem,
   Doc2MolExtractJobStatus,
@@ -45,6 +46,7 @@ import type {
   MemoryStatusResponse,
   MetabolitesResponse,
   MmpTransformItem,
+  MoaDeepResponse,
   MoaGroupItem,
   PbpkOverlayResponse,
   PbpkResponse,
@@ -55,6 +57,7 @@ import type {
   RetrosynthesisResponse,
   SelectivityPanelResponse,
   SketchGraphResponse,
+  TargetSelectivityResponse,
   TxGemmaConsensusResponse,
   WideNetScreenResponse,
 } from "../types";
@@ -1312,4 +1315,17 @@ export const localMolLabApi = {
       },
     };
   },
+
+  predictMoaDeep: async (payload: { smiles: string }): Promise<MoaDeepResponse> => {
+    const canon = resolveCanonicalFromPack(payload.smiles);
+    const cached = canon ? embedded.cached_panels?.[canon]?.moa_deep : null;
+    if (cached) return cached;
+    requireLiveServer("Deep ML / 3D USRCAT MoA Classification");
+  },
+
+  lookupMoaSelectivity: async (): Promise<TargetSelectivityResponse> =>
+    requireLiveServer("ChEMBL Cross-Species Target Selectivity"),
+
+  runDockingResistanceScan: async (): Promise<DockingResistanceScanResponse> =>
+    requireLiveServer("WT vs. Resistant-Mutant TSR Docking Scan"),
 };

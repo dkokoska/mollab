@@ -3006,6 +3006,233 @@ def test_mollab_gpu_vram_guard_and_unload(mollab_client, monkeypatch):
     assert "vram_free_gb" in un
 
 
+def test_phase2_moa_ml_ood_and_3d_matching(mollab_client):
+    from app.apps.mollab import chem
+
+    _, mdb_path, client, _ = mollab_client
+
+    # 1. Empty MoA dataset still returns valid non-crashing response
+    r_empty = client.post(
+        "/api/mollab/moa/predict-deep",
+        json={"smiles": "O=C(O)COc1ccc(Cl)cc1Cl", "include_3d": False},
+    )
+    assert r_empty.status_code == 200, r_empty.text
+    d_empty = r_empty.json()
+    assert d_empty["dataset_synced"] is False
+    assert d_empty["ml_available"] is False
+    assert d_empty["ood_novel_moa_score"] >= 0.0
+
+    # 2. Seed balanced 3-domain HRAC / FRAC / IRAC actives (4 per class = 12 total)
+    seed_rows = [
+        ("HRAC", "4", "Auxin Mimics", "Phenoxy", "2,4-D", "Medium", "O=C(O)COc1ccc(Cl)cc1Cl"),
+        ("HRAC", "4", "Auxin Mimics", "Phenoxy", "MCPA", "Medium", "Cc1cc(Cl)ccc1OCC(=O)O"),
+        ("HRAC", "4", "Auxin Mimics", "Benzoate", "Dicamba", "Medium", "COc1c(Cl)ccc(Cl)c1C(=O)O"),
+        ("HRAC", "4", "Auxin Mimics", "Pyridine", "Triclopyr", "Medium", "O=C(O)COc1nc(Cl)c(Cl)cc1Cl"),
+        ("FRAC", "7", "SDHI Complex II", "Carboxamide", "Boscalid", "Medium-High", "O=C(Nc1ccccc1-c1ccc(Cl)cc1)c1cccnc1Cl"),
+        ("FRAC", "7", "SDHI Complex II", "Pyrazole", "Bixafen", "Medium-High", "Cn1nc(C(F)F)c(C(=O)Nc2ccccc2-c2ccc(F)c(Cl)c2)c1"),
+        ("FRAC", "7", "SDHI Complex II", "Carboxamide", "Carboxin", "Medium", "CC1=C(C(=O)Nc2ccccc2)SCCO1"),
+        ("FRAC", "7", "SDHI Complex II", "Pyrazole", "Fluxapyroxad", "Medium-High", "Cn1nc(C(F)F)c(C(=O)Nc2ccccc2-c2cc(F)c(F)c(F)c2)c1"),
+        ("IRAC", "4A", "nAChR Competitive", "Neonicotinoid", "Imidacloprid", "High", "O=[N+]([O-])NC1=NCCN1Cc1ccc(Cl)nc1"),
+        ("IRAC", "4A", "nAChR Competitive", "Neonicotinoid", "Acetamiprid", "High", "CC(=NC#N)N(C)Cc1ccc(Cl)nc1"),
+        ("IRAC", "4A", "nAChR Competitive", "Neonicotinoid", "Thiacloprid", "High", "N#CN=C1SCCN1Cc1ccc(Cl)nc1"),
+        ("IRAC", "4A", "nAChR Competitive", "Neonicotinoid", "Clothianidin", "High", "CN=C(NCc1cnc(Cl)s1)N[N+](=O)[O-]"),
+    ]
+    conn = mollab_db.get_mollab_connection(mdb_path)
+    try:
+        for sys_n, grp, label, cls_n, name, risk, smi in seed_rows:
+            mol, canon, ik, _ = chem.standardize_smiles(smi)
+            fp_blob = chem.morgan_fp_bytes(mol)
+            conn.execute(
+                """
+                INSERT INTO mollab_agro_moa (
+                    system, group_code, moa_label, chemical_class, active_name,
+                    resistance_risk, canonical_smiles, inchikey, source, morgan_fp
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (sys_n, grp, label, cls_n, name, risk, canon, ik, "UnitTest", fp_blob),
+            )
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO mollab_dataset_syncs (dataset_key, label, status, row_count, metadata_json, synced_at)
+            VALUES ('agro_moa', 'Test MoA', 'ready', ?, '{}', '2026-12-11T00:00:00Z')
+            """,
+            (len(seed_rows),),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    # 3. Query known auxin analog (fluroxypyr-like phenoxy acid) -> ML + 3D USRCAT + low OOD
+    r_deep = client.post(
+        "/api/mollab/moa/predict-deep",
+        json={"smiles": "O=C(O)COc1ccc(Cl)c(Cl)c1", "include_3d": True, "force": True},
+    )
+    assert r_deep.status_code == 200, r_deep.text
+    dd = r_deep.json()
+    assert dd["ml_available"] is True
+    assert dd["ml_classes_count"] == 3
+    assert len(dd["top_k_ml_predictions"]) == 3
+    assert dd["top_k_ml_predictions"][0]["code_display"] == "HRAC 4"
+    prob_sum = sum(item["probability"] for item in dd["top_k_ml_predictions"])
+    assert 0.98 <= prob_sum <= 1.02
+    assert len(dd["pharmacophore_3d_matches"]) >= 1
+    assert dd["best_usrcat_sim"] is not None
+
+    # 4. Query completely structurally unrelated polycyclic cage -> higher OOD score
+    r_ood = client.post(
+        "/api/mollab/moa/predict-deep",
+        json={"smiles": "C1C2CC3CC1CC(C2)(C3)N", "include_3d": False, "force": True},
+    )
+    assert r_ood.status_code == 200, r_ood.text
+    do = r_ood.json()
+    assert do["ood_novel_moa_score"] >= 65.0
+    assert "Novel-MoA" in do["novelty_tier"]
+
+    # 5. Hydrated inside cached-panels
+    r_cp = client.get("/api/mollab/cached-panels", params={"smiles": "C1C2CC3CC1CC(C2)(C3)N"})
+    assert r_cp.status_code == 200
+    assert r_cp.json()["moa_deep"] is not None
+
+
+def test_phase2_docking_expanded_targets_and_mutant_ddg(mollab_client, monkeypatch):
+    _, _, client, _ = mollab_client
+
+    r_tgts = client.get("/api/mollab/docking/targets")
+    assert r_tgts.status_code == 200, r_tgts.text
+    pdb_ids = {t["pdb_id"] for t in r_tgts.json()}
+    for new_pid in ("2P1N", "1UYR", "1SQB", "4WMZ", "3C79", "1QON"):
+        assert new_pid in pdb_ids
+
+    # Synthetic ALS pocket containing PRO197 and TRP574 right next to bound inhibitor site
+    synthetic_als_pdb = "\n".join(
+        [
+            "ATOM      1  N   PRO A 197       1.000   1.000   2.000  1.00 20.00           N",
+            "ATOM      2  CA  PRO A 197       2.100   1.000   2.000  1.00 20.00           C",
+            "ATOM      3  CB  PRO A 197       2.800   0.200   1.200  1.00 20.00           C",
+            "ATOM      4  C   PRO A 197       2.400   2.400   2.400  1.00 20.00           C",
+            "ATOM      5  O   PRO A 197       1.800   3.200   1.800  1.00 20.00           O",
+            "ATOM      6  N   TRP A 574      -2.200   1.500   0.000  1.00 20.00           N",
+            "ATOM      7  CA  TRP A 574      -1.500   0.500   0.600  1.00 20.00           C",
+            "ATOM      8  CB  TRP A 574      -0.800  -0.200  -0.300  1.00 20.00           C",
+            "ATOM      9  CE2 TRP A 574       0.200  -1.400  -0.800  1.00 20.00           C",
+            "ATOM     10  CZ2 TRP A 574       0.800  -2.200  -1.200  1.00 20.00           C",
+            "ATOM     11  O   SER A 200       3.500  -3.000   1.500  1.00 20.00           O",
+            "ATOM     12  OG  SER A 200       4.100  -1.900   1.200  1.00 20.00           O",
+            "HETATM   13  C1  1MM A 900       0.000   0.000   0.000  1.00 20.00           C",
+            "END",
+        ]
+    )
+    monkeypatch.setattr(docking, "fetch_pdb_text", lambda _pid: synthetic_als_pdb)
+
+    r_scan = client.post(
+        "/api/mollab/docking/resistance-scan",
+        json={
+            "smiles": "O=C(O)c1ccccc1",
+            "pdb_id": "1YHY",
+            "conformer_count": 4,
+            "box_size": 20.0,
+            "force": True,
+        },
+    )
+    assert r_scan.status_code == 200, r_scan.text
+    sc = r_scan.json()
+    assert sc["pdb_id"] == "1YHY"
+    assert isinstance(sc["wt_affinity_kcal_mol"], float)
+    assert 0.0 <= sc["tsr_resilience_score"] <= 100.0
+    assert len(sc["mutants"]) >= 2
+    by_mut = {m["mutation"]: m for m in sc["mutants"]}
+    assert by_mut["Pro197Ser"]["in_pocket"] is True
+    assert by_mut["Trp574Leu"]["in_pocket"] is True
+    assert by_mut["Pro197Ser"]["verdict"] in ("Resistance-Breaking", "Moderate Shift", "Resistance-Vulnerable")
+    assert round(by_mut["Pro197Ser"]["mutant_affinity_kcal_mol"] - sc["wt_affinity_kcal_mol"], 2) == by_mut["Pro197Ser"]["delta_delta_g"]
+
+
+def test_phase2_chembl_cross_species_selectivity(mollab_client, monkeypatch):
+    from app.apps.mollab import target_selectivity
+
+    _, _, client, _ = mollab_client
+
+    class FakeResp:
+        def __init__(self, status_code, body):
+            self.status_code = status_code
+            self._body = body
+
+        def json(self):
+            return self._body
+
+    def fake_get(url, params=None, headers=None, timeout=10):
+        if "/similarity/" in url:
+            return FakeResp(
+                200,
+                {
+                    "molecules": [
+                        {"molecule_chembl_id": "CHEMBL101", "pref_name": "Mesotrione", "similarity": "88.0"}
+                    ]
+                },
+            )
+        if "/target/search" in url:
+            return FakeResp(
+                200,
+                {
+                    "targets": [
+                        {
+                            "target_chembl_id": "CHEMBL_PLANT_HPPD",
+                            "organism": "Arabidopsis thaliana",
+                            "pref_name": "4-hydroxyphenylpyruvate dioxygenase",
+                        },
+                        {
+                            "target_chembl_id": "CHEMBL_HUMAN_HPPD",
+                            "organism": "Homo sapiens",
+                            "pref_name": "4-hydroxyphenylpyruvate dioxygenase",
+                        },
+                    ]
+                },
+            )
+        if "/activity.json" in url:
+            tid = (params or {}).get("target_chembl_id")
+            if tid == "CHEMBL_PLANT_HPPD":
+                return FakeResp(
+                    200,
+                    {
+                        "activities": [
+                            {"molecule_chembl_id": "CHEMBL101", "standard_value": "12", "standard_units": "nM"},
+                            {"molecule_chembl_id": "CHEMBL101", "standard_value": "18", "standard_units": "nM"},
+                        ]
+                    },
+                )
+            return FakeResp(
+                200,
+                {
+                    "activities": [
+                        {"molecule_chembl_id": "CHEMBL101", "standard_value": "3000", "standard_units": "nM"},
+                    ]
+                },
+            )
+        return FakeResp(404, {})
+
+    monkeypatch.setattr(target_selectivity.requests, "get", fake_get)
+
+    r_sel = client.post(
+        "/api/mollab/moa/selectivity",
+        json={
+            "smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+            "moa_code": "HRAC 27",
+            "force": True,
+        },
+    )
+    assert r_sel.status_code == 200, r_sel.text
+    sel = r_sel.json()
+    assert sel["moa_code"] == "HRAC 27"
+    assert sel["matched_analogs_count"] == 1
+    assert len(sel["species_rows"]) == 2
+    assert sel["selectivity_ratio"] == 200.0
+    assert "Favorable" in sel["selectivity_band"]
+    groups = {r["species_group"]: r for r in sel["species_rows"]}
+    assert groups["Target Pest / Plant"]["median_ic50_nm"] == 15.0
+    assert groups["Mammalian / Human"]["median_ic50_nm"] == 3000.0
+
+
+
 
 
 

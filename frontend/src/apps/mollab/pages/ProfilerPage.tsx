@@ -44,8 +44,10 @@ import type {
   GpuEnginesStatusResponse,
   MedChemCopilotResponse,
   MetabolitesResponse,
+  MoaDeepResponse,
   ProjectRecord,
   ReadAcrossResponse,
+  TargetSelectivityResponse,
   TxGemmaConsensusResponse,
 } from "../types";
 
@@ -189,6 +191,12 @@ export const ProfilerPage: React.FC<Props> = ({
   const [ghsLoading, setGhsLoading] = useState(false);
   const [hazardDs, setHazardDs] = useState<CropHazardDatasetsResponse | null>(null);
   const [hazardDsLoading, setHazardDsLoading] = useState(false);
+  const [moaDeepData, setMoaDeepData] = useState<MoaDeepResponse | null>(null);
+  const [moaDeepLoading, setMoaDeepLoading] = useState(false);
+  const [moaDeepErr, setMoaDeepErr] = useState<string | null>(null);
+  const [moaSelectData, setMoaSelectData] = useState<TargetSelectivityResponse | null>(null);
+  const [moaSelectLoading, setMoaSelectLoading] = useState(false);
+  const [moaSelectErr, setMoaSelectErr] = useState<string | null>(null);
   const [envFateData, setEnvFateData] = useState<EnvFateAssessmentResponse | null>(null);
   const [envFateLoading, setEnvFateLoading] = useState(false);
   const [envFateErr, setEnvFateErr] = useState<string | null>(null);
@@ -279,6 +287,12 @@ export const ProfilerPage: React.FC<Props> = ({
       setGhsLoading(true);
       setHazardDs(null);
       setHazardDsLoading(true);
+      setMoaDeepData(null);
+      setMoaDeepErr(null);
+      setMoaDeepLoading(false);
+      setMoaSelectData(null);
+      setMoaSelectErr(null);
+      setMoaSelectLoading(false);
       setEnvFateData(null);
       setEnvFateErr(null);
       setEnvFateLoading(true);
@@ -365,6 +379,9 @@ export const ProfilerPage: React.FC<Props> = ({
             }
             if (cached.env_fate) {
               setEnvFateData((prev) => prev ?? cached.env_fate ?? null);
+            }
+            if (cached.moa_deep) {
+              setMoaDeepData((prev) => prev ?? cached.moa_deep ?? null);
             }
           })
           .catch(() => {
@@ -651,6 +668,61 @@ export const ProfilerPage: React.FC<Props> = ({
     } finally {
       if (reqSeq === profileSeqRef.current) {
         setEnvFateLoading(false);
+      }
+    }
+  };
+
+  const handleRunMoaDeep = async (force = false) => {
+    if (!profile) return;
+    const reqSeq = profileSeqRef.current;
+    setMoaDeepLoading(true);
+    setMoaDeepErr(null);
+    try {
+      const res = await mollabApi.predictMoaDeep({
+        smiles: profile.canonical_smiles,
+        top_k: 5,
+        include_3d: true,
+        force,
+      });
+      if (reqSeq === profileSeqRef.current) {
+        setMoaDeepData(res);
+      }
+    } catch (e) {
+      if (reqSeq === profileSeqRef.current) {
+        setMoaDeepErr(e instanceof Error ? e.message : "Deep ML/3D MoA prediction failed");
+      }
+    } finally {
+      if (reqSeq === profileSeqRef.current) {
+        setMoaDeepLoading(false);
+      }
+    }
+  };
+
+  const handleRunMoaSelectivity = async (force = false) => {
+    if (!profile) return;
+    const reqSeq = profileSeqRef.current;
+    setMoaSelectLoading(true);
+    setMoaSelectErr(null);
+    const moaHint =
+      moaDeepData?.top_k_ml_predictions?.[0]?.code_display ||
+      hazardDs?.moa_prediction?.predicted_code ||
+      undefined;
+    try {
+      const res = await mollabApi.lookupMoaSelectivity({
+        smiles: profile.canonical_smiles,
+        moa_code: moaHint && !moaHint.toLowerCase().includes("novel") ? moaHint : undefined,
+        force,
+      });
+      if (reqSeq === profileSeqRef.current) {
+        setMoaSelectData(res);
+      }
+    } catch (e) {
+      if (reqSeq === profileSeqRef.current) {
+        setMoaSelectErr(e instanceof Error ? e.message : "ChEMBL selectivity lookup failed");
+      }
+    } finally {
+      if (reqSeq === profileSeqRef.current) {
+        setMoaSelectLoading(false);
       }
     }
   };
@@ -2547,7 +2619,7 @@ export const ProfilerPage: React.FC<Props> = ({
             )}
 
             {hazardDs?.moa_prediction?.dataset_synced && (
-              <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-2">
+              <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold text-violet-300 uppercase text-[10.5px] tracking-wider">
@@ -2583,6 +2655,28 @@ export const ProfilerPage: React.FC<Props> = ({
                         Resistance Risk: {hazardDs.moa_prediction.resistance_risk}
                       </span>
                     )}
+                    {!IS_STANDALONE && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={moaDeepLoading}
+                          onClick={() => void handleRunMoaDeep(Boolean(moaDeepData))}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded border bg-violet-500/20 hover:bg-violet-500/30 border-violet-500/45 text-[10px] font-semibold text-violet-100 disabled:opacity-50"
+                        >
+                          <Sparkles className={`w-3 h-3 ${moaDeepLoading ? "animate-pulse" : ""}`} />
+                          {moaDeepLoading ? "Analyzing ML + 3D..." : moaDeepData ? "Refresh ML + 3D" : "Deep MoA (ML + 3D)"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={moaSelectLoading}
+                          onClick={() => void handleRunMoaSelectivity(Boolean(moaSelectData))}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded border bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-500/40 text-[10px] font-semibold text-cyan-100 disabled:opacity-50"
+                        >
+                          <GitCompare className={`w-3 h-3 ${moaSelectLoading ? "animate-spin" : ""}`} />
+                          {moaSelectLoading ? "Querying ChEMBL..." : "Cross-Species Selectivity"}
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
                 <div className="text-[11px] text-slate-200">
@@ -2606,6 +2700,163 @@ export const ProfilerPage: React.FC<Props> = ({
                         <span className="font-mono opacity-80">{(mn.tanimoto * 100).toFixed(0)}%</span>
                       </button>
                     ))}
+                  </div>
+                )}
+
+                {moaDeepErr && (
+                  <div className="p-2 rounded bg-rose-500/10 border border-rose-500/35 text-[11px] text-rose-300">
+                    {moaDeepErr}
+                  </div>
+                )}
+
+                {moaDeepData && (
+                  <div className="pt-2 border-t border-slate-800/80 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`px-2 py-0.5 rounded border text-[10px] font-bold ${
+                            moaDeepData.novelty_tier.includes("Novel-MoA")
+                              ? "bg-fuchsia-500/20 border-fuchsia-500/45 text-fuchsia-200"
+                              : moaDeepData.novelty_tier.includes("Scaffold-Hop")
+                              ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                              : "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+                          }`}
+                        >
+                          {moaDeepData.novelty_tier}
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-700 font-mono text-[10px] text-slate-200">
+                          OOD Score: {moaDeepData.ood_novel_moa_score}/100
+                        </span>
+                        {moaDeepData.best_usrcat_sim != null && (
+                          <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-700 font-mono text-[10px] text-cyan-200">
+                            Max 3D USRCAT: {moaDeepData.best_usrcat_sim}
+                          </span>
+                        )}
+                      </div>
+                      {moaDeepData.ml_available && (
+                        <span className="text-[10px] text-slate-400 font-mono">
+                          ML Ensemble ({moaDeepData.ml_classes_count} classes · CV Acc{" "}
+                          {moaDeepData.ml_cv_accuracy != null ? `${(moaDeepData.ml_cv_accuracy * 100).toFixed(1)}%` : "—"} · F1{" "}
+                          {moaDeepData.ml_cv_macro_f1 ?? "—"})
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="text-[11px] text-slate-300 bg-slate-950/60 border border-slate-800 rounded px-2.5 py-1.5">
+                      {moaDeepData.interpretation}
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                      {moaDeepData.top_k_ml_predictions.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                            Multi-Class ML MoA Probabilities
+                          </div>
+                          {moaDeepData.top_k_ml_predictions.slice(0, 4).map((mp) => (
+                            <div key={mp.code_display} className="space-y-0.5">
+                              <div className="flex items-center justify-between text-[10.5px]">
+                                <span className="font-semibold text-slate-200 truncate">
+                                  {mp.code_display} — <span className="text-slate-400 font-normal">{mp.moa_label}</span>
+                                </span>
+                                <span className="font-mono text-violet-200 shrink-0 ml-2">
+                                  {(mp.probability * 100).toFixed(1)}%
+                                </span>
+                              </div>
+                              <div className="h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+                                <div
+                                  className="h-full bg-violet-400"
+                                  style={{ width: `${Math.min(100, Math.max(3, mp.probability * 100))}%` }}
+                                />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {moaDeepData.pharmacophore_3d_matches.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                            3D USRCAT &amp; Gobbi Pharmacophore Hits
+                          </div>
+                          <div className="space-y-1">
+                            {moaDeepData.pharmacophore_3d_matches.slice(0, 4).map((m3) => (
+                              <button
+                                key={`${m3.code_display}-${m3.active_name}`}
+                                type="button"
+                                onClick={() => void runProfile(m3.canonical_smiles, m3.active_name, false)}
+                                className="w-full text-left px-2 py-1 rounded border bg-slate-950/70 border-slate-800 hover:border-cyan-500/45 flex items-center justify-between gap-2 text-[10.5px]"
+                              >
+                                <span className="truncate text-slate-200">
+                                  <span className="font-semibold text-cyan-200">{m3.code_display}</span> {m3.active_name}
+                                  {m3.scaffold_hop && (
+                                    <span className="ml-1.5 px-1 py-0.5 rounded bg-amber-500/20 border border-amber-500/45 text-amber-200 text-[9px] font-bold">
+                                      3D Hop
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="font-mono text-slate-300 shrink-0">
+                                  3D {(m3.usrcat_sim * 100).toFixed(0)}% · 2D {(m3.tanimoto_2d * 100).toFixed(0)}%
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {moaSelectErr && (
+                  <div className="p-2 rounded bg-rose-500/10 border border-rose-500/35 text-[11px] text-rose-300">
+                    {moaSelectErr}
+                  </div>
+                )}
+
+                {moaSelectData && (
+                  <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[10.5px] font-semibold text-cyan-200">
+                        ChEMBL Cross-Species Target Selectivity: {moaSelectData.target_family}
+                      </div>
+                      <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-700 text-[10px] font-semibold text-emerald-200">
+                        {moaSelectData.selectivity_band}
+                      </span>
+                    </div>
+                    <div className="text-[10.5px] text-slate-400">{moaSelectData.safety_context}</div>
+                    {moaSelectData.species_rows.length > 0 ? (
+                      <div className="overflow-x-auto border border-slate-800 rounded-lg">
+                        <table className="w-full text-[10.5px] text-left">
+                          <thead className="bg-slate-950 text-slate-400 uppercase text-[9.5px]">
+                            <tr>
+                              <th className="px-2 py-1">Group</th>
+                              <th className="px-2 py-1">Organism</th>
+                              <th className="px-2 py-1">Target ID</th>
+                              <th className="px-2 py-1">Median IC50/Ki</th>
+                              <th className="px-2 py-1">Scope</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800">
+                            {moaSelectData.species_rows.map((sr) => (
+                              <tr key={sr.target_chembl_id}>
+                                <td className="px-2 py-1 font-semibold text-slate-200">{sr.species_group}</td>
+                                <td className="px-2 py-1 italic text-slate-300">{sr.organism}</td>
+                                <td className="px-2 py-1 font-mono text-cyan-300">{sr.target_chembl_id}</td>
+                                <td className="px-2 py-1 font-mono text-emerald-200">
+                                  {sr.median_ic50_nm.toLocaleString()} nM ({sr.assay_count})
+                                </td>
+                                <td className="px-2 py-1 text-slate-400">
+                                  {sr.best_analog_name ? `Analog: ${sr.best_analog_name}` : sr.data_scope}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <div className="text-[10.5px] text-slate-400">
+                        {moaSelectData.warnings.join(" · ") || "No cross-species IC50 records returned for this target query."}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

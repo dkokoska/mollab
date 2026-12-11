@@ -50,7 +50,12 @@ from .doc2mol import (
     list_doc2mol_extractions,
     repair_doc2mol_extraction,
 )
-from .docking import dock_ligand_cached, get_docking_targets, run_selectivity_panel
+from .docking import (
+    dock_ligand_cached,
+    get_docking_targets,
+    run_mutant_resistance_docking,
+    run_selectivity_panel,
+)
 from .dossier_pack import build_portable_pack_data, render_dossier_pack_html
 from .env_fate import assess_environmental_fate
 from .explain import compute_atom_attribution
@@ -66,6 +71,8 @@ from .hazard_datasets import (
     sync_epa_ecotox_dataset,
 )
 from .moa_datasets import list_moa_groups, sync_agro_moa_dataset
+from .moa_ml import predict_moa_deep
+from .target_selectivity import lookup_cross_species_selectivity
 from .literature import (
     _MAX_UPLOAD_BYTES,
     build_literature_dossier,
@@ -121,6 +128,8 @@ from .models import (
     Doc2MolRepairRequest,
     Doc2MolSarAnalyticsResponse,
     DockingRequest,
+    DockingResistanceScanRequest,
+    DockingResistanceScanResponse,
     DockingResponse,
     DockingTargetItem,
     EngineStatusResponse,
@@ -143,6 +152,8 @@ from .models import (
     MemorySearchRequest,
     MemorySearchResponse,
     MemoryStatusResponse,
+    MoaDeepRequest,
+    MoaDeepResponse,
     MoaGroupItem,
     MetabolitesRequest,
     MetabolitesResponse,
@@ -165,6 +176,8 @@ from .models import (
     SketchGraphRequest,
     SketchGraphResponse,
     SketchMutationRequest,
+    TargetSelectivityRequest,
+    TargetSelectivityResponse,
     TxGemmaConsensusRequest,
     TxGemmaConsensusResponse,
     WideNetScreenResponse,
@@ -539,6 +552,11 @@ def get_cached_panels(smiles: str = Query("")):
         if isinstance(env_cached, dict) and "degradates" in env_cached:
             env_payload = {**env_cached, "cached": True}
 
+        moa_deep_payload: Optional[Dict[str, Any]] = None
+        moa_deep_cached = load_cache(conn, f"moa_deep:v1:latest:{canon}", ttl_seconds=604800)
+        if isinstance(moa_deep_cached, dict) and "ood_novel_moa_score" in moa_deep_cached:
+            moa_deep_payload = {**moa_deep_cached, "cached": True}
+
         return {
             "canonical_smiles": canon,
             "read_across": ra_payload,
@@ -547,6 +565,7 @@ def get_cached_panels(smiles: str = Query("")):
             "txgemma": tx_payload,
             "cellgemma": cg_payload,
             "env_fate": env_payload,
+            "moa_deep": moa_deep_payload,
         }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -2037,12 +2056,13 @@ def remove_custom_alert(alert_id: int):
 _CACHE_CATEGORY_SPECS = [
     ("admet", "ADMET-AI Predictions", ("admet:",)),
     ("read_across", "Read-Across Consensus", ("ra:",)),
-    ("resolve", "PubChem / ChEMBL Lookups", ("resolve:",)),
+    ("resolve", "PubChem / ChEMBL Lookups", ("resolve:", "chembl_selectivity:")),
     ("ghs", "PubChem GHS Hazards", ("ghs:",)),
     ("literature", "PubMed / OpenAlex / Dossiers", ("pubmed:", "openalex:", "lit_dossier:")),
     ("gpu", "TxGemma & CellGemma", ("txgemma:", "cellgemma:")),
     ("env_fate", "Environmental Fate & Degradates", ("env_fate:",)),
-    ("docking", "Docking, Metabolites & Lead Lab", ("dock:", "metab:", "lead_opt:", "retro:", "copilot:")),
+    ("moa", "ML / 3D MoA & USRCAT Index", ("moa_deep:", "moa_usrcat_ref_index:")),
+    ("docking", "Docking, TSR Scans, Metabolites & Lead Lab", ("dock:", "dock_tsr:", "metab:", "lead_opt:", "retro:", "copilot:")),
 ]
 
 
@@ -2231,6 +2251,71 @@ async def assess_env_fate_endpoint(payload: EnvFateRequest):
                 domain_profile=payload.domain_profile,
                 include_admet=payload.include_admet,
                 max_degradates=payload.max_degradates,
+                force=payload.force,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/moa/predict-deep", response_model=MoaDeepResponse)
+async def predict_moa_deep_endpoint(payload: MoaDeepRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return predict_moa_deep(
+                conn,
+                smiles=payload.smiles,
+                top_k=payload.top_k,
+                include_3d=payload.include_3d,
+                force=payload.force,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/moa/selectivity", response_model=TargetSelectivityResponse)
+async def lookup_moa_selectivity_endpoint(payload: TargetSelectivityRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return lookup_cross_species_selectivity(
+                conn,
+                smiles=payload.smiles,
+                moa_code=payload.moa_code,
+                target_query=payload.target_query,
+                force=payload.force,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/docking/resistance-scan", response_model=DockingResistanceScanResponse)
+async def docking_resistance_scan_endpoint(payload: DockingResistanceScanRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return run_mutant_resistance_docking(
+                conn,
+                smiles=payload.smiles,
+                pdb_id=payload.pdb_id,
+                mutations=payload.mutations,
+                conformer_count=payload.conformer_count,
+                box_size=payload.box_size,
                 force=payload.force,
             )
         finally:

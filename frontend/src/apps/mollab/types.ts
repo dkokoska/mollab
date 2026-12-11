@@ -537,6 +537,7 @@ export interface CachedPanelsResponse {
   txgemma?: TxGemmaConsensusResponse | null;
   cellgemma?: CellGemmaPerturbationResponse | null;
   env_fate?: EnvFateAssessmentResponse | null;
+  moa_deep?: MoaDeepResponse | null;
 }
 
 export interface ConformerEntry {
@@ -1230,6 +1231,9 @@ export interface WideNetScreenHit {
   moa_similarity?: number | null;
   moa_resistance_risk?: string | null;
   novel_moa_flag?: boolean;
+  ml_moa_code?: string | null;
+  ml_moa_prob?: number | null;
+  ood_novel_moa_score?: number | null;
   bee_tox_risk?: string | null;
   bee_tox_prob?: number | null;
   aquatic_ecotox_level?: string | null;
@@ -1575,4 +1579,106 @@ export interface EnvFateAssessmentResponse {
   higher_tier_studies: HigherTierStudyItem[];
   recommended_mitigations: string[];
   cached?: boolean;
+}
+
+export interface MoaMlClassProb {
+  system: string;
+  group_code: string;
+  code_display: string;
+  moa_label: string;
+  resistance_risk: string;
+  probability: number;
+}
+
+export interface Moa3DMatchItem {
+  system: string;
+  group_code: string;
+  code_display: string;
+  moa_label: string;
+  active_name: string;
+  canonical_smiles: string;
+  usrcat_sim: number;
+  pharm2d_sim: number;
+  tanimoto_2d: number;
+  combined_3d_score: number;
+  scaffold_hop: boolean;
+}
+
+export interface MoaDeepResponse extends MoaPredictionAssessment {
+  canonical_smiles: string;
+  ml_available: boolean;
+  ml_classes_count: number;
+  ml_trained_actives: number;
+  ml_cv_macro_f1?: number | null;
+  ml_cv_accuracy?: number | null;
+  top_k_ml_predictions: MoaMlClassProb[];
+  ood_novel_moa_score: number;
+  novelty_tier: string;
+  best_usrcat_sim?: number | null;
+  scaffold_hop_detected: boolean;
+  pharmacophore_3d_matches: Moa3DMatchItem[];
+  interpretation: string;
+  runtime_ms: number;
+  cached?: boolean;
+}
+
+export interface MutantDockingResultItem {
+  mutation: string;
+  residue: string;
+  risk: string;
+  in_pocket: boolean;
+  wt_contact_present: boolean;
+  wt_affinity_kcal_mol: number;
+  mutant_affinity_kcal_mol: number;
+  delta_delta_g: number;
+  estimated_fold_loss: number;
+  verdict: string;
+  mut_hbonds?: number;
+  mut_clashes?: number;
+  note: string;
+}
+
+export interface DockingResistanceScanResponse {
+  pdb_id: string;
+  target_name: string;
+  moa_code?: string | null;
+  ligand_smiles: string;
+  engine: string;
+  device: string;
+  wt_affinity_kcal_mol: number;
+  wt_hbond_count: number;
+  wt_top_residues: string[];
+  tsr_resilience_score: number;
+  summary_verdict: string;
+  mutants: MutantDockingResultItem[];
+  runtime_ms: number;
+  cached: boolean;
+}
+
+export interface SpeciesSelectivityRow {
+  species_group: string;
+  organism: string;
+  target_chembl_id: string;
+  target_name: string;
+  assay_count: number;
+  median_ic50_nm: number;
+  median_pchembl?: number | null;
+  data_scope: string;
+  best_analog_name?: string | null;
+  best_analog_tanimoto?: number | null;
+}
+
+export interface TargetSelectivityResponse {
+  canonical_smiles: string;
+  moa_code?: string | null;
+  target_family: string;
+  target_query: string;
+  safety_context: string;
+  selectivity_ratio?: number | null;
+  selectivity_band: string;
+  matched_analogs_count: number;
+  species_rows: SpeciesSelectivityRow[];
+  warnings: string[];
+  runtime_ms: number;
+  cached: boolean;
 }

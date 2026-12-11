@@ -9,6 +9,7 @@ import type {
   CofoldingJobResponse,
   CofoldingPrepareResponse,
   ConformersResponse,
+  DockingResistanceScanResponse,
   DockingResponse,
   DockingTargetItem,
   DomainProfileId,
@@ -69,6 +70,7 @@ export const DockingPage: React.FC<Props> = ({
   const [nameInput, setNameInput] = useState(activeName);
 
   const [targets, setTargets] = useState<DockingTargetItem[]>([]);
+  const [targetFilter, setTargetFilter] = useState<"all" | "hrac" | "frac" | "irac" | "pharma">("all");
   const [selectedPdb, setSelectedPdb] = useState(() =>
     domainProfile.startsWith("agro_") ? "6J63" : "3LN1"
   );
@@ -98,12 +100,17 @@ export const DockingPage: React.FC<Props> = ({
   const [selectLoading, setSelectLoading] = useState(false);
   const [selectErr, setSelectErr] = useState<string | null>(null);
 
+  const [tsrRes, setTsrRes] = useState<DockingResistanceScanResponse | null>(null);
+  const [tsrLoading, setTsrLoading] = useState(false);
+  const [tsrErr, setTsrErr] = useState<string | null>(null);
+
   const [confRes, setConfRes] = useState<ConformersResponse | null>(null);
   const [selectedConfIdx, setSelectedConfIdx] = useState(0);
   const [confLoading, setConfLoading] = useState(false);
   const [confErr, setConfErr] = useState<string | null>(null);
   const dockElapsed = useElapsedSeconds(dockLoading);
   const selectElapsed = useElapsedSeconds(selectLoading);
+  const tsrElapsed = useElapsedSeconds(tsrLoading);
   const cofoldElapsed = useElapsedSeconds(cofoldLoading);
   const confElapsed = useElapsedSeconds(confLoading);
 
@@ -135,8 +142,10 @@ export const DockingPage: React.FC<Props> = ({
     }
     setDockRes((prev) => (prev?.ligand_smiles === activeSmiles ? prev : null));
     setSelectRes((prev) => (prev?.ligand_smiles === activeSmiles ? prev : null));
+    setTsrRes((prev) => (prev?.ligand_smiles === activeSmiles ? prev : null));
     setDockErr(null);
     setSelectErr(null);
+    setTsrErr(null);
   }, [activeSmiles, activeName]);
 
   useEffect(() => {
@@ -260,6 +269,38 @@ export const DockingPage: React.FC<Props> = ({
       }
     }
   };
+
+  const handleRunTsrScan = async (force = false) => {
+    const clean = smilesInput.trim();
+    if (!clean) return;
+    setTsrLoading(true);
+    setTsrErr(null);
+    try {
+      const res = await mollabApi.runDockingResistanceScan({
+        smiles: clean,
+        pdb_id: effectivePdb,
+        conformer_count: Math.min(12, Math.max(4, conformerCount)),
+        box_size: boxSize,
+        force,
+      });
+      setTsrRes(res);
+    } catch (e) {
+      setTsrErr(e instanceof Error ? e.message : "WT vs. Mutant TSR docking scan failed.");
+    } finally {
+      setTsrLoading(false);
+    }
+  };
+
+  const filteredTargets = targets.filter((t) => {
+    if (targetFilter === "all") return true;
+    if (targetFilter === "pharma") return t.domain !== "agro";
+    if (t.domain !== "agro") return false;
+    const code = (t.moa_code || "").toUpperCase();
+    if (targetFilter === "hrac") return code.startsWith("HRAC");
+    if (targetFilter === "frac") return code.startsWith("FRAC");
+    if (targetFilter === "irac") return code.startsWith("IRAC");
+    return true;
+  });
 
   const activePose = dockRes?.poses[selectedPoseIdx] ?? null;
 
@@ -423,35 +464,74 @@ export const DockingPage: React.FC<Props> = ({
             placeholder="SMILES"
             className="lg:col-span-4 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 font-mono text-emerald-200"
           />
-          <select
-            value={selectedPdb}
-            onChange={(e) => {
-              setSelectedPdb(e.target.value);
-              setCustomPdb("");
-            }}
-            className="lg:col-span-3 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
-          >
-            {targets.some((t) => t.domain === "agro") && (
-              <optgroup label="Crop Protection · Herbicide / Fungicide">
-                {targets
-                  .filter((t) => t.domain === "agro")
-                  .map((t) => (
-                    <option key={t.pdb_id} value={t.pdb_id}>
-                      {t.pdb_id} — {t.name}
-                    </option>
-                  ))}
-              </optgroup>
-            )}
-            <optgroup label="Human / Mammalian &amp; Off-Targets">
-              {targets
-                .filter((t) => t.domain !== "agro")
-                .map((t) => (
-                  <option key={t.pdb_id} value={t.pdb_id}>
-                    {t.pdb_id} — {t.name}
-                  </option>
-                ))}
-            </optgroup>
-          </select>
+          <div className="lg:col-span-3 flex flex-col gap-1">
+            <div className="flex flex-wrap gap-1">
+              {(
+                [
+                  { id: "all", label: "All" },
+                  { id: "hrac", label: "Herbicides" },
+                  { id: "frac", label: "Fungicides" },
+                  { id: "irac", label: "Insecticides" },
+                  { id: "pharma", label: "Human" },
+                ] as const
+              ).map((tabItem) => (
+                <button
+                  key={tabItem.id}
+                  type="button"
+                  onClick={() => {
+                    setTargetFilter(tabItem.id);
+                    const nextList = targets.filter((t) => {
+                      if (tabItem.id === "all") return true;
+                      if (tabItem.id === "pharma") return t.domain !== "agro";
+                      return (t.moa_code || "").toUpperCase().startsWith(tabItem.id.toUpperCase());
+                    });
+                    if (nextList.length > 0 && !nextList.some((t) => t.pdb_id === selectedPdb)) {
+                      setSelectedPdb(nextList[0].pdb_id);
+                      setCustomPdb("");
+                    }
+                  }}
+                  className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold border transition ${
+                    targetFilter === tabItem.id
+                      ? "bg-emerald-500/20 border-emerald-500/45 text-emerald-200"
+                      : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {tabItem.label}
+                </button>
+              ))}
+            </div>
+            <select
+              value={selectedPdb}
+              onChange={(e) => {
+                setSelectedPdb(e.target.value);
+                setCustomPdb("");
+              }}
+              className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
+            >
+              {filteredTargets.some((t) => t.domain === "agro") && (
+                <optgroup label="Crop Protection · HRAC / FRAC / IRAC">
+                  {filteredTargets
+                    .filter((t) => t.domain === "agro")
+                    .map((t) => (
+                      <option key={t.pdb_id} value={t.pdb_id}>
+                        {t.pdb_id} — {t.name}
+                      </option>
+                    ))}
+                </optgroup>
+              )}
+              {filteredTargets.some((t) => t.domain !== "agro") && (
+                <optgroup label="Human / Mammalian &amp; Off-Targets">
+                  {filteredTargets
+                    .filter((t) => t.domain !== "agro")
+                    .map((t) => (
+                      <option key={t.pdb_id} value={t.pdb_id}>
+                        {t.pdb_id} — {t.name}
+                      </option>
+                    ))}
+                </optgroup>
+              )}
+            </select>
+          </div>
           <input
             type="text"
             maxLength={4}
@@ -532,34 +612,133 @@ export const DockingPage: React.FC<Props> = ({
               </div>
             )}
             {activeTarget && (activeTarget.moa_code || (activeTarget.resistance_sites?.length ?? 0) > 0) && (
-              <div className="bg-slate-900/70 border border-slate-800 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <div className="flex flex-wrap items-center gap-2">
-                  {activeTarget.moa_code && (
-                    <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/45 text-emerald-200 font-bold">
-                      {activeTarget.moa_code}
-                    </span>
-                  )}
-                  {activeTarget.moa_group && (
-                    <span className="text-slate-300">{activeTarget.moa_group}</span>
-                  )}
-                </div>
-                {activeTarget.resistance_sites && activeTarget.resistance_sites.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
-                      Known TSR Sites:
-                    </span>
-                    {activeTarget.resistance_sites.map((site) => (
-                      <span
-                        key={site.residue}
-                        title={`${site.mutation} (${site.risk} TSR) — ${site.note}`}
-                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono cursor-help ${
-                          TSR_RISK_BADGE[site.risk] ?? TSR_RISK_BADGE.Moderate
-                        }`}
-                      >
-                        <AlertTriangle className="w-2.5 h-2.5" />
-                        {site.residue}
+              <div className="bg-slate-900/70 border border-slate-800 rounded-lg px-3 py-2 space-y-2 text-[11px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {activeTarget.moa_code && (
+                      <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/45 text-emerald-200 font-bold">
+                        {activeTarget.moa_code}
                       </span>
-                    ))}
+                    )}
+                    {activeTarget.moa_group && (
+                      <span className="text-slate-300">{activeTarget.moa_group}</span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {activeTarget.resistance_sites && activeTarget.resistance_sites.length > 0 && (
+                      <>
+                        <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                          Known TSR Sites:
+                        </span>
+                        {activeTarget.resistance_sites.map((site) => (
+                          <span
+                            key={site.residue}
+                            title={`${site.mutation} (${site.risk} TSR) — ${site.note}`}
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono cursor-help ${
+                              TSR_RISK_BADGE[site.risk] ?? TSR_RISK_BADGE.Moderate
+                            }`}
+                          >
+                            <AlertTriangle className="w-2.5 h-2.5" />
+                            {site.residue}
+                          </span>
+                        ))}
+                        <button
+                          type="button"
+                          disabled={tsrLoading || dockLoading}
+                          onClick={() => void handleRunTsrScan(Boolean(tsrRes))}
+                          className="ml-1 inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-100 text-[10.5px] font-semibold disabled:opacity-50"
+                        >
+                          <Sparkles className={`w-3 h-3 ${tsrLoading ? "animate-pulse" : ""}`} />
+                          {tsrLoading
+                            ? `Scanning TSR (${formatElapsed(tsrElapsed)})`
+                            : tsrRes
+                            ? "Re-run WT vs. Mutant TSR"
+                            : "Run WT vs. Mutant TSR (ΔΔG)"}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+                {tsrErr && (
+                  <div className="p-2 rounded bg-rose-500/10 border border-rose-500/35 text-rose-300 text-[11px]">
+                    {tsrErr}
+                  </div>
+                )}
+                {tsrRes && tsrRes.pdb_id === effectivePdb && (
+                  <div className="pt-2 border-t border-slate-800 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-amber-200">
+                          In-Silico TSR Scan · WT {tsrRes.wt_affinity_kcal_mol} kcal/mol
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-700 font-mono text-[10px] text-emerald-200">
+                          TSR Resilience: {tsrRes.tsr_resilience_score}/100
+                        </span>
+                      </div>
+                      <span className="text-[10.5px] text-slate-300">{tsrRes.summary_verdict}</span>
+                    </div>
+                    <div className="overflow-x-auto border border-slate-800 rounded-lg">
+                      <table className="w-full text-[10.5px] text-left">
+                        <thead className="bg-slate-950 text-slate-400 uppercase text-[9.5px]">
+                          <tr>
+                            <th className="px-2 py-1">Mutant</th>
+                            <th className="px-2 py-1">WT Contact</th>
+                            <th className="px-2 py-1">Mutant Aff</th>
+                            <th className="px-2 py-1">ΔΔG (kcal/mol)</th>
+                            <th className="px-2 py-1">Est. Fold Loss</th>
+                            <th className="px-2 py-1">Verdict</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800">
+                          {tsrRes.mutants.map((m) => (
+                            <tr key={`${m.mutation}-${m.residue}`}>
+                              <td className="px-2 py-1 font-mono font-semibold text-slate-100">
+                                {m.mutation}{" "}
+                                <span className="text-[9.5px] text-slate-400 font-sans">({m.risk})</span>
+                              </td>
+                              <td className="px-2 py-1">
+                                {m.wt_contact_present ? (
+                                  <span className="text-amber-300 font-semibold">Yes</span>
+                                ) : (
+                                  <span className="text-slate-500">No</span>
+                                )}
+                              </td>
+                              <td className="px-2 py-1 font-mono text-slate-200">
+                                {m.mutant_affinity_kcal_mol} kcal/mol
+                              </td>
+                              <td
+                                className={`px-2 py-1 font-mono font-bold ${
+                                  m.delta_delta_g <= 0.5
+                                    ? "text-emerald-300"
+                                    : m.delta_delta_g <= 1.5
+                                    ? "text-amber-300"
+                                    : "text-rose-300"
+                                }`}
+                              >
+                                {m.delta_delta_g > 0 ? `+${m.delta_delta_g}` : m.delta_delta_g}
+                              </td>
+                              <td className="px-2 py-1 font-mono text-slate-300">{m.estimated_fold_loss}x</td>
+                              <td className="px-2 py-1">
+                                <span
+                                  title={m.note}
+                                  className={`px-1.5 py-0.5 rounded border text-[9.5px] font-semibold ${
+                                    m.verdict === "Resistance-Breaking"
+                                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+                                      : m.verdict === "Moderate Shift"
+                                      ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
+                                      : m.verdict === "Resistance-Vulnerable"
+                                      ? "bg-rose-500/15 border-rose-500/40 text-rose-200"
+                                      : "bg-slate-900 border-slate-700 text-slate-400"
+                                  }`}
+                                >
+                                  {m.verdict}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 )}
               </div>

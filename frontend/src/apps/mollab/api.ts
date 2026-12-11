@@ -29,6 +29,7 @@ import type {
   CustomAlertRecord,
   DeepResearchJobResponse,
   DiscoveryRunSummary,
+  DockingResistanceScanResponse,
   DockingResponse,
   DockingTargetItem,
   Doc2MolExtractJobStatus,
@@ -52,6 +53,7 @@ import type {
   MemorySearchResponse,
   MemoryStatusResponse,
   MetabolitesResponse,
+  MoaDeepResponse,
   MoaGroupItem,
   PbpkOverlayResponse,
   PbpkResponse,
@@ -62,6 +64,7 @@ import type {
   RetrosynthesisResponse,
   SelectivityPanelResponse,
   SketchGraphResponse,
+  TargetSelectivityResponse,
   TxGemmaConsensusResponse,
   WideNetScreenResponse,
 } from "./types";
@@ -1018,6 +1021,44 @@ export const serverMolLabApi = {
     request<EnvFateAssessmentResponse>("/api/mollab/env-fate/assess", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+
+  predictMoaDeep: (payload: {
+    smiles: string;
+    top_k?: number;
+    include_3d?: boolean;
+    force?: boolean;
+  }) =>
+    request<MoaDeepResponse>("/api/mollab/moa/predict-deep", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 90_000,
+    }),
+
+  lookupMoaSelectivity: (payload: {
+    smiles: string;
+    moa_code?: string;
+    target_query?: string;
+    force?: boolean;
+  }) =>
+    request<TargetSelectivityResponse>("/api/mollab/moa/selectivity", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 60_000,
+    }),
+
+  runDockingResistanceScan: (payload: {
+    smiles: string;
+    pdb_id: string;
+    mutations?: string[];
+    conformer_count?: number;
+    box_size?: number;
+    force?: boolean;
+  }) =>
+    request<DockingResistanceScanResponse>("/api/mollab/docking/resistance-scan", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 180_000,
     }),
 };
 

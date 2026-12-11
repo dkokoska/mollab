@@ -675,6 +675,7 @@ class CachedPanelsResponse(BaseModel):
     txgemma: Optional["TxGemmaConsensusResponse"] = None
     cellgemma: Optional["CellGemmaPerturbationResponse"] = None
     env_fate: Optional["EnvFateAssessmentResponse"] = None
+    moa_deep: Optional["MoaDeepResponse"] = None
 
 
 class ConformersRequest(BaseModel):
@@ -1515,6 +1516,9 @@ class WideNetScreenHit(BaseModel):
     moa_similarity: Optional[float] = None
     moa_resistance_risk: Optional[str] = None
     novel_moa_flag: bool = False
+    ml_moa_code: Optional[str] = None
+    ml_moa_prob: Optional[float] = None
+    ood_novel_moa_score: Optional[float] = None
     bee_tox_risk: Optional[str] = None
     bee_tox_prob: Optional[float] = None
     aquatic_ecotox_level: Optional[str] = None
@@ -1897,6 +1901,131 @@ class EnvFateAssessmentResponse(BaseModel):
     jurisdictions: List[JurisdictionVerdict] = Field(default_factory=list)
     higher_tier_studies: List[HigherTierStudyItem] = Field(default_factory=list)
     recommended_mitigations: List[str] = Field(default_factory=list)
+    cached: bool = False
+
+
+class MoaDeepRequest(BaseModel):
+    smiles: str
+    top_k: int = Field(5, ge=1, le=10)
+    include_3d: bool = True
+    force: bool = False
+
+
+class MoaMlClassProb(BaseModel):
+    system: str
+    group_code: str
+    code_display: str
+    moa_label: str = ""
+    resistance_risk: str = ""
+    probability: float
+
+
+class Moa3DMatchItem(BaseModel):
+    system: str
+    group_code: str
+    code_display: str
+    moa_label: str = ""
+    active_name: str
+    canonical_smiles: str
+    usrcat_sim: float
+    pharm2d_sim: float
+    tanimoto_2d: float
+    combined_3d_score: float
+    scaffold_hop: bool = False
+
+
+class MoaDeepResponse(MoaPredictionAssessment):
+    canonical_smiles: str
+    ml_available: bool = False
+    ml_classes_count: int = 0
+    ml_trained_actives: int = 0
+    ml_cv_macro_f1: Optional[float] = None
+    ml_cv_accuracy: Optional[float] = None
+    top_k_ml_predictions: List[MoaMlClassProb] = Field(default_factory=list)
+    ood_novel_moa_score: float = 0.0
+    novelty_tier: str = ""
+    best_usrcat_sim: Optional[float] = None
+    scaffold_hop_detected: bool = False
+    pharmacophore_3d_matches: List[Moa3DMatchItem] = Field(default_factory=list)
+    interpretation: str = ""
+    runtime_ms: float = 0.0
+    cached: bool = False
+
+
+class DockingResistanceScanRequest(BaseModel):
+    smiles: str
+    pdb_id: str = "6J63"
+    mutations: Optional[List[str]] = None
+    conformer_count: int = Field(8, ge=2, le=16)
+    box_size: float = Field(22.0, ge=12.0, le=34.0)
+    force: bool = False
+
+
+class MutantDockingResultItem(BaseModel):
+    mutation: str
+    residue: str
+    risk: str = "Moderate"
+    in_pocket: bool = True
+    wt_contact_present: bool = False
+    wt_affinity_kcal_mol: float
+    mutant_affinity_kcal_mol: float
+    delta_delta_g: float
+    estimated_fold_loss: float
+    verdict: str
+    mut_hbonds: int = 0
+    mut_clashes: int = 0
+    note: str = ""
+
+
+class DockingResistanceScanResponse(BaseModel):
+    pdb_id: str
+    target_name: str
+    moa_code: Optional[str] = None
+    ligand_smiles: str
+    engine: str
+    device: str
+    wt_affinity_kcal_mol: float
+    wt_hbond_count: int = 0
+    wt_top_residues: List[str] = Field(default_factory=list)
+    tsr_resilience_score: float
+    summary_verdict: str
+    mutants: List[MutantDockingResultItem] = Field(default_factory=list)
+    runtime_ms: float = 0.0
+    cached: bool = False
+
+
+class TargetSelectivityRequest(BaseModel):
+    smiles: str
+    moa_code: Optional[str] = None
+    target_query: Optional[str] = None
+    force: bool = False
+
+
+class SpeciesSelectivityRow(BaseModel):
+    species_group: str
+    organism: str
+    target_chembl_id: str
+    target_name: str
+    assay_count: int
+    median_ic50_nm: float
+    median_pchembl: Optional[float] = None
+    data_scope: str = "ChEMBL Target Benchmark"
+    best_analog_name: Optional[str] = None
+    best_analog_tanimoto: Optional[float] = None
+
+
+class TargetSelectivityResponse(BaseModel):
+    canonical_smiles: str
+    moa_code: Optional[str] = None
+    target_family: str
+    target_query: str
+    safety_context: str = ""
+    selectivity_ratio: Optional[float] = None
+    selectivity_band: str = ""
+    matched_analogs_count: int = 0
+    species_rows: List[SpeciesSelectivityRow] = Field(default_factory=list)
+    warnings: List[str] = Field(default_factory=list)
+    runtime_ms: float = 0.0
     cached: bool = False
 
 

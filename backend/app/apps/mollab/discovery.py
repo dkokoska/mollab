@@ -895,6 +895,12 @@ def run_wide_net_screen(
 
     hazard_sum_map = screen_crop_hazard_summary_batch(conn, t2_smiles)
     moa_sum_map = predict_moa_batch(conn, t2_smiles)
+    try:
+        from .moa_ml import score_moa_ood_batch
+
+        moa_ml_map = score_moa_ood_batch(conn, t2_smiles)
+    except Exception:
+        moa_ml_map = {}
 
     qsar_map: Dict[str, Dict[str, float]] = {}
     if qsar_model_id is not None and t2_smiles:
@@ -917,6 +923,16 @@ def run_wide_net_screen(
 
         hz = hazard_sum_map.get(canon) or {}
         moa = moa_sum_map.get(canon) or {}
+        moa_ml = moa_ml_map.get(canon) or {}
+        nearest_moa_sim = float(moa.get("moa_similarity") or 0.0)
+        ood_novel_score: Optional[float] = None
+        if moa_ml:
+            max_p = float(moa_ml.get("ml_moa_prob") or 0.0)
+            h_norm = float(moa_ml.get("ood_entropy_norm") or 1.0)
+            ood_novel_score = round(
+                max(0.0, min(100.0, 100.0 * (0.45 * (1.0 - nearest_moa_sim) + 0.35 * (1.0 - max_p) + 0.20 * h_norm))),
+                1,
+            )
         bee_risk = hz.get("bee_tox_risk")
         aq_lvl = hz.get("aquatic_ecotox_level")
         reg_flag = hz.get("regulatory_flag")
@@ -1012,6 +1028,9 @@ def run_wide_net_screen(
                 "moa_similarity": moa.get("moa_similarity"),
                 "moa_resistance_risk": moa.get("moa_resistance_risk"),
                 "novel_moa_flag": bool(moa.get("novel_moa_flag", False)),
+                "ml_moa_code": moa_ml.get("ml_moa_code"),
+                "ml_moa_prob": moa_ml.get("ml_moa_prob"),
+                "ood_novel_moa_score": ood_novel_score,
                 "bee_tox_risk": bee_risk,
                 "bee_tox_prob": hz.get("bee_tox_prob"),
                 "aquatic_ecotox_level": aq_lvl,

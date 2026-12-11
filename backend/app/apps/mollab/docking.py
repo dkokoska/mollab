@@ -1,5 +1,6 @@
 import math
 import os
+import re
 import sqlite3
 import tempfile
 import time
@@ -263,6 +264,192 @@ DOCKING_TARGETS: List[Dict[str, Any]] = [
         "description": "Ubiquinone-binding Q-site of Complex II co-crystallized with carboxin.",
         "ligand_resname": "CBE",
         "default_center": [29.6, 0.1, 7.1],
+    },
+    {
+        "pdb_id": "2P1N",
+        "name": "TIR1 Auxin Receptor (HRAC 4 · Synthetic Auxins)",
+        "family": "Herbicide Target / Auxin Mimic (Arabidopsis)",
+        "domain": "agro",
+        "moa_code": "HRAC 4",
+        "moa_group": "Auxin mimics (phenoxy-carboxylates, benzoates, pyridines, picolinates)",
+        "resistance_sites": [
+            {
+                "residue": "PHE82",
+                "mutation": "Phe82Ala",
+                "risk": "High",
+                "note": "Aromatic wall stabilizing the 2,4-D/picloram aryl ring and Aux/IAA degron stacking.",
+            },
+            {
+                "residue": "ARG403",
+                "mutation": "Arg403Lys",
+                "risk": "Catalytic",
+                "note": "Primary carboxylate salt-bridge anchor in the TIR1-IP6 binding funnel.",
+            },
+            {
+                "residue": "SER438",
+                "mutation": "Ser438Gly",
+                "risk": "Moderate",
+                "note": "Auxin pocket floor residue tuning H-bonding around heterocyclic acid cores.",
+            },
+        ],
+        "description": "TIR1-ASK1-Aux/IAA auxin receptor pocket co-crystallized with 2,4-D.",
+        "ligand_resname": "CFA",
+        "default_center": [6.5, 48.2, 22.8],
+    },
+    {
+        "pdb_id": "1UYR",
+        "name": "ACCase CT Domain (HRAC 1 · FOP/DIM Graminicides)",
+        "family": "Herbicide Target / Lipid Biosynthesis",
+        "domain": "agro",
+        "moa_code": "HRAC 1",
+        "moa_group": "Acetyl-CoA carboxylase inhibitors (aryloxyphenoxypropionates, cyclohexanediones, phenylpyrazolines)",
+        "resistance_sites": [
+            {
+                "residue": "LEU1705",
+                "mutation": "Leu1705Ile",
+                "risk": "High",
+                "note": "Yeast CT equivalent of grass-weed Ile1781Leu (#1 global field ACCase TSR allele).",
+            },
+            {
+                "residue": "TRP1924",
+                "mutation": "Trp1924Cys",
+                "risk": "High",
+                "note": "Conserved aromatic gate equivalent to grass-weed Trp2027Cys conferring FOP resistance.",
+            },
+            {
+                "residue": "GLY1998",
+                "mutation": "Gly1998Ala",
+                "risk": "High",
+                "note": "Equivalent to Gly2096Ala; methyl substitution clashes with haloxyfop/diclofop ether linkage.",
+            },
+        ],
+        "description": "ACCase carboxyltransferase dimer active site co-crystallized with diclofop.",
+        "ligand_resname": "D1L",
+        "default_center": [42.0, 20.5, 11.2],
+    },
+    {
+        "pdb_id": "1SQB",
+        "name": "Cytochrome bc1 Qo Site (FRAC 11 · QoI Strobilurins)",
+        "family": "Fungicide Target / Mitochondrial Complex III",
+        "domain": "agro",
+        "moa_code": "FRAC 11",
+        "moa_group": "Quinone outside inhibitors (strobilurins, oxazolidinediones, dihydro-dioxazines)",
+        "resistance_sites": [
+            {
+                "residue": "GLY142",
+                "mutation": "Gly142Ala",
+                "risk": "High",
+                "note": "Canonical QoI field resistance site (fungal Gly143Ala) introducing complete methoxyacrylate steric clash.",
+            },
+            {
+                "residue": "PHE128",
+                "mutation": "Phe128Leu",
+                "risk": "High",
+                "note": "Hydrophobic Qo pocket gatekeeper (fungal Phe129Leu) conferring moderate-to-high QoI shift.",
+            },
+            {
+                "residue": "GLY136",
+                "mutation": "Gly136Arg",
+                "risk": "Moderate",
+                "note": "Qo cleft wall substitution (fungal Gly137Arg) perturbing beta-methoxyacrylate fit.",
+            },
+        ],
+        "description": "Cytochrome bc1 Qo ubiquinol oxidation site co-crystallized with azoxystrobin.",
+        "ligand_resname": "AZO",
+        "default_center": [12.8, 36.4, 21.5],
+    },
+    {
+        "pdb_id": "4WMZ",
+        "name": "CYP51 Sterol 14α-Demethylase (FRAC 3 · DMI Azoles)",
+        "family": "Fungicide Target / Ergosterol Biosynthesis",
+        "domain": "agro",
+        "moa_code": "FRAC 3",
+        "moa_group": "Sterol demethylation inhibitors (triazoles, imidazoles, triazolinthiones)",
+        "resistance_sites": [
+            {
+                "residue": "TYR140",
+                "mutation": "Tyr140Phe",
+                "risk": "High",
+                "note": "Heme-cavity hydroxyl donor (Zymoseptoria Tyr137Phe) whose loss reduces triazole H-bonding.",
+            },
+            {
+                "residue": "ILE381",
+                "mutation": "Ile381Val",
+                "risk": "Moderate",
+                "note": "Hydrophobic pocket residue (Zymoseptoria Ile381Val) driving multi-azole EC50 shifts.",
+            },
+            {
+                "residue": "GLY464",
+                "mutation": "Gly464Ser",
+                "risk": "High",
+                "note": "Heme-loop glycine substitution (CYP51 Gly464Ser) altering azole nitrogen Fe coordination.",
+            },
+        ],
+        "description": "Fungal CYP51 heme active site co-crystallized with fluconazole.",
+        "ligand_resname": "TPF",
+        "default_center": [24.2, -11.5, 16.4],
+    },
+    {
+        "pdb_id": "3C79",
+        "name": "AChBP / nAChR Surrogate (IRAC 4A · Neonicotinoids)",
+        "family": "Insecticide Target / Nicotinic Acetylcholine Receptor",
+        "domain": "agro",
+        "moa_code": "IRAC 4A",
+        "moa_group": "Nicotinic acetylcholine receptor competitive modulators (neonicotinoids, butenolides, sulfoximines)",
+        "resistance_sites": [
+            {
+                "residue": "TYR188",
+                "mutation": "Tyr188Ser",
+                "risk": "High",
+                "note": "Loop-C aromatic cage residue (insect Tyr151Ser); mutation disrupts nitroguanidine affinity.",
+            },
+            {
+                "residue": "ARG55",
+                "mutation": "Arg55Thr",
+                "risk": "High",
+                "note": "Loop-D basic anchor (peach aphid Arg81Thr) mediating high field neonicotinoid resistance.",
+            },
+            {
+                "residue": "TRP147",
+                "mutation": "Trp147Ala",
+                "risk": "Catalytic",
+                "note": "Principal Loop-B cation-pi indole stabilizing protonated/polarized agonist heads.",
+            },
+        ],
+        "description": "Molluscan AChBP agonist pocket co-crystallized with imidacloprid.",
+        "ligand_resname": "IMI",
+        "default_center": [78.4, 27.6, -5.2],
+    },
+    {
+        "pdb_id": "1QON",
+        "name": "Insect AChE (Drosophila Acetylcholinesterase · IRAC 1A/1B)",
+        "family": "Insecticide Target / Cholinergic Synapse",
+        "domain": "agro",
+        "moa_code": "IRAC 1A/1B",
+        "moa_group": "Acetylcholinesterase inhibitors (carbamates & organophosphates)",
+        "resistance_sites": [
+            {
+                "residue": "GLY151",
+                "mutation": "Gly151Ser",
+                "risk": "High",
+                "note": "Oxyanion-hole glycine (mosquito ace-1 Gly119Ser) conferring carbamate & OP resistance.",
+            },
+            {
+                "residue": "PHE330",
+                "mutation": "Phe330Tyr",
+                "risk": "High",
+                "note": "Aromatic gorge choline-site gatekeeper modulating insecticide entrance & carbamylation.",
+            },
+            {
+                "residue": "TYR71",
+                "mutation": "Tyr71Ala",
+                "risk": "Moderate",
+                "note": "Peripheral anionic gorge wall altering reversible inhibitor selectivity.",
+            },
+        ],
+        "description": "Drosophila melanogaster AChE catalytic gorge co-crystallized with tacrine-iodobenzyl inhibitor.",
+        "ligand_resname": "I40",
+        "default_center": [31.5, 68.0, 12.0],
     },
 ]
 
@@ -1015,9 +1202,15 @@ def run_selectivity_panel(
 
     dom = (domain_profile or "").strip().lower()
     if dom.startswith("agro_"):
-        panel_targets = [
-            t for t in DOCKING_TARGETS if t.get("domain") == "agro" or t["pdb_id"] in ("5VA2", "1TQN", "3LN1")
-        ]
+        if dom == "agro_fungicide":
+            agro_order = ["2FBW", "1SQB", "4WMZ", "6J63", "1YHY"]
+        elif dom == "agro_insecticide":
+            agro_order = ["3C79", "1QON", "4WMZ", "6J63", "1YHY"]
+        else:
+            agro_order = ["6J63", "1YHY", "1SEZ", "1G6S", "2FBW"]
+        agro_primary = [_TARGET_BY_ID[pid] for pid in agro_order if pid in _TARGET_BY_ID]
+        pharma_off = [_TARGET_BY_ID[pid] for pid in ("3LN1", "1TQN", "5VA2") if pid in _TARGET_BY_ID]
+        panel_targets = agro_primary + pharma_off
     else:
         panel_targets = [t for t in DOCKING_TARGETS if t.get("domain") == "pharma"]
 
@@ -1096,3 +1289,470 @@ def run_selectivity_panel(
         "runtime_ms": round((time.perf_counter() - t0) * 1000.0, 1),
         "results": results,
     }
+
+
+_AA1_TO_3: Dict[str, str] = {
+    "A": "ALA", "R": "ARG", "N": "ASN", "D": "ASP", "C": "CYS",
+    "E": "GLU", "Q": "GLN", "G": "GLY", "H": "HIS", "I": "ILE",
+    "L": "LEU", "K": "LYS", "M": "MET", "F": "PHE", "P": "PRO",
+    "S": "SER", "T": "THR", "W": "TRP", "Y": "TYR", "V": "VAL",
+}
+_AA3_SET = set(_AA1_TO_3.values())
+_BACKBONE_ATOMS = {"N", "CA", "C", "O", "OXT"}
+
+# Relative local offsets along the Cα -> Cβ axis (bond_len Å along axis, perp_offset Å orthogonal)
+_SIDECHAIN_TEMPLATE: Dict[str, List[Tuple[str, str, float, float, bool, bool, bool, bool, bool]]] = {
+    # (atom_name, elem, axial_A, ortho_A, hydrophobic, donor, acceptor, pos, neg)
+    "GLY": [],
+    "ALA": [("CB", "C", 1.53, 0.0, True, False, False, False, False)],
+    "SER": [
+        ("CB", "C", 1.53, 0.0, False, False, False, False, False),
+        ("OG", "O", 2.45, 0.85, False, True, True, False, False),
+    ],
+    "CYS": [
+        ("CB", "C", 1.53, 0.0, False, False, False, False, False),
+        ("SG", "S", 2.65, 1.05, False, True, False, False, False),
+    ],
+    "THR": [
+        ("CB", "C", 1.53, 0.0, False, False, False, False, False),
+        ("OG1", "O", 2.42, 0.90, False, True, True, False, False),
+        ("CG2", "C", 2.45, -0.95, True, False, False, False, False),
+    ],
+    "VAL": [
+        ("CB", "C", 1.54, 0.0, True, False, False, False, False),
+        ("CG1", "C", 2.48, 0.90, True, False, False, False, False),
+        ("CG2", "C", 2.48, -0.90, True, False, False, False, False),
+    ],
+    "LEU": [
+        ("CB", "C", 1.53, 0.0, True, False, False, False, False),
+        ("CG", "C", 2.65, 0.45, True, False, False, False, False),
+        ("CD1", "C", 3.65, 1.15, True, False, False, False, False),
+        ("CD2", "C", 3.65, -0.45, True, False, False, False, False),
+    ],
+    "ILE": [
+        ("CB", "C", 1.54, 0.0, True, False, False, False, False),
+        ("CG1", "C", 2.55, 0.85, True, False, False, False, False),
+        ("CG2", "C", 2.35, -0.95, True, False, False, False, False),
+        ("CD1", "C", 3.70, 0.65, True, False, False, False, False),
+    ],
+    "MET": [
+        ("CB", "C", 1.53, 0.0, True, False, False, False, False),
+        ("CG", "C", 2.65, 0.35, True, False, False, False, False),
+        ("SD", "S", 3.90, 0.70, False, False, False, False, False),
+        ("CE", "C", 4.75, -0.25, True, False, False, False, False),
+    ],
+    "PRO": [
+        ("CB", "C", 1.52, 0.25, True, False, False, False, False),
+        ("CG", "C", 2.15, 1.05, True, False, False, False, False),
+        ("CD", "C", 1.65, 1.35, True, False, False, False, False),
+    ],
+    "PHE": [
+        ("CB", "C", 1.53, 0.0, True, False, False, False, False),
+        ("CG", "C", 2.75, 0.15, True, False, False, False, False),
+        ("CD1", "C", 3.45, 1.15, True, False, False, False, False),
+        ("CD2", "C", 3.45, -0.85, True, False, False, False, False),
+        ("CE1", "C", 4.65, 1.15, True, False, False, False, False),
+        ("CE2", "C", 4.65, -0.85, True, False, False, False, False),
+        ("CZ", "C", 5.25, 0.15, True, False, False, False, False),
+    ],
+    "TYR": [
+        ("CB", "C", 1.53, 0.0, True, False, False, False, False),
+        ("CG", "C", 2.75, 0.15, True, False, False, False, False),
+        ("CD1", "C", 3.45, 1.15, True, False, False, False, False),
+        ("CD2", "C", 3.45, -0.85, True, False, False, False, False),
+        ("CE1", "C", 4.65, 1.15, True, False, False, False, False),
+        ("CE2", "C", 4.65, -0.85, True, False, False, False, False),
+        ("CZ", "C", 5.25, 0.15, False, False, False, False, False),
+        ("OH", "O", 6.45, 0.15, False, True, True, False, False),
+    ],
+    "TRP": [
+        ("CB", "C", 1.53, 0.0, True, False, False, False, False),
+        ("CG", "C", 2.75, 0.10, True, False, False, False, False),
+        ("CD1", "C", 3.55, 1.05, True, False, False, False, False),
+        ("NE1", "N", 4.75, 0.70, False, True, True, False, False),
+        ("CE2", "C", 4.75, -0.55, True, False, False, False, False),
+        ("CD2", "C", 3.55, -0.95, True, False, False, False, False),
+        ("CZ2", "C", 5.85, -1.25, True, False, False, False, False),
+        ("CH2", "C", 5.85, -2.35, True, False, False, False, False),
+        ("CZ3", "C", 4.75, -2.65, True, False, False, False, False),
+        ("CE3", "C", 3.65, -2.00, True, False, False, False, False),
+    ],
+    "HIS": [
+        ("CB", "C", 1.53, 0.0, False, False, False, False, False),
+        ("CG", "C", 2.72, 0.10, False, False, False, False, False),
+        ("ND1", "N", 3.55, 1.05, False, True, True, True, False),
+        ("CE1", "C", 4.65, 0.65, False, False, False, False, False),
+        ("NE2", "N", 4.55, -0.60, False, True, True, True, False),
+        ("CD2", "C", 3.45, -0.95, True, False, False, False, False),
+    ],
+    "ASP": [
+        ("CB", "C", 1.53, 0.0, False, False, False, False, False),
+        ("CG", "C", 2.70, 0.10, False, False, False, False, False),
+        ("OD1", "O", 3.55, 0.95, False, False, True, False, True),
+        ("OD2", "O", 3.55, -0.80, False, False, True, False, True),
+    ],
+    "GLU": [
+        ("CB", "C", 1.53, 0.0, False, False, False, False, False),
+        ("CG", "C", 2.65, 0.20, False, False, False, False, False),
+        ("CD", "C", 3.80, 0.10, False, False, False, False, False),
+        ("OE1", "O", 4.65, 0.95, False, False, True, False, True),
+        ("OE2", "O", 4.65, -0.80, False, False, True, False, True),
+    ],
+    "ASN": [
+        ("CB", "C", 1.53, 0.0, False, False, False, False, False),
+        ("CG", "C", 2.70, 0.10, False, False, False, False, False),
+        ("OD1", "O", 3.55, 0.95, False, False, True, False, False),
+        ("ND2", "N", 3.55, -0.85, False, True, True, False, False),
+    ],
+    "GLN": [
+        ("CB", "C", 1.53, 0.0, False, False, False, False, False),
+        ("CG", "C", 2.65, 0.20, False, False, False, False, False),
+        ("CD", "C", 3.80, 0.10, False, False, False, False, False),
+        ("OE1", "O", 4.65, 0.95, False, False, True, False, False),
+        ("NE2", "N", 4.65, -0.85, False, True, True, False, False),
+    ],
+    "LYS": [
+        ("CB", "C", 1.53, 0.0, True, False, False, False, False),
+        ("CG", "C", 2.68, 0.20, True, False, False, False, False),
+        ("CD", "C", 3.85, -0.10, True, False, False, False, False),
+        ("CE", "C", 5.00, 0.15, False, False, False, False, False),
+        ("NZ", "N", 6.15, 0.05, False, True, False, True, False),
+    ],
+    "ARG": [
+        ("CB", "C", 1.53, 0.0, True, False, False, False, False),
+        ("CG", "C", 2.68, 0.20, True, False, False, False, False),
+        ("CD", "C", 3.85, -0.10, False, False, False, False, False),
+        ("NE", "N", 4.95, 0.15, False, True, False, True, False),
+        ("CZ", "C", 6.10, 0.0, False, False, False, True, False),
+        ("NH1", "N", 6.90, 0.95, False, True, False, True, False),
+        ("NH2", "N", 6.90, -0.95, False, True, False, True, False),
+    ],
+}
+
+
+def _parse_mutation_spec(spec: str, fallback_residue: str = "") -> Optional[Tuple[str, str, str]]:
+    """Parse mutation strings like 'Pro197Ser', 'G143A', or 'PRO197->SER' into (wt_res_key, mut_aa3, label)."""
+    clean = (spec or "").strip()
+    if not clean:
+        return None
+    # Pick first alternative before '/' when curated labels say 'Pro197Ser/Thr/Ala'
+    primary = clean.split("/")[0].split("(")[0].strip()
+
+    m3 = re.search(r"\b([A-Za-z]{3})\s*[-:]?\s*(\d+)\s*(?:->|>|to)?\s*([A-Za-z]{3})\b", primary, re.IGNORECASE)
+    if m3:
+        wt3 = m3.group(1).upper()
+        num = m3.group(2)
+        mut3 = m3.group(3).upper()
+        if mut3 in _AA3_SET:
+            target_res = (fallback_residue or f"{wt3}{num}").strip().upper()
+            return target_res, mut3, f"{wt3.title()}{num}{mut3.title()}"
+
+    m1 = re.search(r"\b([ARNDCEQGHILKMFPSTWYV])(\d+)([ARNDCEQGHILKMFPSTWYV])\b", primary, re.IGNORECASE)
+    if m1:
+        wt1 = m1.group(1).upper()
+        num = m1.group(2)
+        mut1 = m1.group(3).upper()
+        wt3 = _AA1_TO_3.get(wt1, "UNK")
+        mut3 = _AA1_TO_3.get(mut1)
+        if mut3:
+            target_res = (fallback_residue or f"{wt3}{num}").strip().upper()
+            return target_res, mut3, f"{wt3.title()}{num}{mut3.title()}"
+
+    return None
+
+
+def _normalize_vec(v: np.ndarray) -> np.ndarray:
+    n = float(np.linalg.norm(v))
+    if n < 1e-6:
+        return np.array([1.0, 0.0, 0.0], dtype=np.float64)
+    return v / n
+
+
+def _apply_point_mutation_to_pocket(
+    pocket_atoms: List[Dict[str, Any]],
+    pocket_center: List[float],
+    target_residue: str,
+    mutant_aa3: str,
+) -> Tuple[List[Dict[str, Any]], bool]:
+    """Substitute side-chain heavy atoms for target_residue along Cα->Cβ direction. Returns (mutated_atoms, found_in_pocket)."""
+    target_norm = re.sub(r"[^A-Z0-9]", "", target_residue.upper())
+    num_m = re.search(r"(\d+)$", target_norm)
+    target_num = num_m.group(1) if num_m else ""
+
+    matched_indices: List[int] = []
+    for idx, atom in enumerate(pocket_atoms):
+        res_u = re.sub(r"[^A-Z0-9]", "", str(atom.get("residue") or "").upper())
+        if res_u == target_norm:
+            matched_indices.append(idx)
+
+    # Fallback by residue number if exact 3-letter prefix differed slightly across PDB homologs
+    if not matched_indices and target_num:
+        for idx, atom in enumerate(pocket_atoms):
+            res_u = re.sub(r"[^A-Z0-9]", "", str(atom.get("residue") or "").upper())
+            if res_u.endswith(target_num) and res_u[:3] in _AA3_SET:
+                matched_indices.append(idx)
+
+    if not matched_indices:
+        return [dict(a) for a in pocket_atoms], False
+
+    matched_set = set(matched_indices)
+    matched_atoms = [pocket_atoms[i] for i in matched_indices]
+    ca_atom = next((a for a in matched_atoms if a["atom_name"] == "CA"), matched_atoms[0])
+    cb_atom = next((a for a in matched_atoms if a["atom_name"] == "CB"), None)
+    ca_xyz = np.asarray(ca_atom["coord"], dtype=np.float64)
+
+    if cb_atom is not None:
+        axis = _normalize_vec(np.asarray(cb_atom["coord"], dtype=np.float64) - ca_xyz)
+    else:
+        axis = _normalize_vec(np.asarray(pocket_center, dtype=np.float64) - ca_xyz)
+
+    # Orthogonal unit vector for branched/ring side chains
+    up = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+    if abs(float(np.dot(axis, up))) > 0.9:
+        up = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+    ortho = _normalize_vec(np.cross(axis, up))
+
+    mut_res_label = f"{mutant_aa3}{target_num}" if target_num else mutant_aa3
+    kept: List[Dict[str, Any]] = []
+    for idx, atom in enumerate(pocket_atoms):
+        if idx not in matched_set:
+            kept.append(dict(atom))
+        elif atom["atom_name"] in _BACKBONE_ATOMS:
+            cloned = dict(atom)
+            cloned["residue"] = mut_res_label
+            kept.append(cloned)
+
+    template = _SIDECHAIN_TEMPLATE.get(mutant_aa3.upper(), _SIDECHAIN_TEMPLATE["ALA"])
+    for atom_name, elem, axial_a, ortho_a, is_hyd, is_don, is_acc, is_pos, is_neg in template:
+        pos_xyz = ca_xyz + axis * axial_a + ortho * ortho_a
+        kept.append(
+            {
+                "coord": (float(pos_xyz[0]), float(pos_xyz[1]), float(pos_xyz[2])),
+                "residue": mut_res_label,
+                "atom_name": atom_name,
+                "element": elem,
+                "vdw": _VDW_RADII.get(elem, 1.80),
+                "hydrophobic": is_hyd,
+                "donor": is_don,
+                "acceptor": is_acc,
+                "pos": is_pos,
+                "neg": is_neg,
+            }
+        )
+    return kept, True
+
+
+def run_mutant_resistance_docking(
+    conn: sqlite3.Connection,
+    smiles: str,
+    pdb_id: str,
+    mutations: Optional[List[str]] = None,
+    conformer_count: int = 8,
+    box_size: float = 22.0,
+    force: bool = False,
+) -> Dict[str, Any]:
+    """Dock ligand into Wild-Type vs. in-silico Target-Site-Resistance (TSR) mutant pockets to quantify ΔΔG."""
+    t0 = time.perf_counter()
+    clean_pdb = (pdb_id or "").strip().upper()
+    target_meta = _TARGET_BY_ID.get(clean_pdb)
+    _, canonical, _, _ = standardize_smiles(smiles)
+
+    # Resolve mutation list from curated resistance_sites if caller did not supply custom mutations
+    parsed_muts: List[Tuple[str, str, str, str, str]] = []  # (target_res, mut_aa3, label, risk, note)
+    if mutations:
+        for raw_m in mutations[:8]:
+            pm = _parse_mutation_spec(raw_m)
+            if pm:
+                parsed_muts.append((pm[0], pm[1], pm[2], "Custom", "User-specified in-silico point mutation."))
+    elif target_meta and target_meta.get("resistance_sites"):
+        for site in target_meta["resistance_sites"]:
+            pm = _parse_mutation_spec(site.get("mutation", ""), fallback_residue=site.get("residue", ""))
+            if pm:
+                parsed_muts.append(
+                    (
+                        pm[0],
+                        pm[1],
+                        pm[2],
+                        str(site.get("risk") or "Moderate"),
+                        str(site.get("note") or ""),
+                    )
+                )
+
+    mut_sig = ",".join(m[2] for m in parsed_muts) or "none"
+    cache_key = f"dock_tsr:v1:{clean_pdb}:{round(float(box_size), 1)}:{int(conformer_count)}:{mut_sig}:{canonical}"
+    if not force:
+        cached = load_cache(conn, cache_key, ttl_seconds=604800)
+        if isinstance(cached, dict) and cached.get("pdb_id") == clean_pdb:
+            return {**cached, "runtime_ms": 0.0, "cached": True}
+
+    pdb_text = fetch_pdb_text(clean_pdb)
+    pocket = parse_pdb_pocket(
+        pdb_text,
+        ligand_resname=target_meta["ligand_resname"] if target_meta else None,
+        center_override=None,
+        box_size=box_size,
+        fallback_center=target_meta.get("default_center") if target_meta else None,
+    )
+
+    mol3d_full, _, energies = embed_conformer_ensemble(canonical, num_confs=conformer_count)
+    mol_heavy = Chem.RemoveHs(mol3d_full)
+    n_rot = int(Lipinski.NumRotatableBonds(mol_heavy))
+    n_atoms = max(1, mol_heavy.GetNumAtoms())
+    lig_props = _extract_ligand_atom_props(mol_heavy)
+    torsion_denom = 1.0 + 0.05846 * n_rot
+
+    conf_arrays: List[np.ndarray] = []
+    for cid, _ in energies:
+        conf = mol_heavy.GetConformer(cid)
+        pts = np.asarray(
+            [[conf.GetAtomPosition(i).x, conf.GetAtomPosition(i).y, conf.GetAtomPosition(i).z] for i in range(n_atoms)],
+            dtype=np.float64,
+        )
+        pts = pts - pts.mean(axis=0, keepdims=True)
+        conf_arrays.append(pts)
+
+    torch_mod = _try_import_torch()
+
+    def _run_pocket_best(p_atoms: List[Dict[str, Any]]) -> Tuple[str, str, Optional[float], List[Dict[str, Any]]]:
+        if torch_mod is not None:
+            eng, dev, ranked = _dock_with_torch(
+                torch=torch_mod,
+                conf_arrays=conf_arrays,
+                pocket_center=pocket["center"],
+                box_size=box_size,
+                pocket_atoms=p_atoms,
+                lig_props=lig_props,
+            )
+        else:
+            eng, dev, ranked = _dock_with_numpy(
+                conf_arrays=conf_arrays,
+                pocket_center=pocket["center"],
+                box_size=box_size,
+                pocket_atoms=p_atoms,
+                lig_props=lig_props,
+            )
+        for _, raw_e, coords_np in ranked:
+            if not math.isfinite(raw_e) or not bool(np.isfinite(coords_np).all()):
+                continue
+            aff = round(max(-15.5, min(5.0, raw_e / torsion_denom)), 2)
+            plif = _compute_plif(
+                [(float(p[0]), float(p[1]), float(p[2])) for p in coords_np.tolist()],
+                lig_props,
+                p_atoms,
+            )
+            return eng, dev, aff, plif
+        return eng, dev, None, []
+
+    engine_str, device_str, wt_aff, wt_plif = _run_pocket_best(pocket["pocket_atoms"])
+    if wt_aff is None:
+        raise ValueError("Wild-type docking failed to return a valid ligand pose.")
+
+    wt_contact_residues = {
+        re.sub(r"[^A-Z0-9]", "", str(inter.get("residue") or "").upper()): inter
+        for inter in wt_plif
+    }
+    wt_num_to_inter = {}
+    for inter in wt_plif:
+        mnum = re.search(r"(\d+)$", str(inter.get("residue") or ""))
+        if mnum:
+            wt_num_to_inter.setdefault(mnum.group(1), inter)
+
+    mutant_rows: List[Dict[str, Any]] = []
+    worst_ddg = 0.0
+    for target_res, mut_aa3, mut_label, risk, note in parsed_muts:
+        mut_atoms, found_in_pocket = _apply_point_mutation_to_pocket(
+            pocket["pocket_atoms"],
+            pocket["center"],
+            target_res,
+            mut_aa3,
+        )
+        t_norm = re.sub(r"[^A-Z0-9]", "", target_res.upper())
+        mnum = re.search(r"(\d+)$", t_norm)
+        wt_contact_present = (t_norm in wt_contact_residues) or bool(
+            mnum and mnum.group(1) in wt_num_to_inter
+        )
+
+        if not found_in_pocket:
+            mutant_rows.append(
+                {
+                    "mutation": mut_label,
+                    "residue": target_res,
+                    "risk": risk,
+                    "in_pocket": False,
+                    "wt_contact_present": False,
+                    "wt_affinity_kcal_mol": wt_aff,
+                    "mutant_affinity_kcal_mol": wt_aff,
+                    "delta_delta_g": 0.0,
+                    "estimated_fold_loss": 1.0,
+                    "verdict": "Outside Pocket Box",
+                    "note": note or f"{target_res} lies outside the {box_size:.0f} Å docking box around the pocket center.",
+                }
+            )
+            continue
+
+        _, _, mut_aff, mut_plif = _run_pocket_best(mut_atoms)
+        if mut_aff is None:
+            mut_aff = round(wt_aff + 3.0, 2)
+        ddg = round(float(mut_aff) - float(wt_aff), 2)
+        if ddg > worst_ddg:
+            worst_ddg = ddg
+        fold_loss = round(math.exp(max(0.0, ddg) / 0.592), 1)
+        if ddg <= 0.5:
+            verdict = "Resistance-Breaking"
+        elif ddg <= 1.5:
+            verdict = "Moderate Shift"
+        else:
+            verdict = "Resistance-Vulnerable"
+
+        mutant_rows.append(
+            {
+                "mutation": mut_label,
+                "residue": target_res,
+                "risk": risk,
+                "in_pocket": True,
+                "wt_contact_present": wt_contact_present,
+                "wt_affinity_kcal_mol": wt_aff,
+                "mutant_affinity_kcal_mol": mut_aff,
+                "delta_delta_g": ddg,
+                "estimated_fold_loss": min(9999.0, fold_loss),
+                "verdict": verdict,
+                "mut_hbonds": sum(1 for i in mut_plif if i["interaction_type"] == "H-Bond"),
+                "mut_clashes": sum(1 for i in mut_plif if i["interaction_type"] == "Clash"),
+                "note": note,
+            }
+        )
+
+    evaluated = [m for m in mutant_rows if m["in_pocket"]]
+    if evaluated:
+        avg_pos_ddg = sum(max(0.0, float(m["delta_delta_g"])) for m in evaluated) / float(len(evaluated))
+        resilience = round(max(0.0, min(100.0, 100.0 - avg_pos_ddg * 38.0 - max(0.0, worst_ddg - 0.5) * 15.0)), 1)
+        vulnerable_cnt = sum(1 for m in evaluated if m["verdict"] == "Resistance-Vulnerable")
+        if vulnerable_cnt == 0:
+            summary_verdict = f"High TSR Resilience ({len(evaluated)}/{len(evaluated)} pocket mutants tolerated)"
+        elif vulnerable_cnt < len(evaluated):
+            summary_verdict = f"Mixed TSR Profile ({vulnerable_cnt} vulnerable mutant site(s))"
+        else:
+            summary_verdict = f"TSR-Vulnerable ({vulnerable_cnt}/{len(evaluated)} mutants show ΔΔG > +1.5 kcal/mol)"
+    else:
+        resilience = 50.0
+        summary_verdict = "No curated TSR sites mapped inside the docking box."
+
+    out = {
+        "pdb_id": clean_pdb,
+        "target_name": target_meta["name"] if target_meta else f"RCSB PDB {clean_pdb}",
+        "moa_code": target_meta.get("moa_code") if target_meta else None,
+        "ligand_smiles": canonical,
+        "engine": engine_str,
+        "device": device_str,
+        "wt_affinity_kcal_mol": wt_aff,
+        "wt_hbond_count": sum(1 for i in wt_plif if i["interaction_type"] == "H-Bond"),
+        "wt_top_residues": [i["residue"] for i in wt_plif[:6]],
+        "tsr_resilience_score": resilience,
+        "summary_verdict": summary_verdict,
+        "mutants": mutant_rows,
+        "runtime_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+        "cached": False,
+    }
+    save_cache(conn, cache_key, out)
+    return out
+

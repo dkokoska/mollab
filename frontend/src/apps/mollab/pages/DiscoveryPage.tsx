@@ -1339,6 +1339,30 @@ export const DiscoveryPage: React.FC<Props> = ({
                             Res: {h.moa_resistance_risk}
                           </div>
                         )}
+                        {(h.ml_moa_code || h.ood_novel_moa_score != null) && (
+                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                            {h.ml_moa_code && (
+                              <span
+                                title={`Multi-Class ML ensemble prediction (${((h.ml_moa_prob ?? 0) * 100).toFixed(0)}%)`}
+                                className="px-1 py-0.5 rounded bg-slate-900 border border-slate-700 text-[9px] text-indigo-200 font-mono"
+                              >
+                                ML {h.ml_moa_code} {h.ml_moa_prob != null ? `${Math.round(h.ml_moa_prob * 100)}%` : ""}
+                              </span>
+                            )}
+                            {h.ood_novel_moa_score != null && (
+                              <span
+                                title="Out-of-Distribution Novel-MoA Score (0-100)"
+                                className={`px-1 py-0.5 rounded border text-[9px] font-mono ${
+                                  h.ood_novel_moa_score >= 65
+                                    ? "bg-fuchsia-500/20 border-fuchsia-500/45 text-fuchsia-200"
+                                    : "bg-slate-900 border-slate-700 text-slate-300"
+                                }`}
+                              >
+                                OOD {h.ood_novel_moa_score}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="px-2.5 py-2">
                         {screenRes.domain_profile.startsWith("agro_") && h.agro ? (
