@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, Box, Cpu, Download, FileUp, Layers, Play, RefreshCw, ShieldAlert, Sparkles } from "lucide-react";
+import { AlertTriangle, Box, Cpu, Download, FileUp, Layers, Lightbulb, Play, RefreshCw, ShieldAlert, Sparkles } from "lucide-react";
 import { mollabApi } from "../api";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { PmiTriangleChart } from "../components/PmiTriangleChart";
@@ -51,6 +51,7 @@ interface Props {
   activeSmiles: string;
   activeName: string;
   domainProfile?: DomainProfileId;
+  learningMode?: boolean;
   onChangeActive: (smiles: string, name: string) => void;
 }
 
@@ -65,6 +66,7 @@ export const DockingPage: React.FC<Props> = ({
   activeSmiles,
   activeName,
   domainProfile = "agro_herbicide",
+  learningMode = false,
   onChangeActive,
 }) => {
   const [mode, setMode] = useState<"docking" | "cofolding">("docking");
@@ -1286,6 +1288,21 @@ export const DockingPage: React.FC<Props> = ({
                 <div className="text-[10px] text-slate-500">kcal/mol vs min</div>
               </div>
             </div>
+
+            {learningMode && (
+              <div className="rounded-lg bg-slate-950/75 border border-amber-500/30 border-l-2 border-l-amber-400 px-3 py-2 text-[11px] text-slate-300 leading-relaxed flex items-start gap-2">
+                <Lightbulb className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
+                <div>
+                  <strong className="text-amber-200">Binding Intuition:</strong>{" "}
+                  {activePose.affinity_kcal_mol <= -9.0
+                    ? "Strong pocket fit (≤ −9.0 kcal/mol, ~nM range)"
+                    : activePose.affinity_kcal_mol <= -7.0
+                    ? "Moderate/good pocket fit (−7 to −9 kcal/mol, ~µM range)"
+                    : "Weak or exploratory fit (> −7.0 kcal/mol)"}
+                  ; LE {activePose.ligand_efficiency} ({activePose.ligand_efficiency >= 0.3 ? "efficient atom economy ≥ 0.30" : "could be more compact"}). Keep conformational strain low (&lt; 3 kcal/mol).
+                </div>
+              </div>
+            )}
 
             <InfoTooltip term="plif" showIcon>
               <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-300">

@@ -14,6 +14,7 @@ import {
   Flame,
   FlaskConical,
   GitCompare,
+  Lightbulb,
   MoreHorizontal,
   Network,
   Printer,
@@ -55,6 +56,7 @@ interface Props {
   activeSmiles: string;
   activeName: string;
   domainProfile?: DomainProfileId;
+  learningMode?: boolean;
   projects: ProjectRecord[];
   activeProjectId?: number | "";
   onChangeProjectId?: (id: number | "") => void;
@@ -63,6 +65,7 @@ interface Props {
   onOpenInDocking: (smiles: string, name: string) => void;
   onOpenInLeadLab: (smiles: string, name: string) => void;
   onOpenInAgent: (smiles: string, name: string) => void;
+  onExplainInAgent?: (prompt: string, smiles?: string, name?: string) => void;
   onAddToCompare: (smiles: string, name: string) => void;
   onOpenPbpkOverlay: (compounds: { name: string; smiles: string }[]) => void;
   onLibraryChanged: () => void;
@@ -104,6 +107,7 @@ export const ProfilerPage: React.FC<Props> = ({
   activeSmiles,
   activeName,
   domainProfile = "agro_herbicide",
+  learningMode = false,
   projects,
   activeProjectId = "",
   onChangeProjectId: _onChangeProjectId,
@@ -112,6 +116,7 @@ export const ProfilerPage: React.FC<Props> = ({
   onOpenInDocking,
   onOpenInLeadLab,
   onOpenInAgent,
+  onExplainInAgent,
   onAddToCompare,
   onOpenPbpkOverlay,
   onLibraryChanged,
@@ -1868,6 +1873,60 @@ export const ProfilerPage: React.FC<Props> = ({
                 />
               </div>
             </div>
+          )}
+        </div>
+      )}
+
+      {/* Global Learning Mode Plain-English Takeaway */}
+      {learningMode && profile && d && (
+        <div className="bg-[#0d1424] border border-amber-500/35 border-l-4 border-l-amber-400 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="space-y-1 flex-1 min-w-[260px]">
+            <div className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-amber-300">
+              <Lightbulb className="w-3.5 h-3.5" />
+              <span>Learning Mode · Plain-English Takeaway</span>
+            </div>
+            <p className="text-[11.5px] text-slate-300 leading-relaxed">
+              <strong className="text-slate-100">{profile.name}</strong> (MW {d.mw}, cLogP {d.clogp}, TPSA {d.tpsa} Å²) is{" "}
+              {d.clogp < 1 ? "fairly polar" : d.clogp <= 3.5 ? "in the balanced lipophilicity sweet spot" : "quite lipophilic (watch aqueous solubility)"}.{" "}
+              {domainProfile.startsWith("agro_") && profile.agro ? (
+                <>
+                  In plants, its profile sits in the <strong className="text-cyan-200">{profile.agro.mobility_class}</strong> envelope (soil GUS{" "}
+                  <strong>{triageSummary?.gusScore != null ? triageSummary.gusScore.toFixed(2) : "—"}</strong>{" "}
+                  {triageSummary?.gusScore != null && triageSummary.gusScore > 2.8
+                    ? "→ potential groundwater leacher"
+                    : triageSummary?.gusScore != null && triageSummary.gusScore >= 1.8
+                    ? "→ transitional soil mobility"
+                    : "→ low leaching risk"}
+                  ).
+                </>
+              ) : (
+                <>
+                  Permation sits in <strong className="text-cyan-200">{profile.boiled_egg.region}</strong> with SA {d.sa_score}/10 (
+                  {d.sa_score <= 4 ? "easy to synthesize" : "moderate–complex synthesis"}).
+                </>
+              )}{" "}
+              {triageSummary && triageSummary.totalAlerts > 0
+                ? `Flagged ${triageSummary.totalAlerts} structural alert${triageSummary.totalAlerts === 1 ? "" : "s"} — use the 2D Explain view to see which functional group triggers risk.`
+                : "Clean against standard structural alert filters."}
+            </p>
+          </div>
+          {!IS_STANDALONE && onExplainInAgent && (
+            <button
+              type="button"
+              onClick={() =>
+                onExplainInAgent(
+                  `Explain ${profile.name} (${profile.canonical_smiles}) to me in plain English: walk through its key descriptors, ${
+                    domainProfile.startsWith("agro_") ? "plant mobility, soil leaching/fate, MoA, and ecotox alerts" : "oral/BBB permeation, ADMET flags, and PK profile"
+                  }, and highlight the biggest lesson from this structure.`,
+                  profile.canonical_smiles,
+                  profile.name
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 font-semibold shrink-0"
+            >
+              <Bot className="w-3.5 h-3.5" />
+              Ask Agent to Explain →
+            </button>
           )}
         </div>
       )}

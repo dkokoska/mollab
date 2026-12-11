@@ -28,6 +28,7 @@ const Doc2MolPage = lazy(() => import("./pages/Doc2MolPage").then((m) => ({ defa
 const DockingPage = lazy(() => import("./pages/DockingPage").then((m) => ({ default: m.DockingPage })));
 const HomePage = lazy(() => import("./pages/HomePage").then((m) => ({ default: m.HomePage })));
 const LeadLabPage = lazy(() => import("./pages/LeadLabPage").then((m) => ({ default: m.LeadLabPage })));
+const LearnPage = lazy(() => import("./pages/LearnPage").then((m) => ({ default: m.LearnPage })));
 const LibraryPage = lazy(() => import("./pages/LibraryPage").then((m) => ({ default: m.LibraryPage })));
 const LiteraturePage = lazy(() => import("./pages/LiteraturePage").then((m) => ({ default: m.LiteraturePage })));
 const PbpkPage = lazy(() => import("./pages/PbpkPage").then((m) => ({ default: m.PbpkPage })));
@@ -65,7 +66,13 @@ function loadWorkspaceState(): PersistedWorkspaceState {
   }
 }
 
-export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }) => {
+export const MolLabApp: React.FC<AppShellProps> = ({
+  activeTab,
+  hash,
+  onNavigateHash,
+  learningMode = true,
+  onToggleLearningMode: _onToggleLearningMode,
+}) => {
   const [initialWorkspace] = useState<PersistedWorkspaceState>(() => loadWorkspaceState());
   const [status, setStatus] = useState<EngineStatusResponse | null>(null);
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
@@ -128,6 +135,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
         ];
   });
   const [pbpkOverlaySeeds, setPbpkOverlaySeeds] = useState<{ name: string; smiles: string }[]>([]);
+  const [pendingAgentPrompt, setPendingAgentPrompt] = useState<string | null>(null);
 
   const refreshProjects = useCallback(async () => {
     try {
@@ -233,6 +241,26 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
     setPbpkOverlaySeeds(compounds.slice(0, 5));
     onNavigateHash("#/mollab/pbpk");
   };
+
+  const handleOpenAgentPrompt = (prompt: string, smiles?: string, name?: string) => {
+    if (smiles) {
+      setActiveSmiles(smiles);
+      setActiveName(name || smiles.slice(0, 20));
+      pushRecent(smiles, name || smiles.slice(0, 20));
+    }
+    setPendingAgentPrompt(prompt);
+    onNavigateHash("#/mollab/agent");
+  };
+
+  const learnSubTab: "labs" | "playground" | "atlas" = (() => {
+    const qIdx = (hash || "").indexOf("?");
+    if (qIdx >= 0) {
+      const params = new URLSearchParams(hash.slice(qIdx + 1));
+      const t = params.get("tab");
+      if (t === "playground" || t === "atlas" || t === "labs") return t;
+    }
+    return "labs";
+  })();
 
   const isDoc2MolTab = activeTab === "mollab_doc2mol";
   const isDiscoveryTab = activeTab === "mollab_discovery";
@@ -505,11 +533,27 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
         />
       )}
 
+      {activeTab === "mollab_learn" && (
+        <LearnPage
+          initialSubTab={learnSubTab}
+          domainProfile={domainProfile}
+          onChangeDomainProfile={handleSelectDomainProfile}
+          onOpenMolecule={handleSelectCompound}
+          onSendToCompare={(items) => {
+            setCompareSeeds(items);
+            onNavigateHash("#/mollab/compare");
+          }}
+          onOpenAgentPrompt={handleOpenAgentPrompt}
+          onNavigateHash={onNavigateHash}
+        />
+      )}
+
       {activeTab === "mollab_profiler" && (
         <ProfilerPage
           activeSmiles={activeSmiles}
           activeName={activeName}
           domainProfile={domainProfile}
+          learningMode={learningMode}
           projects={projects}
           activeProjectId={activeProjectId}
           onChangeProjectId={setActiveProjectId}
@@ -522,6 +566,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
           onOpenInDocking={(s, n) => handleSelectCompound(s, n, "docking")}
           onOpenInLeadLab={(s, n) => handleSelectCompound(s, n, "leadlab")}
           onOpenInAgent={(s, n) => handleSelectCompound(s, n, "agent")}
+          onExplainInAgent={handleOpenAgentPrompt}
           onAddToCompare={handleAddToCompare}
           onOpenPbpkOverlay={handleOpenPbpkOverlay}
           onLibraryChanged={refreshProjects}
@@ -533,6 +578,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
           activeSmiles={activeSmiles}
           activeName={activeName}
           domainProfile={domainProfile}
+          learningMode={learningMode}
           onChangeActive={(s, n) => {
             setActiveSmiles(s);
             setActiveName(n);
@@ -546,6 +592,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
           activeSmiles={activeSmiles}
           activeName={activeName}
           domainProfile={domainProfile}
+          learningMode={learningMode}
           initialOverlay={pbpkOverlaySeeds}
           onClearInitialOverlay={() => setPbpkOverlaySeeds([])}
           onChangeActive={(s, n) => {
@@ -573,6 +620,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
           activeSmiles={activeSmiles}
           activeName={activeName}
           domainProfile={domainProfile}
+          learningMode={learningMode}
           onChangeDomainProfile={handleSelectDomainProfile}
           projects={projects}
           activeProjectId={activeProjectId}
@@ -609,6 +657,9 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
           activeSmiles={activeSmiles}
           activeName={activeName}
           domainProfile={domainProfile}
+          globalLearningMode={learningMode}
+          pendingPrompt={pendingAgentPrompt}
+          onClearPendingPrompt={() => setPendingAgentPrompt(null)}
           onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onOpenDocking={(s, n) => handleSelectCompound(s, n, "docking")}
           onOpenPbpk={(s, n) => handleSelectCompound(s, n, "pbpk")}

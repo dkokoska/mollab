@@ -12,6 +12,7 @@ import {
   GitCompare,
   Layers,
   LayoutGrid,
+  Lightbulb,
   Plus,
   Radar,
   ShieldAlert,
@@ -39,6 +40,7 @@ interface Props {
   activeSmiles: string;
   activeName: string;
   domainProfile: DomainProfileId;
+  learningMode?: boolean;
   onChangeDomainProfile?: (profile: DomainProfileId) => void;
   projects: ProjectRecord[];
   activeProjectId?: number | "";
@@ -92,6 +94,7 @@ export const DiscoveryPage: React.FC<Props> = ({
   activeSmiles,
   activeName,
   domainProfile,
+  learningMode = false,
   onChangeDomainProfile: _onChangeDomainProfile,
   projects,
   activeProjectId,
@@ -1428,6 +1431,15 @@ export const DiscoveryPage: React.FC<Props> = ({
                 </span>
               )}
             </div>
+
+            {learningMode && (
+              <div className="rounded-lg bg-slate-950/70 border border-amber-500/30 border-l-2 border-l-amber-400 px-3 py-2 text-[11px] text-slate-300 flex items-center gap-2">
+                <Lightbulb className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>
+                  <strong className="text-amber-200">Funnel Intuition:</strong> Tier-1 fast filters deduplicate &amp; prune hazards before Tier-2 scores 3D shape, QSAR 90% intervals, and OOD Novel-MoA; Murcko cores (<code className="text-slate-200">S1, S2…</code>) group related scaffolds so you can spot diverse hits.
+                </span>
+              </div>
+            )}
 
             {/* Inline Results Filter Bar + View Toggle */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">

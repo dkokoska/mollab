@@ -30,6 +30,9 @@ interface Props {
   activeSmiles: string;
   activeName: string;
   domainProfile?: DomainProfileId;
+  globalLearningMode?: boolean;
+  pendingPrompt?: string | null;
+  onClearPendingPrompt?: () => void;
   onOpenProfiler: (smiles: string, name: string) => void;
   onOpenDocking: (smiles: string, name: string) => void;
   onOpenPbpk: (smiles: string, name: string) => void;
@@ -236,6 +239,9 @@ export const AgentPage: React.FC<Props> = ({
   activeSmiles,
   activeName,
   domainProfile = "agro_herbicide",
+  globalLearningMode,
+  pendingPrompt,
+  onClearPendingPrompt,
   onOpenProfiler,
   onOpenDocking,
   onOpenPbpk,
@@ -247,7 +253,7 @@ export const AgentPage: React.FC<Props> = ({
   const [activeThreadId, setActiveThreadId] = useState<number | null>(null);
   const [messages, setMessages] = useState<AgentMessageRecord[]>([]);
   const [draft, setDraft] = useState("");
-  const [learningMode, setLearningMode] = useState(true);
+  const [learningMode, setLearningMode] = useState(globalLearningMode ?? true);
   const [attachActive, setAttachActive] = useState(true);
   const [showPromptDrawer, setShowPromptDrawer] = useState(false);
   const [showLiveVoice, setShowLiveVoice] = useState(false);
@@ -282,6 +288,19 @@ export const AgentPage: React.FC<Props> = ({
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages.length, sending]);
+
+  useEffect(() => {
+    if (globalLearningMode !== undefined) {
+      setLearningMode(globalLearningMode);
+    }
+  }, [globalLearningMode]);
+
+  useEffect(() => {
+    if (pendingPrompt) {
+      setDraft(pendingPrompt);
+      onClearPendingPrompt?.();
+    }
+  }, [pendingPrompt, onClearPendingPrompt]);
 
   const handleSelectThread = async (tid: number) => {
     const seq = ++reqSeqRef.current;

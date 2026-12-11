@@ -24,6 +24,7 @@ const SettingsPage = lazy(() =>
 
 const MOLLAB_NAV_ITEMS: AppNavItem[] = [
   { id: "mollab_home", label: "Home", hash: "#/mollab/home", icon: <Home className="w-4 h-4" /> },
+  { id: "mollab_learn", label: "Learning Center", hash: "#/mollab/learn", icon: <GraduationCap className="w-4 h-4" />, group: "LEARN" },
 
   { id: "mollab_discovery", label: "Hit Discovery", hash: "#/mollab/discovery", icon: <Radar className="w-4 h-4" />, group: "DISCOVER" },
   { id: "mollab_doc2mol", label: "Patents & Doc2Mol", hash: "#/mollab/doc2mol", icon: <FileUp className="w-4 h-4" />, group: "DISCOVER" },
@@ -42,6 +43,7 @@ const MOLLAB_NAV_ITEMS: AppNavItem[] = [
 
 const STANDALONE_TABS = new Set([
   "mollab_home",
+  "mollab_learn",
   "mollab_discovery",
   "mollab_profiler",
   "mollab_docking",
@@ -67,8 +69,30 @@ function resolveRoute(hash: string, visibleNavItems: AppNavItem[]): { isSettings
   return { isSettings: false, tab: alias ? alias.id : "mollab_home" };
 }
 
+const LEARNING_MODE_STORAGE_KEY = "mollab_learning_mode_v1";
+
 export function App() {
   const [hash, setHash] = useState<string>(() => window.location.hash || "");
+  const [learningMode, setLearningMode] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem(LEARNING_MODE_STORAGE_KEY);
+      return saved === null ? true : saved === "1";
+    } catch {
+      return true;
+    }
+  });
+
+  const toggleLearningMode = useCallback(() => {
+    setLearningMode((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(LEARNING_MODE_STORAGE_KEY, next ? "1" : "0");
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  }, []);
 
   const visibleNavItems = useMemo(
     () =>
@@ -119,9 +143,24 @@ export function App() {
             Personal open-source learning environment — not a commercial product.
           </span>
         </div>
-        <span className="text-[10.5px] text-slate-400 hidden lg:inline">
-          For learning &amp; exploratory modeling only · Not for regulatory or clinical decisions
-        </span>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <span className="text-[10.5px] text-slate-400 hidden xl:inline">
+            For learning &amp; exploratory modeling only · Not for regulatory or clinical decisions
+          </span>
+          <button
+            type="button"
+            onClick={toggleLearningMode}
+            title="Toggle plain-English chemistry takeaways across Profiler, PBPK, Docking & Discovery"
+            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10.5px] font-semibold transition ${
+              learningMode
+                ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-200"
+                : "bg-slate-900/90 border-slate-700 text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            <GraduationCap className="w-3 h-3" />
+            <span>Learning Mode: {learningMode ? "ON" : "OFF"}</span>
+          </button>
+        </div>
       </header>
 
       <div className="flex-1 flex min-w-0">
@@ -148,7 +187,13 @@ export function App() {
                 </Suspense>
               </main>
             ) : (
-              <MolLabApp activeTab={route.tab} hash={hash} onNavigateHash={navigateHash} />
+              <MolLabApp
+                activeTab={route.tab}
+                hash={hash}
+                onNavigateHash={navigateHash}
+                learningMode={learningMode}
+                onToggleLearningMode={toggleLearningMode}
+              />
             )}
           </div>
 

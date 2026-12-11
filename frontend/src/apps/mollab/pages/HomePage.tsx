@@ -274,6 +274,35 @@ export const HomePage: React.FC<Props> = ({
             </button>
           ))}
         </div>
+
+        {/* Learning Center Shortcuts */}
+        <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-2 text-[11px]">
+          <span className="text-amber-300 font-semibold mr-1">Start Learning:</span>
+          <button
+            type="button"
+            onClick={() => onNavigateHash("#/mollab/learn?tab=labs")}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 font-semibold transition"
+          >
+            <span>Guided Labs (6)</span>
+            <ArrowRight className="w-3 h-3" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigateHash("#/mollab/learn?tab=playground")}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 font-semibold transition"
+          >
+            <Sparkles className="w-3 h-3" />
+            <span>Mutate &amp; Learn Playground</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigateHash("#/mollab/learn?tab=atlas")}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 font-semibold transition"
+          >
+            <BookOpen className="w-3 h-3" />
+            <span>Concept Atlas</span>
+          </button>
+        </div>
       </div>
 
       {/* 4 R&D Funnel Launch Cards */}

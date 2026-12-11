@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, Layers, Play, SlidersHorizontal } from "lucide-react";
+import { Activity, Layers, Lightbulb, Play, SlidersHorizontal } from "lucide-react";
 import {
   CartesianGrid,
   Legend,
@@ -21,6 +21,7 @@ interface Props {
   activeSmiles: string;
   activeName: string;
   domainProfile?: DomainProfileId;
+  learningMode?: boolean;
   initialOverlay: { name: string; smiles: string }[];
   onClearInitialOverlay: () => void;
   onChangeActive: (smiles: string, name: string) => void;
@@ -43,6 +44,7 @@ export const PbpkPage: React.FC<Props> = ({
   activeSmiles,
   activeName,
   domainProfile = "agro_herbicide",
+  learningMode = false,
   initialOverlay,
   onClearInitialOverlay,
   onChangeActive,
@@ -768,6 +770,27 @@ export const PbpkPage: React.FC<Props> = ({
               <div className="text-[10px] text-slate-500">{k.sub}</div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Learning Mode PK Intuition */}
+      {learningMode && mode === "single" && result && (
+        <div className="bg-[#0d1424] border border-amber-500/35 border-l-4 border-l-amber-400 rounded-xl px-4 py-2.5 text-[11.5px] text-slate-300 leading-relaxed flex items-start gap-2.5">
+          <Lightbulb className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+          <div>
+            <strong className="text-amber-200 uppercase text-[10px] tracking-wider mr-1.5">PK Intuition:</strong>
+            Predicted oral bioavailability (<strong className="text-slate-100">F = {result.nca.bioavailability_pct}%</strong>) reflects gut absorption minus first-pass liver extraction ({(result.nca.extraction_ratio * 100).toFixed(1)}% ER).{" "}
+            {result.nca.half_life_hr != null && (
+              <>
+                With terminal <strong className="text-slate-100">t1/2 ≈ {result.nca.half_life_hr}h</strong>, ~97% of the dose clears in ~{(result.nca.half_life_hr * 5).toFixed(1)}h (5 half-lives).{" "}
+              </>
+            )}
+            {result.baseline_comparison && (
+              <span className="text-amber-200">
+                Active scenario ({result.baseline_comparison.scenario_tags.join(", ")}) shifts total exposure (AUC) by {result.baseline_comparison.auc_fold_change}x.
+              </span>
+            )}
+          </div>
         </div>
       )}
 
