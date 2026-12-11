@@ -2978,6 +2978,35 @@ def test_mollab_phase1_env_fate_ph_leaching_tfa_traps_and_rate_scaling(mollab_cl
     assert r_cp.json()["env_fate"]["exposure"]["pec_surface_water_ug_l"] > 0
 
 
+def test_mollab_gpu_vram_guard_and_unload(mollab_client, monkeypatch):
+    import pytest
+    from app.apps.mollab import gpu_models as gm
+
+    _, _, client, _ = mollab_client
+
+    assert gm._estimate_model_vram_gb("google/txgemma-2b-predict") == 5.5
+    assert gm._estimate_model_vram_gb("google/cellgemma-e4b") == 10.5
+    assert gm._estimate_model_vram_gb("google/txgemma-9b-predict") == 19.5
+
+    # Mock tight free VRAM (e.g. 5.4 GB free with local LLM loaded) -> 9B must fail fast, never swap to RAM
+    monkeypatch.setattr(gm, "_get_cuda_vram_gb", lambda: (31.8, 5.4))
+    with pytest.raises(RuntimeError, match="Insufficient free GPU VRAM"):
+        gm._load_cached_hf_causal_lm("google/txgemma-9b-predict")
+
+    r_st = client.get("/api/mollab/gpu-engines/status")
+    assert r_st.status_code == 200
+    st = r_st.json()
+    assert "vram_free_gb" in st
+    assert "loaded_hf_model_id" in st
+
+    r_un = client.post("/api/mollab/gpu-engines/unload")
+    assert r_un.status_code == 200
+    un = r_un.json()
+    assert "unloaded_model" in un
+    assert "vram_free_gb" in un
+
+
+
 
 
 

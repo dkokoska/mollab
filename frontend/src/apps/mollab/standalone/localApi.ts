@@ -970,6 +970,8 @@ export const localMolLabApi = {
       cuda_available: false,
       gpu_name: null,
       vram_gb: null,
+      vram_free_gb: null,
+      loaded_hf_model_id: null,
       torch_version: "offline",
       transformers_installed: false,
       accelerate_installed: false,
@@ -978,6 +980,11 @@ export const localMolLabApi = {
       boltz_api_configured: false,
       engines: [],
     },
+
+  unloadGpuModels: async (): Promise<{ unloaded_model?: string | null; vram_free_gb?: number | null }> => ({
+    unloaded_model: null,
+    vram_free_gb: null,
+  }),
 
   runTxGemmaConsensus: async (payload: { smiles: string }): Promise<TxGemmaConsensusResponse> => {
     const canon = resolveCanonicalFromPack(payload.smiles);

@@ -55,7 +55,7 @@ from .dossier_pack import build_portable_pack_data, render_dossier_pack_html
 from .env_fate import assess_environmental_fate
 from .explain import compute_atom_attribution
 from .external import _library_signature, fetch_pubchem_ghs_hazards, resolve_compound_name, run_read_across
-from .gpu_models import get_local_gpu_engines_status, run_cellgemma_perturbation, run_txgemma_consensus
+from .gpu_models import get_local_gpu_engines_status, run_cellgemma_perturbation, run_txgemma_consensus, unload_loaded_hf_model
 from .hazard_datasets import (
     get_hazard_datasets_status,
     screen_crop_hazard_datasets,
@@ -1656,6 +1656,11 @@ def search_lab_semantic_memory(payload: MemorySearchRequest):
 @router.get("/gpu-engines/status", response_model=GpuEnginesStatusResponse)
 def read_gpu_engines_status():
     return get_local_gpu_engines_status()
+
+
+@router.post("/gpu-engines/unload")
+def unload_gpu_engines():
+    return unload_loaded_hf_model()
 
 
 @router.post("/txgemma/consensus", response_model=TxGemmaConsensusResponse)

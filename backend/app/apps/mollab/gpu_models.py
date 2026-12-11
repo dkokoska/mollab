@@ -75,6 +75,8 @@ _HF_LOCK = threading.Lock()
 _LOADED_HF_MODEL_ID: Optional[str] = None
 _LOADED_HF_TOKENIZER: Any = None
 _LOADED_HF_MODEL: Any = None
+_IDLE_UNLOAD_TIMER: Optional[threading.Timer] = None
+_IDLE_UNLOAD_SECONDS = 90.0
 _CELLGEMMA_CTX_CACHE: Dict[str, Dict[str, Any]] = {}
 
 _CELLGEMMA_PREAMBLE = (
@@ -108,12 +110,40 @@ def _find_hf_snapshot_dir(model_dir: Path) -> Optional[Path]:
     return None
 
 
+def _get_cuda_vram_gb() -> Tuple[Optional[float], Optional[float]]:
+    """Return (total_vram_gb, free_vram_gb) for CUDA device 0, or (None, None)."""
+    try:
+        import torch
+
+        if not torch.cuda.is_available():
+            return None, None
+        free_b, total_b = torch.cuda.mem_get_info(0)
+        gib = 1024.0 ** 3
+        return round(float(total_b) / gib, 1), round(float(free_b) / gib, 1)
+    except Exception:
+        return None, None
+
+
+def _estimate_model_vram_gb(model_id: str) -> float:
+    low = (model_id or "").lower()
+    if "27b" in low:
+        return 56.0
+    if "9b" in low:
+        return 19.5
+    if "e4b" in low or "4b" in low:
+        return 10.5
+    if "2b" in low:
+        return 5.5
+    return 12.0
+
+
 def _hf_model_snapshot(prefix: str) -> Optional[Tuple[str, Path]]:
     hf_home = Path(os.environ.get("HF_HOME") or (Path.home() / ".cache" / "huggingface"))
     hub_dir = hf_home / "hub"
     if not hub_dir.exists():
         return None
-    matches: List[Tuple[int, str, Path]] = []
+    _, free_vram_gb = _get_cuda_vram_gb()
+    matches: List[Tuple[int, int, str, Path]] = []
     for entry in hub_dir.iterdir():
         if not entry.is_dir() or prefix.lower() not in entry.name.lower():
             continue
@@ -128,11 +158,12 @@ def _hf_model_snapshot(prefix: str) -> Optional[Tuple[str, Path]]:
             prio = 2
         elif "-predict" in repo_id.lower():
             prio = 1
-        matches.append((prio, repo_id, snap))
+        fits = 1 if (free_vram_gb is None or free_vram_gb >= _estimate_model_vram_gb(repo_id)) else 0
+        matches.append((fits, prio, repo_id, snap))
     if not matches:
         return None
-    matches.sort(key=lambda t: t[0], reverse=True)
-    return matches[0][1], matches[0][2]
+    matches.sort(key=lambda t: (t[0], t[1]), reverse=True)
+    return matches[0][2], matches[0][3]
 
 
 def _hf_model_cached(prefix: str) -> Optional[str]:
@@ -140,22 +171,76 @@ def _hf_model_cached(prefix: str) -> Optional[str]:
     return found[0] if found else None
 
 
+def _cancel_idle_unload_timer_locked() -> None:
+    global _IDLE_UNLOAD_TIMER
+    if _IDLE_UNLOAD_TIMER is not None:
+        try:
+            _IDLE_UNLOAD_TIMER.cancel()
+        except Exception:
+            pass
+        _IDLE_UNLOAD_TIMER = None
+
+
+def _unload_loaded_hf_locked() -> Optional[str]:
+    global _LOADED_HF_MODEL_ID, _LOADED_HF_TOKENIZER, _LOADED_HF_MODEL
+    _cancel_idle_unload_timer_locked()
+    prev = _LOADED_HF_MODEL_ID
+    if _LOADED_HF_MODEL is None and _LOADED_HF_TOKENIZER is None and _LOADED_HF_MODEL_ID is None:
+        return None
+    _LOADED_HF_MODEL = None
+    _LOADED_HF_TOKENIZER = None
+    _LOADED_HF_MODEL_ID = None
+    gc.collect()
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
+    return prev
+
+
+def unload_loaded_hf_model() -> Dict[str, Any]:
+    """Immediately release any cached local TxGemma / CellGemma weights from GPU VRAM."""
+    with _HF_LOCK:
+        prev = _unload_loaded_hf_locked()
+    _, free_gb = _get_cuda_vram_gb()
+    return {
+        "unloaded_model": prev,
+        "vram_free_gb": free_gb,
+    }
+
+
+def _schedule_idle_unload_locked() -> None:
+    global _IDLE_UNLOAD_TIMER
+    _cancel_idle_unload_timer_locked()
+    timer = threading.Timer(_IDLE_UNLOAD_SECONDS, unload_loaded_hf_model)
+    timer.daemon = True
+    timer.start()
+    _IDLE_UNLOAD_TIMER = timer
+
+
 def _load_cached_hf_causal_lm(model_id: str, snapshot_dir: Optional[Path] = None) -> Tuple[Any, Any]:
-    """Load and cache one local HF CausalLM at a time on GPU, unloading any prior model cleanly."""
+    """Load one local HF CausalLM strictly on GPU with a free-VRAM guard and idle auto-unload."""
     global _LOADED_HF_MODEL_ID, _LOADED_HF_TOKENIZER, _LOADED_HF_MODEL
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
+    _cancel_idle_unload_timer_locked()
     if _LOADED_HF_MODEL_ID == model_id and _LOADED_HF_MODEL is not None and _LOADED_HF_TOKENIZER is not None:
         return _LOADED_HF_TOKENIZER, _LOADED_HF_MODEL
 
-    if _LOADED_HF_MODEL is not None or _LOADED_HF_TOKENIZER is not None:
-        _LOADED_HF_MODEL = None
-        _LOADED_HF_TOKENIZER = None
-        _LOADED_HF_MODEL_ID = None
-        gc.collect()
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
+    _unload_loaded_hf_locked()
+
+    needed_gb = _estimate_model_vram_gb(model_id)
+    _, free_gb = _get_cuda_vram_gb()
+    if free_gb is not None and free_gb < needed_gb:
+        raise RuntimeError(
+            f"Insufficient free GPU VRAM for {model_id}: {free_gb:.1f} GB free, needs ~{needed_gb:.1f} GB. "
+            "Close/unload other GPU models or use google/txgemma-2b-predict (~5.5 GB) so it never spills to slow CPU RAM."
+        )
 
     load_target = str(snapshot_dir) if snapshot_dir is not None else model_id
     tokenizer = AutoTokenizer.from_pretrained(load_target, local_files_only=True)
@@ -163,8 +248,9 @@ def _load_cached_hf_causal_lm(model_id: str, snapshot_dir: Optional[Path] = None
         load_target,
         local_files_only=True,
         dtype=torch.bfloat16,
+        low_cpu_mem_usage=True,
         use_kernels=False,
-        device_map="auto",
+        device_map={"": 0} if torch.cuda.is_available() else None,
     ).eval()
     _LOADED_HF_MODEL_ID = model_id
     _LOADED_HF_TOKENIZER = tokenizer
@@ -177,6 +263,7 @@ def get_local_gpu_engines_status() -> Dict[str, Any]:
     cuda_ok = False
     gpu_name: Optional[str] = None
     vram_gb: Optional[float] = None
+    vram_free_gb: Optional[float] = None
     torch_ver = ""
     if torch_ok:
         try:
@@ -186,8 +273,10 @@ def get_local_gpu_engines_status() -> Dict[str, Any]:
             cuda_ok = bool(torch.cuda.is_available())
             if cuda_ok:
                 gpu_name = str(torch.cuda.get_device_name(0))
-                props = torch.cuda.get_device_properties(0)
-                vram_gb = round(float(props.total_memory) / (1024.0 ** 3), 1)
+                vram_gb, vram_free_gb = _get_cuda_vram_gb()
+                if vram_gb is None:
+                    props = torch.cuda.get_device_properties(0)
+                    vram_gb = round(float(props.total_memory) / (1024.0 ** 3), 1)
         except Exception:
             cuda_ok = False
 
@@ -199,8 +288,10 @@ def get_local_gpu_engines_status() -> Dict[str, Any]:
     hf_token_present = bool(os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN"))
     boltz_api_present = bool(os.environ.get("BOLTZ_API_KEY"))
 
-    tx_cached = _hf_model_cached("txgemma")
-    cell_cached = _hf_model_cached("cellgemma")
+    tx_snap = _hf_model_snapshot("txgemma")
+    cell_snap = _hf_model_snapshot("cellgemma")
+    tx_cached = tx_snap[0] if tx_snap else _hf_model_cached("txgemma")
+    cell_cached = cell_snap[0] if cell_snap else _hf_model_cached("cellgemma")
     tx_ready = bool(cuda_ok and transformers_ok and tx_cached)
     cell_ready = bool(cuda_ok and transformers_ok and cell_cached)
     boltz_local_ready = bool(cuda_ok and (boltz_cli or boltz_pkg))
@@ -222,22 +313,22 @@ def get_local_gpu_engines_status() -> Dict[str, Any]:
             "name": "TxGemma (google/txgemma-2b-predict / 9b)",
             "category": "Consensus ADMET",
             "ready": tx_ready,
-            "mode": "Local RTX 5090" if tx_ready else "Weights / transformers not installed (Gemini 4 Carbon TDC second-opinion available)",
+            "mode": "Local RTX 5090" if tx_ready else "Weights not installed (Gemini 4 Carbon TDC second-opinion available)",
             "license": "Gemma Terms of Use",
-            "model_ref": tx_cached or "google/txgemma-9b-predict (or 2b-predict)",
+            "model_ref": tx_cached or "google/txgemma-2b-predict (~5.5 GB VRAM; 9b needs ~19.5 GB)",
             "reason": (
-                f"Cached {tx_cached} ready on GPU."
+                f"Cached {tx_cached} ready on GPU (auto-unloads after 90s idle)."
                 if tx_ready
                 else " ".join(
                     p
                     for p in (
                         "Missing transformers;" if not transformers_ok else "",
-                        "Missing local HF weights (google/txgemma-9b-predict or 2b-predict)." if not tx_cached else "",
+                        "Missing local HF weights (recommend google/txgemma-2b-predict ~5.5 GB; 9b needs ~19.5 GB free VRAM)." if not tx_cached else "",
                     )
                     if p
                 )
             ).strip(),
-            "setup_command": "pip install transformers accelerate huggingface_hub; hf download google/txgemma-9b-predict",
+            "setup_command": "C:\\mollab\\backend\\.venv\\Scripts\\python.exe -c \"from huggingface_hub import snapshot_download; print(snapshot_download('google/txgemma-2b-predict'))\"",
         },
         {
             "id": "cellgemma",
@@ -275,6 +366,8 @@ def get_local_gpu_engines_status() -> Dict[str, Any]:
         "cuda_available": cuda_ok,
         "gpu_name": gpu_name,
         "vram_gb": vram_gb,
+        "vram_free_gb": vram_free_gb,
+        "loaded_hf_model_id": _LOADED_HF_MODEL_ID,
         "torch_version": torch_ver,
         "transformers_installed": transformers_ok,
         "accelerate_installed": accelerate_ok,
@@ -301,30 +394,40 @@ def _try_local_txgemma_inference(
             return None, "CUDA GPU is not available."
         with _HF_LOCK:
             tokenizer, model = _load_cached_hf_causal_lm(model_id, snapshot_dir=snapshot_dir)
+            if tokenizer.pad_token is None and tokenizer.eos_token is not None:
+                tokenizer.pad_token = tokenizer.eos_token
+            tokenizer.padding_side = "left"
+
             token_a = tokenizer.encode("A", add_special_tokens=False)[-1]
             token_b = tokenizer.encode("B", add_special_tokens=False)[-1]
-            out: List[Dict[str, Any]] = []
+            prompts: List[str] = []
             for ep_key in endpoint_keys:
                 tpl = TXGEMMA_TDC_TEMPLATES[ep_key]
-                prompt_str = (
+                prompts.append(
                     "Instructions: Answer the following pharmacology question about the compound.\n"
                     f"Context: Drug SMILES: {canon_smiles}\n"
                     f"Question: {tpl['question']}\nAnswer: ("
                 )
-                inputs = tokenizer(prompt_str, return_tensors="pt").to(model.device)
-                with torch.no_grad():
-                    logits = model(**inputs).logits[0, -1, :]
-                    probs = torch.softmax(logits[[token_a, token_b]].float(), dim=0).tolist()
-                p_a, p_b = float(probs[0]), float(probs[1])
+
+            inputs = tokenizer(prompts, return_tensors="pt", padding=True).to(model.device)
+            with torch.inference_mode():
+                logits = model(**inputs, use_cache=False).logits[:, -1, :]
+                probs_batch = torch.softmax(logits[:, [token_a, token_b]].float(), dim=1).tolist()
+
+            out: List[Dict[str, Any]] = []
+            for idx, ep_key in enumerate(endpoint_keys):
+                tpl = TXGEMMA_TDC_TEMPLATES[ep_key]
+                p_a, p_b = float(probs_batch[idx][0]), float(probs_batch[idx][1])
                 pos_prob = p_a if tpl["positive_choice"] == "A" else p_b
                 out.append(
                     {
                         "key": ep_key,
                         "secondary_prob": round(pos_prob, 3),
                         "secondary_label": f"({tpl['positive_choice']}) prob={pos_prob:.2f}" if pos_prob >= 0.5 else f"Negative ({1 - pos_prob:.2f})",
-                        "rationale": f"Local {model_id} logit softmax (P(A)={p_a:.2f}, P(B)={p_b:.2f}).",
+                        "rationale": f"Local {model_id} batched logit softmax (P(A)={p_a:.2f}, P(B)={p_b:.2f}).",
                     }
                 )
+            _schedule_idle_unload_locked()
         return out, None
     except Exception as exc:
         return None, str(exc)
@@ -479,7 +582,7 @@ def run_txgemma_consensus(
         "engine_used": engine_used,
         "is_llm_second_opinion": is_llm_second_opinion,
         "agreement_pct": agreement_pct,
-        "setup_command": "pip install transformers accelerate huggingface_hub; hf download google/txgemma-9b-predict",
+        "setup_command": "C:\\mollab\\backend\\.venv\\Scripts\\python.exe -c \"from huggingface_hub import snapshot_download; print(snapshot_download('google/txgemma-2b-predict'))\"",
         "warnings": warnings,
         "comparisons": comparisons,
         "cached": False,
@@ -598,6 +701,7 @@ def _try_local_cellgemma_inference(
                 outputs[0, inputs["input_ids"].shape[1] :],
                 skip_special_tokens=True,
             ).strip()
+            _schedule_idle_unload_locked()
 
         gene_set = ctx["gene_set"]
         up_genes: List[str] = []

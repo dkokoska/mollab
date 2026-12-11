@@ -717,6 +717,11 @@ export const serverMolLabApi = {
   getGpuEnginesStatus: () =>
     request<GpuEnginesStatusResponse>("/api/mollab/gpu-engines/status"),
 
+  unloadGpuModels: () =>
+    request<{ unloaded_model?: string | null; vram_free_gb?: number | null }>("/api/mollab/gpu-engines/unload", {
+      method: "POST",
+    }),
+
   runTxGemmaConsensus: (payload: {
     smiles: string;
     endpoints?: string[];
@@ -726,7 +731,7 @@ export const serverMolLabApi = {
     request<TxGemmaConsensusResponse>("/api/mollab/txgemma/consensus", {
       method: "POST",
       body: JSON.stringify(payload),
-      timeoutMs: 120_000,
+      timeoutMs: 240_000,
     }),
 
   runCellGemmaPerturbation: (payload: {
@@ -739,7 +744,7 @@ export const serverMolLabApi = {
     request<CellGemmaPerturbationResponse>("/api/mollab/cellgemma/perturbation", {
       method: "POST",
       body: JSON.stringify(payload),
-      timeoutMs: 120_000,
+      timeoutMs: 240_000,
     }),
 
   prepareCofolding: (payload: {

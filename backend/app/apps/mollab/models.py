@@ -1313,6 +1313,8 @@ class GpuEnginesStatusResponse(BaseModel):
     cuda_available: bool
     gpu_name: Optional[str] = None
     vram_gb: Optional[float] = None
+    vram_free_gb: Optional[float] = None
+    loaded_hf_model_id: Optional[str] = None
     torch_version: str = ""
     transformers_installed: bool = False
     accelerate_installed: bool = False

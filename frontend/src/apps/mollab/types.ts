@@ -1078,6 +1078,8 @@ export interface GpuEnginesStatusResponse {
   cuda_available: boolean;
   gpu_name?: string | null;
   vram_gb?: number | null;
+  vram_free_gb?: number | null;
+  loaded_hf_model_id?: string | null;
   torch_version: string;
   transformers_installed: boolean;
   accelerate_installed: boolean;

@@ -28,6 +28,7 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
   const [datasets, setDatasets] = useState<HazardDatasetStatusItem[]>([]);
   const [syncingDataset, setSyncingDataset] = useState<string | null>(null);
   const [datasetMsg, setDatasetMsg] = useState<string | null>(null);
+  const [unloadingGpu, setUnloadingGpu] = useState(false);
   const syncElapsedSec = useElapsedSeconds(syncingDataset !== null);
 
   const loadOpsTelemetry = useCallback(async () => {
@@ -282,14 +283,34 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
             <Cpu className="w-4 h-4 text-emerald-400" />
             <h2 className="text-sm font-semibold text-slate-200">Local Compute Engines &amp; GPU Readiness</h2>
           </div>
-          <button
-            type="button"
-            onClick={() => void loadOpsTelemetry()}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-300"
-          >
-            <RefreshCw className="w-3 h-3" />
-            Refresh
-          </button>
+          <div className="flex items-center gap-2">
+            {gpuStatus?.loaded_hf_model_id && (
+              <button
+                type="button"
+                disabled={unloadingGpu}
+                onClick={async () => {
+                  setUnloadingGpu(true);
+                  try {
+                    await mollabApi.unloadGpuModels();
+                    await loadOpsTelemetry();
+                  } finally {
+                    setUnloadingGpu(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[11px] text-amber-200 font-semibold disabled:opacity-50"
+              >
+                {unloadingGpu ? "Freeing VRAM..." : `Free VRAM (${gpuStatus.loaded_hf_model_id})`}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void loadOpsTelemetry()}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-300"
+            >
+              <RefreshCw className="w-3 h-3" />
+              Refresh
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
@@ -300,6 +321,11 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
                 ? `${engineStatus.gpu_name || "CUDA GPU"}`
                 : "CPU Fallback"}
             </div>
+            {gpuStatus?.vram_free_gb != null && gpuStatus?.vram_gb != null && (
+              <div className="text-[10.5px] text-cyan-300 tabular-nums">
+                Free VRAM: {gpuStatus.vram_free_gb} / {gpuStatus.vram_gb} GB
+              </div>
+            )}
             <div className="text-[10.5px] text-emerald-300">
               RDKit: {engineStatus?.rdkit_available ? "Ready" : "Unavailable"} · SciPy: {engineStatus?.scipy_available ? "Ready" : "Missing"}
             </div>

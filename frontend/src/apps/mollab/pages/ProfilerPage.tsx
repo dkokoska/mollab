@@ -472,6 +472,7 @@ export const ProfilerPage: React.FC<Props> = ({
         force,
       });
       setTxData(res);
+      mollabApi.getGpuEnginesStatus().then(setGpuStatus).catch(() => {});
     } catch (e) {
       setTxErr(e instanceof Error ? e.message : "TxGemma consensus evaluation failed");
     } finally {
@@ -492,10 +493,21 @@ export const ProfilerPage: React.FC<Props> = ({
         force,
       });
       setCellData(res);
+      mollabApi.getGpuEnginesStatus().then(setGpuStatus).catch(() => {});
     } catch (e) {
       setCellErr(e instanceof Error ? e.message : "CellGemma perturbation failed");
     } finally {
       setCellLoading(false);
+    }
+  };
+
+  const handleUnloadGpuModels = async () => {
+    try {
+      await mollabApi.unloadGpuModels();
+      const updated = await mollabApi.getGpuEnginesStatus();
+      setGpuStatus(updated);
+    } catch {
+      // ignore
     }
   };
 
@@ -3250,19 +3262,31 @@ export const ProfilerPage: React.FC<Props> = ({
                   Cross-checks ADMET-AI GNN predictions against Therapeutics Data Commons (TDC) binary tasks
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={txLoading}
-                onClick={() => void handleRunTxConsensus(Boolean(txData))}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-200 font-semibold disabled:opacity-50"
-              >
-                <Activity className="w-3.5 h-3.5" />
-                {txLoading
-                  ? `Evaluating... (${formatElapsed(txElapsed)})`
-                  : txData
-                  ? "Refresh Consensus"
-                  : "Run TxGemma Check"}
-              </button>
+              <div className="flex items-center gap-1.5">
+                {gpuStatus?.loaded_hf_model_id && !IS_STANDALONE && (
+                  <button
+                    type="button"
+                    onClick={() => void handleUnloadGpuModels()}
+                    title={`Release ${gpuStatus.loaded_hf_model_id} from GPU VRAM`}
+                    className="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-amber-300 font-medium"
+                  >
+                    Free VRAM
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={txLoading}
+                  onClick={() => void handleRunTxConsensus(Boolean(txData))}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-200 font-semibold disabled:opacity-50"
+                >
+                  <Activity className="w-3.5 h-3.5" />
+                  {txLoading
+                    ? `Evaluating... (${formatElapsed(txElapsed)})`
+                    : txData
+                    ? "Refresh Consensus"
+                    : "Run TxGemma Check"}
+                </button>
+              </div>
             </div>
 
             <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
@@ -3299,6 +3323,12 @@ export const ProfilerPage: React.FC<Props> = ({
                 {!txData.local_txgemma_ready && (
                   <div className="text-[10.5px] bg-slate-900/60 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-400 font-mono">
                     Setup local RTX 5090 TxGemma: <span className="text-slate-200">{txData.setup_command}</span>
+                  </div>
+                )}
+
+                {txData.warnings && txData.warnings.length > 0 && (
+                  <div className="p-2 rounded bg-amber-500/10 border border-amber-500/35 text-[11px] text-amber-200">
+                    {txData.warnings.join(" ")}
                   </div>
                 )}
 
@@ -3374,15 +3404,27 @@ export const ProfilerPage: React.FC<Props> = ({
                   Predicts cell-line transcriptional stress pathways (Nrf2, UPR, p53, mitochondrial, AhR) &amp; marker genes
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={cellLoading}
-                onClick={() => void handleRunCellGemma(Boolean(cellData))}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-200 font-semibold disabled:opacity-50"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                {cellLoading ? `Simulating... (${formatElapsed(cellElapsed)})` : "Predict Response"}
-              </button>
+              <div className="flex items-center gap-1.5">
+                {gpuStatus?.loaded_hf_model_id && !IS_STANDALONE && (
+                  <button
+                    type="button"
+                    onClick={() => void handleUnloadGpuModels()}
+                    title={`Release ${gpuStatus.loaded_hf_model_id} from GPU VRAM`}
+                    className="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-amber-300 font-medium"
+                  >
+                    Free VRAM
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={cellLoading}
+                  onClick={() => void handleRunCellGemma(Boolean(cellData))}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-200 font-semibold disabled:opacity-50"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  {cellLoading ? `Simulating... (${formatElapsed(cellElapsed)})` : "Predict Response"}
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-[11px]">
@@ -3448,6 +3490,12 @@ export const ProfilerPage: React.FC<Props> = ({
                 {!cellData.local_cellgemma_ready && cellData.setup_command && (
                   <div className="text-[10.5px] bg-slate-900/60 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-400 font-mono">
                     Setup local RTX 5090 CellGemma: <span className="text-slate-200">{cellData.setup_command}</span>
+                  </div>
+                )}
+
+                {cellData.warnings && cellData.warnings.length > 0 && (
+                  <div className="p-2 rounded bg-amber-500/10 border border-amber-500/35 text-[11px] text-amber-200">
+                    {cellData.warnings.join(" ")}
                   </div>
                 )}
 
