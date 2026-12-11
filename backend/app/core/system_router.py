@@ -15,6 +15,16 @@ from .llm import (
     VALID_GEMINI_MODEL_IDS,
     VALID_LLM_PROVIDERS,
     list_local_llm_models,
+    probe_local_llm,
+    validate_local_llm_base_url,
+)
+from .local_llm_server import (
+    get_local_llm_server_status,
+    restart_local_llm_server,
+    start_local_llm_server,
+    stop_local_llm_server,
+    validate_server_host,
+    validate_server_port,
 )
 
 
@@ -23,6 +33,69 @@ class GeminiModelMeta(BaseModel):
     label: str
     tier: str
     description: str
+
+
+class LocalLlmModelMeta(BaseModel):
+    id: str
+    status: str = "available"
+    modalities: List[str] = ["text"]
+    context_length: Optional[int] = None
+    vram_gb: Optional[float] = None
+
+
+class LocalLlmProbeRequest(BaseModel):
+    base_url: Optional[str] = None
+    model: Optional[str] = None
+    run_test: bool = False
+
+
+class LocalLlmProbeResponse(BaseModel):
+    reachable: bool
+    base_url: str
+    models: List[LocalLlmModelMeta] = []
+    loaded_model: str = ""
+    selected_model: str = ""
+    test_ok: Optional[bool] = None
+    test_latency_ms: Optional[float] = None
+    tokens_per_sec: Optional[float] = None
+    test_reply: str = ""
+    error: str = ""
+
+
+class LocalLlmServerActionRequest(BaseModel):
+    command: Optional[str] = None
+    model_path: Optional[str] = None
+    host: Optional[str] = None
+    port: Optional[int] = None
+    extra_args: Optional[str] = None
+    save_config: bool = True
+
+
+class LocalLlmServerStopRequest(BaseModel):
+    allow_stop_external: bool = True
+
+
+class LocalLlmServerStatusResponse(BaseModel):
+    status: str
+    running: bool
+    managed: bool
+    stoppable: bool
+    pid: Optional[int] = None
+    process_name: str = ""
+    base_url: str = DEFAULT_LOCAL_LLM_BASE_URL
+    host: str = "127.0.0.1"
+    port: int = 8080
+    command: str = "llama-server"
+    command_resolved: str = ""
+    command_found: bool = False
+    model_path: str = ""
+    extra_args: str = ""
+    reachable: bool = False
+    loaded_models: List[str] = []
+    uptime_seconds: Optional[float] = None
+    log_tail: List[str] = []
+    message: str = ""
+    error: str = ""
 
 
 class SystemSettingsResponse(BaseModel):
@@ -38,6 +111,11 @@ class SystemSettingsResponse(BaseModel):
     local_llm_model: str = DEFAULT_LOCAL_LLM_MODEL
     local_llm_api_key_configured: bool = False
     local_llm_api_key_masked: str = ""
+    local_llm_server_command: str = "llama-server"
+    local_llm_server_model_path: str = ""
+    local_llm_server_host: str = "127.0.0.1"
+    local_llm_server_port: int = 8080
+    local_llm_server_extra_args: str = ""
 
 
 class SystemSettingsUpdate(BaseModel):
@@ -50,6 +128,11 @@ class SystemSettingsUpdate(BaseModel):
     local_llm_model: Optional[str] = None
     local_llm_api_key: Optional[str] = None
     clear_local_llm_api_key: bool = False
+    local_llm_server_command: Optional[str] = None
+    local_llm_server_model_path: Optional[str] = None
+    local_llm_server_host: Optional[str] = None
+    local_llm_server_port: Optional[int] = None
+    local_llm_server_extra_args: Optional[str] = None
 
 
 class LocalLlmModelsResponse(BaseModel):
@@ -79,6 +162,15 @@ def _build_response(cfg: Dict) -> SystemSettingsResponse:
     raw_base = str(cfg.get("local_llm_base_url") or DEFAULT_LOCAL_LLM_BASE_URL).strip()
     raw_local_model = str(cfg.get("local_llm_model") or DEFAULT_LOCAL_LLM_MODEL).strip()
     raw_local_key = str(cfg.get("local_llm_api_key") or "").strip()
+    raw_srv_cmd = str(cfg.get("local_llm_server_command") or "llama-server").strip() or "llama-server"
+    raw_srv_model = str(cfg.get("local_llm_server_model_path") or "").strip()
+    raw_srv_host = str(cfg.get("local_llm_server_host") or "127.0.0.1").strip() or "127.0.0.1"
+    try:
+        raw_srv_port = int(cfg.get("local_llm_server_port", 8080))
+    except (TypeError, ValueError):
+        raw_srv_port = 8080
+    raw_srv_args = str(cfg.get("local_llm_server_extra_args") or "").strip()
+
     return SystemSettingsResponse(
         gemini_api_key="",
         gemini_api_key_configured=bool(raw_key),
@@ -92,7 +184,30 @@ def _build_response(cfg: Dict) -> SystemSettingsResponse:
         local_llm_model=raw_local_model or DEFAULT_LOCAL_LLM_MODEL,
         local_llm_api_key_configured=bool(raw_local_key),
         local_llm_api_key_masked=_mask_api_key(raw_local_key),
+        local_llm_server_command=raw_srv_cmd,
+        local_llm_server_model_path=raw_srv_model,
+        local_llm_server_host=raw_srv_host,
+        local_llm_server_port=raw_srv_port,
+        local_llm_server_extra_args=raw_srv_args,
     )
+
+
+def _extract_validated_server_overrides(payload: LocalLlmServerActionRequest) -> Dict:
+    overrides: Dict = {}
+    if payload.command is not None:
+        cmd_clean = payload.command.strip()
+        if not cmd_clean:
+            raise ValueError("Server command cannot be empty.")
+        overrides["local_llm_server_command"] = cmd_clean
+    if payload.model_path is not None:
+        overrides["local_llm_server_model_path"] = payload.model_path.strip()
+    if payload.host is not None:
+        overrides["local_llm_server_host"] = validate_server_host(payload.host)
+    if payload.port is not None:
+        overrides["local_llm_server_port"] = validate_server_port(payload.port)
+    if payload.extra_args is not None:
+        overrides["local_llm_server_extra_args"] = payload.extra_args.strip()
+    return overrides
 
 
 @router.get("/settings", response_model=SystemSettingsResponse)
@@ -134,7 +249,10 @@ def update_system_settings(payload: SystemSettingsUpdate):
             update_dict["llm_provider"] = p_clean
 
         if payload.local_llm_base_url is not None and payload.local_llm_base_url.strip():
-            update_dict["local_llm_base_url"] = payload.local_llm_base_url.strip().rstrip("/")
+            try:
+                update_dict["local_llm_base_url"] = validate_local_llm_base_url(payload.local_llm_base_url)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
 
         if payload.local_llm_model is not None and payload.local_llm_model.strip():
             update_dict["local_llm_model"] = payload.local_llm_model.strip()
@@ -143,6 +261,27 @@ def update_system_settings(payload: SystemSettingsUpdate):
             update_dict["local_llm_api_key"] = ""
         elif payload.local_llm_api_key is not None and payload.local_llm_api_key.strip():
             update_dict["local_llm_api_key"] = payload.local_llm_api_key.strip()
+
+        if payload.local_llm_server_command is not None:
+            update_dict["local_llm_server_command"] = payload.local_llm_server_command.strip() or "llama-server"
+
+        if payload.local_llm_server_model_path is not None:
+            update_dict["local_llm_server_model_path"] = payload.local_llm_server_model_path.strip()
+
+        if payload.local_llm_server_host is not None:
+            try:
+                update_dict["local_llm_server_host"] = validate_server_host(payload.local_llm_server_host)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+
+        if payload.local_llm_server_port is not None:
+            try:
+                update_dict["local_llm_server_port"] = validate_server_port(payload.local_llm_server_port)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+
+        if payload.local_llm_server_extra_args is not None:
+            update_dict["local_llm_server_extra_args"] = payload.local_llm_server_extra_args.strip()
 
         saved = save_core_settings(conn, update_dict)
         return _build_response(saved)
@@ -153,3 +292,65 @@ def update_system_settings(payload: SystemSettingsUpdate):
 @router.get("/local-llm/models", response_model=LocalLlmModelsResponse)
 def get_local_llm_models(base_url: Optional[str] = Query(None)):
     return list_local_llm_models(base_url=base_url)
+
+
+@router.post("/local-llm/probe", response_model=LocalLlmProbeResponse)
+def probe_local_llm_endpoint(payload: LocalLlmProbeRequest):
+    try:
+        result = probe_local_llm(
+            base_url=payload.base_url,
+            model=payload.model,
+            run_test=bool(payload.run_test),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return LocalLlmProbeResponse(**result)
+
+
+@router.get("/local-llm/server/status", response_model=LocalLlmServerStatusResponse)
+def local_llm_server_status():
+    return LocalLlmServerStatusResponse(**get_local_llm_server_status())
+
+
+@router.post("/local-llm/server/start", response_model=LocalLlmServerStatusResponse)
+def local_llm_server_start(payload: Optional[LocalLlmServerActionRequest] = None):
+    req = payload or LocalLlmServerActionRequest()
+    try:
+        overrides = _extract_validated_server_overrides(req)
+        if req.save_config and overrides:
+            conn = get_connection()
+            try:
+                save_core_settings(conn, overrides)
+            finally:
+                conn.close()
+        result = start_local_llm_server(overrides=overrides)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return LocalLlmServerStatusResponse(**result)
+
+
+@router.post("/local-llm/server/stop", response_model=LocalLlmServerStatusResponse)
+def local_llm_server_stop(payload: Optional[LocalLlmServerStopRequest] = None):
+    req = payload or LocalLlmServerStopRequest()
+    result = stop_local_llm_server(allow_stop_external=bool(req.allow_stop_external))
+    return LocalLlmServerStatusResponse(**result)
+
+
+@router.post("/local-llm/server/restart", response_model=LocalLlmServerStatusResponse)
+def local_llm_server_restart(payload: Optional[LocalLlmServerActionRequest] = None):
+    req = payload or LocalLlmServerActionRequest()
+    try:
+        overrides = _extract_validated_server_overrides(req)
+        stop_res = stop_local_llm_server(allow_stop_external=True)
+        if stop_res.get("error"):
+            return LocalLlmServerStatusResponse(**stop_res)
+        if req.save_config and overrides:
+            conn = get_connection()
+            try:
+                save_core_settings(conn, overrides)
+            finally:
+                conn.close()
+        result = start_local_llm_server(overrides=overrides)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return LocalLlmServerStatusResponse(**result)

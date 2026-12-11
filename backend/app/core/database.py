@@ -42,6 +42,11 @@ def _default_core_settings() -> Dict[str, Any]:
         "local_llm_base_url": "http://127.0.0.1:11434/v1",
         "local_llm_model": "gemma4:latest",
         "local_llm_api_key": "",
+        "local_llm_server_command": "llama-server",
+        "local_llm_server_model_path": "",
+        "local_llm_server_host": "127.0.0.1",
+        "local_llm_server_port": 8080,
+        "local_llm_server_extra_args": "",
     }
 
 
@@ -93,6 +98,11 @@ def save_core_settings(conn: sqlite3.Connection, payload: Dict[str, Any]) -> Dic
         "local_llm_base_url",
         "local_llm_model",
         "local_llm_api_key",
+        "local_llm_server_command",
+        "local_llm_server_model_path",
+        "local_llm_server_host",
+        "local_llm_server_port",
+        "local_llm_server_extra_args",
     )
     for key in allowed:
         if key in payload and payload[key] is not None:

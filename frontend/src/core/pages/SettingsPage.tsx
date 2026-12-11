@@ -1,10 +1,36 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Cpu, Database, DownloadCloud, Eye, EyeOff, KeyRound, RefreshCw, Save, ShieldAlert, Trash2, Wrench } from "lucide-react";
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Cpu,
+  Database,
+  DownloadCloud,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Server,
+  ShieldAlert,
+  Square,
+  Terminal,
+  Trash2,
+  Wrench,
+} from "lucide-react";
 import { mollabApi } from "../../apps/mollab/api";
 import type { CacheStatsResponse, EngineStatusResponse, GpuEnginesStatusResponse, HazardDatasetStatusItem } from "../../apps/mollab/types";
 import { formatElapsed, useElapsedSeconds } from "../../apps/mollab/useElapsedSeconds";
 import { coreApi } from "../api";
-import type { SystemSettingsResponse } from "../types";
+import type {
+  LocalLlmModelMeta,
+  LocalLlmProbeResponse,
+  LocalLlmServerStatusResponse,
+  SystemSettingsResponse,
+} from "../types";
 
 interface Props {
   onSettingsSaved?: (updated: SystemSettingsResponse) => void;
@@ -24,9 +50,19 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
   const [localLlmBaseUrl, setLocalLlmBaseUrl] = useState("http://127.0.0.1:11434/v1");
   const [localLlmModel, setLocalLlmModel] = useState("gemma4:latest");
   const [newLocalLlmKey, setNewLocalLlmKey] = useState("");
-  const [detectedLocalModels, setDetectedLocalModels] = useState<string[]>([]);
-  const [detectingLocalModels, setDetectingLocalModels] = useState(false);
-  const [localDetectMsg, setLocalDetectMsg] = useState<string | null>(null);
+  const [detectedLocalModels, setDetectedLocalModels] = useState<LocalLlmModelMeta[]>([]);
+  const [probingLocal, setProbingLocal] = useState(false);
+  const [localProbe, setLocalProbe] = useState<LocalLlmProbeResponse | null>(null);
+  const [serverCommand, setServerCommand] = useState("llama-server");
+  const [serverModelPath, setServerModelPath] = useState("");
+  const [serverHost, setServerHost] = useState("127.0.0.1");
+  const [serverPort, setServerPort] = useState<number>(8080);
+  const [serverExtraArgs, setServerExtraArgs] = useState("");
+  const [serverStatus, setServerStatus] = useState<LocalLlmServerStatusResponse | null>(null);
+  const [serverAction, setServerAction] = useState<"starting" | "stopping" | "restarting" | null>(null);
+  const [serverActionMsg, setServerActionMsg] = useState<string | null>(null);
+  const [showServerConfig, setShowServerConfig] = useState(false);
+  const [showServerLogs, setShowServerLogs] = useState(false);
   const [engineStatus, setEngineStatus] = useState<EngineStatusResponse | null>(null);
   const [gpuStatus, setGpuStatus] = useState<GpuEnginesStatusResponse | null>(null);
   const [cacheStats, setCacheStats] = useState<CacheStatsResponse | null>(null);
@@ -51,7 +87,30 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
     if (rDs.status === "fulfilled") setDatasets(rDs.value.datasets);
   }, []);
 
-  const loadSettings = () => {
+  const refreshServerStatus = useCallback(
+    async (opts?: { autoExpandMissingCmd?: boolean }) => {
+      try {
+        const st = await coreApi.getLocalLlmServerStatus();
+        setServerStatus(st);
+        if (opts?.autoExpandMissingCmd && !st.command_found) {
+          setShowServerConfig(true);
+        }
+        if (st.loaded_models && st.loaded_models.length > 0) {
+          setDetectedLocalModels((prev) =>
+            prev.length > 0
+              ? prev
+              : st.loaded_models.map((id) => ({ id, status: "loaded", modalities: ["text"] }))
+          );
+        }
+        return st;
+      } catch {
+        return null;
+      }
+    },
+    []
+  );
+
+  const loadSettings = useCallback(() => {
     setErrorMsg(null);
     coreApi
       .getSystemSettings()
@@ -63,14 +122,32 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
         setLlmProvider(res.llm_provider === "local_openai" ? "local_openai" : "gemini");
         setLocalLlmBaseUrl(res.local_llm_base_url || "http://127.0.0.1:11434/v1");
         setLocalLlmModel(res.local_llm_model || "gemma4:latest");
+        setServerCommand(res.local_llm_server_command || "llama-server");
+        setServerModelPath(res.local_llm_server_model_path || "");
+        setServerHost(res.local_llm_server_host || "127.0.0.1");
+        setServerPort(res.local_llm_server_port ?? 8080);
+        setServerExtraArgs(res.local_llm_server_extra_args || "");
       })
       .catch((err) => setErrorMsg(err instanceof Error ? err.message : "Failed to load settings"));
-  };
+  }, []);
 
   useEffect(() => {
     loadSettings();
     void loadOpsTelemetry();
-  }, [loadOpsTelemetry]);
+    void refreshServerStatus({ autoExpandMissingCmd: true });
+  }, [loadSettings, loadOpsTelemetry, refreshServerStatus]);
+
+  useEffect(() => {
+    if (serverStatus?.status !== "starting") return;
+    const timer = window.setInterval(() => {
+      void refreshServerStatus().then((nextSt) => {
+        if (nextSt && nextSt.status === "running") {
+          void loadOpsTelemetry();
+        }
+      });
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [serverStatus?.status, refreshServerStatus, loadOpsTelemetry]);
 
   const handleClearCache = async (category: string) => {
     setClearingCat(category);
@@ -123,27 +200,91 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
     return <div className="py-10 text-center text-sm text-slate-400">Loading MolLab settings...</div>;
   }
 
-  const handleDetectLocalModels = async () => {
-    setDetectingLocalModels(true);
-    setLocalDetectMsg(null);
+  const handleProbeLocalLlm = async (runTest = true) => {
+    setProbingLocal(true);
+    setLocalProbe(null);
     try {
-      const res = await coreApi.detectLocalLlmModels(localLlmBaseUrl.trim() || undefined);
+      const res = await coreApi.probeLocalLlm({
+        base_url: localLlmBaseUrl.trim() || undefined,
+        model: localLlmModel.trim() || undefined,
+        run_test: runTest,
+      });
+      setLocalProbe(res);
       setDetectedLocalModels(res.models || []);
       if (res.reachable && res.models.length > 0) {
-        if (!res.models.includes(localLlmModel)) {
-          setLocalLlmModel(res.models[0]);
+        const modelIds = res.models.map((m) => m.id);
+        if (!modelIds.includes(localLlmModel)) {
+          setLocalLlmModel(res.loaded_model || modelIds[0]);
         }
-        setLocalDetectMsg(`Connected to ${res.base_url} (${res.models.length} model(s) detected).`);
-      } else if (res.reachable) {
-        setLocalDetectMsg(`Connected to ${res.base_url}, but no loaded model names were returned.`);
-      } else {
-        setLocalDetectMsg(`Unreachable: ${res.error || "no response from /models"}`);
       }
     } catch (err) {
-      setLocalDetectMsg(err instanceof Error ? err.message : "Failed to query local server");
+      setLocalProbe({
+        reachable: false,
+        base_url: localLlmBaseUrl.trim(),
+        models: [],
+        loaded_model: "",
+        selected_model: localLlmModel.trim(),
+        test_ok: false,
+        test_latency_ms: null,
+        tokens_per_sec: null,
+        test_reply: "",
+        error: err instanceof Error ? err.message : "Failed to query local server",
+      });
     } finally {
-      setDetectingLocalModels(false);
+      setProbingLocal(false);
     }
+  };
+
+  const buildServerActionPayload = () => ({
+    command: serverCommand.trim() || "llama-server",
+    model_path: serverModelPath.trim(),
+    host: serverHost.trim() || "127.0.0.1",
+    port: Number(serverPort) || 8080,
+    extra_args: serverExtraArgs.trim(),
+    save_config: true,
+  });
+
+  const handleServerAction = async (action: "start" | "stop" | "restart") => {
+    const modeMap = {
+      start: "starting",
+      stop: "stopping",
+      restart: "restarting",
+    } as const;
+    setServerAction(modeMap[action]);
+    setServerActionMsg(null);
+    setErrorMsg(null);
+    try {
+      let res: LocalLlmServerStatusResponse;
+      if (action === "start") {
+        res = await coreApi.startLocalLlmServer(buildServerActionPayload());
+      } else if (action === "restart") {
+        res = await coreApi.restartLocalLlmServer(buildServerActionPayload());
+      } else {
+        res = await coreApi.stopLocalLlmServer(true);
+      }
+      setServerStatus(res);
+      setServerActionMsg(res.error ? res.error : res.message);
+      if (res.error && res.log_tail && res.log_tail.length > 0) {
+        setShowServerLogs(true);
+      }
+      if (res.loaded_models && res.loaded_models.length > 0) {
+        setDetectedLocalModels(res.loaded_models.map((id) => ({ id, status: "loaded", modalities: ["text"] })));
+      }
+      await loadOpsTelemetry();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : `Failed to ${action} local llama-server`;
+      setServerActionMsg(msg);
+      setShowServerConfig(true);
+    } finally {
+      setServerAction(null);
+    }
+  };
+
+  const handleSyncBaseUrl = () => {
+    const rawHost = serverHost.trim() || "127.0.0.1";
+    const syncHost = rawHost === "0.0.0.0" || rawHost === "::" ? "127.0.0.1" : rawHost.includes(":") && !rawHost.startsWith("[") ? `[${rawHost}]` : rawHost;
+    const portNum = Number(serverPort) || 8080;
+    setLocalLlmBaseUrl(`http://${syncHost}:${portNum}/v1`);
   };
 
   const handleSave = async () => {
@@ -162,6 +303,11 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
         local_llm_base_url: localLlmBaseUrl.trim() || "http://127.0.0.1:11434/v1",
         local_llm_model: localLlmModel.trim() || "gemma4:latest",
         local_llm_api_key: trimmedLocalKey || undefined,
+        local_llm_server_command: serverCommand.trim() || "llama-server",
+        local_llm_server_model_path: serverModelPath.trim(),
+        local_llm_server_host: serverHost.trim() || "127.0.0.1",
+        local_llm_server_port: Number(serverPort) || 8080,
+        local_llm_server_extra_args: serverExtraArgs.trim(),
       });
       setSettings(updated);
       setNewGeminiKey("");
@@ -172,8 +318,14 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
       setLlmProvider(updated.llm_provider === "local_openai" ? "local_openai" : "gemini");
       if (updated.local_llm_base_url) setLocalLlmBaseUrl(updated.local_llm_base_url);
       if (updated.local_llm_model) setLocalLlmModel(updated.local_llm_model);
+      if (updated.local_llm_server_command) setServerCommand(updated.local_llm_server_command);
+      setServerModelPath(updated.local_llm_server_model_path ?? "");
+      if (updated.local_llm_server_host) setServerHost(updated.local_llm_server_host);
+      if (updated.local_llm_server_port != null) setServerPort(updated.local_llm_server_port);
+      setServerExtraArgs(updated.local_llm_server_extra_args ?? "");
       setSavedMsg(true);
       onSettingsSaved?.(updated);
+      void refreshServerStatus();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to save settings");
     } finally {
@@ -364,11 +516,12 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
               />
               <button
                 type="button"
-                disabled={detectingLocalModels}
-                onClick={() => void handleDetectLocalModels()}
-                className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-200 font-semibold whitespace-nowrap disabled:opacity-50"
+                disabled={probingLocal}
+                onClick={() => void handleProbeLocalLlm(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-200 font-semibold whitespace-nowrap disabled:opacity-50"
               >
-                {detectingLocalModels ? "Checking..." : "Detect Models"}
+                {probingLocal && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {probingLocal ? "Testing..." : "Detect Models & Test"}
               </button>
             </div>
           </div>
@@ -383,8 +536,9 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
                   className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 font-mono"
                 >
                   {detectedLocalModels.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
+                    <option key={m.id} value={m.id}>
+                      {m.id} [{m.status}] ({m.modalities.join(", ")}
+                      {m.vram_gb != null ? `, ~${m.vram_gb} GB` : ""})
                     </option>
                   ))}
                 </select>
@@ -420,8 +574,275 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
             }
             className="flex-1 min-w-[260px] bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-600"
           />
-          {localDetectMsg && (
-            <span className="text-[11px] text-cyan-200">{localDetectMsg}</span>
+        </div>
+
+        {localProbe && (
+          <div
+            className={`p-3 rounded-lg border text-[11px] space-y-1 ${
+              localProbe.reachable && localProbe.test_ok !== false
+                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-200"
+                : "bg-amber-500/10 border-amber-500/35 text-amber-200"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold">
+                {localProbe.reachable
+                  ? localProbe.test_ok === true
+                    ? "Connected & JSON test passed"
+                    : localProbe.test_ok === false
+                    ? "Server reachable (chat test failed)"
+                    : "Server reachable"
+                  : "Server unreachable"}
+              </span>
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px]">
+                {localProbe.loaded_model && (
+                  <span className="px-1.5 py-0.5 rounded bg-slate-950/60 border border-slate-700/80">
+                    Loaded: {localProbe.loaded_model}
+                  </span>
+                )}
+                {localProbe.tokens_per_sec != null && (
+                  <span className="px-1.5 py-0.5 rounded bg-slate-950/60 border border-slate-700/80">
+                    {localProbe.tokens_per_sec} tok/s
+                  </span>
+                )}
+                {localProbe.test_latency_ms != null && (
+                  <span className="px-1.5 py-0.5 rounded bg-slate-950/60 border border-slate-700/80">
+                    {localProbe.test_latency_ms} ms
+                  </span>
+                )}
+              </div>
+            </div>
+            {localProbe.error && <div className="text-rose-300">{localProbe.error}</div>}
+            {localProbe.test_reply && (
+              <div className="text-slate-300 font-mono truncate">Reply: {localProbe.test_reply}</div>
+            )}
+          </div>
+        )}
+
+        {/* Local llama-server Process Control */}
+        <div className="pt-3 border-t border-slate-800/80 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Server className="w-4 h-4 text-cyan-400" />
+              <span className="text-xs font-semibold text-slate-200">Local llama-server Process Control</span>
+              {serverStatus && (
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-semibold ${
+                    serverStatus.status === "running"
+                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                      : serverStatus.status === "starting"
+                      ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
+                      : serverStatus.status === "external"
+                      ? "bg-cyan-500/15 border-cyan-500/40 text-cyan-200"
+                      : "bg-slate-800 border-slate-700 text-slate-400"
+                  }`}
+                >
+                  {serverStatus.status === "running"
+                    ? `Running${serverStatus.pid ? ` · PID ${serverStatus.pid}` : ""} · :${serverStatus.port}`
+                    : serverStatus.status === "starting"
+                    ? `Starting / Loading... · :${serverStatus.port}`
+                    : serverStatus.status === "external"
+                    ? `External${serverStatus.pid ? ` · PID ${serverStatus.pid}` : ""} · :${serverStatus.port}`
+                    : `Stopped · :${serverStatus.port}`}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <button
+                type="button"
+                disabled={serverAction !== null || serverStatus?.status === "running" || serverStatus?.status === "starting" || serverStatus?.status === "external"}
+                onClick={() => void handleServerAction("start")}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 font-semibold disabled:opacity-40 transition"
+              >
+                {serverAction === "starting" ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
+                {serverAction === "starting" ? "Starting..." : "Start Server"}
+              </button>
+              <button
+                type="button"
+                disabled={serverAction !== null}
+                onClick={() => void handleServerAction("restart")}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-200 font-semibold disabled:opacity-40 transition"
+              >
+                {serverAction === "restarting" ? <Loader2 className="w-3 h-3 animate-spin" /> : <RotateCcw className="w-3 h-3" />}
+                {serverAction === "restarting" ? "Restarting..." : "Restart"}
+              </button>
+              <button
+                type="button"
+                disabled={serverAction !== null || !serverStatus?.stoppable}
+                onClick={() => void handleServerAction("stop")}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 font-semibold disabled:opacity-40 transition"
+              >
+                {serverAction === "stopping" ? <Loader2 className="w-3 h-3 animate-spin" /> : <Square className="w-3 h-3" />}
+                {serverAction === "stopping" ? "Stopping..." : "Stop Server"}
+              </button>
+              <button
+                type="button"
+                disabled={serverAction !== null}
+                onClick={() => void refreshServerStatus()}
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300"
+                title="Refresh server status"
+              >
+                <RefreshCw className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+
+          {(serverActionMsg || (serverStatus?.error && serverStatus.status === "stopped")) && (
+            <div
+              className={`p-2.5 rounded-lg border text-[11px] ${
+                serverStatus?.error
+                  ? "bg-rose-500/10 border-rose-500/35 text-rose-200"
+                  : "bg-slate-900/80 border-slate-700 text-slate-300"
+              }`}
+            >
+              {serverActionMsg || serverStatus?.error}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-3 text-[11px]">
+            <button
+              type="button"
+              onClick={() => setShowServerConfig((v) => !v)}
+              className="inline-flex items-center gap-1 text-slate-300 hover:text-white font-medium"
+            >
+              {showServerConfig ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+              <span>Launch Configuration</span>
+              {serverStatus && (
+                <span
+                  className={`ml-1.5 px-1.5 py-0.5 rounded text-[10px] border ${
+                    serverStatus.command_found
+                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                      : "bg-amber-500/10 border-amber-500/30 text-amber-200"
+                  }`}
+                >
+                  {serverStatus.command_found ? "Found" : "Not found on PATH"}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowServerLogs((v) => !v)}
+              className="inline-flex items-center gap-1 text-slate-400 hover:text-slate-200"
+            >
+              <Terminal className="w-3.5 h-3.5" />
+              <span>Server Log ({serverStatus?.log_tail?.length ?? 0} lines)</span>
+            </button>
+
+            <span className="text-slate-500">
+              Stop llama-server to reclaim GPU VRAM before loading ADMET-AI, TxGemma, or Boltz-2.
+            </span>
+          </div>
+
+          {showServerConfig && (
+            <div className="p-3.5 rounded-lg bg-slate-950/70 border border-slate-800 space-y-3 text-xs">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="font-medium text-slate-300">Executable or Launch Script</label>
+                    {serverStatus && (
+                      <span
+                        className={`text-[10px] px-1.5 py-0.5 rounded border ${
+                          serverStatus.command_found
+                            ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                            : "bg-amber-500/10 border-amber-500/30 text-amber-200"
+                        }`}
+                      >
+                        {serverStatus.command_found ? "Found" : "Not found on PATH"}
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={serverCommand}
+                    onChange={(e) => setServerCommand(e.target.value)}
+                    placeholder="llama-server or C:\tools\start-llama.ps1"
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 font-mono text-slate-100"
+                  />
+                  <p className="text-[10.5px] text-slate-500">
+                    Binary name on PATH, full path to <code className="text-slate-300">llama-server.exe</code>, or a <code className="text-slate-300">.ps1</code> / <code className="text-slate-300">.bat</code> / <code className="text-slate-300">.sh</code> script.
+                  </p>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="font-medium text-slate-300 block">Model File (.gguf) or Models Directory</label>
+                  <input
+                    type="text"
+                    value={serverModelPath}
+                    onChange={(e) => setServerModelPath(e.target.value)}
+                    placeholder="Optional if using a launch script (e.g. C:\models\gemma.gguf)"
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 font-mono text-slate-100"
+                  />
+                  <p className="text-[10.5px] text-slate-500">
+                    Passed as <code className="text-slate-300">-m</code> for a file or <code className="text-slate-300">--models-dir</code> for a folder.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+                <div className="space-y-1">
+                  <label className="font-medium text-slate-300 block">Host</label>
+                  <input
+                    type="text"
+                    value={serverHost}
+                    onChange={(e) => setServerHost(e.target.value)}
+                    placeholder="127.0.0.1"
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 font-mono text-slate-100"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="font-medium text-slate-300 block">Port</label>
+                  <input
+                    type="number"
+                    min={1024}
+                    max={65535}
+                    value={serverPort}
+                    onChange={(e) => setServerPort(Number(e.target.value) || 8080)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 font-mono text-slate-100"
+                  />
+                </div>
+                <div className="md:col-span-2 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label className="font-medium text-slate-300">Extra CLI Flags</label>
+                    <button
+                      type="button"
+                      onClick={handleSyncBaseUrl}
+                      className="text-[10.5px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-cyan-300 hover:border-cyan-500"
+                    >
+                      Sync Base URL
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={serverExtraArgs}
+                    onChange={(e) => setServerExtraArgs(e.target.value)}
+                    placeholder="-ngl 99 -c 16384 --jinja --flash-attn on"
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 font-mono text-slate-100"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {showServerLogs && (
+            <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 space-y-1.5">
+              <div className="flex items-center justify-between text-[10.5px] text-slate-400">
+                <span>Recent output from <code>.run/llama_server.log</code></span>
+                <button
+                  type="button"
+                  onClick={() => void refreshServerStatus()}
+                  className="text-cyan-300 hover:text-cyan-200 underline"
+                >
+                  Refresh Log
+                </button>
+              </div>
+              <pre className="text-[10.5px] font-mono text-slate-300 max-h-44 overflow-y-auto whitespace-pre-wrap break-words">
+                {serverStatus?.log_tail && serverStatus.log_tail.length > 0
+                  ? serverStatus.log_tail.join("\n")
+                  : "(No log output yet — start the server from MolLab to capture logs.)"}
+              </pre>
+            </div>
           )}
         </div>
       </div>

@@ -1,10 +1,12 @@
 import base64
+import ipaddress
 import json
 import os
 import re
 import sqlite3
 import time
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
 
 import requests
 
@@ -182,6 +184,125 @@ def require_llm_credentials(conn: sqlite3.Connection) -> tuple[str, str, str]:
     return "gemini", require_gemini_key(conn), cfg["gemini_model"]
 
 
+def validate_local_llm_base_url(url: str) -> str:
+    """Validate an internal/loopback/LAN HTTP(S) URL for local LLM servers (rejects public/metadata hosts)."""
+    cleaned = (url or "").strip().rstrip("/")
+    if not cleaned:
+        raise ValueError("Local LLM server URL cannot be empty.")
+
+    parsed = urlparse(cleaned)
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in ("http", "https"):
+        raise ValueError("Only http:// and https:// URLs are allowed for local LLM servers.")
+    if parsed.username or parsed.password:
+        raise ValueError("Credentials in local LLM server URLs are not allowed.")
+
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host:
+        raise ValueError("Local LLM server URL must include a valid hostname or IP.")
+
+    if host in ("localhost", "localhost.localdomain") or host.endswith((".localhost", ".local")):
+        return cleaned
+
+    try:
+        ip_obj = ipaddress.ip_address(host)
+    except ValueError as exc:
+        raise ValueError(
+            "Local LLM server URL must use localhost, a private LAN IP (10.x / 172.16-31.x / 192.168.x), or a .local hostname."
+        ) from exc
+
+    if ip_obj.is_link_local or ip_obj.is_multicast or ip_obj.is_unspecified:
+        raise ValueError("Link-local, multicast, or unspecified IP addresses are not allowed.")
+    if not (ip_obj.is_loopback or ip_obj.is_private):
+        raise ValueError("Public IP addresses are not allowed for Local LLM servers.")
+
+    return cleaned
+
+
+def _normalize_openai_base(base_url: str) -> str:
+    """Normalize an OpenAI-compatible base URL so endpoints hit /v1/... without doubling /v1/v1."""
+    cleaned = (base_url or "").strip().rstrip("/")
+    if not cleaned:
+        return DEFAULT_LOCAL_LLM_BASE_URL
+    parsed = urlparse(cleaned)
+    path = (parsed.path or "").rstrip("/")
+    if not path:
+        return f"{cleaned}/v1"
+    return cleaned
+
+
+def _strip_think_tags(raw_text: str) -> str:
+    return re.sub(r"<think>.*?</think>", "", raw_text or "", flags=re.DOTALL | re.IGNORECASE).strip()
+
+
+def _parse_vram_gb(mem_val: Any) -> Optional[float]:
+    if isinstance(mem_val, (int, float)) and mem_val > 0:
+        return round(float(mem_val) / (1024 ** 3) if mem_val > 1e6 else float(mem_val), 2)
+    if isinstance(mem_val, dict):
+        for k in ("vram_gb", "gpu_gb"):
+            if isinstance(mem_val.get(k), (int, float)):
+                return round(float(mem_val[k]), 2)
+        for k in ("vram_bytes", "bytes", "total_bytes", "size_bytes"):
+            if isinstance(mem_val.get(k), (int, float)) and mem_val[k] > 0:
+                return round(float(mem_val[k]) / (1024 ** 3), 2)
+        for k in ("vram_mb", "mb"):
+            if isinstance(mem_val.get(k), (int, float)) and mem_val[k] > 0:
+                return round(float(mem_val[k]) / 1024.0, 2)
+    return None
+
+
+def _extract_model_meta_list(raw_list: Any) -> List[Dict[str, Any]]:
+    models: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    if not isinstance(raw_list, list):
+        return models
+    for item in raw_list:
+        if isinstance(item, dict):
+            mid = str(item.get("id") or item.get("name") or item.get("model") or "").strip()
+            if not mid or mid in seen:
+                continue
+            seen.add(mid)
+            raw_status = item.get("status")
+            if isinstance(raw_status, dict):
+                status = str(raw_status.get("value") or "available").strip().lower()
+            elif isinstance(raw_status, str) and raw_status.strip():
+                status = raw_status.strip().lower()
+            else:
+                status = "available"
+            arch = item.get("architecture") if isinstance(item.get("architecture"), dict) else {}
+            mods_raw = arch.get("input_modalities") if isinstance(arch.get("input_modalities"), list) else ["text"]
+            modalities = [str(m).strip().lower() for m in mods_raw if str(m).strip()] or ["text"]
+            meta = item.get("meta") if isinstance(item.get("meta"), dict) else {}
+            ctx_raw = meta.get("n_ctx") or item.get("context_length")
+            try:
+                context_length = int(ctx_raw) if ctx_raw is not None else None
+            except (TypeError, ValueError):
+                context_length = None
+            models.append(
+                {
+                    "id": mid,
+                    "status": status,
+                    "modalities": modalities,
+                    "context_length": context_length,
+                    "vram_gb": _parse_vram_gb(item.get("memory")),
+                }
+            )
+        elif isinstance(item, str) and item.strip():
+            mid = item.strip()
+            if mid not in seen:
+                seen.add(mid)
+                models.append(
+                    {
+                        "id": mid,
+                        "status": "available",
+                        "modalities": ["text"],
+                        "context_length": None,
+                        "vram_gb": None,
+                    }
+                )
+    return models
+
+
 def list_local_llm_models(base_url: Optional[str] = None, api_key: Optional[str] = None) -> Dict[str, Any]:
     cfg = get_active_llm_config()
     target_base = (base_url or cfg["local_base_url"] or DEFAULT_LOCAL_LLM_BASE_URL).strip().rstrip("/")
@@ -189,7 +310,7 @@ def list_local_llm_models(base_url: Optional[str] = None, api_key: Optional[str]
     headers = {"Content-Type": "application/json"}
     if tok:
         headers["Authorization"] = f"Bearer {tok}"
-    models_url = f"{target_base}/models"
+    models_url = f"{_normalize_openai_base(target_base)}/models"
     try:
         resp = requests.get(models_url, headers=headers, timeout=4)
         if resp.status_code != 200:
@@ -201,14 +322,7 @@ def list_local_llm_models(base_url: Optional[str] = None, api_key: Optional[str]
             }
         data = resp.json() if resp.content else {}
         raw_list = data.get("data") or data.get("models") or []
-        names: List[str] = []
-        for item in raw_list:
-            if isinstance(item, dict):
-                mid = str(item.get("id") or item.get("name") or item.get("model") or "").strip()
-                if mid and mid not in names:
-                    names.append(mid)
-            elif isinstance(item, str) and item.strip():
-                names.append(item.strip())
+        names = [m["id"] for m in _extract_model_meta_list(raw_list)]
         return {
             "reachable": True,
             "base_url": target_base,
@@ -222,6 +336,146 @@ def list_local_llm_models(base_url: Optional[str] = None, api_key: Optional[str]
             "models": [],
             "error": str(exc),
         }
+
+
+def probe_local_llm(
+    base_url: Optional[str] = None,
+    model: Optional[str] = None,
+    api_key: Optional[str] = None,
+    run_test: bool = False,
+) -> Dict[str, Any]:
+    cfg = get_active_llm_config()
+    raw_base = (base_url if base_url is not None else cfg["local_base_url"] or DEFAULT_LOCAL_LLM_BASE_URL).strip()
+    target_base = validate_local_llm_base_url(raw_base)
+    openai_base = _normalize_openai_base(target_base)
+    tok = api_key if api_key is not None else cfg["local_api_key"]
+    headers = {"Content-Type": "application/json"}
+    if tok:
+        headers["Authorization"] = f"Bearer {tok}"
+
+    models_url = f"{openai_base}/models"
+    try:
+        resp = requests.get(models_url, headers=headers, timeout=5)
+        if resp.status_code != 200:
+            return {
+                "reachable": False,
+                "base_url": target_base,
+                "models": [],
+                "loaded_model": "",
+                "selected_model": (model or "").strip(),
+                "test_ok": False if run_test else None,
+                "test_latency_ms": None,
+                "tokens_per_sec": None,
+                "test_reply": "",
+                "error": f"HTTP {resp.status_code} from {models_url}: {resp.text[:200]}",
+            }
+        data = resp.json() if resp.content else {}
+        raw_list = data.get("data") or data.get("models") or []
+        models = _extract_model_meta_list(raw_list)
+    except requests.RequestException as exc:
+        return {
+            "reachable": False,
+            "base_url": target_base,
+            "models": [],
+            "loaded_model": "",
+            "selected_model": (model or "").strip(),
+            "test_ok": False if run_test else None,
+            "test_latency_ms": None,
+            "tokens_per_sec": None,
+            "test_reply": "",
+            "error": str(exc),
+        }
+    except (ValueError, json.JSONDecodeError) as exc:
+        return {
+            "reachable": False,
+            "base_url": target_base,
+            "models": [],
+            "loaded_model": "",
+            "selected_model": (model or "").strip(),
+            "test_ok": False if run_test else None,
+            "test_latency_ms": None,
+            "tokens_per_sec": None,
+            "test_reply": "",
+            "error": f"Invalid JSON from {models_url}: {exc}",
+        }
+
+    loaded_model = ""
+    for m in models:
+        if m.get("status") == "loaded":
+            loaded_model = m["id"]
+            break
+    if not loaded_model and models:
+        loaded_model = models[0]["id"]
+
+    selected_model = (model or "").strip() or loaded_model or cfg["local_model"]
+    res: Dict[str, Any] = {
+        "reachable": True,
+        "base_url": target_base,
+        "models": models,
+        "loaded_model": loaded_model,
+        "selected_model": selected_model,
+        "test_ok": None,
+        "test_latency_ms": None,
+        "tokens_per_sec": None,
+        "test_reply": "",
+        "error": "",
+    }
+
+    if run_test:
+        if not selected_model:
+            res["test_ok"] = False
+            res["error"] = "Server is reachable, but no model was returned by /models."
+            return res
+        t0 = time.perf_counter()
+        try:
+            chat_url = f"{openai_base}/chat/completions"
+            payload: Dict[str, Any] = {
+                "model": selected_model,
+                "temperature": 0.1,
+                "max_tokens": 40,
+                "response_format": {"type": "json_object"},
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": 'Return a JSON object with key "status" equal to "ok".',
+                    }
+                ],
+            }
+            chat_resp = requests.post(chat_url, headers=headers, json=payload, timeout=(10, 60))
+            if chat_resp.status_code in (400, 422):
+                payload.pop("response_format", None)
+                chat_resp = requests.post(chat_url, headers=headers, json=payload, timeout=(10, 60))
+            elapsed_s = max(time.perf_counter() - t0, 1e-4)
+            res["test_latency_ms"] = round(elapsed_s * 1000.0, 1)
+            if chat_resp.status_code != 200:
+                res["test_ok"] = False
+                res["error"] = f"Local LLM chat test returned HTTP {chat_resp.status_code}: {chat_resp.text[:200]}"
+                return res
+            body = chat_resp.json()
+            choices = body.get("choices") if isinstance(body, dict) else None
+            msg = (choices[0].get("message") if isinstance(choices, list) and choices else {}) or {}
+            raw_text = _strip_think_tags(str(msg.get("content") or ""))
+            parsed = _parse_gemini_json_text(raw_text)
+            timings = body.get("timings") if isinstance(body.get("timings"), dict) else {}
+            tps_raw = timings.get("predicted_per_second")
+            if tps_raw is not None:
+                try:
+                    res["tokens_per_sec"] = round(float(tps_raw), 1)
+                except (TypeError, ValueError):
+                    pass
+            if res["tokens_per_sec"] is None:
+                usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+                comp_toks = usage.get("completion_tokens")
+                if isinstance(comp_toks, (int, float)) and comp_toks > 0:
+                    res["tokens_per_sec"] = round(float(comp_toks) / elapsed_s, 1)
+            res["test_ok"] = True
+            res["test_reply"] = json.dumps(parsed)
+        except Exception as exc:
+            res["test_latency_ms"] = round((time.perf_counter() - t0) * 1000.0, 1)
+            res["test_ok"] = False
+            res["error"] = str(exc)
+
+    return res
 
 
 def _convert_gemini_schema_to_openai(schema: Any) -> Any:
@@ -249,7 +503,7 @@ def _post_local_openai_chat(
     json_mode: bool = False,
 ) -> Dict[str, Any]:
     cfg = get_active_llm_config()
-    url = f"{cfg['local_base_url']}/chat/completions"
+    url = f"{_normalize_openai_base(cfg['local_base_url'])}/chat/completions"
     headers = {"Content-Type": "application/json"}
     if cfg["local_api_key"]:
         headers["Authorization"] = f"Bearer {cfg['local_api_key']}"
@@ -294,7 +548,7 @@ def _post_local_openai_json(
     data = _post_local_openai_chat(messages, temperature=temperature, timeout=timeout, json_mode=True)
     choices = data.get("choices") or []
     msg = (choices[0].get("message") or {}) if choices else {}
-    raw_text = str(msg.get("content") or "").strip()
+    raw_text = _strip_think_tags(str(msg.get("content") or ""))
     return _parse_gemini_json_text(raw_text)
 
 

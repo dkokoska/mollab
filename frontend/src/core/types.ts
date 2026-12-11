@@ -38,6 +38,11 @@ export interface SystemSettingsResponse {
   local_llm_model?: string;
   local_llm_api_key_configured?: boolean;
   local_llm_api_key_masked?: string;
+  local_llm_server_command?: string;
+  local_llm_server_model_path?: string;
+  local_llm_server_host?: string;
+  local_llm_server_port?: number;
+  local_llm_server_extra_args?: string;
 }
 
 export interface SystemSettingsUpdate {
@@ -50,6 +55,11 @@ export interface SystemSettingsUpdate {
   local_llm_model?: string;
   local_llm_api_key?: string;
   clear_local_llm_api_key?: boolean;
+  local_llm_server_command?: string;
+  local_llm_server_model_path?: string;
+  local_llm_server_host?: string;
+  local_llm_server_port?: number;
+  local_llm_server_extra_args?: string;
 }
 
 export interface LocalLlmModelsResponse {
@@ -57,4 +67,63 @@ export interface LocalLlmModelsResponse {
   base_url: string;
   models: string[];
   error?: string | null;
+}
+
+export interface LocalLlmModelMeta {
+  id: string;
+  status: string;
+  modalities: string[];
+  context_length?: number | null;
+  vram_gb?: number | null;
+}
+
+export interface LocalLlmProbeRequest {
+  base_url?: string;
+  model?: string;
+  run_test?: boolean;
+}
+
+export interface LocalLlmProbeResponse {
+  reachable: boolean;
+  base_url: string;
+  models: LocalLlmModelMeta[];
+  loaded_model: string;
+  selected_model: string;
+  test_ok?: boolean | null;
+  test_latency_ms?: number | null;
+  tokens_per_sec?: number | null;
+  test_reply: string;
+  error: string;
+}
+
+export interface LocalLlmServerActionRequest {
+  command?: string;
+  model_path?: string;
+  host?: string;
+  port?: number;
+  extra_args?: string;
+  save_config?: boolean;
+}
+
+export interface LocalLlmServerStatusResponse {
+  status: "running" | "starting" | "external" | "stopped" | string;
+  running: boolean;
+  managed: boolean;
+  stoppable: boolean;
+  pid?: number | null;
+  process_name: string;
+  base_url: string;
+  host: string;
+  port: number;
+  command: string;
+  command_resolved: string;
+  command_found: boolean;
+  model_path: string;
+  extra_args: string;
+  reachable: boolean;
+  loaded_models: string[];
+  uptime_seconds?: number | null;
+  log_tail: string[];
+  message: string;
+  error: string;
 }

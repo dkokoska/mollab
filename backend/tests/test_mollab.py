@@ -3546,6 +3546,240 @@ def test_phase3_cofolding_selectivity_pair(mollab_client, monkeypatch):
     assert dn["selectivity_verdict"] == "Target-Selective"
 
 
+def test_local_llm_probe_and_server_lifecycle(mollab_client, tmp_path, monkeypatch):
+    from app.core import llm, local_llm_server
+
+    _, _, client, _ = mollab_client
+
+    # 1. Settings persistence & validation rejections
+    assert client.put("/api/system/settings", json={"local_llm_server_port": 80}).status_code == 400
+    assert client.put("/api/system/settings", json={"local_llm_server_port": 99999}).status_code == 400
+    assert client.put("/api/system/settings", json={"local_llm_server_host": "8.8.8.8"}).status_code == 400
+    assert client.put("/api/system/settings", json={"local_llm_base_url": "http://169.254.169.254/v1"}).status_code == 400
+    assert client.put("/api/system/settings", json={"local_llm_base_url": "http://8.8.8.8:8080/v1"}).status_code == 400
+
+    fake_bin = tmp_path / "llama-server.exe"
+    fake_bin.write_text("binary", encoding="utf-8")
+    fake_gguf = tmp_path / "gemma.gguf"
+    fake_gguf.write_text("gguf", encoding="utf-8")
+    fake_models_dir = tmp_path / "models_dir"
+    fake_models_dir.mkdir()
+    fake_ps1 = tmp_path / "launch-llama.ps1"
+    fake_ps1.write_text("Write-Host 'llama'\n", encoding="utf-8")
+
+    r_put = client.put(
+        "/api/system/settings",
+        json={
+            "local_llm_base_url": "http://127.0.0.1:8080/v1",
+            "local_llm_server_command": str(fake_bin),
+            "local_llm_server_model_path": str(fake_gguf),
+            "local_llm_server_host": "127.0.0.1",
+            "local_llm_server_port": 8080,
+            "local_llm_server_extra_args": "-ngl 99 -c 16384",
+        },
+    )
+    assert r_put.status_code == 200, r_put.text
+    st_saved = r_put.json()
+    assert st_saved["local_llm_server_command"] == str(fake_bin)
+    assert st_saved["local_llm_server_model_path"] == str(fake_gguf)
+    assert st_saved["local_llm_server_host"] == "127.0.0.1"
+    assert st_saved["local_llm_server_port"] == 8080
+    assert st_saved["local_llm_server_extra_args"] == "-ngl 99 -c 16384"
+
+    # 2. POST /api/system/local-llm/probe
+    class FakeResp:
+        def __init__(self, status_code, body):
+            self.status_code = status_code
+            self._body = body
+            self.content = json.dumps(body).encode("utf-8")
+            self.text = json.dumps(body)
+
+        def json(self):
+            return self._body
+
+    monkeypatch.setattr(
+        llm.requests,
+        "get",
+        lambda url, headers=None, timeout=5: FakeResp(
+            200,
+            {
+                "data": [
+                    {
+                        "id": "gemma-4-26b.gguf",
+                        "status": {"value": "loaded"},
+                        "architecture": {"input_modalities": ["text", "image"]},
+                        "meta": {"n_ctx": 16384},
+                        "memory": {"vram_gb": 18.5},
+                    }
+                ]
+            },
+        ),
+    )
+    monkeypatch.setattr(
+        llm.requests,
+        "post",
+        lambda url, headers=None, json=None, timeout=60: FakeResp(
+            200,
+            {
+                "choices": [{"message": {"content": '{"status": "ok"}'}}],
+                "timings": {"predicted_per_second": 74.2},
+            },
+        ),
+    )
+    r_probe = client.post(
+        "/api/system/local-llm/probe",
+        json={"base_url": "http://127.0.0.1:8080/v1", "run_test": True},
+    )
+    assert r_probe.status_code == 200, r_probe.text
+    pr_data = r_probe.json()
+    assert pr_data["reachable"] is True
+    assert pr_data["test_ok"] is True
+    assert pr_data["tokens_per_sec"] == 74.2
+    assert pr_data["test_latency_ms"] is not None
+    assert pr_data["loaded_model"] == "gemma-4-26b.gguf"
+    assert len(pr_data["models"]) == 1
+    assert pr_data["models"][0]["modalities"] == ["text", "image"]
+
+    # 3. build_launch_argv dispatch checks
+    argv1, _ = local_llm_server.build_launch_argv(
+        str(fake_bin),
+        model_path=str(fake_gguf),
+        host="127.0.0.1",
+        port=8080,
+        extra_args="--host 0.0.0.0 --port 8099 -m custom.gguf -ngl 99",
+    )
+    assert argv1.count("--host") == 1
+    assert argv1.count("--port") == 1
+    assert argv1.count("-m") == 1
+
+    argv_dir, _ = local_llm_server.build_launch_argv(
+        str(fake_bin),
+        model_path=str(fake_models_dir),
+        host="127.0.0.1",
+        port=8080,
+        extra_args="-ngl 99",
+    )
+    assert "--models-dir" in argv_dir
+    assert "-m" not in argv_dir
+
+    argv_ps1, _ = local_llm_server.build_launch_argv(
+        str(fake_ps1),
+        host="127.0.0.1",
+        port=8080,
+        extra_args="-NoBanner",
+    )
+    assert argv_ps1[:5] == ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
+    assert str(fake_ps1.resolve()) in argv_ps1
+    assert "-NoBanner" in argv_ps1
+
+    # 4. Server lifecycle endpoints (mocked Popen, PID/port inspection & HTTP health)
+    monkeypatch.setattr(local_llm_server, "RUN_DIR", tmp_path / ".run")
+    monkeypatch.setattr(local_llm_server, "_MANAGED_PROC", None)
+
+    state = {"alive_pids": set(), "terminated_pids": [], "next_pid": 41000, "exit_immediately": False}
+
+    class FakeProc:
+        def __init__(self, pid, exit_immediately=False):
+            self.pid = pid
+            self._exit_immediately = exit_immediately
+
+        def poll(self):
+            if self._exit_immediately:
+                return 1
+            return None if self.pid in state["alive_pids"] else 0
+
+    def fake_popen(argv, **kwargs):
+        stdout = kwargs.get("stdout")
+        if stdout:
+            stdout.write("ggml_cuda_init: mock CUDA device ready\n")
+            if state["exit_immediately"]:
+                stdout.write("error: failed to load mock model\n")
+            stdout.flush()
+        pid = state["next_pid"]
+        state["next_pid"] += 1
+        if not state["exit_immediately"]:
+            state["alive_pids"].add(pid)
+        return FakeProc(pid, exit_immediately=state["exit_immediately"])
+
+    def fake_terminate(pid):
+        state["terminated_pids"].append(pid)
+        state["alive_pids"].discard(pid)
+
+    monkeypatch.setattr(local_llm_server.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(local_llm_server, "_is_pid_alive", lambda pid: pid in state["alive_pids"])
+    monkeypatch.setattr(local_llm_server, "_terminate_pid_tree", fake_terminate)
+    monkeypatch.setattr(local_llm_server, "_find_port_listener", lambda port: None)
+    monkeypatch.setattr(
+        local_llm_server,
+        "_probe_http_health",
+        lambda host, port, base_url="", api_key="": (
+            {"reachable": True, "ready": True, "loading": False, "loaded_models": ["gemma-4-26b.gguf"]}
+            if state["alive_pids"]
+            else {"reachable": False, "ready": False, "loading": False, "loaded_models": []}
+        ),
+    )
+
+    # Stopped initial state
+    r_st0 = client.get("/api/system/local-llm/server/status")
+    assert r_st0.status_code == 200
+    assert r_st0.json()["status"] == "stopped"
+    assert r_st0.json()["running"] is False
+
+    # Missing command -> 400
+    r_missing = client.post(
+        "/api/system/local-llm/server/start",
+        json={"command": str(tmp_path / "does_not_exist_llama_server.exe"), "save_config": False},
+    )
+    assert r_missing.status_code == 400
+
+    # Valid fake script start -> running
+    r_start = client.post(
+        "/api/system/local-llm/server/start",
+        json={
+            "command": str(fake_ps1),
+            "model_path": "",
+            "host": "127.0.0.1",
+            "port": 8080,
+            "extra_args": "",
+            "save_config": True,
+        },
+    )
+    assert r_start.status_code == 200, r_start.text
+    st_run = r_start.json()
+    assert st_run["status"] == "running"
+    assert st_run["managed"] is True
+    assert st_run["pid"] == 41000
+    assert (local_llm_server.RUN_DIR / local_llm_server.PID_FILE_NAME).is_file()
+
+    # Restart -> stops 41000 and starts 41001
+    r_restart = client.post("/api/system/local-llm/server/restart", json={"save_config": False})
+    assert r_restart.status_code == 200, r_restart.text
+    st_re = r_restart.json()
+    assert st_re["status"] == "running"
+    assert st_re["pid"] == 41001
+    assert 41000 in state["terminated_pids"]
+
+    # Stop -> terminates 41001, removes PID file, returns stopped
+    r_stop = client.post("/api/system/local-llm/server/stop", json={"allow_stop_external": True})
+    assert r_stop.status_code == 200, r_stop.text
+    st_stop = r_stop.json()
+    assert st_stop["status"] == "stopped"
+    assert st_stop["running"] is False
+    assert 41001 in state["terminated_pids"]
+    assert not (local_llm_server.RUN_DIR / local_llm_server.PID_FILE_NAME).exists()
+
+    # Early-exit failure -> stopped with error & log_tail
+    state["exit_immediately"] = True
+    r_fail = client.post("/api/system/local-llm/server/start", json={"save_config": False})
+    assert r_fail.status_code == 200, r_fail.text
+    st_fail = r_fail.json()
+    assert st_fail["status"] == "stopped"
+    assert st_fail["running"] is False
+    assert "exited immediately with code 1" in st_fail["error"]
+    assert any("failed to load mock model" in ln for ln in st_fail["log_tail"])
+
+
+
 
 
 
