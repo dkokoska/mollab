@@ -225,8 +225,6 @@ def _schedule_idle_unload_locked() -> None:
 def _load_cached_hf_causal_lm(model_id: str, snapshot_dir: Optional[Path] = None) -> Tuple[Any, Any]:
     """Load one local HF CausalLM strictly on GPU with a free-VRAM guard and idle auto-unload."""
     global _LOADED_HF_MODEL_ID, _LOADED_HF_TOKENIZER, _LOADED_HF_MODEL
-    import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer
 
     _cancel_idle_unload_timer_locked()
     if _LOADED_HF_MODEL_ID == model_id and _LOADED_HF_MODEL is not None and _LOADED_HF_TOKENIZER is not None:
@@ -241,6 +239,9 @@ def _load_cached_hf_causal_lm(model_id: str, snapshot_dir: Optional[Path] = None
             f"Insufficient free GPU VRAM for {model_id}: {free_gb:.1f} GB free, needs ~{needed_gb:.1f} GB. "
             "Close/unload other GPU models or use google/txgemma-2b-predict (~5.5 GB) so it never spills to slow CPU RAM."
         )
+
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
 
     load_target = str(snapshot_dir) if snapshot_dir is not None else model_id
     tokenizer = AutoTokenizer.from_pretrained(load_target, local_files_only=True)
