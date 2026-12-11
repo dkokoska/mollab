@@ -122,6 +122,15 @@ export interface AgroProfileBlock {
   cuticular_penetration: boolean;
   mobility_class: string;
   log_koc: number;
+  log_koc_ph5?: number | null;
+  log_koc_ph75?: number | null;
+  soil_dt50_days?: number | null;
+  persistence_class?: string | null;
+  gus_score?: number | null;
+  gus_class?: string | null;
+  pmt_status?: string | null;
+  pbt_status?: string | null;
+  tfa_precursor?: boolean;
   leaching_risk: string;
   log_bcf: number;
   aquatic_bioaccum_risk: string;
@@ -527,6 +536,7 @@ export interface CachedPanelsResponse {
   metabolites?: MetabolitesResponse | null;
   txgemma?: TxGemmaConsensusResponse | null;
   cellgemma?: CellGemmaPerturbationResponse | null;
+  env_fate?: EnvFateAssessmentResponse | null;
 }
 
 export interface ConformerEntry {
@@ -1462,4 +1472,105 @@ export interface CropHazardDatasetsResponse {
   efsa_regulatory: EfsaRegulatoryAssessment;
   epa_ecotox?: EpaEcotoxAssessment | null;
   moa_prediction?: MoaPredictionAssessment | null;
+}
+
+export interface EnvDegradateItem {
+  name: string;
+  generation: number;
+  pathway_id: string;
+  pathway_category: "hydrolysis" | "microbial" | "photolysis" | string;
+  pathway_label: string;
+  pathway_description: string;
+  parent_pathway: string;
+  canonical_smiles: string;
+  svg: string;
+  mw: number;
+  clogp: number;
+  soil_dt50_days: number;
+  log_koc: number;
+  gus_score: number;
+  gus_class: string;
+  pmt_status: string;
+  pbt_status: string;
+  alerts_count: number;
+  high_alerts_count: number;
+  alert_tags: string[];
+  ames_prob?: number | null;
+  dili_prob?: number | null;
+  carc_prob?: number | null;
+  endocrine_risk_level: string;
+  groundwater_relevant: boolean;
+  toxicologically_relevant: boolean;
+  worse_than_parent: boolean;
+  trap_reasons: string[];
+}
+
+export interface ExposureRiskBlock {
+  application_rate_g_ha: number;
+  use_pattern: "foliar_spray" | "soil_incorporated" | "seed_treatment" | string;
+  soil_ph: number;
+  num_applications: number;
+  buffer_zone_m: number;
+  effective_rate_g_ha: number;
+  soil_dt50_days: number;
+  log_koc_at_ph: number;
+  gus_at_ph: number;
+  gus_class_at_ph: string;
+  pec_surface_water_ug_l: number;
+  pec_soil_mg_kg: number;
+  pec_groundwater_ug_l: number;
+  aquatic_ec50_mg_l: number;
+  aquatic_endpoint_source: string;
+  aquatic_ter: number;
+  aquatic_rq: number;
+  aquatic_status: string;
+  bee_ld50_ug_bee: number;
+  bee_endpoint_source: string;
+  bee_hq_efsa: number;
+  bee_rq_beerex: number;
+  bee_status: string;
+  aoel_mg_kg_day: number;
+  aoel_source: string;
+  dermal_absorption_pct: number;
+  operator_dose_mg_kg_day: number;
+  operator_pct_aoel: number;
+  operator_mos: number;
+  operator_status: string;
+}
+
+export interface JurisdictionVerdict {
+  jurisdiction: string;
+  framework: string;
+  verdict: string;
+  triggers: string[];
+  summary: string;
+}
+
+export interface HigherTierStudyItem {
+  study: string;
+  trigger: string;
+  impact: string;
+}
+
+export interface EnvFateAssessmentResponse {
+  canonical_smiles: string;
+  inchikey: string;
+  soil_dt50_days: number;
+  persistence_class: string;
+  log_koc_ph5: number;
+  log_koc_ph65: number;
+  log_koc_ph75: number;
+  gus_score: number;
+  gus_class: string;
+  pmt_status: string;
+  pbt_status: string;
+  tfa_precursor: boolean;
+  triazole_precursor: boolean;
+  degradate_trap_count: number;
+  degradates: EnvDegradateItem[];
+  exposure: ExposureRiskBlock;
+  jurisdictions: JurisdictionVerdict[];
+  higher_tier_studies: HigherTierStudyItem[];
+  recommended_mitigations: string[];
+  cached?: boolean;
 }

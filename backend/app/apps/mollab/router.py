@@ -52,6 +52,7 @@ from .doc2mol import (
 )
 from .docking import dock_ligand_cached, get_docking_targets, run_selectivity_panel
 from .dossier_pack import build_portable_pack_data, render_dossier_pack_html
+from .env_fate import assess_environmental_fate
 from .explain import compute_atom_attribution
 from .external import _library_signature, fetch_pubchem_ghs_hazards, resolve_compound_name, run_read_across
 from .gpu_models import get_local_gpu_engines_status, run_cellgemma_perturbation, run_txgemma_consensus
@@ -125,6 +126,8 @@ from .models import (
     EngineStatusResponse,
     EnumerateRequest,
     EnumerateResponse,
+    EnvFateAssessmentResponse,
+    EnvFateRequest,
     ExplainRequest,
     ExplainResponse,
     GhsHazardResponse,
@@ -531,6 +534,11 @@ def get_cached_panels(smiles: str = Query("")):
         if isinstance(cg_cached, dict) and "pathways" in cg_cached:
             cg_payload = {**cg_cached, "cached": True}
 
+        env_payload: Optional[Dict[str, Any]] = None
+        env_cached = load_cache(conn, f"env_fate:v1:latest:{canon}", ttl_seconds=604800)
+        if isinstance(env_cached, dict) and "degradates" in env_cached:
+            env_payload = {**env_cached, "cached": True}
+
         return {
             "canonical_smiles": canon,
             "read_across": ra_payload,
@@ -538,6 +546,7 @@ def get_cached_panels(smiles: str = Query("")):
             "metabolites": metab_payload,
             "txgemma": tx_payload,
             "cellgemma": cg_payload,
+            "env_fate": env_payload,
         }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -2027,6 +2036,7 @@ _CACHE_CATEGORY_SPECS = [
     ("ghs", "PubChem GHS Hazards", ("ghs:",)),
     ("literature", "PubMed / OpenAlex / Dossiers", ("pubmed:", "openalex:", "lit_dossier:")),
     ("gpu", "TxGemma & CellGemma", ("txgemma:", "cellgemma:")),
+    ("env_fate", "Environmental Fate & Degradates", ("env_fate:",)),
     ("docking", "Docking, Metabolites & Lead Lab", ("dock:", "metab:", "lead_opt:", "retro:", "copilot:")),
 ]
 
@@ -2191,6 +2201,33 @@ async def screen_hazard_datasets_endpoint(smiles: str = Query(...), top_k: int =
         conn = get_mollab_connection()
         try:
             return screen_crop_hazard_datasets(conn, smiles=smiles, top_k=top_k)
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/env-fate/assess", response_model=EnvFateAssessmentResponse)
+async def assess_env_fate_endpoint(payload: EnvFateRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return assess_environmental_fate(
+                conn,
+                smiles=payload.smiles,
+                application_rate_g_ha=payload.application_rate_g_ha,
+                use_pattern=payload.use_pattern,
+                soil_ph=payload.soil_ph,
+                num_applications=payload.num_applications,
+                buffer_zone_m=payload.buffer_zone_m,
+                domain_profile=payload.domain_profile,
+                include_admet=payload.include_admet,
+                max_degradates=payload.max_degradates,
+                force=payload.force,
+            )
         finally:
             conn.close()
 

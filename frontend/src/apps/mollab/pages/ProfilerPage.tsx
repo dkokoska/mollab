@@ -35,6 +35,7 @@ import type {
   ConformersResponse,
   CropHazardDatasetsResponse,
   DomainProfileId,
+  EnvFateAssessmentResponse,
   ExplainResponse,
   GhsHazardResponse,
   GpuEnginesStatusResponse,
@@ -178,6 +179,15 @@ export const ProfilerPage: React.FC<Props> = ({
   const [ghsLoading, setGhsLoading] = useState(false);
   const [hazardDs, setHazardDs] = useState<CropHazardDatasetsResponse | null>(null);
   const [hazardDsLoading, setHazardDsLoading] = useState(false);
+  const [envFateData, setEnvFateData] = useState<EnvFateAssessmentResponse | null>(null);
+  const [envFateLoading, setEnvFateLoading] = useState(false);
+  const [envFateErr, setEnvFateErr] = useState<string | null>(null);
+  const [envRateGHa, setEnvRateGHa] = useState<number>(100);
+  const [envUsePattern, setEnvUsePattern] = useState<"foliar_spray" | "soil_incorporated" | "seed_treatment">("foliar_spray");
+  const [envSoilPh, setEnvSoilPh] = useState<number>(6.5);
+  const [envBufferM, setEnvBufferM] = useState<number>(5);
+  const [envNumApps, setEnvNumApps] = useState<number>(1);
+  const [envDegradateFilter, setEnvDegradateFilter] = useState<"all" | "hydrolysis" | "microbial" | "photolysis" | "traps">("all");
   const profileSeqRef = useRef(0);
   const tabsSectionRef = useRef<HTMLDivElement | null>(null);
   const profileElapsed = useElapsedSeconds(loading);
@@ -248,6 +258,9 @@ export const ProfilerPage: React.FC<Props> = ({
       setGhsLoading(true);
       setHazardDs(null);
       setHazardDsLoading(true);
+      setEnvFateData(null);
+      setEnvFateErr(null);
+      setEnvFateLoading(true);
       try {
         const res = await mollabApi.profileCompound({
           smiles: cleanSmi,
@@ -291,6 +304,30 @@ export const ProfilerPage: React.FC<Props> = ({
             if (seq === profileSeqRef.current) setHazardDsLoading(false);
           });
 
+        // Hydrate Phase 1 Environmental Fate, Degradate Tree, Tier-1 RQ & EU/US/BR Scorecard
+        mollabApi
+          .assessEnvironmentalFate({
+            smiles: res.canonical_smiles,
+            application_rate_g_ha: envRateGHa,
+            use_pattern: envUsePattern,
+            soil_ph: envSoilPh,
+            num_applications: envNumApps,
+            buffer_zone_m: envBufferM,
+            domain_profile: domainProfile,
+            include_admet: true,
+          })
+          .then((efRes) => {
+            if (seq === profileSeqRef.current) setEnvFateData(efRes);
+          })
+          .catch((e) => {
+            if (seq === profileSeqRef.current) {
+              setEnvFateErr(e instanceof Error ? e.message : "Environmental fate screening unavailable");
+            }
+          })
+          .finally(() => {
+            if (seq === profileSeqRef.current) setEnvFateLoading(false);
+          });
+
         // Restore previously computed Read-Across / Copilot / Metabolites / TxGemma / CellGemma results from cache
         mollabApi
           .getCachedPanels(res.canonical_smiles)
@@ -304,6 +341,9 @@ export const ProfilerPage: React.FC<Props> = ({
               setCellData(cached.cellgemma);
               if (cached.cellgemma.cell_line) setCellLine(cached.cellgemma.cell_line);
               if (cached.cellgemma.dose_um) setCellDose(cached.cellgemma.dose_um);
+            }
+            if (cached.env_fate) {
+              setEnvFateData((prev) => prev ?? cached.env_fate ?? null);
             }
           })
           .catch(() => {
@@ -537,6 +577,51 @@ export const ProfilerPage: React.FC<Props> = ({
     }
   };
 
+  const handleRunEnvFate = async (
+    overrides?: Partial<{
+      rate: number;
+      usePattern: "foliar_spray" | "soil_incorporated" | "seed_treatment";
+      soilPh: number;
+      bufferM: number;
+      numApps: number;
+      force: boolean;
+    }>
+  ) => {
+    if (!profile) return;
+    const reqSeq = profileSeqRef.current;
+    const rate = overrides?.rate ?? envRateGHa;
+    const usePat = overrides?.usePattern ?? envUsePattern;
+    const ph = overrides?.soilPh ?? envSoilPh;
+    const buf = overrides?.bufferM ?? envBufferM;
+    const apps = overrides?.numApps ?? envNumApps;
+    setEnvFateLoading(true);
+    setEnvFateErr(null);
+    try {
+      const res = await mollabApi.assessEnvironmentalFate({
+        smiles: profile.canonical_smiles,
+        application_rate_g_ha: rate,
+        use_pattern: usePat,
+        soil_ph: ph,
+        num_applications: apps,
+        buffer_zone_m: buf,
+        domain_profile: domainProfile,
+        include_admet: true,
+        force: overrides?.force ?? false,
+      });
+      if (reqSeq === profileSeqRef.current) {
+        setEnvFateData(res);
+      }
+    } catch (e) {
+      if (reqSeq === profileSeqRef.current) {
+        setEnvFateErr(e instanceof Error ? e.message : "Environmental fate assessment failed");
+      }
+    } finally {
+      if (reqSeq === profileSeqRef.current) {
+        setEnvFateLoading(false);
+      }
+    }
+  };
+
   const filteredEndpoints: AdmetEndpointItem[] = useMemo(() => {
     const eps = profile?.admet?.endpoints ?? [];
     return eps.filter((ep) => {
@@ -571,8 +656,14 @@ export const ProfilerPage: React.FC<Props> = ({
     const aqRisk = hazardDs?.epa_ecotox?.aquatic_risk_level ?? "Not Synced";
     const minAqMgL = hazardDs?.epa_ecotox?.exact_match?.min_aquatic_mg_l ?? null;
     const edRisk = profile.agro?.endocrine_risk_level ?? "Unknown";
+    const pmtStatus = envFateData?.pmt_status ?? profile.agro?.pmt_status ?? "Pass";
+    const gusScore = envFateData?.exposure?.gus_at_ph ?? profile.agro?.gus_score ?? null;
+    const trapCount = envFateData?.degradate_trap_count ?? 0;
     const ghsDanger = Boolean(ghsData?.found && ghsData.signal_word === "Danger");
     const ghsWarning = Boolean(ghsData?.found && ghsData.signal_word === "Warning");
+
+    const pmtHigh = pmtStatus === "vPvM" || pmtStatus === "PMT" || pmtStatus.includes("TFA");
+    const pmtMod = !pmtHigh && pmtStatus !== "Pass";
 
     const hasHigh =
       euFlagged ||
@@ -581,6 +672,7 @@ export const ProfilerPage: React.FC<Props> = ({
       beeRisk === "High" ||
       aqRisk.includes("High") ||
       edRisk === "High" ||
+      pmtHigh ||
       ghsDanger;
 
     const hasModerate =
@@ -590,6 +682,9 @@ export const ProfilerPage: React.FC<Props> = ({
         beeRisk === "Moderate" ||
         aqRisk.includes("Moderate") ||
         edRisk === "Moderate" ||
+        pmtMod ||
+        trapCount > 0 ||
+        (gusScore != null && gusScore > 2.8) ||
         ghsWarning);
 
     const overallVerdict = hasHigh ? "High Concern" : hasModerate ? "Caution" : "Clean";
@@ -599,7 +694,8 @@ export const ProfilerPage: React.FC<Props> = ({
       (euFlagged ? 1 : 0) +
       (beeRisk === "High" || beeRisk === "Moderate" ? 1 : 0) +
       (aqRisk.includes("High") || aqRisk.includes("Moderate") ? 1 : 0) +
-      (edRisk === "High" || edRisk === "Moderate" ? 1 : 0);
+      (edRisk === "High" || edRisk === "Moderate" ? 1 : 0) +
+      (pmtStatus !== "Pass" ? 1 : 0);
 
     return {
       highAlertCount,
@@ -612,12 +708,15 @@ export const ProfilerPage: React.FC<Props> = ({
       aqRisk,
       minAqMgL,
       edRisk,
+      pmtStatus,
+      gusScore,
+      trapCount,
       ghsDanger,
       ghsWarning,
       overallVerdict,
       badgeCount,
     };
-  }, [profile, hazardDs, ghsData]);
+  }, [profile, hazardDs, ghsData, envFateData]);
 
   return (
     <div className="space-y-5">
@@ -940,6 +1039,38 @@ export const ProfilerPage: React.FC<Props> = ({
                 }`}
               >
                 Mam {Math.round(profile.agro.mammalian_safety_score)}/100
+              </button>
+            )}
+
+            {triageSummary.pmtStatus !== "Pass" && (
+              <button
+                type="button"
+                onClick={() => jumpToTab("hazards")}
+                className={`px-2 py-1 rounded-lg border text-[10.5px] font-semibold transition hover:brightness-110 ${
+                  triageSummary.pmtStatus === "vPvM" ||
+                  triageSummary.pmtStatus === "PMT" ||
+                  triageSummary.pmtStatus.includes("TFA")
+                    ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                    : "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                }`}
+                title="EU CLP Persistent/Mobile/Toxic & Degradate Screening"
+              >
+                CLP {triageSummary.pmtStatus}
+              </button>
+            )}
+
+            {triageSummary.gusScore != null && triageSummary.gusScore >= 1.8 && (
+              <button
+                type="button"
+                onClick={() => jumpToTab("hazards")}
+                className={`px-2 py-1 rounded-lg border text-[10.5px] font-semibold transition hover:brightness-110 ${
+                  triageSummary.gusScore > 2.8
+                    ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                    : "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                }`}
+                title="Gustafson Groundwater Ubiquity Score (GUS)"
+              >
+                GUS {triageSummary.gusScore.toFixed(1)}
               </button>
             )}
 
@@ -1323,16 +1454,35 @@ export const ProfilerPage: React.FC<Props> = ({
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                  <div className="bg-slate-950/60 border border-slate-800 rounded-lg px-2.5 py-1.5">
-                    <div className="text-[10px] text-slate-400">Soil Sorption (log Koc)</div>
+                  <div
+                    className="bg-slate-950/60 border border-slate-800 rounded-lg px-2.5 py-1.5"
+                    title={
+                      profile.agro.log_koc_ph5 != null && profile.agro.log_koc_ph75 != null
+                        ? `Soil pH 5.0: ${profile.agro.log_koc_ph5} | pH 6.5: ${profile.agro.log_koc} | pH 7.5: ${profile.agro.log_koc_ph75}`
+                        : "Estimated Soil log Koc"
+                    }
+                  >
+                    <div className="text-[10px] text-slate-400">Soil Koc &amp; GUS</div>
                     <div className="font-semibold text-slate-100 tabular-nums">
-                      {profile.agro.log_koc} <span className="text-[10px] text-slate-400">({profile.agro.leaching_risk})</span>
+                      {profile.agro.log_koc}{" "}
+                      <span className="text-[10px] text-slate-400">
+                        {profile.agro.gus_score != null ? `(GUS ${profile.agro.gus_score})` : `(${profile.agro.leaching_risk})`}
+                      </span>
                     </div>
                   </div>
                   <div className="bg-slate-950/60 border border-slate-800 rounded-lg px-2.5 py-1.5">
-                    <div className="text-[10px] text-slate-400">Bioaccum (log BCF)</div>
-                    <div className="font-semibold text-slate-100 tabular-nums">
-                      {profile.agro.log_bcf} <span className="text-[10px] text-slate-400">({profile.agro.aquatic_bioaccum_risk})</span>
+                    <div className="text-[10px] text-slate-400">Soil DT50 &amp; CLP</div>
+                    <div
+                      className={`font-semibold tabular-nums ${
+                        profile.agro.pmt_status && profile.agro.pmt_status !== "Pass"
+                          ? "text-amber-200"
+                          : "text-slate-100"
+                      }`}
+                    >
+                      {profile.agro.soil_dt50_days != null ? `${profile.agro.soil_dt50_days}d` : `BCF ${profile.agro.log_bcf}`}{" "}
+                      <span className="text-[10px] text-slate-400">
+                        {profile.agro.pmt_status ? `(${profile.agro.pmt_status})` : `(${profile.agro.aquatic_bioaccum_risk})`}
+                      </span>
                     </div>
                   </div>
                   <div className="bg-slate-950/60 border border-slate-800 rounded-lg px-2.5 py-1.5">
@@ -2270,6 +2420,520 @@ export const ProfilerPage: React.FC<Props> = ({
               </div>
             )}
           </div>
+
+          {/* Row 3: Environmental Fate, Tier-1 Exposure/RQ Simulator, EU/US/BR Regulatory Scorecard & Degradate Tree */}
+          <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <FlaskConical className="w-4 h-4 text-emerald-400" />
+                <h3 className="text-sm font-semibold text-slate-100">
+                  Environmental Fate (PMT/GUS), Tier-1 Exposure RQ &amp; Degradate Tree
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                {envFateLoading && (
+                  <span className="text-[11px] text-cyan-300">Simulating environmental fate &amp; degradates...</span>
+                )}
+                <button
+                  type="button"
+                  disabled={envFateLoading}
+                  onClick={() => void handleRunEnvFate({ force: true })}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] text-slate-200 disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3 h-3 ${envFateLoading ? "animate-spin" : ""}`} />
+                  Re-run Screen
+                </button>
+              </div>
+            </div>
+
+            {envFateErr && (
+              <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-[11px] text-rose-300">
+                {envFateErr}
+              </div>
+            )}
+
+            {envFateData && (
+              <>
+                {/* Strip 1: Persistence, pH-aware Sorption, GUS & CLP PMT/PBT */}
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  <div className="bg-slate-900/70 border border-slate-800 rounded-lg p-2.5">
+                    <div className="text-[10px] text-slate-400">Soil Aerobic DT50</div>
+                    <div className="text-sm font-bold text-slate-100 tabular-nums">
+                      {envFateData.soil_dt50_days} days
+                    </div>
+                    <div className="text-[10px] text-slate-400">{envFateData.persistence_class}</div>
+                  </div>
+                  <div className="bg-slate-900/70 border border-slate-800 rounded-lg p-2.5">
+                    <div className="text-[10px] text-slate-400">pH-Aware log Koc</div>
+                    <div className="text-sm font-bold text-slate-100 tabular-nums">
+                      {envFateData.exposure.log_koc_at_ph}{" "}
+                      <span className="text-[10px] font-normal text-slate-400">(pH {envFateData.exposure.soil_ph})</span>
+                    </div>
+                    <div className="text-[10px] text-slate-400 tabular-nums">
+                      pH5 {envFateData.log_koc_ph5} · pH7.5 {envFateData.log_koc_ph75}
+                    </div>
+                  </div>
+                  <div className="bg-slate-900/70 border border-slate-800 rounded-lg p-2.5">
+                    <div className="text-[10px] text-slate-400">GUS Leaching Index</div>
+                    <div
+                      className={`text-sm font-bold tabular-nums ${
+                        envFateData.exposure.gus_at_ph > 2.8
+                          ? "text-rose-300"
+                          : envFateData.exposure.gus_at_ph >= 1.8
+                          ? "text-amber-200"
+                          : "text-emerald-300"
+                      }`}
+                    >
+                      {envFateData.exposure.gus_at_ph}
+                    </div>
+                    <div className="text-[10px] text-slate-400">{envFateData.exposure.gus_class_at_ph}</div>
+                  </div>
+                  <div className="bg-slate-900/70 border border-slate-800 rounded-lg p-2.5">
+                    <div className="text-[10px] text-slate-400">EU CLP PMT / vPvM</div>
+                    <div
+                      className={`text-sm font-bold ${
+                        envFateData.pmt_status === "Pass"
+                          ? "text-emerald-300"
+                          : envFateData.pmt_status.includes("Watch")
+                          ? "text-amber-200"
+                          : "text-rose-300"
+                      }`}
+                    >
+                      {envFateData.pmt_status}
+                    </div>
+                    <div className="text-[10px] text-slate-400">
+                      {envFateData.tfa_precursor
+                        ? "TFA / CF3 precursor flagged"
+                        : envFateData.triazole_precursor
+                        ? "1,2,4-Triazole precursor"
+                        : `PBT: ${envFateData.pbt_status}`}
+                    </div>
+                  </div>
+                  <div className="bg-slate-900/70 border border-slate-800 rounded-lg p-2.5">
+                    <div className="text-[10px] text-slate-400">Degradate Traps</div>
+                    <div
+                      className={`text-sm font-bold tabular-nums ${
+                        envFateData.degradate_trap_count > 0 ? "text-rose-300" : "text-emerald-300"
+                      }`}
+                    >
+                      {envFateData.degradate_trap_count} / {envFateData.degradates.length}
+                    </div>
+                    <div className="text-[10px] text-slate-400">Gen-1 &amp; Gen-2 screened</div>
+                  </div>
+                </div>
+
+                {/* Strip 2: Interactive Tier-1 Exposure & Risk Quotient Simulator */}
+                <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-cyan-200 uppercase text-[10.5px] tracking-wider">
+                      Tier-1 Exposure &amp; Risk Quotient (TER / RQ / Operator % AOEL) Simulator
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                      {[10, 50, 100, 500, 1000].map((rPreset) => (
+                        <button
+                          key={rPreset}
+                          type="button"
+                          onClick={() => {
+                            setEnvRateGHa(rPreset);
+                            void handleRunEnvFate({ rate: rPreset });
+                          }}
+                          className={`px-2 py-0.5 rounded border font-mono transition ${
+                            envRateGHa === rPreset
+                              ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
+                              : "bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600"
+                          }`}
+                        >
+                          {rPreset} g/ha
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]">
+                    <label className="space-y-1">
+                      <span className="text-[10px] text-slate-400">Rate (g a.i./ha)</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={10000}
+                        step={10}
+                        value={envRateGHa}
+                        onChange={(e) => setEnvRateGHa(Math.max(1, Number(e.target.value) || 100))}
+                        className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100 font-mono"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] text-slate-400">Use Pattern</span>
+                      <select
+                        value={envUsePattern}
+                        onChange={(e) => {
+                          const next = e.target.value as "foliar_spray" | "soil_incorporated" | "seed_treatment";
+                          setEnvUsePattern(next);
+                          void handleRunEnvFate({ usePattern: next });
+                        }}
+                        className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100"
+                      >
+                        <option value="foliar_spray">Foliar Spray</option>
+                        <option value="soil_incorporated">Soil Incorporated</option>
+                        <option value="seed_treatment">Seed Treatment</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] text-slate-400">Soil pH</span>
+                      <select
+                        value={envSoilPh}
+                        onChange={(e) => {
+                          const nextPh = Number(e.target.value);
+                          setEnvSoilPh(nextPh);
+                          void handleRunEnvFate({ soilPh: nextPh });
+                        }}
+                        className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100 font-mono"
+                      >
+                        <option value={5.0}>5.0 (Acidic)</option>
+                        <option value={6.5}>6.5 (Neutral)</option>
+                        <option value={7.5}>7.5 (Alkaline)</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] text-slate-400">No-Spray Buffer (m)</span>
+                      <select
+                        value={envBufferM}
+                        onChange={(e) => {
+                          const nextBuf = Number(e.target.value);
+                          setEnvBufferM(nextBuf);
+                          void handleRunEnvFate({ bufferM: nextBuf });
+                        }}
+                        className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100 font-mono"
+                      >
+                        <option value={0}>0 m (No Buffer)</option>
+                        <option value={5}>5 m Buffer</option>
+                        <option value={15}>15 m Vegetative</option>
+                        <option value={30}>30 m Buffer</option>
+                      </select>
+                    </label>
+                    <div className="flex items-end gap-1.5">
+                      <label className="space-y-1 flex-1">
+                        <span className="text-[10px] text-slate-400">Apps/Yr</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={6}
+                          value={envNumApps}
+                          onChange={(e) => setEnvNumApps(Math.max(1, Math.min(6, Number(e.target.value) || 1)))}
+                          className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100 font-mono"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => void handleRunEnvFate()}
+                        disabled={envFateLoading}
+                        className="px-3 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold disabled:opacity-50"
+                      >
+                        Apply
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Exposure PECs & Risk Gauges */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px]">
+                    <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-400 font-medium">Aquatic Surface Water Risk</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded border text-[9.5px] font-bold uppercase ${
+                            envFateData.exposure.aquatic_status === "High Risk"
+                              ? "bg-rose-500/20 border-rose-500/45 text-rose-200"
+                              : envFateData.exposure.aquatic_status === "Mitigation Needed"
+                              ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                              : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                          }`}
+                        >
+                          {envFateData.exposure.aquatic_status}
+                        </span>
+                      </div>
+                      <div className="text-slate-100 font-semibold tabular-nums">
+                        TER {envFateData.exposure.aquatic_ter} · RQ {envFateData.exposure.aquatic_rq}
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        PECsw {envFateData.exposure.pec_surface_water_ug_l} ug/L vs EC50{" "}
+                        {envFateData.exposure.aquatic_ec50_mg_l} mg/L ({envFateData.exposure.aquatic_endpoint_source})
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-400 font-medium">Pollinator / Honeybee Risk</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded border text-[9.5px] font-bold uppercase ${
+                            envFateData.exposure.bee_status === "High Risk"
+                              ? "bg-rose-500/20 border-rose-500/45 text-rose-200"
+                              : envFateData.exposure.bee_status === "Caution"
+                              ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                              : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                          }`}
+                        >
+                          {envFateData.exposure.bee_status}
+                        </span>
+                      </div>
+                      <div className="text-slate-100 font-semibold tabular-nums">
+                        EFSA HQ {envFateData.exposure.bee_hq_efsa} · BeeREX RQ {envFateData.exposure.bee_rq_beerex}
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        LD50 anchor {envFateData.exposure.bee_ld50_ug_bee} ug/bee ({envFateData.exposure.bee_endpoint_source})
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-400 font-medium">Operator Margin (AOEL)</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded border text-[9.5px] font-bold uppercase ${
+                            envFateData.exposure.operator_status === "Exceeds AOEL"
+                              ? "bg-rose-500/20 border-rose-500/45 text-rose-200"
+                              : envFateData.exposure.operator_status.includes("Marginal")
+                              ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                              : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                          }`}
+                        >
+                          {envFateData.exposure.operator_status}
+                        </span>
+                      </div>
+                      <div className="text-slate-100 font-semibold tabular-nums">
+                        {envFateData.exposure.operator_pct_aoel}% AOEL · MoS {envFateData.exposure.operator_mos}x
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        PECsoil {envFateData.exposure.pec_soil_mg_kg} mg/kg · PECgw{" "}
+                        {envFateData.exposure.pec_groundwater_ug_l} ug/L · Dermal {envFateData.exposure.dermal_absorption_pct}%
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Strip 3: Multi-Jurisdiction Regulatory Scorecard & Study Triggers */}
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                  {envFateData.jurisdictions.map((jv) => {
+                    const isBad = /cut-off|high|prohibition/i.test(jv.verdict);
+                    const isMid = /mitigat|restricted|cfs/i.test(jv.verdict);
+                    return (
+                      <div
+                        key={jv.jurisdiction}
+                        className={`rounded-lg border p-3 space-y-2 ${
+                          isBad
+                            ? "bg-rose-500/8 border-rose-500/35"
+                            : isMid
+                            ? "bg-amber-500/8 border-amber-500/35"
+                            : "bg-emerald-500/8 border-emerald-500/30"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <div className="font-bold text-slate-100 text-xs">{jv.jurisdiction}</div>
+                            <div className="text-[10px] text-slate-400">{jv.framework}</div>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${
+                              isBad
+                                ? "bg-rose-500/20 border-rose-500/50 text-rose-200"
+                                : isMid
+                                ? "bg-amber-500/20 border-amber-500/50 text-amber-200"
+                                : "bg-emerald-500/20 border-emerald-500/50 text-emerald-200"
+                            }`}
+                          >
+                            {jv.verdict}
+                          </span>
+                        </div>
+                        <div className="text-[10.5px] text-slate-200">{jv.summary}</div>
+                        <ul className="space-y-0.5 text-[10px] text-slate-300 list-disc pl-4">
+                          {jv.triggers.map((t, i) => (
+                            <li key={i}>{t}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {(envFateData.higher_tier_studies.length > 0 || envFateData.recommended_mitigations.length > 0) && (
+                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 text-[10.5px]">
+                    {envFateData.higher_tier_studies.length > 0 && (
+                      <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-1.5">
+                        <div className="font-semibold uppercase tracking-wider text-amber-200 text-[10px]">
+                          Triggered Higher-Tier Regulatory Studies
+                        </div>
+                        <div className="space-y-1.5">
+                          {envFateData.higher_tier_studies.map((st, idx) => (
+                            <div key={idx} className="bg-slate-950/60 border border-slate-800 rounded px-2.5 py-1.5">
+                              <div className="font-semibold text-slate-100">{st.study}</div>
+                              <div className="text-slate-400">
+                                {st.trigger} — <span className="text-amber-200">{st.impact}</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {envFateData.recommended_mitigations.length > 0 && (
+                      <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-1.5">
+                        <div className="font-semibold uppercase tracking-wider text-emerald-300 text-[10px]">
+                          Design &amp; Label Mitigation Playbook
+                        </div>
+                        <ul className="space-y-1 text-slate-200 list-disc pl-4">
+                          {envFateData.recommended_mitigations.map((m, idx) => (
+                            <li key={idx}>{m}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Strip 4: Environmental Degradate & Groundwater Metabolite Tree */}
+                <div className="space-y-2.5 pt-2 border-t border-slate-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-semibold uppercase tracking-wider text-[10.5px] text-slate-200">
+                        Environmental Degradate &amp; Groundwater Metabolite Tree (Gen-1 / Gen-2)
+                      </span>
+                      <span className="ml-2 text-[10px] text-slate-400">
+                        Click any degradate structure to open its full Profiler view.
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                      {(
+                        [
+                          ["all", `All (${envFateData.degradates.length})`],
+                          ["traps", `Killer Traps (${envFateData.degradate_trap_count})`],
+                          ["hydrolysis", "Hydrolysis"],
+                          ["microbial", "Soil Microbial"],
+                          ["photolysis", "Photolysis / TFA"],
+                        ] as const
+                      ).map(([fk, flbl]) => (
+                        <button
+                          key={fk}
+                          type="button"
+                          onClick={() => setEnvDegradateFilter(fk)}
+                          className={`px-2 py-0.5 rounded border transition ${
+                            envDegradateFilter === fk
+                              ? fk === "traps"
+                                ? "bg-rose-500/20 border-rose-500/45 text-rose-200 font-semibold"
+                                : "bg-cyan-500/20 border-cyan-500/45 text-cyan-200 font-semibold"
+                              : "bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200"
+                          }`}
+                        >
+                          {flbl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {(() => {
+                    const shownDegs = envFateData.degradates.filter((dg) => {
+                      if (envDegradateFilter === "all") return true;
+                      if (envDegradateFilter === "traps") return dg.worse_than_parent;
+                      return dg.pathway_category === envDegradateFilter;
+                    });
+                    if (shownDegs.length === 0) {
+                      return (
+                        <div className="text-[11px] text-slate-400 bg-slate-900/50 border border-slate-800 rounded-lg p-3">
+                          No environmental degradates matched this filter.
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                        {shownDegs.map((dg) => (
+                          <div
+                            key={`${dg.generation}-${dg.pathway_id}-${dg.canonical_smiles}`}
+                            className={`rounded-lg border p-3 space-y-2 transition ${
+                              dg.worse_than_parent
+                                ? "bg-rose-500/8 border-rose-500/40"
+                                : "bg-slate-900/60 border-slate-800"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 font-mono text-[9.5px] text-cyan-300">
+                                    Gen-{dg.generation}
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-[9.5px] uppercase text-slate-300">
+                                    {dg.pathway_category}
+                                  </span>
+                                  {dg.worse_than_parent && (
+                                    <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/50 text-[9.5px] font-bold text-rose-200">
+                                      Killer Trap
+                                    </span>
+                                  )}
+                                  {dg.groundwater_relevant && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/45 text-[9.5px] font-semibold text-amber-200">
+                                      GW Relevant
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="font-semibold text-slate-100 text-[11px] truncate mt-1" title={dg.name}>
+                                  {dg.name}
+                                </div>
+                                <div className="text-[10px] text-slate-400 truncate">
+                                  {dg.parent_pathway !== "Parent" ? `Via ${dg.parent_pathway} → ` : ""}
+                                  {dg.pathway_label}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => void runProfile(dg.canonical_smiles, dg.name, false)}
+                                className="shrink-0 px-2 py-0.5 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[10px] text-emerald-300 font-semibold"
+                              >
+                                Profile
+                              </button>
+                            </div>
+
+                            <div
+                              onClick={() => void runProfile(dg.canonical_smiles, dg.name, false)}
+                              className="cursor-pointer bg-white rounded-md p-1.5 h-24 flex items-center justify-center overflow-hidden [&>svg]:max-h-full [&>svg]:max-w-full"
+                              dangerouslySetInnerHTML={{ __html: dg.svg }}
+                            />
+
+                            <div className="grid grid-cols-4 gap-1 text-[10px] text-center">
+                              <div className="bg-slate-950/60 border border-slate-800 rounded py-1">
+                                <div className="text-slate-500">DT50</div>
+                                <div className="font-semibold text-slate-200">{dg.soil_dt50_days}d</div>
+                              </div>
+                              <div className="bg-slate-950/60 border border-slate-800 rounded py-1">
+                                <div className="text-slate-500">log Koc</div>
+                                <div className="font-semibold text-slate-200">{dg.log_koc}</div>
+                              </div>
+                              <div className="bg-slate-950/60 border border-slate-800 rounded py-1">
+                                <div className="text-slate-500">GUS</div>
+                                <div className={`font-semibold ${dg.gus_score > 2.8 ? "text-rose-300" : "text-slate-200"}`}>
+                                  {dg.gus_score}
+                                </div>
+                              </div>
+                              <div className="bg-slate-950/60 border border-slate-800 rounded py-1">
+                                <div className="text-slate-500">AMES</div>
+                                <div
+                                  className={`font-semibold ${
+                                    dg.ames_prob != null && dg.ames_prob >= 0.5 ? "text-rose-300" : "text-slate-200"
+                                  }`}
+                                >
+                                  {dg.ames_prob != null ? dg.ames_prob.toFixed(2) : dg.alerts_count > 0 ? `${dg.alerts_count} al.` : "Clean"}
+                                </div>
+                              </div>
+                            </div>
+
+                            {dg.trap_reasons.length > 0 && (
+                              <div className="text-[10px] text-rose-200 bg-rose-500/10 border border-rose-500/30 rounded px-2 py-1">
+                                {dg.trap_reasons.join(" · ")}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </div>
+              </>
+            )}
+          </div>
         </div>
       )}
 
@@ -2884,6 +3548,7 @@ export const ProfilerPage: React.FC<Props> = ({
               </div>
             )}
           </div>
+
         </div>
       )}
 

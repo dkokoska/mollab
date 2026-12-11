@@ -32,6 +32,7 @@ import type {
   EngineStatusResponse,
   EnumerateResponse,
   EnumerationPresetsResponse,
+  EnvFateAssessmentResponse,
   ExplainResponse,
   GhsHazardResponse,
   GpuEnginesStatusResponse,
@@ -102,6 +103,7 @@ interface EmbeddedPackShape {
   crop_hazards: Record<string, CropHazardDatasetsResponse>;
   hazard_summaries: Record<string, Record<string, any>>;
   cached_panels: Record<string, CachedPanelsResponse>;
+  env_fate?: Record<string, EnvFateAssessmentResponse>;
   conformers: Record<string, ConformersResponse>;
   baseline_pbpk: Record<string, { nca: Record<string, any>; inputs_used: Record<string, any> }>;
   tanimoto_matrix: Record<string, Record<string, number>>;
@@ -665,6 +667,7 @@ export const localMolLabApi = {
       metabolites: null,
       txgemma: null,
       cellgemma: null,
+      env_fate: null,
     };
   },
 
@@ -1191,6 +1194,115 @@ export const localMolLabApi = {
       },
       epa_ecotox: null,
       moa_prediction: null,
+    };
+  },
+
+  assessEnvironmentalFate: async (payload: {
+    smiles: string;
+    application_rate_g_ha?: number;
+    use_pattern?: string;
+    soil_ph?: number;
+    num_applications?: number;
+    buffer_zone_m?: number;
+    domain_profile?: DomainProfileId;
+    include_admet?: boolean;
+    max_degradates?: number;
+    force?: boolean;
+  }): Promise<EnvFateAssessmentResponse> => {
+    const canon = resolveCanonicalFromPack(payload.smiles);
+    const base =
+      (canon && embedded.env_fate?.[canon]) ||
+      (canon ? embedded.cached_panels?.[canon]?.env_fate : null);
+    if (!base) {
+      requireLiveServer("Environmental Fate & Degradate Assessment");
+    }
+    const rate = Math.max(1, payload.application_rate_g_ha ?? base.exposure.application_rate_g_ha);
+    const usePat = payload.use_pattern ?? base.exposure.use_pattern;
+    const soilPh = payload.soil_ph ?? base.exposure.soil_ph;
+    const nApps = Math.max(1, payload.num_applications ?? base.exposure.num_applications);
+    const bufM = Math.max(0, payload.buffer_zone_m ?? base.exposure.buffer_zone_m);
+
+    const kDeg = Math.LN2 / Math.max(1, base.soil_dt50_days);
+    let maf = 0;
+    for (let i = 0; i < nApps; i++) {
+      maf += Math.exp(-kDeg * 14 * i);
+    }
+    const rateEff = rate * maf;
+
+    const interpDrift = (b: number) => {
+      if (b <= 1) return 0.0277;
+      if (b <= 5) return 0.0277 - ((b - 1) / 4) * (0.0277 - 0.0057);
+      if (b <= 10) return 0.0057 - ((b - 5) / 5) * (0.0057 - 0.0029);
+      if (b <= 20) return 0.0029 - ((b - 10) / 10) * (0.0029 - 0.0014);
+      return Math.max(0.0005, 0.0014 - (b - 20) * 0.00004);
+    };
+
+    const logKocPh =
+      soilPh <= 5.5 ? base.log_koc_ph5 : soilPh >= 7.0 ? base.log_koc_ph75 : base.log_koc_ph65;
+    const gusPh = Number((Math.log10(Math.max(1, base.soil_dt50_days)) * (4 - logKocPh)).toFixed(2));
+    const kocVal = Math.max(1, 10 ** logKocPh);
+    const runoff = Math.max(0.0005, Math.min(0.025, 0.015 / (1 + kocVal / 350)));
+    const drift =
+      usePat === "seed_treatment" ? 0.0008 : usePat === "soil_incorporated" ? 0.0012 : interpDrift(bufM);
+    const soilInterc = usePat === "seed_treatment" ? 0.9 : usePat === "soil_incorporated" ? 1.0 : 0.65;
+    const beeFactor = usePat === "seed_treatment" ? 0.15 : usePat === "soil_incorporated" ? 0.05 : 1.0;
+    const opFactor = usePat === "seed_treatment" ? 0.35 : usePat === "soil_incorporated" ? 0.6 : 1.0;
+
+    const pecSw = Number((rateEff * (drift + runoff) * 0.3333).toFixed(3));
+    const pecSoil = Number((rateEff * soilInterc * 0.001333).toFixed(4));
+    const gwFactor = base.tfa_precursor
+      ? gusPh > 2.0
+        ? 0.0025
+        : 0.0018
+      : gusPh > 2.8
+      ? 0.0015 + 0.0012 * Math.min(3, gusPh - 2.8)
+      : gusPh >= 1.8
+      ? 0.0003 + 0.0012 * (gusPh - 1.8)
+      : Math.max(0.00002, 0.0003 * Math.max(0.05, gusPh / 1.8));
+    const pecGw = Number((rateEff * soilInterc * gwFactor).toFixed(4));
+
+    const pecSwMg = Math.max(pecSw / 1000, 1e-9);
+    const aqTer = Number(Math.min(99999, base.exposure.aquatic_ec50_mg_l / pecSwMg).toFixed(2));
+    const aqRq = Number((pecSwMg / Math.max(base.exposure.aquatic_ec50_mg_l, 1e-9)).toFixed(4));
+    const aqStatus = aqTer < 10 ? "High Risk" : aqTer < 100 || aqRq >= 0.05 ? "Mitigation Needed" : "Pass";
+
+    const beeHq = Number(((rate * beeFactor) / base.exposure.bee_ld50_ug_bee).toFixed(2));
+    const beeRq = Number(((rate * 0.000892 * 2.7 * beeFactor) / base.exposure.bee_ld50_ug_bee).toFixed(3));
+    const beeStatus = beeHq >= 200 || beeRq >= 0.4 ? "High Risk" : beeHq >= 50 || beeRq >= 0.1 ? "Caution" : "Low Risk";
+
+    const opDose = Number((rate * 0.00025 * (base.exposure.dermal_absorption_pct / 100) * opFactor).toFixed(6));
+    const opPct = Number(((100 * opDose) / Math.max(base.exposure.aoel_mg_kg_day, 1e-6)).toFixed(1));
+    const opMos = Number((base.exposure.aoel_mg_kg_day / Math.max(opDose, 1e-9)).toFixed(2));
+    const opStatus = opPct > 100 ? "Exceeds AOEL" : opPct > 50 ? "Marginal (Enhanced PPE)" : "Pass";
+
+    return {
+      ...base,
+      cached: true,
+      exposure: {
+        ...base.exposure,
+        application_rate_g_ha: Number(rate.toFixed(1)),
+        use_pattern: usePat,
+        soil_ph: Number(soilPh.toFixed(2)),
+        num_applications: nApps,
+        buffer_zone_m: Number(bufM.toFixed(1)),
+        effective_rate_g_ha: Number(rateEff.toFixed(1)),
+        log_koc_at_ph: logKocPh,
+        gus_at_ph: gusPh,
+        gus_class_at_ph: gusPh > 2.8 ? "High (Leacher)" : gusPh >= 1.8 ? "Transition" : "Low (Non-Leacher)",
+        pec_surface_water_ug_l: pecSw,
+        pec_soil_mg_kg: pecSoil,
+        pec_groundwater_ug_l: pecGw,
+        aquatic_ter: aqTer,
+        aquatic_rq: aqRq,
+        aquatic_status: aqStatus,
+        bee_hq_efsa: beeHq,
+        bee_rq_beerex: beeRq,
+        bee_status: beeStatus,
+        operator_dose_mg_kg_day: opDose,
+        operator_pct_aoel: opPct,
+        operator_mos: opMos,
+        operator_status: opStatus,
+      },
     };
   },
 };

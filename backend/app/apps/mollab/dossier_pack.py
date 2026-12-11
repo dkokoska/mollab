@@ -15,6 +15,7 @@ from .alerts import list_custom_alerts
 from .chem import compute_full_rdkit_profile, compute_morgan_and_maccs, standardize_smiles
 from .db import load_cache
 from .discovery import get_discovery_run, list_discovery_runs
+from .env_fate import assess_environmental_fate
 from .external import _library_signature, fetch_pubchem_ghs_hazards
 from .gpu_models import get_local_gpu_engines_status
 from .hazard_datasets import (
@@ -289,6 +290,7 @@ def build_portable_pack_data(
     crop_hazards_map: Dict[str, Dict[str, Any]] = {}
     hazard_summary_map: Dict[str, Dict[str, Any]] = {}
     cached_panels_map: Dict[str, Dict[str, Any]] = {}
+    env_fate_map: Dict[str, Dict[str, Any]] = {}
     conformers_map: Dict[str, Dict[str, Any]] = {}
     baseline_pbpk_map: Dict[str, Dict[str, Any]] = {}
     fp_map: Dict[str, Any] = {}
@@ -395,6 +397,24 @@ def build_portable_pack_data(
             if isinstance(cg_cached, dict) and "pathways" in cg_cached:
                 cg_payload = {**cg_cached, "cached": True}
 
+            env_payload = None
+            env_cached = load_cache(conn, f"env_fate:v1:latest:{canon}", ttl_seconds=0)
+            if isinstance(env_cached, dict) and "degradates" in env_cached and "jurisdictions" in env_cached:
+                env_payload = {**env_cached, "cached": True}
+            else:
+                try:
+                    env_payload = assess_environmental_fate(
+                        conn,
+                        smiles=canon,
+                        domain_profile=ent["domain_profile"],
+                        include_admet=False,
+                        max_degradates=8,
+                    )
+                except Exception:
+                    env_payload = None
+            if env_payload is not None:
+                env_fate_map[canon] = env_payload
+
             cached_panels_map[canon] = {
                 "canonical_smiles": canon,
                 "read_across": ra_payload,
@@ -402,6 +422,7 @@ def build_portable_pack_data(
                 "metabolites": metab_payload,
                 "txgemma": tx_payload,
                 "cellgemma": cg_payload,
+                "env_fate": env_payload,
             }
 
             try:
@@ -547,6 +568,7 @@ def build_portable_pack_data(
         "crop_hazards": crop_hazards_map,
         "hazard_summaries": hazard_summary_map,
         "cached_panels": cached_panels_map,
+        "env_fate": env_fate_map,
         "conformers": conformers_map,
         "baseline_pbpk": baseline_pbpk_map,
         "tanimoto_matrix": tanimoto_matrix,

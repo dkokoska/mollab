@@ -40,6 +40,7 @@ import type {
   EngineStatusResponse,
   EnumerateResponse,
   EnumerationPresetsResponse,
+  EnvFateAssessmentResponse,
   ExplainResponse,
   GhsHazardResponse,
   GpuEnginesStatusResponse,
@@ -996,6 +997,23 @@ export const serverMolLabApi = {
     request<CropHazardDatasetsResponse>(
       `/api/mollab/hazards/datasets?smiles=${encodeURIComponent(smiles)}&top_k=${topK}`
     ),
+
+  assessEnvironmentalFate: (payload: {
+    smiles: string;
+    application_rate_g_ha?: number;
+    use_pattern?: string;
+    soil_ph?: number;
+    num_applications?: number;
+    buffer_zone_m?: number;
+    domain_profile?: DomainProfileId;
+    include_admet?: boolean;
+    max_degradates?: number;
+    force?: boolean;
+  }) =>
+    request<EnvFateAssessmentResponse>("/api/mollab/env-fate/assess", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };
 
 export const mollabApi: typeof serverMolLabApi = IS_STANDALONE ? localMolLabApi : serverMolLabApi;

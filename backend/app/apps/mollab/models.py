@@ -134,6 +134,15 @@ class AgroProfileBlock(BaseModel):
     cuticular_penetration: bool
     mobility_class: str
     log_koc: float
+    log_koc_ph5: Optional[float] = None
+    log_koc_ph75: Optional[float] = None
+    soil_dt50_days: Optional[float] = None
+    persistence_class: Optional[str] = None
+    gus_score: Optional[float] = None
+    gus_class: Optional[str] = None
+    pmt_status: Optional[str] = None
+    pbt_status: Optional[str] = None
+    tfa_precursor: bool = False
     leaching_risk: str
     log_bcf: float
     aquatic_bioaccum_risk: str
@@ -665,6 +674,7 @@ class CachedPanelsResponse(BaseModel):
     metabolites: Optional[MetabolitesResponse] = None
     txgemma: Optional["TxGemmaConsensusResponse"] = None
     cellgemma: Optional["CellGemmaPerturbationResponse"] = None
+    env_fate: Optional["EnvFateAssessmentResponse"] = None
 
 
 class ConformersRequest(BaseModel):
@@ -1532,9 +1542,6 @@ class DiscoveryRunSummary(BaseModel):
     created_at: str
 
 
-CachedPanelsResponse.model_rebuild()
-
-
 # ── Structural Alerts & Custom SMARTS Rules Schemas ──────────────────────────
 
 
@@ -1775,6 +1782,123 @@ class CropHazardDatasetsResponse(BaseModel):
     efsa_regulatory: EfsaRegulatoryAssessment
     epa_ecotox: Optional[EpaEcotoxAssessment] = None
     moa_prediction: Optional[MoaPredictionAssessment] = None
+
+
+class EnvFateRequest(BaseModel):
+    smiles: str
+    application_rate_g_ha: float = Field(100.0, ge=1.0, le=10000.0)
+    use_pattern: str = "foliar_spray"  # "foliar_spray" | "soil_incorporated" | "seed_treatment"
+    soil_ph: float = Field(6.5, ge=4.0, le=9.0)
+    num_applications: int = Field(1, ge=1, le=6)
+    buffer_zone_m: float = Field(5.0, ge=0.0, le=100.0)
+    domain_profile: str = "agro_herbicide"
+    include_admet: bool = True
+    max_degradates: int = Field(12, ge=1, le=20)
+    force: bool = False
+
+
+class EnvDegradateItem(BaseModel):
+    name: str
+    generation: int = 1
+    pathway_id: str
+    pathway_category: str
+    pathway_label: str
+    pathway_description: str = ""
+    parent_pathway: str = "Parent"
+    canonical_smiles: str
+    svg: str
+    mw: float
+    clogp: float
+    soil_dt50_days: float
+    log_koc: float
+    gus_score: float
+    gus_class: str
+    pmt_status: str
+    pbt_status: str
+    alerts_count: int = 0
+    high_alerts_count: int = 0
+    alert_tags: List[str] = Field(default_factory=list)
+    ames_prob: Optional[float] = None
+    dili_prob: Optional[float] = None
+    carc_prob: Optional[float] = None
+    endocrine_risk_level: str = "Unknown"
+    groundwater_relevant: bool = False
+    toxicologically_relevant: bool = False
+    worse_than_parent: bool = False
+    trap_reasons: List[str] = Field(default_factory=list)
+
+
+class ExposureRiskBlock(BaseModel):
+    application_rate_g_ha: float
+    use_pattern: str
+    soil_ph: float
+    num_applications: int
+    buffer_zone_m: float
+    effective_rate_g_ha: float
+    soil_dt50_days: float
+    log_koc_at_ph: float
+    gus_at_ph: float
+    gus_class_at_ph: str
+    pec_surface_water_ug_l: float
+    pec_soil_mg_kg: float
+    pec_groundwater_ug_l: float
+    aquatic_ec50_mg_l: float
+    aquatic_endpoint_source: str
+    aquatic_ter: float
+    aquatic_rq: float
+    aquatic_status: str
+    bee_ld50_ug_bee: float
+    bee_endpoint_source: str
+    bee_hq_efsa: float
+    bee_rq_beerex: float
+    bee_status: str
+    aoel_mg_kg_day: float
+    aoel_source: str
+    dermal_absorption_pct: float
+    operator_dose_mg_kg_day: float
+    operator_pct_aoel: float
+    operator_mos: float
+    operator_status: str
+
+
+class JurisdictionVerdict(BaseModel):
+    jurisdiction: str
+    framework: str
+    verdict: str
+    triggers: List[str] = Field(default_factory=list)
+    summary: str = ""
+
+
+class HigherTierStudyItem(BaseModel):
+    study: str
+    trigger: str
+    impact: str
+
+
+class EnvFateAssessmentResponse(BaseModel):
+    canonical_smiles: str
+    inchikey: str
+    soil_dt50_days: float
+    persistence_class: str
+    log_koc_ph5: float
+    log_koc_ph65: float
+    log_koc_ph75: float
+    gus_score: float
+    gus_class: str
+    pmt_status: str
+    pbt_status: str
+    tfa_precursor: bool = False
+    triazole_precursor: bool = False
+    degradate_trap_count: int = 0
+    degradates: List[EnvDegradateItem] = Field(default_factory=list)
+    exposure: ExposureRiskBlock
+    jurisdictions: List[JurisdictionVerdict] = Field(default_factory=list)
+    higher_tier_studies: List[HigherTierStudyItem] = Field(default_factory=list)
+    recommended_mitigations: List[str] = Field(default_factory=list)
+    cached: bool = False
+
+
+CachedPanelsResponse.model_rebuild()
 
 
 

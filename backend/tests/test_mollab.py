@@ -2855,6 +2855,130 @@ def test_mollab_portable_pack_and_dossier_html(mollab_client):
     assert "Mesotrione" in html_out
 
 
+def test_mollab_phase1_env_fate_ph_leaching_tfa_traps_and_rate_scaling(mollab_client):
+    _, _, client, _ = mollab_client
+
+    # 1. 2,4-D weak acid: pH-dependent sorption (log_koc_ph75 < log_koc_ph5) & phenoxy ether cleavage
+    r_24d_prof = client.post(
+        "/api/mollab/profile",
+        json={"smiles": "O=C(O)COc1ccc(Cl)cc1Cl", "name": "2,4-D", "domain_profile": "agro_herbicide"},
+    )
+    assert r_24d_prof.status_code == 200, r_24d_prof.text
+    agro_24d = r_24d_prof.json()["agro"]
+    assert agro_24d["soil_dt50_days"] is not None and agro_24d["soil_dt50_days"] > 1.0
+    assert agro_24d["log_koc_ph5"] is not None and agro_24d["log_koc_ph75"] is not None
+    assert agro_24d["log_koc_ph75"] < agro_24d["log_koc_ph5"]
+    assert agro_24d["gus_score"] is not None
+
+    r_24d_ph5 = client.post(
+        "/api/mollab/env-fate/assess",
+        json={
+            "smiles": "O=C(O)COc1ccc(Cl)cc1Cl",
+            "application_rate_g_ha": 500.0,
+            "soil_ph": 5.0,
+            "domain_profile": "agro_herbicide",
+        },
+    )
+    assert r_24d_ph5.status_code == 200, r_24d_ph5.text
+    d_ph5 = r_24d_ph5.json()
+
+    r_24d_ph75 = client.post(
+        "/api/mollab/env-fate/assess",
+        json={
+            "smiles": "O=C(O)COc1ccc(Cl)cc1Cl",
+            "application_rate_g_ha": 500.0,
+            "soil_ph": 7.5,
+            "domain_profile": "agro_herbicide",
+        },
+    )
+    assert r_24d_ph75.status_code == 200, r_24d_ph75.text
+    d_ph75 = r_24d_ph75.json()
+
+    assert d_ph75["exposure"]["log_koc_at_ph"] < d_ph5["exposure"]["log_koc_at_ph"]
+    assert d_ph75["exposure"]["gus_at_ph"] > d_ph5["exposure"]["gus_at_ph"]
+    deg_smiles_24d = {d["canonical_smiles"] for d in d_ph75["degradates"]}
+    assert "Oc1ccc(Cl)cc1Cl" in deg_smiles_24d  # 2,4-dichlorophenol via phenoxy ether cleavage
+
+    # 2. TFA-forming -CF3 active -> vPvM Risk + TFA degradate flagged as Killer Trap
+    r_tfa = client.post(
+        "/api/mollab/env-fate/assess",
+        json={
+            "smiles": "O=C(NCCc1ccc(Cl)cc1C(F)(F)F)c1cccnc1Cl",
+            "application_rate_g_ha": 100.0,
+            "domain_profile": "agro_fungicide",
+        },
+    )
+    assert r_tfa.status_code == 200, r_tfa.text
+    tfa_res = r_tfa.json()
+    assert tfa_res["tfa_precursor"] is True
+    assert "TFA" in tfa_res["pmt_status"]
+    tfa_hits = [d for d in tfa_res["degradates"] if d["canonical_smiles"] == "O=C(O)C(F)(F)F"]
+    assert len(tfa_hits) == 1
+    assert tfa_hits[0]["worse_than_parent"] is True
+    assert tfa_hits[0]["pmt_status"] == "vPvM"
+    assert any("Lysimeter" in s["study"] or "TFA" in s["study"] for s in tfa_res["higher_tier_studies"])
+
+    # 3. Nitroaromatic -> anaerobic aniline degradate killer trap (Mesotrione)
+    r_mes = client.post(
+        "/api/mollab/env-fate/assess",
+        json={
+            "smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+            "application_rate_g_ha": 100.0,
+            "domain_profile": "agro_herbicide",
+        },
+    )
+    assert r_mes.status_code == 200, r_mes.text
+    mes_res = r_mes.json()
+    assert mes_res["degradate_trap_count"] >= 1
+    aniline_traps = [
+        d for d in mes_res["degradates"]
+        if d["pathway_id"] == "nitro_reduction" and d["worse_than_parent"]
+    ]
+    assert len(aniline_traps) >= 1
+    assert any("ICH M7" in r for r in aniline_traps[0]["trap_reasons"])
+
+    # 4. Rate & Buffer scaling + Multi-jurisdiction scorecard + cached-panels restore
+    r_low = client.post(
+        "/api/mollab/env-fate/assess",
+        json={
+            "smiles": "O=C(O)COc1ccc(Cl)cc1Cl",
+            "application_rate_g_ha": 10.0,
+            "buffer_zone_m": 20.0,
+            "use_pattern": "foliar_spray",
+            "domain_profile": "agro_herbicide",
+        },
+    )
+    r_high = client.post(
+        "/api/mollab/env-fate/assess",
+        json={
+            "smiles": "O=C(O)COc1ccc(Cl)cc1Cl",
+            "application_rate_g_ha": 1000.0,
+            "buffer_zone_m": 0.0,
+            "use_pattern": "foliar_spray",
+            "domain_profile": "agro_herbicide",
+        },
+    )
+    assert r_low.status_code == 200 and r_high.status_code == 200
+    low_e = r_low.json()["exposure"]
+    high_e = r_high.json()["exposure"]
+    assert high_e["pec_surface_water_ug_l"] > low_e["pec_surface_water_ug_l"]
+    assert high_e["aquatic_rq"] > low_e["aquatic_rq"]
+    assert high_e["aquatic_ter"] < low_e["aquatic_ter"]
+    assert high_e["bee_hq_efsa"] > low_e["bee_hq_efsa"]
+    assert high_e["operator_pct_aoel"] > low_e["operator_pct_aoel"]
+
+    jur_map = {j["jurisdiction"]: j for j in r_high.json()["jurisdictions"]}
+    assert set(jur_map.keys()) == {"EU", "US", "Brazil"}
+    for j in jur_map.values():
+        assert len(j["triggers"]) >= 1
+
+    r_cp = client.get("/api/mollab/cached-panels", params={"smiles": "O=C(O)COc1ccc(Cl)cc1Cl"})
+    assert r_cp.status_code == 200
+    assert r_cp.json()["env_fate"] is not None
+    assert r_cp.json()["env_fate"]["exposure"]["pec_surface_water_ug_l"] > 0
+
+
+
 
 
 

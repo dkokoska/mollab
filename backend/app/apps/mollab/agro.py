@@ -147,8 +147,12 @@ def compute_regulatory_cutoffs(
     leaching_risk: str,
     log_bcf: float,
     endocrine_blk: Dict[str, Any],
+    pmt_status: Optional[str] = None,
+    pbt_status: Optional[str] = None,
+    gus_score: Optional[float] = None,
+    tfa_precursor: bool = False,
 ) -> tuple[List[Dict[str, str]], str]:
-    """Evaluate EU 1107/2009 regulatory hazard cut-offs (CMR, ED, PBT, Groundwater, Pollinator/Ecotox, Acute)."""
+    """Evaluate EU 1107/2009 & CLP regulatory hazard cut-offs (CMR, ED, PBT, PMT/vPvM, Groundwater, Pollinator/Ecotox, Acute)."""
     raw = admet_raw if isinstance(admet_raw, dict) else {}
     flags: List[Dict[str, str]] = []
 
@@ -225,11 +229,24 @@ def compute_regulatory_cutoffs(
         a for a in alerts
         if any(tok in (a.get("description") or "") for tok in ("TFA", "Groundwater"))
     ]
-    if leaching_risk == "High" or gw_alerts:
+    if pmt_status in ("vPvM", "PMT", "vPvM Risk (TFA Degradate)"):
+        flags.append({
+            "criterion": "EU CLP PMT / vPvM",
+            "severity": "high",
+            "detail": f"{pmt_status}" + (f" · GUS {gus_score}" if gus_score is not None else ""),
+        })
+    elif pmt_status == "Persistent / Mobile Watch":
+        flags.append({
+            "criterion": "EU CLP PMT / vPvM",
+            "severity": "medium",
+            "detail": f"{pmt_status}" + (f" · GUS {gus_score}" if gus_score is not None else ""),
+        })
+
+    if leaching_risk == "High" or gw_alerts or tfa_precursor:
         flags.append({
             "criterion": "Groundwater / TFA Risk",
             "severity": "medium",
-            "detail": gw_alerts[0]["description"] if gw_alerts else f"High leaching potential (log Koc {log_koc})",
+            "detail": gw_alerts[0]["description"] if gw_alerts else f"High leaching potential (log Koc {log_koc}, GUS {gus_score})",
         })
 
     eco_high = [
@@ -381,26 +398,27 @@ def compute_agro_profile(
     else:
         mobility_class = "Low Plant Mobility"
 
-    # Environmental fate & ecotox surrogates (Briggs soil Koc & Mackay/Veith BCF)
-    acid_shift = 0.8 if (acidic_pka_val is not None and acidic_pka_val <= 5.5) else 0.0
-    log_koc = round(max(0.0, 0.54 * clogp + 1.37 - acid_shift), 2)
-    if log_koc < 1.5:
-        leaching_risk = "High"
-    elif log_koc < 2.5:
-        leaching_risk = "Moderate"
-    else:
-        leaching_risk = "Low"
+    from rdkit import Chem
+    from .env_fate import compute_environmental_fate_summary
 
-    log_bcf = round(max(0.5, 0.76 * clogp - 0.23), 2) if clogp > 1.0 else 0.5
-    if clogp > 4.5 or log_bcf >= 3.0:
-        aquatic_risk = "High"
-    elif clogp > 3.5 or log_bcf >= 2.3:
-        aquatic_risk = "Moderate"
-    else:
-        aquatic_risk = "Low"
-
+    canon_smiles = str(prof.get("canonical_smiles") or "")
+    mol = Chem.MolFromSmiles(canon_smiles) if canon_smiles else None
     mam_safety = compute_mammalian_safety_score(admet_raw)
     endocrine_blk = compute_endocrine_disruption(admet_raw)
+    fate = compute_environmental_fate_summary(
+        mol=mol,
+        desc=desc,
+        ion=ion,
+        alerts=alerts,
+        admet_raw=admet_raw,
+        endocrine_blk=endocrine_blk,
+        canon_smiles=canon_smiles,
+    )
+    log_koc = float(fate["log_koc"])
+    leaching_risk = str(fate["leaching_risk"])
+    log_bcf = float(fate["log_bcf"])
+    aquatic_risk = str(fate["aquatic_bioaccum_risk"])
+
     cutoff_flags, hazard_summary = compute_regulatory_cutoffs(
         alerts=alerts,
         admet_raw=admet_raw,
@@ -408,6 +426,10 @@ def compute_agro_profile(
         leaching_risk=leaching_risk,
         log_bcf=log_bcf,
         endocrine_blk=endocrine_blk,
+        pmt_status=str(fate["pmt_status"]),
+        pbt_status=str(fate["pbt_status"]),
+        gus_score=float(fate["gus_score"]),
+        tfa_precursor=bool(fate["tfa_precursor"]),
     )
     mam_pts_norm = (mam_safety / 100.0) if mam_safety is not None else 0.72
     sa_pts_norm = 1.0 if sa <= 4.5 else max(0.0, 1.0 - (sa - 4.5) / 5.5)
@@ -456,6 +478,15 @@ def compute_agro_profile(
         "cuticular_penetration": cuticular_pen,
         "mobility_class": mobility_class,
         "log_koc": log_koc,
+        "log_koc_ph5": fate["log_koc_ph5"],
+        "log_koc_ph75": fate["log_koc_ph75"],
+        "soil_dt50_days": fate["soil_dt50_days"],
+        "persistence_class": fate["persistence_class"],
+        "gus_score": fate["gus_score"],
+        "gus_class": fate["gus_class"],
+        "pmt_status": fate["pmt_status"],
+        "pbt_status": fate["pbt_status"],
+        "tfa_precursor": fate["tfa_precursor"],
         "leaching_risk": leaching_risk,
         "log_bcf": log_bcf,
         "aquatic_bioaccum_risk": aquatic_risk,
