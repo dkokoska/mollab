@@ -26,6 +26,7 @@ const ComparePage = lazy(() => import("./pages/ComparePage").then((m) => ({ defa
 const DiscoveryPage = lazy(() => import("./pages/DiscoveryPage").then((m) => ({ default: m.DiscoveryPage })));
 const Doc2MolPage = lazy(() => import("./pages/Doc2MolPage").then((m) => ({ default: m.Doc2MolPage })));
 const DockingPage = lazy(() => import("./pages/DockingPage").then((m) => ({ default: m.DockingPage })));
+const HomePage = lazy(() => import("./pages/HomePage").then((m) => ({ default: m.HomePage })));
 const LeadLabPage = lazy(() => import("./pages/LeadLabPage").then((m) => ({ default: m.LeadLabPage })));
 const LibraryPage = lazy(() => import("./pages/LibraryPage").then((m) => ({ default: m.LibraryPage })));
 const LiteraturePage = lazy(() => import("./pages/LiteraturePage").then((m) => ({ default: m.LiteraturePage })));
@@ -488,6 +489,19 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
           </div>
         }
       >
+
+      {activeTab === "mollab_home" && (
+        <HomePage
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          domainProfile={domainProfile}
+          onChangeDomainProfile={handleSelectDomainProfile}
+          projects={projects}
+          recentCompounds={recentCompounds}
+          onOpenMolecule={handleSelectCompound}
+          onNavigateHash={onNavigateHash}
+        />
+      )}
 
       {activeTab === "mollab_profiler" && (
         <ProfilerPage

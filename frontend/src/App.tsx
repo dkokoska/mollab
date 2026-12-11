@@ -8,6 +8,7 @@ import {
   FileUp,
   FlaskConical,
   GitCompare,
+  Home,
   Radar,
   Sparkles,
 } from "lucide-react";
@@ -21,24 +22,30 @@ const SettingsPage = lazy(() =>
 );
 
 const MOLLAB_NAV_ITEMS: AppNavItem[] = [
-  { id: "mollab_doc2mol", label: "Doc2Mol & Patents", hash: "#/mollab/doc2mol", icon: <FileUp className="w-4 h-4" /> },
-  { id: "mollab_discovery", label: "Hit Discovery (Wide Net)", hash: "#/mollab/discovery", icon: <Radar className="w-4 h-4" /> },
-  { id: "mollab_literature", label: "Literature & Research", hash: "#/mollab/literature", icon: <BookOpen className="w-4 h-4" /> },
-  { id: "mollab_profiler", label: "Profiler & Read-Across", hash: "#/mollab/profiler", icon: <FlaskConical className="w-4 h-4" /> },
-  { id: "mollab_docking", label: "3D & Docking", hash: "#/mollab/docking", icon: <Box className="w-4 h-4" /> },
-  { id: "mollab_pbpk", label: "PBPK Simulator", hash: "#/mollab/pbpk", icon: <Activity className="w-4 h-4" /> },
-  { id: "mollab_compare", label: "Analog Matrix & Screen", hash: "#/mollab/compare", icon: <GitCompare className="w-4 h-4" /> },
-  { id: "mollab_leadlab", label: "Lead Lab & Synthesis", hash: "#/mollab/leadlab", icon: <Sparkles className="w-4 h-4" /> },
-  { id: "mollab_library", label: "Library & Targets", hash: "#/mollab/library", icon: <Database className="w-4 h-4" /> },
-  { id: "mollab_agent", label: "MedChem Agent", hash: "#/mollab/agent", icon: <Bot className="w-4 h-4" /> },
+  { id: "mollab_home", label: "Home", hash: "#/mollab/home", icon: <Home className="w-4 h-4" /> },
+
+  { id: "mollab_discovery", label: "Hit Discovery", hash: "#/mollab/discovery", icon: <Radar className="w-4 h-4" />, group: "DISCOVER" },
+  { id: "mollab_doc2mol", label: "Patents & Doc2Mol", hash: "#/mollab/doc2mol", icon: <FileUp className="w-4 h-4" />, group: "DISCOVER" },
+  { id: "mollab_literature", label: "Literature & Research", hash: "#/mollab/literature", icon: <BookOpen className="w-4 h-4" />, group: "DISCOVER" },
+
+  { id: "mollab_profiler", label: "Profiler & Safety", hash: "#/mollab/profiler", icon: <FlaskConical className="w-4 h-4" />, group: "PROFILE" },
+  { id: "mollab_docking", label: "Docking & Co-Fold", hash: "#/mollab/docking", icon: <Box className="w-4 h-4" />, group: "PROFILE" },
+  { id: "mollab_pbpk", label: "PBPK Simulator", hash: "#/mollab/pbpk", icon: <Activity className="w-4 h-4" />, group: "PROFILE" },
+
+  { id: "mollab_leadlab", label: "Lead Lab & Synthesis", hash: "#/mollab/leadlab", icon: <Sparkles className="w-4 h-4" />, group: "OPTIMIZE" },
+  { id: "mollab_compare", label: "Analog Matrix", hash: "#/mollab/compare", icon: <GitCompare className="w-4 h-4" />, group: "OPTIMIZE" },
+
+  { id: "mollab_library", label: "Library & Alerts", hash: "#/mollab/library", icon: <Database className="w-4 h-4" />, group: "WORKSPACE" },
+  { id: "mollab_agent", label: "Discovery Agent", hash: "#/mollab/agent", icon: <Bot className="w-4 h-4" />, group: "WORKSPACE" },
 ];
 
 const STANDALONE_TABS = new Set([
+  "mollab_home",
+  "mollab_discovery",
   "mollab_profiler",
+  "mollab_docking",
   "mollab_pbpk",
   "mollab_compare",
-  "mollab_discovery",
-  "mollab_docking",
   "mollab_library",
 ]);
 
@@ -48,7 +55,7 @@ function resolveRoute(hash: string, visibleNavItems: AppNavItem[]): { isSettings
     return { isSettings: true, tab: "settings" };
   }
   if (clean === "" || clean === "#" || clean === "#/mollab") {
-    return { isSettings: false, tab: "mollab_profiler" };
+    return { isSettings: false, tab: "mollab_home" };
   }
   const exact = visibleNavItems.find((n) => n.hash === clean);
   if (exact) {
@@ -56,7 +63,7 @@ function resolveRoute(hash: string, visibleNavItems: AppNavItem[]): { isSettings
   }
   const suffix = clean.replace(/^#\//, "");
   const alias = visibleNavItems.find((n) => n.hash === `#/mollab/${suffix}`);
-  return { isSettings: false, tab: alias ? alias.id : "mollab_profiler" };
+  return { isSettings: false, tab: alias ? alias.id : "mollab_home" };
 }
 
 export function App() {

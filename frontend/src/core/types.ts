@@ -7,6 +7,7 @@ export interface AppNavItem {
   label: string;
   hash: string;
   icon: React.ReactNode;
+  group?: string;
 }
 
 export interface AppShellProps {
