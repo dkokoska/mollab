@@ -43,42 +43,56 @@ export const Sidebar: React.FC<Props> = ({
     <aside
       className={`${
         collapsed ? "w-16" : "w-56"
-      } shrink-0 border-r border-slate-800 bg-[#0d1424] flex flex-col justify-between sticky top-0 h-screen overflow-y-auto transition-[width] duration-200`}
+      } shrink-0 border-r border-slate-800 bg-[#0d1424] flex flex-col justify-between sticky top-0 h-screen overflow-y-auto overflow-x-hidden transition-[width] duration-200`}
     >
       <div>
-        <div className="border-b border-slate-800 h-14 px-2.5 flex items-center justify-between gap-1">
-          <button
-            type="button"
-            title="MolLab Home"
-            onClick={() => onNavigateHash("#/mollab/home")}
-            className={`flex items-center ${
-              collapsed ? "justify-center flex-1" : "gap-2.5 min-w-0 flex-1 px-1"
-            } h-10 rounded-lg hover:bg-slate-800/50 transition text-left`}
-          >
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-400 to-teal-500 text-slate-950 flex items-center justify-center font-bold shrink-0">
-              <FlaskConical className="w-4 h-4" />
-            </div>
-            {!collapsed && (
-              <div className="min-w-0">
-                <div className="text-sm font-bold tracking-tight text-slate-100 truncate">
-                  MolLab
+        <div
+          className={`border-b border-slate-800 h-14 px-2.5 flex items-center ${
+            collapsed ? "justify-center" : "justify-between gap-1"
+          }`}
+        >
+          {collapsed ? (
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              title="Expand sidebar"
+              aria-label="Expand sidebar"
+              className="w-10 h-10 flex items-center justify-center rounded-lg text-slate-300 hover:text-slate-100 hover:bg-slate-800/70 transition shrink-0"
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                title="MolLab Home"
+                onClick={() => onNavigateHash("#/mollab/home")}
+                className="flex items-center gap-2.5 min-w-0 flex-1 px-1 h-10 rounded-lg hover:bg-slate-800/50 transition text-left"
+              >
+                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-400 to-teal-500 text-slate-950 flex items-center justify-center font-bold shrink-0">
+                  <FlaskConical className="w-4 h-4" />
                 </div>
-                <div className="text-[10px] text-slate-400 truncate">
-                  Discovery, MoA &amp; Safety
+                <div className="min-w-0">
+                  <div className="text-sm font-bold tracking-tight text-slate-100 truncate">
+                    MolLab
+                  </div>
+                  <div className="text-[10px] text-slate-400 truncate">
+                    Discovery, MoA &amp; Safety
+                  </div>
                 </div>
-              </div>
-            )}
-          </button>
+              </button>
 
-          <button
-            type="button"
-            onClick={toggleCollapsed}
-            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition shrink-0"
-          >
-            {collapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
-          </button>
+              <button
+                type="button"
+                onClick={toggleCollapsed}
+                title="Collapse sidebar"
+                aria-label="Collapse sidebar"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition shrink-0"
+              >
+                <PanelLeftClose className="w-4 h-4" />
+              </button>
+            </>
+          )}
         </div>
 
         <nav className="p-2.5 space-y-1">

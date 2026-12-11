@@ -839,10 +839,10 @@ export const ComparePage: React.FC<Props> = ({
         )}
       </div>
 
-      {/* Results Matrix + Multi-Compound BOILED-Egg */}
+      {/* Full-Width Analog Matrix */}
       {data && data.rows.length > 0 && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-          <div className="xl:col-span-9 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 overflow-hidden">
+        <div className="space-y-4">
+          <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-200">
                 Analog Matrix ({data.rows.length} compounds · Parent: {data.reference_name})
@@ -934,7 +934,9 @@ export const ComparePage: React.FC<Props> = ({
                         <th className="px-2 py-1.5 text-violet-300">Lead / Risk</th>
                       </>
                     )}
-                    <th className="px-2 py-1.5">Actions</th>
+                    <th className="px-2 py-1.5 sticky right-0 z-10 bg-slate-900 border-l border-slate-800">
+                      Actions
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800 tabular-nums">
@@ -1236,7 +1238,11 @@ export const ComparePage: React.FC<Props> = ({
                             </>
                           );
                         })()}
-                        <td className="px-2.5 py-2">
+                        <td
+                          className={`px-2.5 py-2 sticky right-0 z-10 border-l border-slate-800 ${
+                            isRef ? "bg-[#0e1b29]" : "bg-[#0d1424]"
+                          }`}
+                        >
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
@@ -1264,8 +1270,17 @@ export const ComparePage: React.FC<Props> = ({
               </table>
             </div>
           </div>
+        </div>
+      )}
 
-          <div className="xl:col-span-3 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+      {/* Series BOILED-Egg Overlay & Pareto Optimization Frontier */}
+      {data && data.rows.length > 0 && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          <div
+            className={`${
+              data.rows.length > 1 ? "xl:col-span-5" : "xl:col-span-12"
+            } bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3`}
+          >
             <InfoTooltip term="boiled_egg" showIcon>
               <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
                 Series BOILED-Egg Overlay
@@ -1278,174 +1293,174 @@ export const ComparePage: React.FC<Props> = ({
                 wlogp: r.boiled_egg.wlogp,
                 region: r.boiled_egg.region,
               }))}
-              height={260}
+              height={265}
             />
           </div>
+
+          {data.rows.length > 1 && (
+            <div className="xl:col-span-7 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <InfoTooltip term="pareto_frontier" showIcon>
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                    Pareto Frontier Explorer
+                  </h3>
+                </InfoTooltip>
+                <div className="flex items-center gap-1.5 text-[10px]">
+                  <select
+                    value={paretoX}
+                    onChange={(e) => setParetoX(e.target.value as MetricKey)}
+                    className="px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-200"
+                  >
+                    {PARETO_METRICS.map((m) => (
+                      <option key={m.key} value={m.key}>
+                        X: {m.label} ({m.higherIsBetter ? "Max" : "Min"})
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={paretoY}
+                    onChange={(e) => setParetoY(e.target.value as MetricKey)}
+                    className="px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-200"
+                  >
+                    {PARETO_METRICS.map((m) => (
+                      <option key={m.key} value={m.key}>
+                        Y: {m.label} ({m.higherIsBetter ? "Max" : "Min"})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {paretoPoints.length > 0 ? (
+                <div className="h-[250px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ScatterChart margin={{ top: 10, right: 14, bottom: 16, left: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                      <XAxis type="number" dataKey="x" name={paretoX} stroke="#94a3b8" fontSize={10} />
+                      <YAxis type="number" dataKey="y" name={paretoY} stroke="#94a3b8" fontSize={10} />
+                      <RechartsTooltip
+                        cursor={{ strokeDasharray: "3 3" }}
+                        contentStyle={{ backgroundColor: "#0b1120", borderColor: "#334155", fontSize: "11px" }}
+                        formatter={(val: any, name: any) => [typeof val === "number" ? val.toFixed(2) : val, name]}
+                        labelFormatter={(_lbl, payload) => payload?.[0]?.payload?.name ?? ""}
+                      />
+                      <Scatter
+                        data={paretoPoints}
+                        onClick={(entry: any) => {
+                          const row = entry?.row ?? entry?.payload?.row;
+                          if (row) {
+                            onOpenProfiler(row.canonical_smiles, row.name);
+                          }
+                        }}
+                      >
+                        {paretoPoints.map((pt, i) => (
+                          <Cell
+                            key={i}
+                            fill={pt.isPareto ? "#34d399" : "#38bdf8"}
+                            stroke={pt.isPareto ? "#a7f3d0" : "#0f172a"}
+                            strokeWidth={pt.isPareto ? 2 : 1}
+                          />
+                        ))}
+                      </Scatter>
+                    </ScatterChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : (
+                <div className="h-[250px] flex items-center justify-center text-slate-500">
+                  Enable GPU ADMET-AI or PBPK columns to plot these Pareto objectives.
+                </div>
+              )}
+              <div className="text-[10px] text-slate-400">
+                <span className="text-emerald-300 font-semibold">Emerald dots</span> = Pareto-optimal trade-offs · Click any dot to open in Profiler
+              </div>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Pareto Optimization Frontier & Matched Molecular Pairs (MMP) */}
+      {/* Matched Molecular Pairs (MMP) SAR Transforms */}
       {data && data.rows.length > 1 && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-          <div className="xl:col-span-5 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <InfoTooltip term="pareto_frontier" showIcon>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                  Pareto Frontier Explorer
-                </h3>
-              </InfoTooltip>
-              <div className="flex items-center gap-1.5 text-[10px]">
-                <select
-                  value={paretoX}
-                  onChange={(e) => setParetoX(e.target.value as MetricKey)}
-                  className="px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-200"
-                >
-                  {PARETO_METRICS.map((m) => (
-                    <option key={m.key} value={m.key}>
-                      X: {m.label} ({m.higherIsBetter ? "Max" : "Min"})
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={paretoY}
-                  onChange={(e) => setParetoY(e.target.value as MetricKey)}
-                  className="px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-200"
-                >
-                  {PARETO_METRICS.map((m) => (
-                    <option key={m.key} value={m.key}>
-                      Y: {m.label} ({m.higherIsBetter ? "Max" : "Min"})
-                    </option>
-                  ))}
-                </select>
-              </div>
+        <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
+          <InfoTooltip term="mmp" showIcon>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+              Matched Molecular Pairs (MMP) SAR Transforms ({data.mmps?.length ?? 0})
+            </h3>
+          </InfoTooltip>
+
+          {!data.mmps || data.mmps.length === 0 ? (
+            <div className="text-slate-400 bg-slate-900/60 border border-slate-800 rounded-lg p-3">
+              No shared single-cut Matched Molecular Pairs found yet. Use the{" "}
+              <strong className="text-violet-300">R-Group Enumerator</strong> or add congeneric analogs differing by one substituent!
             </div>
-
-            {paretoPoints.length > 0 ? (
-              <div className="h-[250px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <ScatterChart margin={{ top: 10, right: 14, bottom: 16, left: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                    <XAxis type="number" dataKey="x" name={paretoX} stroke="#94a3b8" fontSize={10} />
-                    <YAxis type="number" dataKey="y" name={paretoY} stroke="#94a3b8" fontSize={10} />
-                    <RechartsTooltip
-                      cursor={{ strokeDasharray: "3 3" }}
-                      contentStyle={{ backgroundColor: "#0b1120", borderColor: "#334155", fontSize: "11px" }}
-                      formatter={(val: any, name: any) => [typeof val === "number" ? val.toFixed(2) : val, name]}
-                      labelFormatter={(_lbl, payload) => payload?.[0]?.payload?.name ?? ""}
-                    />
-                    <Scatter
-                      data={paretoPoints}
-                      onClick={(entry: any) => {
-                        const row = entry?.row ?? entry?.payload?.row;
-                        if (row) {
-                          onOpenProfiler(row.canonical_smiles, row.name);
-                        }
-                      }}
-                    >
-                      {paretoPoints.map((pt, i) => (
-                        <Cell
-                          key={i}
-                          fill={pt.isPareto ? "#34d399" : "#38bdf8"}
-                          stroke={pt.isPareto ? "#a7f3d0" : "#0f172a"}
-                          strokeWidth={pt.isPareto ? 2 : 1}
-                        />
-                      ))}
-                    </Scatter>
-                  </ScatterChart>
-                </ResponsiveContainer>
-              </div>
-            ) : (
-              <div className="h-[250px] flex items-center justify-center text-slate-500">
-                Enable GPU ADMET-AI or PBPK columns to plot these Pareto objectives.
-              </div>
-            )}
-            <div className="text-[10px] text-slate-400">
-              <span className="text-emerald-300 font-semibold">Emerald dots</span> = Pareto-optimal trade-offs · Click any dot to open in Profiler
-            </div>
-          </div>
-
-          <div className="xl:col-span-7 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
-            <InfoTooltip term="mmp" showIcon>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                Matched Molecular Pairs (MMP) SAR Transforms ({data.mmps?.length ?? 0})
-              </h3>
-            </InfoTooltip>
-
-            {!data.mmps || data.mmps.length === 0 ? (
-              <div className="text-slate-400 bg-slate-900/60 border border-slate-800 rounded-lg p-3">
-                No shared single-cut Matched Molecular Pairs found yet. Use the{" "}
-                <strong className="text-violet-300">R-Group Enumerator</strong> or add congeneric analogs differing by one substituent!
-              </div>
-            ) : (
-              <div className="overflow-x-auto max-h-[275px] overflow-y-auto border border-slate-800 rounded-lg">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-900 text-slate-400 uppercase text-[10px] sticky top-0">
-                    <tr>
-                      <th className="px-2.5 py-2">Transform (From &gt;&gt; To)</th>
-                      <th className="px-2.5 py-2">N</th>
-                      <th className="px-2.5 py-2">ΔcLogP</th>
-                      <th className="px-2.5 py-2">ΔTPSA</th>
-                      <th className="px-2.5 py-2">ΔQED</th>
-                      <th className="px-2.5 py-2">ΔhERG</th>
-                      <th className="px-2.5 py-2">ΔF%</th>
+          ) : (
+            <div className="overflow-x-auto max-h-[275px] overflow-y-auto border border-slate-800 rounded-lg">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-900 text-slate-400 uppercase text-[10px] sticky top-0">
+                  <tr>
+                    <th className="px-2.5 py-2">Transform (From &gt;&gt; To)</th>
+                    <th className="px-2.5 py-2">N</th>
+                    <th className="px-2.5 py-2">ΔcLogP</th>
+                    <th className="px-2.5 py-2">ΔTPSA</th>
+                    <th className="px-2.5 py-2">ΔQED</th>
+                    <th className="px-2.5 py-2">ΔhERG</th>
+                    <th className="px-2.5 py-2">ΔF%</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800 tabular-nums">
+                  {data.mmps.map((mmp) => (
+                    <tr key={mmp.transform} className="hover:bg-slate-900/50">
+                      <td className="px-2.5 py-2">
+                        <div className="font-mono font-semibold text-cyan-200">{mmp.transform}</div>
+                        {mmp.example_pairs.length > 0 && (
+                          <div className="text-[10px] text-slate-500 truncate max-w-[260px]">
+                            {mmp.example_pairs[0]}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-2.5 py-2 text-slate-300">{mmp.pair_count}</td>
+                      <td className="px-2.5 py-2 text-slate-200">
+                        {mmp.mean_delta_clogp > 0 ? `+${mmp.mean_delta_clogp}` : mmp.mean_delta_clogp}
+                      </td>
+                      <td className="px-2.5 py-2 text-slate-200">
+                        {mmp.mean_delta_tpsa > 0 ? `+${mmp.mean_delta_tpsa}` : mmp.mean_delta_tpsa}
+                      </td>
+                      <td
+                        className={`px-2.5 py-2 font-semibold ${
+                          mmp.mean_delta_qed > 0 ? "text-emerald-300" : "text-amber-200"
+                        }`}
+                      >
+                        {mmp.mean_delta_qed > 0 ? `+${mmp.mean_delta_qed}` : mmp.mean_delta_qed}
+                      </td>
+                      <td
+                        className={`px-2.5 py-2 font-semibold ${
+                          mmp.mean_delta_herg == null
+                            ? "text-slate-500"
+                            : mmp.mean_delta_herg < 0
+                            ? "text-emerald-300"
+                            : mmp.mean_delta_herg > 0
+                            ? "text-rose-300"
+                            : "text-slate-300"
+                        }`}
+                      >
+                        {mmp.mean_delta_herg != null
+                          ? mmp.mean_delta_herg > 0
+                            ? `+${mmp.mean_delta_herg}`
+                            : mmp.mean_delta_herg
+                          : "—"}
+                      </td>
+                      <td className="px-2.5 py-2 text-emerald-300">
+                        {mmp.mean_delta_bioavail_pct != null
+                          ? mmp.mean_delta_bioavail_pct > 0
+                            ? `+${mmp.mean_delta_bioavail_pct}%`
+                            : `${mmp.mean_delta_bioavail_pct}%`
+                          : "—"}
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800 tabular-nums">
-                    {data.mmps.map((mmp) => (
-                      <tr key={mmp.transform} className="hover:bg-slate-900/50">
-                        <td className="px-2.5 py-2">
-                          <div className="font-mono font-semibold text-cyan-200">{mmp.transform}</div>
-                          {mmp.example_pairs.length > 0 && (
-                            <div className="text-[10px] text-slate-500 truncate max-w-[230px]">
-                              {mmp.example_pairs[0]}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-2.5 py-2 text-slate-300">{mmp.pair_count}</td>
-                        <td className="px-2.5 py-2 text-slate-200">
-                          {mmp.mean_delta_clogp > 0 ? `+${mmp.mean_delta_clogp}` : mmp.mean_delta_clogp}
-                        </td>
-                        <td className="px-2.5 py-2 text-slate-200">
-                          {mmp.mean_delta_tpsa > 0 ? `+${mmp.mean_delta_tpsa}` : mmp.mean_delta_tpsa}
-                        </td>
-                        <td
-                          className={`px-2.5 py-2 font-semibold ${
-                            mmp.mean_delta_qed > 0 ? "text-emerald-300" : "text-amber-200"
-                          }`}
-                        >
-                          {mmp.mean_delta_qed > 0 ? `+${mmp.mean_delta_qed}` : mmp.mean_delta_qed}
-                        </td>
-                        <td
-                          className={`px-2.5 py-2 font-semibold ${
-                            mmp.mean_delta_herg == null
-                              ? "text-slate-500"
-                              : mmp.mean_delta_herg < 0
-                              ? "text-emerald-300"
-                              : mmp.mean_delta_herg > 0
-                              ? "text-rose-300"
-                              : "text-slate-300"
-                          }`}
-                        >
-                          {mmp.mean_delta_herg != null
-                            ? mmp.mean_delta_herg > 0
-                              ? `+${mmp.mean_delta_herg}`
-                              : mmp.mean_delta_herg
-                            : "—"}
-                        </td>
-                        <td className="px-2.5 py-2 text-emerald-300">
-                          {mmp.mean_delta_bioavail_pct != null
-                            ? mmp.mean_delta_bioavail_pct > 0
-                              ? `+${mmp.mean_delta_bioavail_pct}%`
-                              : `${mmp.mean_delta_bioavail_pct}%`
-                            : "—"}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
     </div>

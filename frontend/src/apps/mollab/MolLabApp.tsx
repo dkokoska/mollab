@@ -387,9 +387,11 @@ export const MolLabApp: React.FC<AppShellProps> = ({ activeTab, onNavigateHash }
             </div>
           )}
           {!isCompactWorkspace && (
-            <div className="text-[11px] text-slate-400 truncate max-w-md">
+            <div className="text-[11px] text-slate-400 truncate max-w-md" title={`${activeName}: ${activeSmiles}`}>
               Active: <strong className="text-slate-200">{activeName}</strong>{" "}
-              <span className="font-mono text-slate-500">({activeSmiles.slice(0, 24)})</span>
+              <span className="font-mono text-slate-500">
+                ({activeSmiles.length > 24 ? `${activeSmiles.slice(0, 24)}…` : activeSmiles})
+              </span>
             </div>
           )}
         </div>

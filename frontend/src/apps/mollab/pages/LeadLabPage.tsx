@@ -259,6 +259,8 @@ export const LeadLabPage: React.FC<Props> = ({
     optRes?.generations[0] ??
     null;
 
+  const isAgro = domainProfile.startsWith("agro_");
+
   return (
     <div className="space-y-5">
       {/* Top Mode Switcher & Compound Bar */}
@@ -321,13 +323,13 @@ export const LeadLabPage: React.FC<Props> = ({
 
         {tab === "optimizer" ? (
           <div className="space-y-3 pt-1">
-            <div className="flex flex-wrap gap-2">
-              <input
-                type="text"
+            <div className="flex flex-wrap items-start gap-2">
+              <textarea
+                rows={2}
                 value={objective}
                 onChange={(e) => setObjective(e.target.value)}
                 placeholder="Optimization goal (e.g. lower hERG below 0.25 while preserving CNS penetration)"
-                className="flex-1 min-w-[280px] px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
+                className="flex-1 min-w-[280px] px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 leading-snug resize-y"
               />
               <button
                 type="button"
@@ -341,7 +343,7 @@ export const LeadLabPage: React.FC<Props> = ({
                     )
                   )
                 }
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 font-semibold disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 font-semibold disabled:opacity-50 shrink-0"
               >
                 <Play className="w-3.5 h-3.5" />
                 {optLoading
@@ -354,7 +356,11 @@ export const LeadLabPage: React.FC<Props> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 pt-1 border-t border-slate-800/80">
+            <div
+              className={`grid gap-2.5 pt-1 border-t border-slate-800/80 ${
+                isAgro ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2 sm:grid-cols-6"
+              }`}
+            >
               <div>
                 <label className="block text-[10px] text-slate-400 mb-1">Generations (1–5)</label>
                 <input
@@ -377,18 +383,20 @@ export const LeadLabPage: React.FC<Props> = ({
                   className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
                 />
               </div>
-              <div>
-                <label className="block text-[10px] text-slate-400 mb-1">Max hERG Prob</label>
-                <input
-                  type="number"
-                  step={0.05}
-                  min={0.05}
-                  max={0.9}
-                  value={targetHerg}
-                  onChange={(e) => setTargetHerg(Number(e.target.value))}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
-                />
-              </div>
+              {!isAgro && (
+                <div>
+                  <label className="block text-[10px] text-slate-400 mb-1">Max hERG Prob</label>
+                  <input
+                    type="number"
+                    step={0.05}
+                    min={0.05}
+                    max={0.9}
+                    value={targetHerg}
+                    onChange={(e) => setTargetHerg(Number(e.target.value))}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
+                  />
+                </div>
+              )}
               <div>
                 <label className="block text-[10px] text-slate-400 mb-1">Max DILI Prob</label>
                 <input
@@ -401,38 +409,42 @@ export const LeadLabPage: React.FC<Props> = ({
                   className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
                 />
               </div>
-              <div>
-                <label className="block text-[10px] text-slate-400 mb-1">Min Oral F%</label>
-                <input
-                  type="number"
-                  min={10}
-                  max={95}
-                  value={targetF}
-                  onChange={(e) => setTargetF(Number(e.target.value))}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="inline-flex items-center gap-1.5 text-[10.5px] text-slate-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={useCnsTarget}
-                    onChange={(e) => setUseCnsTarget(e.target.checked)}
-                    className="rounded border-slate-700 bg-slate-950"
-                  />
-                  <span>Target CNS MPO ≥</span>
-                </label>
-                <input
-                  type="number"
-                  step={0.5}
-                  min={1}
-                  max={6}
-                  disabled={!useCnsTarget}
-                  value={targetCns}
-                  onChange={(e) => setTargetCns(Number(e.target.value))}
-                  className="w-full px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 disabled:opacity-40"
-                />
-              </div>
+              {!isAgro && (
+                <>
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-1">Min Oral F%</label>
+                    <input
+                      type="number"
+                      min={10}
+                      max={95}
+                      value={targetF}
+                      onChange={(e) => setTargetF(Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="inline-flex items-center gap-1.5 text-[10.5px] text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={useCnsTarget}
+                        onChange={(e) => setUseCnsTarget(e.target.checked)}
+                        className="rounded border-slate-700 bg-slate-950"
+                      />
+                      <span>Target CNS MPO ≥</span>
+                    </label>
+                    <input
+                      type="number"
+                      step={0.5}
+                      min={1}
+                      max={6}
+                      disabled={!useCnsTarget}
+                      value={targetCns}
+                      onChange={(e) => setTargetCns(Number(e.target.value))}
+                      className="w-full px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 disabled:opacity-40"
+                    />
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-3 text-[11px]">

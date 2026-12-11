@@ -106,7 +106,7 @@ export const ProfilerPage: React.FC<Props> = ({
   domainProfile = "agro_herbicide",
   projects,
   activeProjectId = "",
-  onChangeProjectId,
+  onChangeProjectId: _onChangeProjectId,
   onChangeActive,
   onOpenInPbpk,
   onOpenInDocking,
@@ -860,7 +860,7 @@ export const ProfilerPage: React.FC<Props> = ({
               value={nameInput}
               onChange={(e) => setNameInput(e.target.value)}
               placeholder="Name"
-              className="w-36 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
+              className="w-48 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
             />
             <input
               type="text"
@@ -904,23 +904,6 @@ export const ProfilerPage: React.FC<Props> = ({
 
           {profile && (
             <div className="flex flex-wrap items-center gap-2">
-              {projects.length > 0 && (
-                <select
-                  value={selectedProjectId}
-                  onChange={(e) => {
-                    const nextVal = e.target.value ? Number(e.target.value) : "";
-                    setSelectedProjectId(nextVal);
-                    onChangeProjectId?.(nextVal);
-                  }}
-                  className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-slate-200"
-                >
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              )}
               <button
                 type="button"
                 onClick={() => void handleSaveToLibrary()}
@@ -1893,9 +1876,9 @@ export const ProfilerPage: React.FC<Props> = ({
       {profile && (
         <div
           ref={tabsSectionRef}
-          className="sticky top-0 z-20 bg-[#080d1a]/95 backdrop-blur-md border border-slate-800 rounded-xl px-2.5 py-2 shadow-lg flex flex-wrap items-center justify-between gap-2 text-xs"
+          className="sticky top-0 z-20 bg-[#080d1a]/95 backdrop-blur-md border border-slate-800 rounded-xl px-2.5 py-2 shadow-lg flex items-center justify-between gap-2 text-xs"
         >
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="flex items-center gap-1 overflow-x-auto min-w-0">
             {[
               {
                 id: "hazards" as const,
@@ -1966,7 +1949,7 @@ export const ProfilerPage: React.FC<Props> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setSectionTab(tab.id)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-semibold transition ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-semibold whitespace-nowrap shrink-0 transition ${
                     active
                       ? "bg-emerald-500/20 border border-emerald-500/45 text-emerald-200"
                       : "border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/70"
@@ -1986,9 +1969,9 @@ export const ProfilerPage: React.FC<Props> = ({
           </div>
 
           {triageSummary && (
-            <div className="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-900/80 border border-slate-800 text-[10.5px]">
+            <div className="hidden xl:flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-900/80 border border-slate-800 text-[10.5px] shrink-0 max-w-[180px]">
               <span
-                className={`w-2 h-2 rounded-full ${
+                className={`w-2 h-2 rounded-full shrink-0 ${
                   triageSummary.overallVerdict === "High Concern"
                     ? "bg-rose-400"
                     : triageSummary.overallVerdict === "Caution"
@@ -1996,7 +1979,7 @@ export const ProfilerPage: React.FC<Props> = ({
                     : "bg-emerald-400"
                 }`}
               />
-              <span className="font-semibold text-slate-200 max-w-[140px] truncate" title={profile.name}>
+              <span className="font-semibold text-slate-200 truncate" title={profile.name}>
                 {profile.name}
               </span>
             </div>

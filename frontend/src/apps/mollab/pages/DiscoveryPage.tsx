@@ -516,10 +516,10 @@ export const DiscoveryPage: React.FC<Props> = ({
     <div className="space-y-4 text-xs">
       {/* COMPACT TOP SWITCHER BAR: CAMPAIGNS + LOCAL QSAR + SETUP TOGGLE */}
       <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-3.5 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3 flex-1 min-w-0">
             {/* Campaign Switcher */}
-            <div className="flex items-center gap-1.5 min-w-[240px] flex-1 max-w-md">
+            <div className="flex items-center gap-1.5 min-w-0 flex-1 basis-[260px] max-w-md">
               <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 uppercase tracking-wider shrink-0">
                 <Radar className="w-3.5 h-3.5 text-emerald-400" />
                 <span>Campaign ({runs.length})</span>
@@ -530,7 +530,7 @@ export const DiscoveryPage: React.FC<Props> = ({
                   const val = e.target.value;
                   if (val) void handleLoadRun(Number(val));
                 }}
-                className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 text-[11.5px]"
+                className="flex-1 min-w-0 w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 text-[11.5px]"
               >
                 {runs.length === 0 ? (
                   <option value="">No saved campaigns yet</option>
@@ -560,7 +560,7 @@ export const DiscoveryPage: React.FC<Props> = ({
             </div>
 
             {/* Local QSAR Switcher */}
-            <div className="flex items-center gap-1.5 min-w-[230px] flex-1 max-w-md">
+            <div className="flex items-center gap-1.5 min-w-0 flex-1 basis-[250px] max-w-md">
               <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 uppercase tracking-wider shrink-0">
                 <Brain className="w-3.5 h-3.5 text-violet-400" />
                 <span>QSAR ({qsarModels.length})</span>
@@ -572,7 +572,7 @@ export const DiscoveryPage: React.FC<Props> = ({
                   setQsarCliffsData(null);
                   setQsarCliffsErr(null);
                 }}
-                className="flex-1 min-w-[150px] px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-violet-200 text-[11.5px]"
+                className="flex-1 min-w-0 w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-violet-200 text-[11.5px]"
               >
                 <option value="">No Local QSAR Model</option>
                 {qsarModels.map((m) => (
@@ -1510,7 +1510,7 @@ export const DiscoveryPage: React.FC<Props> = ({
                 <table className="w-full text-xs text-left">
                   <thead className="sticky top-0 z-10 bg-slate-900 text-slate-400 uppercase text-[10px] border-b border-slate-800">
                     <tr>
-                      <th className="w-8 px-2.5 py-2.5">
+                      <th className="w-7 px-2 py-2.5">
                         <input
                           type="checkbox"
                           checked={
@@ -1527,14 +1527,16 @@ export const DiscoveryPage: React.FC<Props> = ({
                           className="rounded border-slate-700 bg-slate-950"
                         />
                       </th>
-                      <th className="w-[148px] px-2.5 py-2.5">Rank &amp; Structure</th>
-                      <th className="min-w-[190px] max-w-[260px] px-2.5 py-2.5">Hit / Source / SMILES</th>
-                      <th className="min-w-[155px] px-2.5 py-2.5">Score &amp; QSAR</th>
-                      <th className="min-w-[170px] px-2.5 py-2.5">MoA &amp; Scaffold</th>
-                      <th className="min-w-[225px] px-2.5 py-2.5">
+                      <th className="w-[118px] px-2 py-2.5">Rank &amp; Structure</th>
+                      <th className="min-w-[140px] max-w-[185px] px-2 py-2.5">Hit / Source / SMILES</th>
+                      <th className="min-w-[125px] px-2 py-2.5">Score &amp; QSAR</th>
+                      <th className="min-w-[130px] px-2 py-2.5">MoA &amp; Scaffold</th>
+                      <th className="min-w-[175px] px-2 py-2.5">
                         {screenRes.domain_profile.startsWith("agro_") ? "Mobility, Env & Safety" : "Physchem & Safety"}
                       </th>
-                      <th className="w-[96px] px-2.5 py-2.5">Actions</th>
+                      <th className="w-[84px] px-2 py-2.5 sticky right-0 z-10 bg-slate-900 border-l border-slate-800">
+                        Actions
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800 tabular-nums">
@@ -1545,7 +1547,7 @@ export const DiscoveryPage: React.FC<Props> = ({
                           key={`${h.rank}-${h.canonical_smiles}`}
                           className={`hover:bg-slate-900/50 ${isChecked ? "bg-cyan-500/8" : ""}`}
                         >
-                          <td className="px-2.5 py-2.5 align-top">
+                          <td className="px-2 py-2.5 align-top">
                             <input
                               type="checkbox"
                               checked={isChecked}
@@ -1559,16 +1561,16 @@ export const DiscoveryPage: React.FC<Props> = ({
                               className="rounded border-slate-700 bg-slate-950 mt-1"
                             />
                           </td>
-                          <td className="px-2.5 py-2 align-top">
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-emerald-300 w-7 shrink-0">#{h.rank}</span>
+                          <td className="px-2 py-2 align-top">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-bold text-emerald-300 w-6 shrink-0">#{h.rank}</span>
                               <div
-                                className="w-24 h-16 rounded-md bg-white p-1 border border-slate-700 overflow-hidden shrink-0 [&>svg]:w-full [&>svg]:h-full"
+                                className="w-20 h-14 rounded-md bg-white p-0.5 border border-slate-700 overflow-hidden shrink-0 [&>svg]:w-full [&>svg]:h-full"
                                 dangerouslySetInnerHTML={{ __html: h.svg }}
                               />
                             </div>
                           </td>
-                          <td className="px-2.5 py-2.5 align-top min-w-[190px] max-w-[260px]">
+                          <td className="px-2 py-2.5 align-top min-w-[140px] max-w-[185px]">
                             <div className="font-semibold text-slate-100 truncate" title={h.name}>
                               {h.name}
                             </div>
@@ -1588,7 +1590,7 @@ export const DiscoveryPage: React.FC<Props> = ({
                               </div>
                             )}
                           </td>
-                          <td className="px-2.5 py-2.5 align-top space-y-1">
+                          <td className="px-2 py-2.5 align-top min-w-[125px] space-y-1">
                             <div className="flex items-baseline gap-2">
                               <span className="text-sm font-bold text-emerald-300">{h.composite_score}</span>
                               <span className="text-[10px] text-slate-400">Dom {h.domain_score}</span>
@@ -1628,7 +1630,7 @@ export const DiscoveryPage: React.FC<Props> = ({
                               </div>
                             )}
                           </td>
-                          <td className="px-2.5 py-2.5 align-top space-y-1">
+                          <td className="px-2 py-2.5 align-top min-w-[130px] space-y-1">
                             <div className="flex flex-wrap items-center gap-1">
                               {h.scaffold_cluster && (
                                 <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 font-mono text-[9.5px] text-slate-300">
@@ -1688,13 +1690,13 @@ export const DiscoveryPage: React.FC<Props> = ({
                               </div>
                             )}
                           </td>
-                          <td className="px-2.5 py-2.5 align-top space-y-1.5">
+                          <td className="px-2 py-2.5 align-top min-w-[175px] space-y-1.5">
                             {screenRes.domain_profile.startsWith("agro_") && h.agro ? (
                               <div className="space-y-0.5">
-                                <div className="flex items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-baseline justify-between gap-1.5">
                                   <span className="text-cyan-200 font-semibold">{h.agro.mobility_class}</span>
                                   {h.agro.mammalian_safety_score != null && (
-                                    <span className="font-semibold text-emerald-300">
+                                    <span className="font-semibold text-emerald-300 whitespace-nowrap">
                                       Mam {h.agro.mammalian_safety_score}/100
                                     </span>
                                   )}
@@ -1760,12 +1762,12 @@ export const DiscoveryPage: React.FC<Props> = ({
                               )}
                             </div>
                             {h.regulatory_flag && (
-                              <div className="text-[9.5px] font-semibold text-rose-300 truncate max-w-[215px]" title={h.regulatory_flag}>
+                              <div className="text-[9.5px] font-semibold text-rose-300 truncate max-w-[170px]" title={h.regulatory_flag}>
                                 {h.regulatory_flag}
                               </div>
                             )}
                           </td>
-                          <td className="px-2.5 py-2.5 align-top">
+                          <td className="px-2 py-2.5 align-top sticky right-0 z-10 bg-[#0d1424]/95 border-l border-slate-800/80">
                             <div className="flex flex-col gap-1">
                               <button
                                 type="button"
@@ -1864,7 +1866,9 @@ export const DiscoveryPage: React.FC<Props> = ({
                         <div className="bg-slate-950/60 border border-slate-800/80 rounded-lg px-2 py-1.5 space-y-1 text-[10.5px]">
                           {screenRes.domain_profile.startsWith("agro_") && h.agro ? (
                             <div className="flex items-center justify-between gap-2 text-slate-300">
-                              <span className="text-cyan-200 font-semibold truncate">{h.agro.mobility_class}</span>
+                              <span className="text-cyan-200 font-semibold truncate" title={h.agro.mobility_class}>
+                                {h.agro.mobility_class}
+                              </span>
                               <span className="text-slate-400 shrink-0">Koc {h.agro.log_koc}</span>
                             </div>
                           ) : (

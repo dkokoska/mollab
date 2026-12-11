@@ -59,6 +59,14 @@ function looksLikeSmiles(raw: string): boolean {
   return /^[BCNOFPSIcbnops]+$/.test(s) && s.length >= 2;
 }
 
+const formatCompoundLabel = (name: string): string => {
+  const parts = name.split(":").map((p) => p.trim());
+  if (parts.length === 2 && parts[0] && parts[0].toLowerCase() === parts[1].toLowerCase()) {
+    return parts[0];
+  }
+  return name;
+};
+
 export const HomePage: React.FC<Props> = ({
   activeSmiles,
   activeName,
@@ -455,7 +463,9 @@ export const HomePage: React.FC<Props> = ({
                     </div>
                   )}
                   <div className="min-w-0 flex-1">
-                    <div className="font-semibold text-slate-100 truncate">{c.name}</div>
+                    <div className="font-semibold text-slate-100 truncate">
+                      {formatCompoundLabel(c.name)}
+                    </div>
                     <div className="text-[10px] text-slate-400 truncate">{c.project_name || "Workspace"}</div>
                     <div className="text-[10px] text-emerald-300 font-mono mt-0.5">
                       MW {c.mw} · cLogP {c.clogp}
@@ -584,13 +594,13 @@ export const HomePage: React.FC<Props> = ({
               </span>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-slate-200">
                 <Database className="w-3.5 h-3.5 text-amber-400" />
-                Synced Reference Data: {totalDbRows.toLocaleString()} rows ({moaCount.toLocaleString()} MoA actives)
+                {totalDbRows.toLocaleString()} rows · {moaCount.toLocaleString()} MoA
               </span>
             </div>
             <button
               type="button"
               onClick={() => onNavigateHash("#/settings")}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold shrink-0 whitespace-nowrap"
             >
               <Wrench className="w-3.5 h-3.5" />
               Configure Models &amp; Data

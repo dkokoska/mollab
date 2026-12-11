@@ -323,6 +323,18 @@ export const PbpkPage: React.FC<Props> = ({
     );
   };
 
+  const pbpkXTicks = useMemo(() => {
+    const activeData = mode === "single" ? singleChartData : overlayChartData;
+    const maxTime = activeData.reduce((mx, row) => Math.max(mx, row.time ?? 0), 0);
+    const span = maxTime > 0 ? maxTime : simHours;
+    const step = span <= 12 ? 2 : span <= 24 ? 4 : span <= 48 ? 8 : span <= 72 ? 12 : 24;
+    const ticks: number[] = [];
+    for (let t = 0; t <= span + 1e-6; t += step) {
+      ticks.push(t);
+    }
+    return ticks;
+  }, [mode, singleChartData, overlayChartData, simHours]);
+
   return (
     <div className="space-y-5">
       {isAgro && (
@@ -830,7 +842,10 @@ export const PbpkPage: React.FC<Props> = ({
               <LineChart data={mode === "single" ? singleChartData : overlayChartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                 <XAxis
+                  type="number"
                   dataKey="time"
+                  domain={[0, "dataMax"]}
+                  ticks={pbpkXTicks}
                   stroke="#94a3b8"
                   fontSize={11}
                   tickFormatter={(v) => `${v}h`}

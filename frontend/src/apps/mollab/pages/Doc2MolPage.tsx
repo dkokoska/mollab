@@ -688,7 +688,7 @@ export const Doc2MolPage: React.FC<Props> = ({
                   {!extractRes?.id && <option value="">Select a saved extraction...</option>}
                   {history.map((h) => (
                     <option key={h.id} value={h.id}>
-                      {h.document_title} — {h.validated_count} mols
+                      {h.document_title} — {h.validated_count} {h.validated_count === 1 ? "mol" : "mols"}
                       {h.target_name ? ` · ${h.target_name}` : ""}
                       {h.unparsed_count > 0 ? ` · ${h.unparsed_count} err` : ""}
                     </option>
@@ -751,7 +751,7 @@ export const Doc2MolPage: React.FC<Props> = ({
                 >
                   <span className="max-w-[220px] truncate">{h.document_title}</span>
                   <span className="px-1.5 py-0.2 rounded-full bg-slate-950/80 text-emerald-300 font-mono text-[10px]">
-                    {h.validated_count} mols
+                    {h.validated_count} {h.validated_count === 1 ? "mol" : "mols"}
                   </span>
                   {h.unparsed_count > 0 && (
                     <span className="px-1.5 py-0.2 rounded-full bg-rose-500/20 text-rose-300 font-mono text-[10px]">
@@ -782,15 +782,6 @@ export const Doc2MolPage: React.FC<Props> = ({
                 </span>
               </InfoTooltip>
             </div>
-            {extractRes && (
-              <button
-                type="button"
-                onClick={() => setShowIngestForm(false)}
-                className="text-[11px] text-slate-400 hover:text-slate-200 underline"
-              >
-                Hide Ingest Form
-              </button>
-            )}
           </div>
 
           <div className="space-y-3 pt-1">
@@ -1523,7 +1514,7 @@ export const Doc2MolPage: React.FC<Props> = ({
                                 </td>
                                 <td className="px-2.5 py-2.5 align-top">
                                   <div className="text-emerald-300">
-                                    {c.qed} / {c.sa_score} · {c.lipinski_pass ? "Ro5 Pass" : "Ro5 Warn"} ({c.alerts_count} alerts)
+                                    {c.qed} / {c.sa_score} · {c.lipinski_pass ? "Ro5 Pass" : "Ro5 Warn"} ({c.alerts_count} {c.alerts_count === 1 ? "alert" : "alerts"})
                                   </div>
                                   {(c.herg_prob != null || c.dili_prob != null) && (
                                     <div className="text-[10px] text-slate-300 mt-0.5">
@@ -1726,7 +1717,7 @@ export const Doc2MolPage: React.FC<Props> = ({
                                     </span>
                                   )}
                                   <span className={c.lipinski_pass ? "text-slate-400" : "text-amber-300"}>
-                                    {c.lipinski_pass ? "Ro5 Pass" : "Ro5 Warn"} · {c.alerts_count} alerts
+                                    {c.lipinski_pass ? "Ro5 Pass" : "Ro5 Warn"} · {c.alerts_count} {c.alerts_count === 1 ? "alert" : "alerts"}
                                   </span>
                                 </div>
                                 {(c.herg_prob != null || c.dili_prob != null) && (

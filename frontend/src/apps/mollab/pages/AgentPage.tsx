@@ -469,7 +469,7 @@ export const AgentPage: React.FC<Props> = ({
       </aside>
 
       {/* Main Agent Conversation & Prompt Library */}
-      <section className="lg:col-span-9 bg-[#0d1424] border border-slate-800 rounded-xl flex flex-col min-h-[640px] max-h-[80vh]">
+      <section className="lg:col-span-9 bg-[#0d1424] border border-slate-800 rounded-xl flex flex-col h-[calc(100vh-11.5rem)] min-h-[460px] max-h-[760px]">
         {/* Header Bar */}
         <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2">
@@ -575,26 +575,26 @@ export const AgentPage: React.FC<Props> = ({
         {/* Messages / Empty State */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           {messages.length === 0 ? (
-            <div className="space-y-4">
-              <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-1.5 text-xs">
+            <div className="space-y-3">
+              <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-3 space-y-1 text-xs">
                 <div className="flex items-center gap-2 font-semibold text-emerald-300">
                   <Lightbulb className="w-4 h-4" />
                   {isAgro
                     ? "Guided Crop-Protection & Agrochemical Workflows — Start with a Sample Prompt"
                     : "Guided MedChem Workflows — Start with a Sample Prompt"}
                 </div>
-                <p className="text-slate-400 text-[11.5px]">
+                <p className="text-slate-400 text-[11px]">
                   Every prompt below triggers live local calculations (RDKit, RTX 5090 ADMET-AI, PBPK ODEs, PyTorch GPU Docking, Retrosynthesis) tailored to{" "}
                   <strong className="text-slate-200">{activeName || "your active molecule"}</strong>. Turn{" "}
                   <strong className="text-emerald-300">Learning Mode</strong> on in the left sidebar to get plain-English intuition behind every metric.
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
                 {activePrompts.map((sp) => (
                   <div
                     key={sp.id}
-                    className="bg-slate-900/65 hover:bg-slate-900 border border-slate-800 hover:border-emerald-500/40 rounded-xl p-3.5 flex flex-col justify-between gap-2.5 transition"
+                    className="bg-slate-900/65 hover:bg-slate-900 border border-slate-800 hover:border-emerald-500/40 rounded-xl p-3 flex flex-col justify-between gap-2 transition"
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2">

@@ -463,23 +463,28 @@ export const DockingPage: React.FC<Props> = ({
           )}
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
-          <input
-            type="text"
-            value={nameInput}
-            onChange={(e) => setNameInput(e.target.value)}
-            placeholder="Ligand Name"
-            className="lg:col-span-2 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
-          />
-          <input
-            type="text"
-            value={smilesInput}
-            onChange={(e) => setSmilesInput(e.target.value)}
-            placeholder="SMILES"
-            className="lg:col-span-4 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 font-mono text-emerald-200"
-          />
-          <div className="lg:col-span-3 flex flex-col gap-1">
-            <div className="flex flex-wrap gap-1">
+        <div className="space-y-2.5">
+          {/* Row 1: Ligand Name + SMILES */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
+            <input
+              type="text"
+              value={nameInput}
+              onChange={(e) => setNameInput(e.target.value)}
+              placeholder="Ligand Name"
+              className="lg:col-span-4 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
+            />
+            <input
+              type="text"
+              value={smilesInput}
+              onChange={(e) => setSmilesInput(e.target.value)}
+              placeholder="SMILES"
+              className="lg:col-span-8 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 font-mono text-emerald-200"
+            />
+          </div>
+
+          {/* Row 2: Target Filter Pills + PDB Selector + Custom PDB + Dock Actions */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex flex-wrap items-center gap-1 bg-slate-950/60 border border-slate-800 rounded-lg p-1 shrink-0">
               {(
                 [
                   { id: "all", label: "All" },
@@ -504,10 +509,10 @@ export const DockingPage: React.FC<Props> = ({
                       setCustomPdb("");
                     }
                   }}
-                  className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold border transition ${
+                  className={`px-2 py-1 rounded text-[10px] font-semibold border transition whitespace-nowrap ${
                     targetFilter === tabItem.id
                       ? "bg-emerald-500/20 border-emerald-500/45 text-emerald-200"
-                      : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
+                      : "bg-slate-900 border-transparent text-slate-400 hover:text-slate-200"
                   }`}
                 >
                   {tabItem.label}
@@ -520,7 +525,7 @@ export const DockingPage: React.FC<Props> = ({
                 setSelectedPdb(e.target.value);
                 setCustomPdb("");
               }}
-              className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
+              className="flex-1 min-w-[230px] px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
             >
               {filteredTargets.some((t) => t.domain === "agro") && (
                 <optgroup label="Crop Protection · HRAC / FRAC / IRAC">
@@ -545,35 +550,35 @@ export const DockingPage: React.FC<Props> = ({
                 </optgroup>
               )}
             </select>
-          </div>
-          <input
-            type="text"
-            maxLength={4}
-            value={customPdb}
-            onChange={(e) => setCustomPdb(e.target.value.toUpperCase())}
-            placeholder="Or PDB ID (e.g. 4COX)"
-            className="lg:col-span-1 px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 font-mono text-cyan-200 uppercase text-center"
-          />
-          <div className="lg:col-span-2 flex gap-1.5">
-            <button
-              type="button"
-              disabled={dockLoading || selectLoading}
-              onClick={() => void handleRunDocking()}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold disabled:opacity-50"
-            >
-              <Play className="w-3.5 h-3.5" />
-              {dockLoading ? `Docking... (${formatElapsed(dockElapsed)})` : "Dock Target"}
-            </button>
-            <button
-              type="button"
-              disabled={dockLoading || selectLoading}
-              onClick={() => void handleRunSelectivity(false)}
-              title="Dock across all 8 targets (including hERG & CYP3A4 off-targets)"
-              className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/45 text-violet-200 font-semibold disabled:opacity-50"
-            >
-              <ShieldAlert className="w-3.5 h-3.5" />
-              {selectLoading ? `Sweep... (${formatElapsed(selectElapsed)})` : "8-Target"}
-            </button>
+            <input
+              type="text"
+              maxLength={4}
+              value={customPdb}
+              onChange={(e) => setCustomPdb(e.target.value.toUpperCase())}
+              placeholder="PDB ID (4COX)"
+              className="w-32 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 font-mono text-cyan-200 uppercase text-center shrink-0"
+            />
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                disabled={dockLoading || selectLoading}
+                onClick={() => void handleRunDocking()}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold whitespace-nowrap disabled:opacity-50"
+              >
+                <Play className="w-3.5 h-3.5" />
+                {dockLoading ? `Docking... (${formatElapsed(dockElapsed)})` : "Dock Target"}
+              </button>
+              <button
+                type="button"
+                disabled={dockLoading || selectLoading}
+                onClick={() => void handleRunSelectivity(false)}
+                title="Dock across all 8 targets (including hERG & CYP3A4 off-targets)"
+                className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/45 text-violet-200 font-semibold whitespace-nowrap disabled:opacity-50"
+              >
+                <ShieldAlert className="w-3.5 h-3.5" />
+                {selectLoading ? `Sweep... (${formatElapsed(selectElapsed)})` : "8-Target"}
+              </button>
+            </div>
           </div>
         </div>
 
