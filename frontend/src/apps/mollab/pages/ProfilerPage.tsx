@@ -6,12 +6,15 @@ import {
   Bot,
   Box,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cpu,
   Download,
   ExternalLink,
   Flame,
   FlaskConical,
   GitCompare,
+  MoreHorizontal,
   Network,
   Printer,
   RefreshCw,
@@ -121,8 +124,15 @@ export const ProfilerPage: React.FC<Props> = ({
     activeProjectId || (projects[0]?.id ?? "")
   );
   const [sectionTab, setSectionTab] = useState<
-    "hazards" | "admet" | "permeation" | "readacross" | "copilot"
+    "hazards" | "fate" | "metabolism" | "admet" | "readacross" | "copilot"
   >("hazards");
+  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
+  const [showAllDescriptors, setShowAllDescriptors] = useState(false);
+  const [showPermeationPanel, setShowPermeationPanel] = useState(true);
+  const [showStudiesPanel, setShowStudiesPanel] = useState(true);
+  const [showHazardAnalogs, setShowHazardAnalogs] = useState(true);
+  const [metabSubView, setMetabSubView] = useState<"all" | "env" | "human">("all");
+  const actionsMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [profile, setProfile] = useState<CompoundProfileResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -227,6 +237,17 @@ export const ProfilerPage: React.FC<Props> = ({
         // non-fatal
       });
   }, []);
+
+  useEffect(() => {
+    if (!actionsMenuOpen) return;
+    const onDocClick = (ev: MouseEvent) => {
+      if (actionsMenuRef.current && !actionsMenuRef.current.contains(ev.target as Node)) {
+        setActionsMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [actionsMenuOpen]);
 
   const runProfile = useCallback(
     async (smi: string, nm?: string, forceAdmet = false) => {
@@ -649,7 +670,7 @@ export const ProfilerPage: React.FC<Props> = ({
   const isAgroMode = domainProfile.startsWith("agro_");
 
   const jumpToTab = useCallback(
-    (tab: "hazards" | "admet" | "permeation" | "readacross" | "copilot") => {
+    (tab: "hazards" | "fate" | "metabolism" | "admet" | "readacross" | "copilot") => {
       setSectionTab(tab);
       tabsSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     },
@@ -852,60 +873,87 @@ export const ProfilerPage: React.FC<Props> = ({
                 <Box className="w-3.5 h-3.5" />
                 3D Dock
               </button>
-              {!IS_STANDALONE && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => onOpenInLeadLab(profile.canonical_smiles, profile.name)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 font-semibold"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    Lead Lab
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenInAgent(profile.canonical_smiles, profile.name)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/40 text-teal-200 font-semibold"
-                  >
-                    <Bot className="w-3.5 h-3.5" />
-                    Ask Agent
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                onClick={() => onAddToCompare(profile.canonical_smiles, profile.name)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium"
-              >
-                <GitCompare className="w-3.5 h-3.5" />
-                + Compare
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    await mollabApi.downloadSdf([
-                      { name: profile.name, smiles: profile.canonical_smiles },
-                    ]);
-                  } catch (e) {
-                    setErr(e instanceof Error ? e.message : "SDF export failed");
-                  }
-                }}
-                title="Download 3D SDF"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300"
-              >
-                <Download className="w-3.5 h-3.5" />
-                SDF
-              </button>
-              <button
-                type="button"
-                onClick={() => openPrintableDossier(profile, metabData, raData, aiData)}
-                title="Print MedChem Dossier"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                Dossier
-              </button>
+              <div className="relative" ref={actionsMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setActionsMenuOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium"
+                  title="Lead Lab, Agent, Compare, SDF & Dossier"
+                >
+                  <MoreHorizontal className="w-3.5 h-3.5" />
+                  More
+                  <ChevronDown className="w-3 h-3 opacity-70" />
+                </button>
+                {actionsMenuOpen && (
+                  <div className="absolute right-0 mt-1.5 w-44 rounded-xl bg-[#0d1424] border border-slate-700 shadow-2xl py-1 z-30 text-[11px]">
+                    {!IS_STANDALONE && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActionsMenuOpen(false);
+                            onOpenInLeadLab(profile.canonical_smiles, profile.name);
+                          }}
+                          className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-amber-200 hover:bg-slate-800/80"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          Open in Lead Lab
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActionsMenuOpen(false);
+                            onOpenInAgent(profile.canonical_smiles, profile.name);
+                          }}
+                          className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-teal-200 hover:bg-slate-800/80"
+                        >
+                          <Bot className="w-3.5 h-3.5" />
+                          Ask Agent
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActionsMenuOpen(false);
+                        onAddToCompare(profile.canonical_smiles, profile.name);
+                      }}
+                      className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800/80"
+                    >
+                      <GitCompare className="w-3.5 h-3.5 text-cyan-300" />
+                      + Add to Compare
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setActionsMenuOpen(false);
+                        try {
+                          await mollabApi.downloadSdf([
+                            { name: profile.name, smiles: profile.canonical_smiles },
+                          ]);
+                        } catch (e) {
+                          setErr(e instanceof Error ? e.message : "SDF export failed");
+                        }
+                      }}
+                      className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800/80"
+                    >
+                      <Download className="w-3.5 h-3.5 text-slate-400" />
+                      Download 3D SDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActionsMenuOpen(false);
+                        openPrintableDossier(profile, metabData, raData, aiData);
+                      }}
+                      className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800/80"
+                    >
+                      <Printer className="w-3.5 h-3.5 text-slate-400" />
+                      Print Dossier
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -946,41 +994,39 @@ export const ProfilerPage: React.FC<Props> = ({
               <span>{triageSummary.overallVerdict}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => jumpToTab("hazards")}
-              className={`px-2 py-1 rounded-lg border text-[10.5px] font-semibold transition hover:brightness-110 ${
-                triageSummary.highAlertCount > 0
-                  ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
-                  : triageSummary.totalAlerts > 0
-                  ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
-                  : "bg-slate-900 border-slate-800 text-emerald-300"
-              }`}
-            >
-              {triageSummary.totalAlerts === 0
-                ? "0 Alerts"
-                : `${triageSummary.totalAlerts} Alert${triageSummary.totalAlerts > 1 ? "s" : ""}${
-                    triageSummary.highAlertCount > 0 ? ` (${triageSummary.highAlertCount} High)` : ""
-                  }`}
-            </button>
+            {(triageSummary.totalAlerts > 0 || triageSummary.overallVerdict !== "Clean") && (
+              <button
+                type="button"
+                onClick={() => jumpToTab("hazards")}
+                className={`px-2 py-1 rounded-lg border text-[10.5px] font-semibold transition hover:brightness-110 ${
+                  triageSummary.highAlertCount > 0
+                    ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                    : triageSummary.totalAlerts > 0
+                    ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                    : "bg-slate-900 border-slate-800 text-emerald-300"
+                }`}
+              >
+                {triageSummary.totalAlerts === 0
+                  ? "0 Alerts"
+                  : `${triageSummary.totalAlerts} Alert${triageSummary.totalAlerts > 1 ? "s" : ""}${
+                      triageSummary.highAlertCount > 0 ? ` (${triageSummary.highAlertCount} High)` : ""
+                    }`}
+              </button>
+            )}
 
-            {(triageSummary.euFlagged || triageSummary.cutoffCount > 0 || isAgroMode) && (
+            {(triageSummary.euFlagged || triageSummary.cutoffCount > 0) && (
               <button
                 type="button"
                 onClick={() => jumpToTab("hazards")}
                 className={`px-2 py-1 rounded-lg border text-[10.5px] font-semibold transition hover:brightness-110 ${
                   triageSummary.euFlagged || (triageSummary.cutoffCount > 0 && triageSummary.highCutoff)
                     ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
-                    : triageSummary.cutoffCount > 0
-                    ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
-                    : "bg-slate-900 border-slate-800 text-slate-300"
+                    : "bg-amber-500/15 border-amber-500/45 text-amber-200"
                 }`}
               >
                 {triageSummary.euFlagged
                   ? hazardDs?.efsa_regulatory.exact_match?.regulatory_status || "EU Watchlist"
-                  : triageSummary.cutoffCount > 0
-                  ? `${triageSummary.cutoffCount} EU Cut-Off${triageSummary.cutoffCount > 1 ? "s" : ""}`
-                  : "No EU Cut-Offs"}
+                  : `${triageSummary.cutoffCount} EU Cut-Off${triageSummary.cutoffCount > 1 ? "s" : ""}`}
               </button>
             )}
 
@@ -1057,7 +1103,7 @@ export const ProfilerPage: React.FC<Props> = ({
             {triageSummary.pmtStatus !== "Pass" && (
               <button
                 type="button"
-                onClick={() => jumpToTab("hazards")}
+                onClick={() => jumpToTab("fate")}
                 className={`px-2 py-1 rounded-lg border text-[10.5px] font-semibold transition hover:brightness-110 ${
                   triageSummary.pmtStatus === "vPvM" ||
                   triageSummary.pmtStatus === "PMT" ||
@@ -1065,7 +1111,7 @@ export const ProfilerPage: React.FC<Props> = ({
                     ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
                     : "bg-amber-500/15 border-amber-500/45 text-amber-200"
                 }`}
-                title="EU CLP Persistent/Mobile/Toxic & Degradate Screening"
+                title="EU CLP Persistent/Mobile/Toxic — view Fate & Regulatory tab"
               >
                 CLP {triageSummary.pmtStatus}
               </button>
@@ -1074,15 +1120,26 @@ export const ProfilerPage: React.FC<Props> = ({
             {triageSummary.gusScore != null && triageSummary.gusScore >= 1.8 && (
               <button
                 type="button"
-                onClick={() => jumpToTab("hazards")}
+                onClick={() => jumpToTab("fate")}
                 className={`px-2 py-1 rounded-lg border text-[10.5px] font-semibold transition hover:brightness-110 ${
                   triageSummary.gusScore > 2.8
                     ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
                     : "bg-amber-500/15 border-amber-500/45 text-amber-200"
                 }`}
-                title="Gustafson Groundwater Ubiquity Score (GUS)"
+                title="Gustafson GUS — view Fate & Regulatory tab"
               >
                 GUS {triageSummary.gusScore.toFixed(1)}
+              </button>
+            )}
+
+            {triageSummary.trapCount > 0 && (
+              <button
+                type="button"
+                onClick={() => jumpToTab("metabolism")}
+                className="px-2 py-1 rounded-lg border text-[10.5px] font-semibold bg-rose-500/15 border-rose-500/45 text-rose-200 transition hover:brightness-110"
+                title="Degradate Killer Traps detected — view Metabolism & Degradates tab"
+              >
+                {triageSummary.trapCount} Deg. Trap{triageSummary.trapCount > 1 ? "s" : ""}
               </button>
             )}
 
@@ -1534,31 +1591,58 @@ export const ProfilerPage: React.FC<Props> = ({
 
               {/* Compact Physicochemical & Solubility Grid */}
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
-                    Physicochemical &amp; Solubility Profile
-                  </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+                      Physicochemical &amp; Solubility Profile
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setShowAllDescriptors((v) => !v)}
+                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] text-cyan-300"
+                    >
+                      {showAllDescriptors ? (
+                        <>
+                          Compact (6) <ChevronUp className="w-3 h-3" />
+                        </>
+                      ) : (
+                        <>
+                          All 12 <ChevronDown className="w-3 h-3" />
+                        </>
+                      )}
+                    </button>
+                  </div>
                   <span className="text-[10.5px] text-slate-400">
                     {profile.solubility.solubility_class} ·{" "}
                     <span className="capitalize text-slate-200">{profile.ionization.ionization_type}</span>
                     {profile.ionization.dominant_pka != null ? ` (pKa ${profile.ionization.dominant_pka})` : ""}
                   </span>
                 </div>
-                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 text-xs">
-                  {[
-                    { label: "MW", val: `${d.mw} g/mol`, term: "mw" },
-                    { label: "cLogP", val: `${d.clogp}`, term: "clogp" },
-                    { label: "LogD7.4", val: `${d.logd_74}`, term: "logd_74" },
-                    { label: "ESOL logS", val: `${profile.solubility.esol_logs} (${profile.solubility.esol_mg_ml} mg/mL)`, term: "esol" },
-                    { label: "TPSA", val: `${d.tpsa} Å²`, term: "tpsa" },
-                    { label: "HBD / HBA", val: `${d.hbd} / ${d.hba}`, term: "hbd_hba" },
-                    { label: "Rot Bonds", val: `${d.rotb}`, term: "rotb" },
-                    { label: "SA Score", val: `${d.sa_score} / 10`, term: "sa_score" },
-                    { label: "Fsp3", val: `${d.fsp3}`, term: "fsp3" },
-                    { label: "Rings (Ar)", val: `${d.rings} (${d.aromatic_rings})`, term: "rings" },
-                    { label: "Charge", val: `${d.formal_charge}`, term: "charge" },
-                    { label: "QED", val: `${d.qed}`, term: "qed" },
-                  ].map((m) => (
+                <div className="grid grid-cols-3 sm:grid-cols-3 gap-2 text-xs">
+                  {(showAllDescriptors
+                    ? [
+                        { label: "MW", val: `${d.mw} g/mol`, term: "mw" },
+                        { label: "cLogP", val: `${d.clogp}`, term: "clogp" },
+                        { label: "LogD7.4", val: `${d.logd_74}`, term: "logd_74" },
+                        { label: "ESOL logS", val: `${profile.solubility.esol_logs} (${profile.solubility.esol_mg_ml} mg/mL)`, term: "esol" },
+                        { label: "TPSA", val: `${d.tpsa} Å²`, term: "tpsa" },
+                        { label: "SA Score", val: `${d.sa_score} / 10`, term: "sa_score" },
+                        { label: "HBD / HBA", val: `${d.hbd} / ${d.hba}`, term: "hbd_hba" },
+                        { label: "Rot Bonds", val: `${d.rotb}`, term: "rotb" },
+                        { label: "Fsp3", val: `${d.fsp3}`, term: "fsp3" },
+                        { label: "Rings (Ar)", val: `${d.rings} (${d.aromatic_rings})`, term: "rings" },
+                        { label: "Charge", val: `${d.formal_charge}`, term: "charge" },
+                        { label: "QED", val: `${d.qed}`, term: "qed" },
+                      ]
+                    : [
+                        { label: "MW", val: `${d.mw} g/mol`, term: "mw" },
+                        { label: "cLogP", val: `${d.clogp}`, term: "clogp" },
+                        { label: "LogD7.4", val: `${d.logd_74}`, term: "logd_74" },
+                        { label: "ESOL logS", val: `${profile.solubility.esol_logs} (${profile.solubility.esol_mg_ml} mg/mL)`, term: "esol" },
+                        { label: "TPSA", val: `${d.tpsa} Å²`, term: "tpsa" },
+                        { label: "SA Score", val: `${d.sa_score} / 10`, term: "sa_score" },
+                      ]
+                  ).map((m) => (
                     <div
                       key={m.label}
                       className="bg-slate-900/70 border border-slate-800 rounded-lg px-2.5 py-1.5"
@@ -1579,9 +1663,26 @@ export const ProfilerPage: React.FC<Props> = ({
               {/* Physicochemical & MedChem Metrics (Pharma mode) */}
               <div className="md:col-span-7 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                    Physicochemical &amp; MedChem Profile
-                  </h3>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                      Physicochemical &amp; MedChem Profile
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setShowAllDescriptors((v) => !v)}
+                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] text-cyan-300"
+                    >
+                      {showAllDescriptors ? (
+                        <>
+                          Compact (6) <ChevronUp className="w-3 h-3" />
+                        </>
+                      ) : (
+                        <>
+                          All 12 <ChevronDown className="w-3 h-3" />
+                        </>
+                      )}
+                    </button>
+                  </div>
                   <div className="flex flex-wrap gap-1 text-[10px]">
                     <InfoTooltip term="lipinski">
                       <span
@@ -1620,20 +1721,30 @@ export const ProfilerPage: React.FC<Props> = ({
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 text-xs">
-                  {[
-                    { label: "MW", val: `${d.mw} g/mol`, term: "mw" },
-                    { label: "cLogP", val: `${d.clogp}`, term: "clogp" },
-                    { label: "LogD7.4", val: `${d.logd_74}`, term: "logd_74" },
-                    { label: "TPSA", val: `${d.tpsa} Å²`, term: "tpsa" },
-                    { label: "HBD / HBA", val: `${d.hbd} / ${d.hba}`, term: "hbd_hba" },
-                    { label: "Rot Bonds", val: `${d.rotb}`, term: "rotb" },
-                    { label: "QED", val: `${d.qed}`, term: "qed" },
-                    { label: "SA Score", val: `${d.sa_score} / 10`, term: "sa_score" },
-                    { label: "CNS MPO", val: `${d.cns_mpo} / 6`, term: "cns_mpo" },
-                    { label: "Fsp3", val: `${d.fsp3}`, term: "fsp3" },
-                    { label: "Rings (Ar)", val: `${d.rings} (${d.aromatic_rings})`, term: "rings" },
-                    { label: "Charge", val: `${d.formal_charge}`, term: "charge" },
-                  ].map((m) => (
+                  {(showAllDescriptors
+                    ? [
+                        { label: "MW", val: `${d.mw} g/mol`, term: "mw" },
+                        { label: "cLogP", val: `${d.clogp}`, term: "clogp" },
+                        { label: "LogD7.4", val: `${d.logd_74}`, term: "logd_74" },
+                        { label: "TPSA", val: `${d.tpsa} Å²`, term: "tpsa" },
+                        { label: "QED", val: `${d.qed}`, term: "qed" },
+                        { label: "SA Score", val: `${d.sa_score} / 10`, term: "sa_score" },
+                        { label: "HBD / HBA", val: `${d.hbd} / ${d.hba}`, term: "hbd_hba" },
+                        { label: "Rot Bonds", val: `${d.rotb}`, term: "rotb" },
+                        { label: "CNS MPO", val: `${d.cns_mpo} / 6`, term: "cns_mpo" },
+                        { label: "Fsp3", val: `${d.fsp3}`, term: "fsp3" },
+                        { label: "Rings (Ar)", val: `${d.rings} (${d.aromatic_rings})`, term: "rings" },
+                        { label: "Charge", val: `${d.formal_charge}`, term: "charge" },
+                      ]
+                    : [
+                        { label: "MW", val: `${d.mw} g/mol`, term: "mw" },
+                        { label: "cLogP", val: `${d.clogp}`, term: "clogp" },
+                        { label: "LogD7.4", val: `${d.logd_74}`, term: "logd_74" },
+                        { label: "TPSA", val: `${d.tpsa} Å²`, term: "tpsa" },
+                        { label: "QED", val: `${d.qed}`, term: "qed" },
+                        { label: "SA Score", val: `${d.sa_score} / 10`, term: "sa_score" },
+                      ]
+                  ).map((m) => (
                     <div
                       key={m.label}
                       className="bg-slate-900/70 border border-slate-800 rounded-lg px-2.5 py-2"
@@ -1706,75 +1817,118 @@ export const ProfilerPage: React.FC<Props> = ({
         </div>
       )}
 
-      {/* 5-Tab Deep-Dive Workspace */}
+      {/* Sticky 6-Tab Deep-Dive Workspace */}
       {profile && (
         <div
           ref={tabsSectionRef}
-          className="flex flex-wrap items-center gap-1.5 bg-[#0d1424] border border-slate-800 rounded-xl p-1.5 text-xs"
+          className="sticky top-0 z-20 bg-[#080d1a]/95 backdrop-blur-md border border-slate-800 rounded-xl px-2.5 py-2 shadow-lg flex flex-wrap items-center justify-between gap-2 text-xs"
         >
-          {[
-            {
-              id: "hazards" as const,
-              label: "Hazards & Ecotox",
-              badge:
-                triageSummary && triageSummary.badgeCount > 0
-                  ? `${triageSummary.badgeCount}`
-                  : "Clean",
-              badgeTone:
-                triageSummary?.overallVerdict === "High Concern"
-                  ? "text-rose-300 border-rose-500/45"
-                  : triageSummary?.overallVerdict === "Caution"
-                  ? "text-amber-200 border-amber-500/45"
-                  : "text-emerald-300 border-emerald-500/40",
-            },
-            {
-              id: "admet" as const,
-              label: "ADMET-AI & Safety",
-              badge: profile.admet?.endpoints.length ? `${profile.admet.endpoints.length}` : null,
-              badgeTone: "text-cyan-300 border-slate-700",
-            },
-            {
-              id: "permeation" as const,
-              label: "Permeation & pH-LogD",
-              badge: profile.boiled_egg.region,
-              badgeTone: "text-cyan-300 border-slate-700",
-            },
-            {
-              id: "readacross" as const,
-              label: "Read-Across & GPU",
-              badge: raData ? `${raData.analogs.length}` : txData || cellData ? "Ready" : null,
-              badgeTone: "text-cyan-300 border-slate-700",
-            },
-            {
-              id: "copilot" as const,
-              label: "Copilot & Metabolism",
-              badge: aiData ? `${aiData.proposals.length}` : metabData ? "Ready" : null,
-              badgeTone: "text-cyan-300 border-slate-700",
-            },
-          ].map((tab) => {
-            const active = sectionTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setSectionTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition ${
-                  active
-                    ? "bg-emerald-500/20 border border-emerald-500/45 text-emerald-200"
-                    : "border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/70"
+          <div className="flex flex-wrap items-center gap-1">
+            {[
+              {
+                id: "hazards" as const,
+                label: "Hazards & Ecotox",
+                badge:
+                  triageSummary && triageSummary.badgeCount > 0
+                    ? `${triageSummary.badgeCount}`
+                    : "Clean",
+                badgeTone:
+                  triageSummary?.overallVerdict === "High Concern"
+                    ? "text-rose-300 border-rose-500/45"
+                    : triageSummary?.overallVerdict === "Caution"
+                    ? "text-amber-200 border-amber-500/45"
+                    : "text-emerald-300 border-emerald-500/40",
+              },
+              {
+                id: "fate" as const,
+                label: "Fate & Regulatory",
+                badge: envFateData
+                  ? envFateData.pmt_status !== "Pass"
+                    ? envFateData.pmt_status.replace(" Risk (TFA Degradate)", "·TFA")
+                    : `GUS ${envFateData.exposure.gus_at_ph}`
+                  : null,
+                badgeTone:
+                  envFateData && envFateData.pmt_status !== "Pass"
+                    ? "text-rose-300 border-rose-500/45"
+                    : envFateData && envFateData.exposure.gus_at_ph > 2.8
+                    ? "text-amber-200 border-amber-500/45"
+                    : "text-cyan-300 border-slate-700",
+              },
+              {
+                id: "metabolism" as const,
+                label: "Metabolism & Degradates",
+                badge: envFateData
+                  ? envFateData.degradate_trap_count > 0
+                    ? `${envFateData.degradate_trap_count} Trap${envFateData.degradate_trap_count > 1 ? "s" : ""}`
+                    : `${envFateData.degradates.length}`
+                  : metabData
+                  ? `${metabData.metabolites.length}`
+                  : null,
+                badgeTone:
+                  envFateData && envFateData.degradate_trap_count > 0
+                    ? "text-rose-300 border-rose-500/45"
+                    : "text-cyan-300 border-slate-700",
+              },
+              {
+                id: "admet" as const,
+                label: "ADMET & Permeation",
+                badge: profile.admet?.endpoints.length ? `${profile.admet.endpoints.length}` : profile.boiled_egg.region,
+                badgeTone: "text-cyan-300 border-slate-700",
+              },
+              {
+                id: "readacross" as const,
+                label: "Read-Across & GPU",
+                badge: raData ? `${raData.analogs.length}` : txData || cellData ? "Ready" : null,
+                badgeTone: "text-cyan-300 border-slate-700",
+              },
+              {
+                id: "copilot" as const,
+                label: "AI Copilot",
+                badge: aiData ? `${aiData.proposals.length}` : null,
+                badgeTone: "text-cyan-300 border-slate-700",
+              },
+            ].map((tab) => {
+              const active = sectionTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setSectionTab(tab.id)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-semibold transition ${
+                    active
+                      ? "bg-emerald-500/20 border border-emerald-500/45 text-emerald-200"
+                      : "border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/70"
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {tab.badge && (
+                    <span
+                      className={`px-1.5 py-0.2 rounded bg-slate-900/90 border text-[10px] font-mono ${tab.badgeTone}`}
+                    >
+                      {tab.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {triageSummary && (
+            <div className="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-900/80 border border-slate-800 text-[10.5px]">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  triageSummary.overallVerdict === "High Concern"
+                    ? "bg-rose-400"
+                    : triageSummary.overallVerdict === "Caution"
+                    ? "bg-amber-400"
+                    : "bg-emerald-400"
                 }`}
-              >
-                <span>{tab.label}</span>
-                {tab.badge && (
-                  <span
-                    className={`px-1.5 py-0.2 rounded bg-slate-900/90 border text-[10px] font-mono ${tab.badgeTone}`}
-                  >
-                    {tab.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+              />
+              <span className="font-semibold text-slate-200 max-w-[140px] truncate" title={profile.name}>
+                {profile.name}
+              </span>
+            </div>
+          )}
         </div>
       )}
 
@@ -2012,18 +2166,37 @@ export const ProfilerPage: React.FC<Props> = ({
                   Pollinator (ApisTox) &amp; EFSA OpenFoodTox / EU Regulatory Read-Across
                 </h3>
               </div>
-              {hazardDsLoading && !hazardDs && (
-                <span className="text-[11px] text-slate-400">Scanning local hazard databases...</span>
-              )}
-              {hazardDs && (!hazardDs.bee_toxicity.dataset_synced || !hazardDs.epa_ecotox?.dataset_synced) && (
-                <span className="text-[11px] text-amber-300">
-                  Local hazard database(s) pending sync — click Sync in{" "}
-                  <a href="#/settings" className="underline text-cyan-300 hover:text-cyan-200">
-                    Settings
-                  </a>
-                  .
-                </span>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {hazardDsLoading && !hazardDs && (
+                  <span className="text-[11px] text-slate-400">Scanning local hazard databases...</span>
+                )}
+                {hazardDs && (
+                  <button
+                    type="button"
+                    onClick={() => setShowHazardAnalogs((v) => !v)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-cyan-300"
+                  >
+                    {showHazardAnalogs ? (
+                      <>
+                        Hide Analogs <ChevronUp className="w-3 h-3" />
+                      </>
+                    ) : (
+                      <>
+                        Show Analogs <ChevronDown className="w-3 h-3" />
+                      </>
+                    )}
+                  </button>
+                )}
+                {hazardDs && (!hazardDs.bee_toxicity.dataset_synced || !hazardDs.epa_ecotox?.dataset_synced) && (
+                  <span className="text-[11px] text-amber-300">
+                    Local hazard database(s) pending sync — click Sync in{" "}
+                    <a href="#/settings" className="underline text-cyan-300 hover:text-cyan-200">
+                      Settings
+                    </a>
+                    .
+                  </span>
+                )}
+              </div>
             </div>
 
             {hazardDs && (
@@ -2081,31 +2254,37 @@ export const ProfilerPage: React.FC<Props> = ({
                     )}
 
                     {hazardDs.bee_toxicity.neighbors.length > 0 ? (
-                      <div className="space-y-1">
-                        <div className="text-[10px] text-slate-400 font-medium">
-                          Nearest ApisTox Analogs ({hazardDs.bee_toxicity.dataset_count.toLocaleString()} indexed):
+                      showHazardAnalogs ? (
+                        <div className="space-y-1">
+                          <div className="text-[10px] text-slate-400 font-medium">
+                            Nearest ApisTox Analogs ({hazardDs.bee_toxicity.dataset_count.toLocaleString()} indexed):
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {hazardDs.bee_toxicity.neighbors.map((nb) => (
+                              <button
+                                key={`${nb.name}-${nb.canonical_smiles}`}
+                                type="button"
+                                onClick={() => void runProfile(nb.canonical_smiles, nb.name, false)}
+                                title={`${nb.ppdb_label} (${nb.toxicity_type || "Acute"} · ${nb.agro_class})`}
+                                className={`px-2 py-1 rounded border text-[10px] text-left transition hover:brightness-110 ${
+                                  nb.epa_toxic || nb.ppdb_level === 2
+                                    ? "bg-rose-500/12 border-rose-500/40 text-rose-200"
+                                    : nb.ppdb_level === 1
+                                    ? "bg-amber-500/12 border-amber-500/40 text-amber-200"
+                                    : "bg-slate-950/70 border-slate-800 text-slate-300"
+                                }`}
+                              >
+                                <span className="font-semibold">{nb.name}</span>{" "}
+                                <span className="font-mono opacity-80">{(nb.tanimoto * 100).toFixed(0)}%</span>
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {hazardDs.bee_toxicity.neighbors.map((nb) => (
-                            <button
-                              key={`${nb.name}-${nb.canonical_smiles}`}
-                              type="button"
-                              onClick={() => void runProfile(nb.canonical_smiles, nb.name, false)}
-                              title={`${nb.ppdb_label} (${nb.toxicity_type || "Acute"} · ${nb.agro_class})`}
-                              className={`px-2 py-1 rounded border text-[10px] text-left transition hover:brightness-110 ${
-                                nb.epa_toxic || nb.ppdb_level === 2
-                                  ? "bg-rose-500/12 border-rose-500/40 text-rose-200"
-                                  : nb.ppdb_level === 1
-                                  ? "bg-amber-500/12 border-amber-500/40 text-amber-200"
-                                  : "bg-slate-950/70 border-slate-800 text-slate-300"
-                              }`}
-                            >
-                              <span className="font-semibold">{nb.name}</span>{" "}
-                              <span className="font-mono opacity-80">{(nb.tanimoto * 100).toFixed(0)}%</span>
-                            </button>
-                          ))}
+                      ) : (
+                        <div className="text-[10px] text-slate-500">
+                          {hazardDs.bee_toxicity.neighbors.length} ApisTox analog(s) collapsed.
                         </div>
-                      </div>
+                      )
                     ) : (
                       <div className="text-[10.5px] text-slate-400">
                         {hazardDs.bee_toxicity.dataset_synced
@@ -2168,7 +2347,7 @@ export const ProfilerPage: React.FC<Props> = ({
                       </div>
                     )}
 
-                    {hazardDs.efsa_regulatory.neighbors.length > 0 && (
+                    {showHazardAnalogs && hazardDs.efsa_regulatory.neighbors.length > 0 && (
                       <div className="space-y-1">
                         <div className="text-[10px] text-slate-400 font-medium">
                           Nearest EFSA / EU Regulatory Neighbors:
@@ -2316,7 +2495,7 @@ export const ProfilerPage: React.FC<Props> = ({
                           </div>
                         )}
 
-                        {hazardDs.epa_ecotox.neighbors.length > 0 && (
+                        {showHazardAnalogs && hazardDs.epa_ecotox.neighbors.length > 0 && (
                           <div className="space-y-1">
                             <div className="text-[10px] text-slate-400 font-medium">
                               Nearest EPA ECOTOX Structural Analogs:
@@ -2432,19 +2611,32 @@ export const ProfilerPage: React.FC<Props> = ({
               </div>
             )}
           </div>
+        </div>
+      )}
 
-          {/* Row 3: Environmental Fate, Tier-1 Exposure/RQ Simulator, EU/US/BR Regulatory Scorecard & Degradate Tree */}
+      {/* Tab 2: Environmental Fate, Tier-1 Exposure RQ & Multi-Jurisdiction Regulatory */}
+      {profile && sectionTab === "fate" && (
+        <div className="space-y-4 text-xs">
           <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <FlaskConical className="w-4 h-4 text-emerald-400" />
                 <h3 className="text-sm font-semibold text-slate-100">
-                  Environmental Fate (PMT/GUS), Tier-1 Exposure RQ &amp; Degradate Tree
+                  Environmental Fate (PMT/GUS), Tier-1 Exposure RQ &amp; EU / US / Brazil Scorecard
                 </h3>
               </div>
               <div className="flex items-center gap-2">
                 {envFateLoading && (
-                  <span className="text-[11px] text-cyan-300">Simulating environmental fate &amp; degradates...</span>
+                  <span className="text-[11px] text-cyan-300">Simulating environmental fate...</span>
+                )}
+                {envFateData && (
+                  <button
+                    type="button"
+                    onClick={() => jumpToTab("metabolism")}
+                    className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] text-cyan-300 font-medium"
+                  >
+                    Degradate Tree ({envFateData.degradates.length}) →
+                  </button>
                 )}
                 <button
                   type="button"
@@ -2521,8 +2713,13 @@ export const ProfilerPage: React.FC<Props> = ({
                         : `PBT: ${envFateData.pbt_status}`}
                     </div>
                   </div>
-                  <div className="bg-slate-900/70 border border-slate-800 rounded-lg p-2.5">
-                    <div className="text-[10px] text-slate-400">Degradate Traps</div>
+                  <button
+                    type="button"
+                    onClick={() => jumpToTab("metabolism")}
+                    className="text-left bg-slate-900/70 hover:bg-slate-900 border border-slate-800 hover:border-cyan-500/40 rounded-lg p-2.5 transition"
+                    title="Inspect full Environmental Degradate Tree"
+                  >
+                    <div className="text-[10px] text-slate-400">Degradate Traps →</div>
                     <div
                       className={`text-sm font-bold tabular-nums ${
                         envFateData.degradate_trap_count > 0 ? "text-rose-300" : "text-emerald-300"
@@ -2530,8 +2727,8 @@ export const ProfilerPage: React.FC<Props> = ({
                     >
                       {envFateData.degradate_trap_count} / {envFateData.degradates.length}
                     </div>
-                    <div className="text-[10px] text-slate-400">Gen-1 &amp; Gen-2 screened</div>
-                  </div>
+                    <div className="text-[10px] text-cyan-300">View Gen-1/2 tree</div>
+                  </button>
                 </div>
 
                 {/* Strip 2: Interactive Tier-1 Exposure & Risk Quotient Simulator */}
@@ -2766,41 +2963,115 @@ export const ProfilerPage: React.FC<Props> = ({
                 </div>
 
                 {(envFateData.higher_tier_studies.length > 0 || envFateData.recommended_mitigations.length > 0) && (
-                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 text-[10.5px]">
-                    {envFateData.higher_tier_studies.length > 0 && (
-                      <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-1.5">
-                        <div className="font-semibold uppercase tracking-wider text-amber-200 text-[10px]">
-                          Triggered Higher-Tier Regulatory Studies
-                        </div>
-                        <div className="space-y-1.5">
-                          {envFateData.higher_tier_studies.map((st, idx) => (
-                            <div key={idx} className="bg-slate-950/60 border border-slate-800 rounded px-2.5 py-1.5">
-                              <div className="font-semibold text-slate-100">{st.study}</div>
-                              <div className="text-slate-400">
-                                {st.trigger} — <span className="text-amber-200">{st.impact}</span>
-                              </div>
+                  <div className="bg-slate-900/50 border border-slate-800 rounded-lg p-3 space-y-2.5 text-[10.5px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold uppercase tracking-wider text-slate-300 text-[10.5px]">
+                        Higher-Tier Study Impacts ({envFateData.higher_tier_studies.length}) &amp; Mitigation Playbook
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowStudiesPanel((v) => !v)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-950 border border-slate-700 text-[10px] text-cyan-300"
+                      >
+                        {showStudiesPanel ? (
+                          <>
+                            Collapse <ChevronUp className="w-3 h-3" />
+                          </>
+                        ) : (
+                          <>
+                            Expand <ChevronDown className="w-3 h-3" />
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    {showStudiesPanel && (
+                      <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+                        {envFateData.higher_tier_studies.length > 0 && (
+                          <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-3 space-y-1.5">
+                            <div className="font-semibold uppercase tracking-wider text-amber-200 text-[10px]">
+                              Triggered Higher-Tier Regulatory Studies
                             </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    {envFateData.recommended_mitigations.length > 0 && (
-                      <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-1.5">
-                        <div className="font-semibold uppercase tracking-wider text-emerald-300 text-[10px]">
-                          Design &amp; Label Mitigation Playbook
-                        </div>
-                        <ul className="space-y-1 text-slate-200 list-disc pl-4">
-                          {envFateData.recommended_mitigations.map((m, idx) => (
-                            <li key={idx}>{m}</li>
-                          ))}
-                        </ul>
+                            <div className="space-y-1.5">
+                              {envFateData.higher_tier_studies.map((st, idx) => (
+                                <div key={idx} className="bg-slate-900/70 border border-slate-800 rounded px-2.5 py-1.5">
+                                  <div className="font-semibold text-slate-100">{st.study}</div>
+                                  <div className="text-slate-400">
+                                    {st.trigger} — <span className="text-amber-200">{st.impact}</span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {envFateData.recommended_mitigations.length > 0 && (
+                          <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-3 space-y-1.5">
+                            <div className="font-semibold uppercase tracking-wider text-emerald-300 text-[10px]">
+                              Design &amp; Label Mitigation Playbook
+                            </div>
+                            <ul className="space-y-1 text-slate-200 list-disc pl-4">
+                              {envFateData.recommended_mitigations.map((m, idx) => (
+                                <li key={idx}>{m}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
                 )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
-                {/* Strip 4: Environmental Degradate & Groundwater Metabolite Tree */}
-                <div className="space-y-2.5 pt-2 border-t border-slate-800">
+      {/* Tab 3: Unified Metabolism & Environmental Degradates */}
+      {profile && sectionTab === "metabolism" && (
+        <div className="space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0d1424] border border-slate-800 rounded-xl px-4 py-2.5">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-100">
+                Biotransformation Workspace (Environmental Degradates &amp; Human CYP Soft-Spots)
+              </h3>
+              <p className="text-[11px] text-slate-400">
+                Screen soil/water/photolysis degradates alongside human liver CYP450/esterase metabolites
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1 text-[10.5px]">
+              {(
+                [
+                  ["all", "Show Both"],
+                  ["env", `Environmental Degradates (${envFateData?.degradates.length ?? 0})`],
+                  ["human", `Human Phase I CYP (${metabData?.metabolites.length ?? 0})`],
+                ] as const
+              ).map(([mk, mlbl]) => (
+                <button
+                  key={mk}
+                  type="button"
+                  onClick={() => setMetabSubView(mk)}
+                  className={`px-2.5 py-1 rounded-lg border font-medium transition ${
+                    metabSubView === mk
+                      ? "bg-emerald-500/20 border-emerald-500/45 text-emerald-200"
+                      : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {mlbl}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {metabSubView !== "human" && (
+            <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+              {envFateErr && (
+                <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-[11px] text-rose-300">
+                  {envFateErr}
+                </div>
+              )}
+              {envFateLoading && !envFateData ? (
+                <div className="text-[11px] text-cyan-300">Generating environmental degradate tree...</div>
+              ) : envFateData ? (
+                <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <span className="font-semibold uppercase tracking-wider text-[10.5px] text-slate-200">
@@ -2943,94 +3214,174 @@ export const ProfilerPage: React.FC<Props> = ({
                     );
                   })()}
                 </div>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Tab 3: BOILED-Egg, Oral Drug Rules & Physiological pH-LogD Explorer */}
-      {profile && d && sectionTab === "permeation" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-5 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
-            <div className="flex items-center justify-between text-xs">
-              <InfoTooltip term="boiled_egg" showIcon>
-                <span className="font-semibold uppercase tracking-wider text-slate-300">
-                  BOILED-Egg Permeation
-                </span>
-              </InfoTooltip>
-              <span
-                className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${
-                  profile.boiled_egg.bbb_in_yolk
-                    ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
-                    : profile.boiled_egg.hia_in_egg
-                    ? "bg-emerald-500/20 border-emerald-500/45 text-emerald-200"
-                    : "bg-rose-500/20 border-rose-500/45 text-rose-200"
-                }`}
-              >
-                {profile.boiled_egg.region}
-              </span>
+              ) : null}
             </div>
+          )}
 
-            <BoiledEggChart
-              points={[
-                {
-                  name: profile.name,
-                  tpsa: profile.boiled_egg.tpsa,
-                  wlogp: profile.boiled_egg.wlogp,
-                  region: profile.boiled_egg.region,
-                },
-              ]}
-            />
+          {metabSubView !== "env" && (
+            <div className="bg-[#0d1424] border border-amber-500/25 rounded-xl p-4 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Flame className="w-4 h-4 text-amber-400" />
+                    <InfoTooltip term="som_metabolism" showIcon>
+                      <h3 className="text-sm font-semibold text-slate-100">
+                        Human Phase I Metabolic Soft-Spots &amp; Putative Metabolite Explorer
+                      </h3>
+                    </InfoTooltip>
+                    {metabData?.cached && (
+                      <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] text-slate-300 font-medium">
+                        Cached
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    Identifies CYP450/esterase transformation sites, screens reactive metabolite alerts, and scores metabolites on GPU ADMET-AI
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={metabLoading}
+                  onClick={() => void handleRunMetabolites(Boolean(metabData))}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-200 text-xs font-semibold disabled:opacity-50"
+                >
+                  <Flame className="w-3.5 h-3.5" />
+                  {metabLoading
+                    ? `Predicting Metabolites... (${formatElapsed(metabElapsed)})`
+                    : metabData
+                    ? "Re-run Metabolites"
+                    : "Predict Metabolites"}
+                </button>
+              </div>
 
-            <div className="flex flex-wrap gap-1.5 text-[10px] pt-1 border-t border-slate-800">
-              <InfoTooltip term="lipinski">
-                <span
-                  className={`px-2 py-0.5 rounded border font-semibold ${
-                    profile.rules.lipinski_pass
-                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                      : "bg-rose-500/15 border-rose-500/40 text-rose-300"
-                  }`}
-                >
-                  Lipinski ({4 - profile.rules.lipinski_violations}/4)
-                </span>
-              </InfoTooltip>
-              <InfoTooltip term="veber">
-                <span
-                  className={`px-2 py-0.5 rounded border font-semibold ${
-                    profile.rules.veber_pass
-                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                      : "bg-amber-500/15 border-amber-500/40 text-amber-200"
-                  }`}
-                >
-                  Veber {profile.rules.veber_pass ? "Pass" : "Fail"}
-                </span>
-              </InfoTooltip>
-              <InfoTooltip term="egan">
-                <span
-                  className={`px-2 py-0.5 rounded border font-semibold ${
-                    profile.rules.egan_pass
-                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                      : "bg-amber-500/15 border-amber-500/40 text-amber-200"
-                  }`}
-                >
-                  Egan {profile.rules.egan_pass ? "Pass" : "Fail"}
-                </span>
-              </InfoTooltip>
-              <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">
-                CNS MPO: <strong className="text-slate-100">{d.cns_mpo}/6</strong>
-              </span>
+              {metabErr && (
+                <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/35 rounded-lg p-2.5">
+                  {metabErr}
+                </div>
+              )}
+
+              {metabData && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                  <div className="lg:col-span-3 space-y-2 text-xs">
+                    <div className="text-[11px] font-semibold text-slate-300">
+                      Parent Soft Spots ({metabData.soft_spot_count} atoms)
+                    </div>
+                    <div
+                      className="rounded-lg bg-white p-2 border border-slate-700 overflow-hidden"
+                      dangerouslySetInnerHTML={{ __html: metabData.parent_som_svg }}
+                    />
+                    <div className="text-[10px] text-slate-400">
+                      Red = high-lability N/O-dealkylation, benzylic or ester site · Amber = moderate aromatic/aliphatic oxidation
+                    </div>
+                  </div>
+
+                  <div className="lg:col-span-9">
+                    {metabData.metabolites.length === 0 ? (
+                      <div className="text-xs text-slate-300 bg-slate-900/60 border border-slate-800 rounded-lg p-3">
+                        No common Phase I soft-spot transformations generated ≥5 heavy-atom metabolites.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        {metabData.metabolites.map((m) => (
+                          <div
+                            key={`${m.pathway}-${m.canonical_smiles}`}
+                            className="bg-slate-900/70 border border-slate-800 rounded-xl p-3 flex flex-col justify-between gap-2 text-xs"
+                          >
+                            <div className="space-y-1.5">
+                              <div className="flex items-start justify-between gap-1">
+                                <div>
+                                  <div className="font-semibold text-amber-200 leading-tight">
+                                    {m.pathway}
+                                  </div>
+                                  <div className="text-[10px] text-slate-400">{m.enzyme}</div>
+                                </div>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase shrink-0 ${
+                                    m.lability === "High"
+                                      ? "bg-rose-500/20 border-rose-500/40 text-rose-200"
+                                      : "bg-amber-500/20 border-amber-500/40 text-amber-200"
+                                  }`}
+                                >
+                                  {m.lability}
+                                </span>
+                              </div>
+
+                              {(m.reactive_alert || (m.high_alerts_count ?? 0) > 0) && (
+                                <div className="flex flex-wrap gap-1">
+                                  <InfoTooltip term="reactive_metabolite">
+                                    <span
+                                      title={
+                                        m.alert_tags && m.alert_tags.length > 0
+                                          ? `Metabolite alerts: ${m.alert_tags.join("; ")}`
+                                          : "Reactive metabolite structural risk"
+                                      }
+                                      className="inline-block px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/45 text-rose-200 text-[9.5px] font-semibold cursor-help"
+                                    >
+                                      {(m.high_alerts_count ?? 0) > 0
+                                        ? `${m.high_alerts_count} High Alert Metabolite`
+                                        : "Reactive Metabolite Risk"}
+                                    </span>
+                                  </InfoTooltip>
+                                </div>
+                              )}
+
+                              <div
+                                className="rounded-lg bg-white p-1 border border-slate-700 overflow-hidden"
+                                dangerouslySetInnerHTML={{ __html: m.svg }}
+                              />
+
+                              <div className="flex flex-wrap gap-1 text-[10px] tabular-nums">
+                                <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                                  ΔlogP {m.delta_clogp > 0 ? `+${m.delta_clogp}` : m.delta_clogp}
+                                </span>
+                                {m.dili_prob != null && (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded ${
+                                      m.dili_prob >= 0.6
+                                        ? "bg-rose-500/20 text-rose-200"
+                                        : "bg-slate-800 text-slate-300"
+                                    }`}
+                                  >
+                                    DILI {m.dili_prob.toFixed(2)}
+                                  </span>
+                                )}
+                                {m.herg_prob != null && (
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                                    hERG {m.herg_prob.toFixed(2)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 pt-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void runProfile(m.canonical_smiles, `${profile.name} (${m.pathway})`, false)
+                                }
+                                className="flex-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-medium"
+                              >
+                                Profile
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onAddToCompare(m.canonical_smiles, `${profile.name}-${m.pathway}`)
+                                }
+                                className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 text-[10px] font-medium"
+                              >
+                                + Compare
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
-
-          <div className="lg:col-span-7">
-            <PhLogDCurve
-              clogp={d.clogp}
-              acidicPka={profile.ionization.acidic_pka}
-              basicPka={profile.ionization.basic_pka}
-              ionizationType={profile.ionization.ionization_type}
-            />
-          </div>
+          )}
         </div>
       )}
 
@@ -3536,71 +3887,6 @@ export const ProfilerPage: React.FC<Props> = ({
                 )}
               </div>
             )}
-
-            {hazardDs?.moa_prediction?.dataset_synced && (
-              <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-violet-300 uppercase text-[10.5px] tracking-wider">
-                      Mode of Action (HRAC / FRAC / IRAC)
-                    </span>
-                    <span className="text-[10px] text-slate-400 font-mono">
-                      {hazardDs.moa_prediction.structure_linked_count.toLocaleString()} /{" "}
-                      {hazardDs.moa_prediction.total_actives.toLocaleString()} SMILES-linked
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {hazardDs.moa_prediction.predicted_code && (
-                      <span
-                        className={`px-2 py-0.5 rounded border text-[10px] font-bold ${
-                          hazardDs.moa_prediction.novel_moa_candidate
-                            ? "bg-violet-500/20 border-violet-500/45 text-violet-200"
-                            : "bg-cyan-500/15 border-cyan-500/40 text-cyan-200"
-                        }`}
-                      >
-                        {hazardDs.moa_prediction.predicted_code}
-                      </span>
-                    )}
-                    {hazardDs.moa_prediction.resistance_risk && (
-                      <span
-                        className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${
-                          hazardDs.moa_prediction.resistance_risk.includes("High")
-                            ? "bg-rose-500/15 border-rose-500/40 text-rose-200"
-                            : hazardDs.moa_prediction.resistance_risk.includes("Medium")
-                            ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
-                            : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                        }`}
-                      >
-                        Resistance Risk: {hazardDs.moa_prediction.resistance_risk}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <div className="text-[11px] text-slate-200">
-                  {hazardDs.moa_prediction.predicted_moa_label}
-                  {hazardDs.moa_prediction.predicted_chemical_class
-                    ? ` · Class: ${hazardDs.moa_prediction.predicted_chemical_class}`
-                    : ""}
-                </div>
-                {hazardDs.moa_prediction.neighbors.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {hazardDs.moa_prediction.neighbors.map((mn) => (
-                      <button
-                        key={`${mn.code_display}-${mn.active_name}`}
-                        type="button"
-                        onClick={() => void runProfile(mn.canonical_smiles, mn.active_name, false)}
-                        title={`${mn.code_display}: ${mn.moa_label}`}
-                        className="px-2 py-1 rounded border bg-slate-950/70 border-slate-800 hover:border-cyan-500/45 text-[10px] text-slate-300 transition"
-                      >
-                        <span className="font-semibold text-cyan-200">{mn.code_display}</span>{" "}
-                        <span>{mn.active_name}</span>{" "}
-                        <span className="font-mono opacity-80">{(mn.tanimoto * 100).toFixed(0)}%</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
           </div>
 
         </div>
@@ -3794,173 +4080,7 @@ export const ProfilerPage: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Metabolic Soft-Spots & Phase I Metabolite Explorer */}
-      {profile && sectionTab === "copilot" && (
-        <div className="bg-[#0d1424] border border-amber-500/25 rounded-xl p-4 space-y-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="flex items-center gap-2">
-                <Flame className="w-4 h-4 text-amber-400" />
-                <InfoTooltip term="som_metabolism" showIcon>
-                  <h3 className="text-sm font-semibold text-slate-100">
-                    Phase I Metabolic Soft-Spots &amp; Putative Metabolite Explorer
-                  </h3>
-                </InfoTooltip>
-                {metabData?.cached && (
-                  <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] text-slate-300 font-medium">
-                    Cached
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-slate-400">
-                Identifies CYP450/esterase transformation sites, screens reactive metabolite alerts, and scores metabolites on GPU ADMET-AI
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={metabLoading}
-              onClick={() => void handleRunMetabolites(Boolean(metabData))}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-200 text-xs font-semibold disabled:opacity-50"
-            >
-              <Flame className="w-3.5 h-3.5" />
-              {metabLoading
-                ? `Predicting Metabolites... (${formatElapsed(metabElapsed)})`
-                : metabData
-                ? "Re-run Metabolites"
-                : "Predict Metabolites"}
-            </button>
-          </div>
-
-          {metabErr && (
-            <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/35 rounded-lg p-2.5">
-              {metabErr}
-            </div>
-          )}
-
-          {metabData && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              <div className="lg:col-span-3 space-y-2 text-xs">
-                <div className="text-[11px] font-semibold text-slate-300">
-                  Parent Soft Spots ({metabData.soft_spot_count} atoms)
-                </div>
-                <div
-                  className="rounded-lg bg-white p-2 border border-slate-700 overflow-hidden"
-                  dangerouslySetInnerHTML={{ __html: metabData.parent_som_svg }}
-                />
-                <div className="text-[10px] text-slate-400">
-                  Red = high-lability N/O-dealkylation, benzylic or ester site · Amber = moderate aromatic/aliphatic oxidation
-                </div>
-              </div>
-
-              <div className="lg:col-span-9">
-                {metabData.metabolites.length === 0 ? (
-                  <div className="text-xs text-slate-300 bg-slate-900/60 border border-slate-800 rounded-lg p-3">
-                    No common Phase I soft-spot transformations generated ≥5 heavy-atom metabolites.
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    {metabData.metabolites.map((m) => (
-                      <div
-                        key={`${m.pathway}-${m.canonical_smiles}`}
-                        className="bg-slate-900/70 border border-slate-800 rounded-xl p-3 flex flex-col justify-between gap-2 text-xs"
-                      >
-                        <div className="space-y-1.5">
-                          <div className="flex items-start justify-between gap-1">
-                            <div>
-                              <div className="font-semibold text-amber-200 leading-tight">
-                                {m.pathway}
-                              </div>
-                              <div className="text-[10px] text-slate-400">{m.enzyme}</div>
-                            </div>
-                            <span
-                              className={`px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase shrink-0 ${
-                                m.lability === "High"
-                                  ? "bg-rose-500/20 border-rose-500/40 text-rose-200"
-                                  : "bg-amber-500/20 border-amber-500/40 text-amber-200"
-                              }`}
-                            >
-                              {m.lability}
-                            </span>
-                          </div>
-
-                          {(m.reactive_alert || (m.high_alerts_count ?? 0) > 0) && (
-                            <div className="flex flex-wrap gap-1">
-                              <InfoTooltip term="reactive_metabolite">
-                                <span
-                                  title={
-                                    m.alert_tags && m.alert_tags.length > 0
-                                      ? `Metabolite alerts: ${m.alert_tags.join("; ")}`
-                                      : "Reactive metabolite structural risk"
-                                  }
-                                  className="inline-block px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/45 text-rose-200 text-[9.5px] font-semibold cursor-help"
-                                >
-                                  {(m.high_alerts_count ?? 0) > 0
-                                    ? `${m.high_alerts_count} High Alert Metabolite`
-                                    : "Reactive Metabolite Risk"}
-                                </span>
-                              </InfoTooltip>
-                            </div>
-                          )}
-
-                          <div
-                            className="rounded-lg bg-white p-1 border border-slate-700 overflow-hidden"
-                            dangerouslySetInnerHTML={{ __html: m.svg }}
-                          />
-
-                          <div className="flex flex-wrap gap-1 text-[10px] tabular-nums">
-                            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-                              ΔlogP {m.delta_clogp > 0 ? `+${m.delta_clogp}` : m.delta_clogp}
-                            </span>
-                            {m.dili_prob != null && (
-                              <span
-                                className={`px-1.5 py-0.5 rounded ${
-                                  m.dili_prob >= 0.6
-                                    ? "bg-rose-500/20 text-rose-200"
-                                    : "bg-slate-800 text-slate-300"
-                                }`}
-                              >
-                                DILI {m.dili_prob.toFixed(2)}
-                              </span>
-                            )}
-                            {m.herg_prob != null && (
-                              <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-                                hERG {m.herg_prob.toFixed(2)}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1.5 pt-1">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void runProfile(m.canonical_smiles, `${profile.name} (${m.pathway})`, false)
-                            }
-                            className="flex-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-medium"
-                          >
-                            Profile
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onAddToCompare(m.canonical_smiles, `${profile.name}-${m.pathway}`)
-                            }
-                            className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 text-[10px] font-medium"
-                          >
-                            + Compare
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ADMET-AI Deep Learning Panel */}
+      {/* Tab 4: ADMET-AI Deep Learning + BOILED-Egg Permeation & pH-LogD Explorer */}
       {profile?.admet && sectionTab === "admet" && (
         <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -4075,6 +4195,111 @@ export const ProfilerPage: React.FC<Props> = ({
                   )}
                 </div>
               ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Merged BOILED-Egg Permeation & Physiological pH-LogD Explorer inside ADMET tab */}
+      {profile && d && sectionTab === "admet" && (
+        <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <InfoTooltip term="boiled_egg" showIcon>
+                <span className="font-semibold uppercase tracking-wider text-slate-200">
+                  BOILED-Egg Permeation, Oral Rules &amp; Physiological pH-LogD Curve
+                </span>
+              </InfoTooltip>
+              <span
+                className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${
+                  profile.boiled_egg.bbb_in_yolk
+                    ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                    : profile.boiled_egg.hia_in_egg
+                    ? "bg-emerald-500/20 border-emerald-500/45 text-emerald-200"
+                    : "bg-rose-500/20 border-rose-500/45 text-rose-200"
+                }`}
+              >
+                {profile.boiled_egg.region}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowPermeationPanel((v) => !v)}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-cyan-300"
+            >
+              {showPermeationPanel ? (
+                <>
+                  Collapse <ChevronUp className="w-3 h-3" />
+                </>
+              ) : (
+                <>
+                  Expand <ChevronDown className="w-3 h-3" />
+                </>
+              )}
+            </button>
+          </div>
+
+          {showPermeationPanel && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="lg:col-span-5 bg-slate-900/50 border border-slate-800 rounded-xl p-3 space-y-3">
+                <BoiledEggChart
+                  points={[
+                    {
+                      name: profile.name,
+                      tpsa: profile.boiled_egg.tpsa,
+                      wlogp: profile.boiled_egg.wlogp,
+                      region: profile.boiled_egg.region,
+                    },
+                  ]}
+                />
+                <div className="flex flex-wrap gap-1.5 text-[10px] pt-1 border-t border-slate-800">
+                  <InfoTooltip term="lipinski">
+                    <span
+                      className={`px-2 py-0.5 rounded border font-semibold ${
+                        profile.rules.lipinski_pass
+                          ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                          : "bg-rose-500/15 border-rose-500/40 text-rose-300"
+                      }`}
+                    >
+                      Lipinski ({4 - profile.rules.lipinski_violations}/4)
+                    </span>
+                  </InfoTooltip>
+                  <InfoTooltip term="veber">
+                    <span
+                      className={`px-2 py-0.5 rounded border font-semibold ${
+                        profile.rules.veber_pass
+                          ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                          : "bg-amber-500/15 border-amber-500/40 text-amber-200"
+                      }`}
+                    >
+                      Veber {profile.rules.veber_pass ? "Pass" : "Fail"}
+                    </span>
+                  </InfoTooltip>
+                  <InfoTooltip term="egan">
+                    <span
+                      className={`px-2 py-0.5 rounded border font-semibold ${
+                        profile.rules.egan_pass
+                          ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                          : "bg-amber-500/15 border-amber-500/40 text-amber-200"
+                      }`}
+                    >
+                      Egan {profile.rules.egan_pass ? "Pass" : "Fail"}
+                    </span>
+                  </InfoTooltip>
+                  <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">
+                    CNS MPO: <strong className="text-slate-100">{d.cns_mpo}/6</strong>
+                  </span>
+                </div>
+              </div>
+
+              <div className="lg:col-span-7">
+                <PhLogDCurve
+                  clogp={d.clogp}
+                  acidicPka={profile.ionization.acidic_pka}
+                  basicPka={profile.ionization.basic_pka}
+                  ionizationType={profile.ionization.ionization_type}
+                />
               </div>
             </div>
           )}
