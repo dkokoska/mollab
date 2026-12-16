@@ -5,6 +5,8 @@
 *.sqlite
 *.sqlite3
 backend/mollab_data/
+oecdtool/
+oecddb/
 .run/
 exports/
 frontend/src/apps/mollab/standalone/embeddedData.local.json

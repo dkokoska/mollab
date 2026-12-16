@@ -21,6 +21,7 @@ import type {
   DomainProfileId,
   EnumerationPresetsResponse,
   ProjectRecord,
+  QsarModelSummary,
 } from "../types";
 
 type MetricKey =
@@ -42,9 +43,11 @@ type MetricKey =
   | "bee_tox_prob"
   | "min_aquatic_mg_l"
   | "log_koc"
-  | "log_bcf";
+  | "log_bcf"
+  | "qsar_pred";
 
 const PARETO_METRICS: { key: MetricKey; label: string; higherIsBetter: boolean }[] = [
+  { key: "qsar_pred", label: "Saved QSAR Prediction", higherIsBetter: true },
   { key: "herbicide_score", label: "Herbicide / Agro Score", higherIsBetter: true },
   { key: "mammalian_safety_score", label: "Mammalian Safety Score", higherIsBetter: true },
   { key: "bee_tox_prob", label: "Honeybee Toxicity Prob (ApisTox)", higherIsBetter: false },
@@ -108,6 +111,9 @@ export const ComparePage: React.FC<Props> = ({
   const [includeAdmet, setIncludeAdmet] = useState(true);
   const [includePbpk, setIncludePbpk] = useState(true);
   const [doseMg, setDoseMg] = useState(100);
+  const [qsarModels, setQsarModels] = useState<QsarModelSummary[]>([]);
+  const [selectedQsarId, setSelectedQsarId] = useState<number | "">("");
+  const [compareLens, setCompareLens] = useState<"matrix" | "pareto" | "mmp" | "all">("matrix");
   const [selectedProjectId, setSelectedProjectId] = useState<string>(
     activeProjectId ? String(activeProjectId) : ""
   );
@@ -221,6 +227,7 @@ export const ComparePage: React.FC<Props> = ({
           dose_mg: doseMg,
           route: "oral",
           domain_profile: domainProfile,
+          qsar_model_id: selectedQsarId === "" ? null : Number(selectedQsarId),
         });
         if (seq !== runSeqRef.current) return;
         setData(res);
@@ -237,8 +244,17 @@ export const ComparePage: React.FC<Props> = ({
         }
       }
     },
-    [batchText, referenceIdx, includeAdmet, includePbpk, doseMg, domainProfile, onUpdateSeeds]
+    [batchText, referenceIdx, includeAdmet, includePbpk, doseMg, domainProfile, selectedQsarId, onUpdateSeeds]
   );
+
+  useEffect(() => {
+    mollabApi
+      .listQsarModels()
+      .then(setQsarModels)
+      .catch(() => {
+        // non-fatal
+      });
+  }, []);
 
   useEffect(() => {
     if (!data && initialCompounds.length > 0) {
@@ -770,6 +786,21 @@ export const ComparePage: React.FC<Props> = ({
               onChange={(e) => setDoseMg(Number(e.target.value))}
               className="w-20 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 disabled:opacity-50"
             />
+            {qsarModels.length > 0 && (
+              <select
+                value={selectedQsarId}
+                onChange={(e) => setSelectedQsarId(e.target.value ? Number(e.target.value) : "")}
+                className="px-2.5 py-1 rounded bg-slate-900 border border-violet-500/40 text-violet-200 max-w-[240px]"
+              >
+                <option value="">No Saved QSAR Overlay</option>
+                {qsarModels.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    QSAR: {m.name}
+                    {m.target_units ? ` (${m.target_units})` : ""}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -839,8 +870,54 @@ export const ComparePage: React.FC<Props> = ({
         )}
       </div>
 
-      {/* Full-Width Analog Matrix */}
+      {/* Series Lens Switcher */}
       {data && data.rows.length > 0 && (
+        <div className="sticky top-9 z-20 bg-[#080d1a]/95 backdrop-blur-md border border-slate-800 rounded-xl px-2.5 py-2 shadow-lg flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1">
+            {[
+              { id: "matrix" as const, label: "1 · Analog Matrix", badge: `${data.rows.length}` },
+              {
+                id: "pareto" as const,
+                label: "2 · Pareto & Permeation",
+                badge: `${paretoPoints.filter((p) => p.isPareto).length} Frontier`,
+              },
+              {
+                id: "mmp" as const,
+                label: "3 · MMP Cliff Transforms",
+                badge: `${data.mmps?.length ?? 0}`,
+              },
+              { id: "all" as const, label: "4 · Show All", badge: null },
+            ].map((tab) => {
+              const active = compareLens === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setCompareLens(tab.id)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-semibold transition ${
+                    active
+                      ? "bg-emerald-500/20 border border-emerald-500/45 text-emerald-200"
+                      : "border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/70"
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {tab.badge && (
+                    <span className="px-1.5 py-0.2 rounded bg-slate-900 border border-slate-800 text-[10px] font-mono text-cyan-300">
+                      {tab.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <span className="text-[10.5px] text-slate-400">
+            Parent: <strong className="text-slate-200">{data.reference_name}</strong>
+          </span>
+        </div>
+      )}
+
+      {/* Full-Width Analog Matrix */}
+      {data && data.rows.length > 0 && (compareLens === "matrix" || compareLens === "all") && (
         <div className="space-y-4">
           <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -926,6 +1003,11 @@ export const ComparePage: React.FC<Props> = ({
                           <InfoTooltip term="bioavailability">F%</InfoTooltip>
                         </th>
                       </>
+                    )}
+                    {(data.qsar_model || data.rows.some((row) => row.qsar_pred != null)) && (
+                      <th className="px-2 py-1.5 text-violet-300">
+                        QSAR ({data.qsar_model?.target_units || data.qsar_model?.name || "Pred"})
+                      </th>
                     )}
                     {triageData && (
                       <>
@@ -1217,6 +1299,37 @@ export const ComparePage: React.FC<Props> = ({
                             </td>
                           </>
                         )}
+                        {(data.qsar_model || data.rows.some((row) => row.qsar_pred != null)) && (
+                          <td className="px-2.5 py-2 text-[10.5px]">
+                            {r.qsar_pred != null ? (
+                              <div>
+                                <div className="font-bold text-violet-200">
+                                  {r.qsar_pred}
+                                  {r.qsar_ci_low != null && r.qsar_ci_high != null && (
+                                    <span className="ml-1 text-[9.5px] font-normal text-slate-400">
+                                      [{r.qsar_ci_low}–{r.qsar_ci_high}]
+                                    </span>
+                                  )}
+                                </div>
+                                {r.qsar_ad_status && (
+                                  <div
+                                    className={`text-[9.5px] ${
+                                      r.qsar_ad_status === "In-Domain"
+                                        ? "text-emerald-300"
+                                        : r.qsar_ad_status === "Borderline"
+                                        ? "text-amber-300"
+                                        : "text-rose-300"
+                                    }`}
+                                  >
+                                    {r.qsar_ad_status}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-slate-500">—</span>
+                            )}
+                          </td>
+                        )}
                         {triageData && (() => {
                           const tri = triageBySmiles.get(r.canonical_smiles);
                           return tri ? (
@@ -1274,7 +1387,7 @@ export const ComparePage: React.FC<Props> = ({
       )}
 
       {/* Series BOILED-Egg Overlay & Pareto Optimization Frontier */}
-      {data && data.rows.length > 0 && (
+      {data && data.rows.length > 0 && (compareLens === "pareto" || compareLens === "all") && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
           <div
             className={`${
@@ -1379,7 +1492,7 @@ export const ComparePage: React.FC<Props> = ({
       )}
 
       {/* Matched Molecular Pairs (MMP) SAR Transforms */}
-      {data && data.rows.length > 1 && (
+      {data && data.rows.length > 1 && (compareLens === "mmp" || compareLens === "all") && (
         <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
           <InfoTooltip term="mmp" showIcon>
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">

@@ -17,6 +17,7 @@ from .admet import predict_admet, predict_admet_batch
 from .agro import compute_agro_profile, compute_endocrine_disruption, normalize_domain_profile
 from .chem import compute_full_rdkit_profile
 from .db import load_cache, save_cache
+from .discovery import get_qsar_model_detail, predict_with_qsar
 from .docking import dock_ligand_cached
 from .env_fate import (
     build_jurisdiction_scorecard,
@@ -251,6 +252,25 @@ def _score_candidate(
     }
 
 
+def _normalize_qsar_to_100(pred_val: float, qsar_meta: Optional[Dict[str, Any]]) -> float:
+    if not qsar_meta:
+        return 50.0
+    task_t = qsar_meta.get("task_type", "regression")
+    higher = bool(qsar_meta.get("higher_is_better", True))
+    if task_t == "classification":
+        norm = max(0.0, min(1.0, float(pred_val)))
+        if not higher:
+            norm = 1.0 - norm
+        return round(norm * 100.0, 1)
+    lo = float(qsar_meta.get("target_min") if qsar_meta.get("target_min") is not None else 4.0)
+    hi = float(qsar_meta.get("target_max") if qsar_meta.get("target_max") is not None else 9.0)
+    span = max(0.5, hi - lo)
+    norm = max(0.0, min(1.0, (float(pred_val) - lo) / span))
+    if not higher:
+        norm = 1.0 - norm
+    return round(norm * 100.0, 1)
+
+
 def _candidate_record(
     generation: int,
     name: str,
@@ -263,6 +283,8 @@ def _candidate_record(
     mpo_score: float,
     flags: Dict[str, bool],
     reg_blk: Optional[Dict[str, Any]] = None,
+    qsar_pred: Optional[float] = None,
+    qsar_ad_status: Optional[str] = None,
 ) -> Dict[str, Any]:
     d = prof["descriptors"]
     raw = (admet_blk or {}).get("raw") or {}
@@ -305,6 +327,8 @@ def _candidate_record(
         "degradate_trap_count": reg_blk.get("degradate_trap_count") if reg_blk else None,
         "aquatic_rq": reg_blk.get("aquatic_rq") if reg_blk else None,
         "bee_rq": reg_blk.get("bee_rq") if reg_blk else None,
+        "qsar_pred": qsar_pred,
+        "qsar_ad_status": qsar_ad_status,
     }
 
 
@@ -328,6 +352,7 @@ def run_lead_optimization_loop(
     avoid_pmt_vpvm: bool = True,
     avoid_tfa_triazole: bool = True,
     max_gus: float = 2.8,
+    qsar_model_id: Optional[int] = None,
 ) -> Dict[str, Any]:
     dom = normalize_domain_profile(domain_profile)
     parent_prof = compute_full_rdkit_profile(smiles, name=name, conn=conn, domain_profile=dom)
@@ -338,6 +363,13 @@ def run_lead_optimization_loop(
     n_cands = max(4, min(12, int(candidates_per_gen)))
     clean_pdb = (docking_pdb_id or "3LN1").strip().upper()
 
+    qsar_meta: Optional[Dict[str, Any]] = None
+    if qsar_model_id is not None:
+        try:
+            qsar_meta = get_qsar_model_detail(conn, int(qsar_model_id))
+        except Exception:
+            qsar_meta = None
+
     core_conn = get_connection()
     try:
         llm_prov, api_key, active_model = require_llm_credentials(core_conn)
@@ -347,11 +379,13 @@ def run_lead_optimization_loop(
         active_model = CARBON_GEMINI_MODEL
 
     reg_sig = f":reg{int(enforce_reg_safe_gates)}{int(avoid_pmt_vpvm)}{int(avoid_tfa_triazole)}{round(float(max_gus), 1)}" if dom.startswith("agro_") else ""
+    qsar_sig = f":qsar{int(qsar_model_id)}" if qsar_meta is not None and qsar_model_id is not None else ""
     cache_key = (
         f"lead_opt:v1:{parent_canon}:{clean_obj.lower()[:60]}:{n_gens}:{n_cands}:"
         f"{int(include_docking)}:{clean_pdb}:{target_herg_max}:{target_dili_max}:{target_f_min}:{target_cns_mpo_min}"
         + (f":{dom}" if dom != "pharma" else "")
         + reg_sig
+        + qsar_sig
         + (f":{active_model}" if llm_prov == "local_openai" else (":carbon" if use_deep_reasoning else ""))
     )
     if not force:
@@ -404,6 +438,17 @@ def run_lead_optimization_loop(
         avoid_tfa_triazole=avoid_tfa_triazole,
         max_gus=max_gus,
     )
+    p_qsar_pred: Optional[float] = None
+    p_qsar_ad: Optional[str] = None
+    if qsar_meta is not None and qsar_model_id is not None:
+        try:
+            q_parent = predict_with_qsar(conn, int(qsar_model_id), [parent_canon]).get(parent_canon)
+            if q_parent:
+                p_qsar_pred = float(q_parent["predicted_value"])
+                p_qsar_ad = str(q_parent["qsar_ad_status"])
+                p_score = round(0.80 * p_score + 0.20 * _normalize_qsar_to_100(p_qsar_pred, qsar_meta), 1)
+        except Exception:
+            pass
     parent_rec = _candidate_record(
         0,
         parent_prof["name"],
@@ -416,6 +461,8 @@ def run_lead_optimization_loop(
         p_score,
         p_flags,
         reg_blk=p_reg,
+        qsar_pred=p_qsar_pred,
+        qsar_ad_status=p_qsar_ad,
     )
 
     seen_smiles: set[str] = {parent_canon}
@@ -441,6 +488,7 @@ def run_lead_optimization_loop(
             f"hERG={e['herg_prob']} (target<={target_herg_max}), DILI={e['dili_prob']} (target<={target_dili_max}), "
             f"F={e['pbpk_bioavail_pct']}% (target>={target_f_min}%), CNS_MPO={e['cns_mpo']}"
             + (f", Dock({clean_pdb})={e['docking_affinity_kcal']} kcal/mol" if e["docking_affinity_kcal"] is not None else "")
+            + (f", QSAR({qsar_meta['name']})={e['qsar_pred']} [{e['qsar_ad_status']}]" if e.get("qsar_pred") is not None and qsar_meta else "")
             for e in top_elites
         )
         fail_txt = "\n".join(prior_failures[-5:]) if prior_failures else "None yet."
@@ -539,6 +587,11 @@ def run_lead_optimization_loop(
             batch_smiles = [e[3]["canonical_smiles"] for e in valid_entries]
             profiles_map = {e[3]["canonical_smiles"]: e[3] for e in valid_entries}
             admet_map = predict_admet_batch(conn, batch_smiles, profiles_by_smiles=profiles_map)
+            qsar_batch_map = (
+                predict_with_qsar(conn, int(qsar_model_id), batch_smiles)
+                if qsar_meta is not None and qsar_model_id is not None
+                else {}
+            )
             for c_name, mod, rat, c_prof in valid_entries:
                 c_smi = c_prof["canonical_smiles"]
                 a_blk = admet_map.get(c_smi) or {}
@@ -588,7 +641,28 @@ def run_lead_optimization_loop(
                     avoid_tfa_triazole=avoid_tfa_triazole,
                     max_gus=max_gus,
                 )
-                rec = _candidate_record(gen_idx, c_name, mod, rat, c_prof, a_blk, pb_nca, d_aff, sc, flags, reg_blk=c_reg)
+                q_cand = qsar_batch_map.get(c_smi)
+                c_qsar_pred: Optional[float] = None
+                c_qsar_ad: Optional[str] = None
+                if q_cand and qsar_meta is not None:
+                    c_qsar_pred = float(q_cand["predicted_value"])
+                    c_qsar_ad = str(q_cand["qsar_ad_status"])
+                    sc = round(0.80 * sc + 0.20 * _normalize_qsar_to_100(c_qsar_pred, qsar_meta), 1)
+                rec = _candidate_record(
+                    gen_idx,
+                    c_name,
+                    mod,
+                    rat,
+                    c_prof,
+                    a_blk,
+                    pb_nca,
+                    d_aff,
+                    sc,
+                    flags,
+                    reg_blk=c_reg,
+                    qsar_pred=c_qsar_pred,
+                    qsar_ad_status=c_qsar_ad,
+                )
                 gen_candidates.append(rec)
                 elite_pool.append(rec)
 
@@ -651,6 +725,7 @@ def run_lead_optimization_loop(
         "best_score": best_overall,
         "score_gain": round(best_overall - p_score, 1),
         "total_evaluated": len(non_parent),
+        "qsar_model_name": qsar_meta["name"] if qsar_meta else None,
         "model": active_model,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "cached": False,

@@ -792,6 +792,8 @@ def compute_tier1_exposure_and_risk(
     hazard_ds: Dict[str, Any],
     admet_raw: Optional[Dict[str, Any]],
     canon_smiles: str,
+    exp_anchors: Optional[Dict[str, Any]] = None,
+    measured_anchors_out: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Compute Tier-1 PECs, Aquatic TER/RQ, Honeybee HQ/BeeREX RQ, and Operator %AOEL/MoS."""
     rate = max(1.0, float(application_rate_g_ha))
@@ -810,6 +812,9 @@ def compute_tier1_exposure_and_risk(
         soil_ph,
         canon_smiles,
     )
+    koc_delta = float(fate_summary.get("measured_log_koc_delta") or 0.0)
+    if koc_delta:
+        log_koc_ph = round(max(0.0, min(6.5, log_koc_ph + koc_delta)), 2)
     gus_ph = compute_gus(dt50, log_koc_ph)
     koc_val = max(1.0, 10.0 ** log_koc_ph)
 
@@ -872,6 +877,25 @@ def compute_tier1_exposure_and_risk(
         qsar_mmol_l = 10.0 ** (-0.85 * clogp + 1.55)
         min_aq_mg_l = round(max(0.001, min(500.0, qsar_mmol_l * mw)), 4)
 
+    aq_anchor = (exp_anchors or {}).get("aquatic_ec50_mg_l")
+    if isinstance(aq_anchor, dict) and _safe_float(aq_anchor.get("value")):
+        baseline_aq = f"{min_aq_mg_l} mg/L ({aq_source})"
+        min_aq_mg_l = float(aq_anchor["value"])
+        aq_gl = f" ({aq_anchor['guideline']})" if aq_anchor.get("guideline") else ""
+        aq_source = f"{aq_anchor['source_badge']}{aq_gl}"
+        if measured_anchors_out is not None:
+            measured_anchors_out.append(
+                {
+                    "parameter": "Aquatic Acute EC50/LC50",
+                    "measured_value": f"{min_aq_mg_l} mg/L",
+                    "in_silico_value": baseline_aq,
+                    "unit": "mg/L",
+                    "source_badge": str(aq_anchor.get("source_badge") or "EXPERIMENTAL"),
+                    "klimisch": str(aq_anchor.get("klimisch") or ""),
+                    "guideline": str(aq_anchor.get("guideline") or ""),
+                }
+            )
+
     pec_sw_mg_l = max(pec_sw_ug_l / 1000.0, 1e-9)
     aquatic_ter = round(min(99999.0, float(min_aq_mg_l) / pec_sw_mg_l), 2)
     aquatic_rq = round(pec_sw_mg_l / max(float(min_aq_mg_l), 1e-9), 4)
@@ -913,6 +937,25 @@ def compute_tier1_exposure_and_risk(
     else:
         bee_ld50 = 80.0
         bee_source = "Baseline Heuristic"
+
+    bee_anchor = (exp_anchors or {}).get("bee_ld50_ug_bee")
+    if isinstance(bee_anchor, dict) and _safe_float(bee_anchor.get("value")):
+        baseline_bee = f"{bee_ld50} µg/bee ({bee_source})"
+        bee_ld50 = float(bee_anchor["value"])
+        bee_gl = f" ({bee_anchor['guideline']})" if bee_anchor.get("guideline") else ""
+        bee_source = f"{bee_anchor['source_badge']}{bee_gl}"
+        if measured_anchors_out is not None:
+            measured_anchors_out.append(
+                {
+                    "parameter": "Honeybee Acute LD50",
+                    "measured_value": f"{bee_ld50} µg/bee",
+                    "in_silico_value": baseline_bee,
+                    "unit": "µg/bee",
+                    "source_badge": str(bee_anchor.get("source_badge") or "EXPERIMENTAL"),
+                    "klimisch": str(bee_anchor.get("klimisch") or ""),
+                    "guideline": str(bee_anchor.get("guideline") or ""),
+                }
+            )
 
     bee_hq = round((rate * bee_exp_factor) / bee_ld50, 2)
     bee_rq_epa = round((rate * 0.000892 * 2.7 * bee_exp_factor) / bee_ld50, 3)
@@ -1259,11 +1302,13 @@ def assess_environmental_fate(
     domain_profile: str = "agro_herbicide",
     include_admet: bool = True,
     max_degradates: int = 12,
+    use_experimental_anchors: bool = True,
     force: bool = False,
 ) -> Dict[str, Any]:
     """Run full Phase 1 Environmental Fate, Degradate Tree, Tier-1 Exposure/RQ, and EU/US/BR Regulatory Assessment."""
     from .agro import compute_agro_profile, compute_endocrine_disruption, normalize_domain_profile
     from .alerts import evaluate_structural_alerts
+    from .iuclid import extract_experimental_env_anchors
 
     dom = normalize_domain_profile(domain_profile)
     rate = max(1.0, min(10000.0, float(application_rate_g_ha)))
@@ -1278,8 +1323,17 @@ def assess_environmental_fate(
     mol = prof.pop("mol")
     canon = prof["canonical_smiles"]
 
+    anchor_bundle: Dict[str, Any] = {"anchors": {}, "anchor_signature": "off"}
+    if use_experimental_anchors:
+        try:
+            anchor_bundle = extract_experimental_env_anchors(conn, canon)
+        except Exception:
+            anchor_bundle = {"anchors": {}, "anchor_signature": "none"}
+    exp_anchors = anchor_bundle.get("anchors") or {}
+    anchor_sig = str(anchor_bundle.get("anchor_signature") or "none") if use_experimental_anchors else "off"
+
     cache_key = (
-        f"env_fate:v1:{canon}:{round(rate,1)}:{pat}:{round(ph,2)}:{apps}:{round(buf,1)}:{dom}:{int(include_admet)}:{max_degradates}"
+        f"env_fate:v2:{canon}:{round(rate,1)}:{pat}:{round(ph,2)}:{apps}:{round(buf,1)}:{dom}:{int(include_admet)}:{max_degradates}:{anchor_sig}"
     )
     if not force:
         cached = load_cache(conn, cache_key, ttl_seconds=604800)
@@ -1310,6 +1364,102 @@ def assess_environmental_fate(
         canon_smiles=canon,
     )
 
+    measured_anchors_used: List[Dict[str, Any]] = []
+    soil_dt50_source = "In Silico (MolLab Env Fate)"
+    koc_source = "In Silico (pH-Aware Koc)"
+
+    if use_experimental_anchors and exp_anchors:
+        dt_anchor = exp_anchors.get("soil_dt50_days")
+        if isinstance(dt_anchor, dict) and _safe_float(dt_anchor.get("value")):
+            in_silico_dt50 = fate_summary["soil_dt50_days"]
+            fate_summary["soil_dt50_days"] = round(float(dt_anchor["value"]), 2)
+            fate_summary["persistence_class"] = classify_persistence(fate_summary["soil_dt50_days"])
+            gl = f" ({dt_anchor['guideline']})" if dt_anchor.get("guideline") else ""
+            soil_dt50_source = f"{dt_anchor['source_badge']}{gl}"
+            measured_anchors_used.append(
+                {
+                    "parameter": "Soil Aerobic DT50",
+                    "measured_value": f"{fate_summary['soil_dt50_days']} d",
+                    "in_silico_value": f"{in_silico_dt50} d",
+                    "unit": "d",
+                    "source_badge": str(dt_anchor.get("source_badge") or "EXPERIMENTAL"),
+                    "klimisch": str(dt_anchor.get("klimisch") or ""),
+                    "guideline": str(dt_anchor.get("guideline") or ""),
+                }
+            )
+
+        koc_anchor = exp_anchors.get("log_koc")
+        if isinstance(koc_anchor, dict) and _safe_float(koc_anchor.get("value")) is not None:
+            in_silico_koc = fate_summary["log_koc_ph65"]
+            measured_koc = round(float(koc_anchor["value"]), 2)
+            delta_koc = measured_koc - float(in_silico_koc)
+            fate_summary["measured_log_koc_delta"] = delta_koc
+            for pkey in ("log_koc_ph5", "log_koc_ph65", "log_koc_ph75"):
+                fate_summary[pkey] = round(max(0.0, min(6.5, float(fate_summary[pkey]) + delta_koc)), 2)
+            fate_summary["log_koc"] = fate_summary["log_koc_ph65"]
+            gl = f" ({koc_anchor['guideline']})" if koc_anchor.get("guideline") else ""
+            koc_source = f"{koc_anchor['source_badge']}{gl}"
+            measured_anchors_used.append(
+                {
+                    "parameter": "Soil Adsorption (log Koc)",
+                    "measured_value": f"{measured_koc}",
+                    "in_silico_value": f"{in_silico_koc}",
+                    "unit": "log mL/g",
+                    "source_badge": str(koc_anchor.get("source_badge") or "EXPERIMENTAL"),
+                    "klimisch": str(koc_anchor.get("klimisch") or ""),
+                    "guideline": str(koc_anchor.get("guideline") or ""),
+                }
+            )
+
+        if dt_anchor or koc_anchor:
+            eff_dt = float(fate_summary["soil_dt50_days"])
+            eff_koc = float(fate_summary["log_koc_ph65"])
+            fate_summary["gus_score"] = compute_gus(eff_dt, eff_koc)
+            fate_summary["gus_class"] = classify_gus(fate_summary["gus_score"])
+            fate_summary["leaching_risk"] = (
+                "High"
+                if (fate_summary["gus_score"] > 2.8 or eff_koc < 1.5)
+                else ("Moderate" if (fate_summary["gus_score"] >= 1.8 or eff_koc < 2.5) else "Low")
+            )
+            is_vp = eff_dt > 180.0
+            is_p = eff_dt > 120.0
+            is_vm = eff_koc < 2.0
+            is_m = eff_koc < 3.0
+            log_bcf = float(fate_summary["log_bcf"])
+            is_vb = log_bcf >= 3.7
+            is_b = log_bcf >= 3.3
+            ames = _safe_float(raw_admet.get("AMES"))
+            carc = _safe_float(raw_admet.get("Carcinogens_Lagunin"))
+            ld50 = _safe_float(raw_admet.get("LD50_Zhu"))
+            ed_level = ed_blk.get("endocrine_risk_level") or "Unknown"
+            ich_high = any(a.get("catalog") == "ICH M7" and a.get("severity") == "high" for a in (alerts or []))
+            is_t = bool(
+                ich_high
+                or (ames is not None and ames >= 0.60)
+                or (carc is not None and carc >= 0.50)
+                or (ld50 is not None and ld50 >= 3.6)
+                or ed_level == "High"
+            )
+            if is_vp and is_vm:
+                fate_summary["pmt_status"] = "vPvM"
+            elif is_p and is_m and is_t:
+                fate_summary["pmt_status"] = "PMT"
+            elif fate_summary.get("tfa_precursor"):
+                fate_summary["pmt_status"] = "vPvM Risk (TFA Degradate)"
+            elif (is_p and is_m) or (is_vm and eff_dt > 60.0):
+                fate_summary["pmt_status"] = "Persistent / Mobile Watch"
+            else:
+                fate_summary["pmt_status"] = "Pass"
+
+            if is_vp and is_vb:
+                fate_summary["pbt_status"] = "vPvB"
+            elif is_p and is_b and is_t:
+                fate_summary["pbt_status"] = "PBT"
+            elif log_bcf >= 3.0 or (is_p and log_bcf >= 2.3):
+                fate_summary["pbt_status"] = "Bioaccum Watch"
+            else:
+                fate_summary["pbt_status"] = "Pass"
+
     hazard_ds = screen_crop_hazard_datasets(conn, canon, top_k=5)
 
     degradates, trap_count = predict_environmental_degradates(
@@ -1336,6 +1486,8 @@ def assess_environmental_fate(
         hazard_ds=hazard_ds,
         admet_raw=raw_admet,
         canon_smiles=canon,
+        exp_anchors=exp_anchors if use_experimental_anchors else None,
+        measured_anchors_out=measured_anchors_used if use_experimental_anchors else None,
     )
 
     jurisdictions, studies, mitigations = build_jurisdiction_scorecard(
@@ -1369,6 +1521,10 @@ def assess_environmental_fate(
         "jurisdictions": jurisdictions,
         "higher_tier_studies": studies,
         "recommended_mitigations": mitigations,
+        "measured_anchored": len(measured_anchors_used) > 0,
+        "soil_dt50_source": soil_dt50_source,
+        "koc_source": koc_source,
+        "measured_anchors": measured_anchors_used,
         "cached": False,
     }
     save_cache(conn, cache_key, payload)

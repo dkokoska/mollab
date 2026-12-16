@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { Cpu, Database, Download, FileText, RotateCcw, Trash2, Upload } from "lucide-react";
+import { Bookmark, Check, ChevronDown, Cpu, Download, FileText, GitCompare, Layers, Pencil, Printer, RotateCcw, Trash2, Upload, X } from "lucide-react";
 import type { AppShellProps } from "../../core/types";
 import {
   DOMAIN_PROFILES,
@@ -7,10 +7,10 @@ import {
   EXAMPLE_DRUGS,
   IS_STANDALONE,
   downloadWorkspaceSnapshot,
+  fetchDossierPackHtml,
   getPortablePackInfo,
   importWorkspaceSnapshot,
   mollabApi,
-  openDossierPack,
   restorePortablePack,
   startCleanPortableWorkspace,
 } from "./api";
@@ -53,6 +53,7 @@ interface PersistedWorkspaceState {
   domainProfileExplicit?: boolean;
   activeProjectId?: number | "";
   recentCompounds?: { name: string; smiles: string }[];
+  workingSet?: { name: string; smiles: string }[];
 }
 
 function loadWorkspaceState(): PersistedWorkspaceState {
@@ -102,6 +103,9 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   const [recentCompounds, setRecentCompounds] = useState<{ name: string; smiles: string }[]>(() =>
     Array.isArray(initialWorkspace.recentCompounds) ? initialWorkspace.recentCompounds.slice(0, 8) : []
   );
+  const [workingSet, setWorkingSet] = useState<{ name: string; smiles: string }[]>(() =>
+    Array.isArray(initialWorkspace.workingSet) ? initialWorkspace.workingSet.slice(0, 30) : []
+  );
   const [litExtractRes, setLitExtractRes] = useState<Doc2MolExtractResponse | null>(null);
   const [litDossierRes, setLitDossierRes] = useState<LiteratureDossierResponse | null>(null);
   const [pendingDoc2MolUrl, setPendingDoc2MolUrl] = useState<string | null>(null);
@@ -109,11 +113,75 @@ export const MolLabApp: React.FC<AppShellProps> = ({
     qsarExtractionId?: number;
     excludeExtractionId?: number;
   } | null>(null);
+  const [pendingLibrarySubView, setPendingLibrarySubView] = useState<
+    "library" | "alerts" | "datasets" | "assays" | "iuclid" | "qsar" | null
+  >(null);
+  const [pendingQsarDoc2MolId, setPendingQsarDoc2MolId] = useState<number | null>(null);
   const litDossierSeqRef = useRef(0);
   const activeNameRef = useRef(activeName);
   activeNameRef.current = activeName;
   const workspaceFileInputRef = useRef<HTMLInputElement | null>(null);
+  const seedsMenuRef = useRef<HTMLDivElement | null>(null);
+  const workingMenuRef = useRef<HTMLDivElement | null>(null);
+  const [seedsMenuOpen, setSeedsMenuOpen] = useState(false);
+  const [workingMenuOpen, setWorkingMenuOpen] = useState(false);
+  const [workingBusy, setWorkingBusy] = useState<string | null>(null);
+  const [workingNotice, setWorkingNotice] = useState<string | null>(null);
   const [portableNotice, setPortableNotice] = useState<string>("");
+  const [dossierBusy, setDossierBusy] = useState(false);
+  const [dossierHtml, setDossierHtml] = useState<string | null>(null);
+  const [dossierErr, setDossierErr] = useState<string | null>(null);
+  const dossierIframeRef = useRef<HTMLIFrameElement>(null);
+
+  const handleOpenDossierPack = async () => {
+    setDossierBusy(true);
+    setDossierErr(null);
+    try {
+      const htmlStr = await fetchDossierPackHtml(activeProjectId);
+      setDossierHtml(htmlStr);
+    } catch (e) {
+      setDossierErr(e instanceof Error ? e.message : "Failed to generate Dossier PDF");
+    } finally {
+      setDossierBusy(false);
+    }
+  };
+
+  const handleDownloadDossierHtml = () => {
+    if (!dossierHtml) return;
+    const blob = new Blob([dossierHtml], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `mollab-project-dossier-${new Date().toISOString().slice(0, 10)}.html`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  const [editingActiveName, setEditingActiveName] = useState(false);
+  const [activeNameDraft, setActiveNameDraft] = useState("");
+
+  useEffect(() => {
+    if (!seedsMenuOpen && !workingMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (seedsMenuOpen && seedsMenuRef.current && !seedsMenuRef.current.contains(e.target as Node)) {
+        setSeedsMenuOpen(false);
+      }
+      if (workingMenuOpen && workingMenuRef.current && !workingMenuRef.current.contains(e.target as Node)) {
+        setWorkingMenuOpen(false);
+      }
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSeedsMenuOpen(false);
+        setWorkingMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    window.addEventListener("keydown", onEsc);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      window.removeEventListener("keydown", onEsc);
+    };
+  }, [seedsMenuOpen, workingMenuOpen]);
   const portablePack = IS_STANDALONE ? getPortablePackInfo() : null;
   const [compareSeeds, setCompareSeeds] = useState<{ name: string; smiles: string }[]>(() => {
     if (IS_STANDALONE) {
@@ -173,12 +241,13 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           domainProfileExplicit,
           activeProjectId,
           recentCompounds,
+          workingSet,
         })
       );
     } catch {
       // ignore storage quota/privacy mode errors
     }
-  }, [activeSmiles, activeName, domainProfile, domainProfileExplicit, activeProjectId, recentCompounds]);
+  }, [activeSmiles, activeName, domainProfile, domainProfileExplicit, activeProjectId, recentCompounds, workingSet]);
 
   useEffect(() => {
     setLitDossierRes(null);
@@ -202,6 +271,34 @@ export const MolLabApp: React.FC<AppShellProps> = ({
     setDomainProfileExplicit(true);
   }, []);
 
+  const resolveDisplayName = useCallback(
+    (smiles: string, candidate?: string | null): string => {
+      const cleanSmi = (smiles || "").trim();
+      const cand = (candidate || "").trim();
+      const looksRaw =
+        !cand ||
+        cand === cleanSmi ||
+        (cleanSmi.length >= 12 && cand.startsWith(cleanSmi.slice(0, 12)));
+      if (!looksRaw) return cand;
+
+      const allKnown = [
+        ...(portablePack?.quickPicks ?? []),
+        ...EXAMPLE_AGRO_ACTIVES,
+        ...EXAMPLE_DRUGS,
+        ...recentCompounds,
+      ];
+      const match = allKnown.find(
+        (x) =>
+          x.smiles.trim() === cleanSmi &&
+          x.name.trim() &&
+          x.name.trim() !== cleanSmi &&
+          !x.name.startsWith(cleanSmi.slice(0, 12))
+      );
+      return match?.name.trim() || cand || cleanSmi.slice(0, 24);
+    },
+    [portablePack, recentCompounds]
+  );
+
   const pushRecent = useCallback((smiles: string, name: string) => {
     setRecentCompounds((prev) => {
       const filtered = prev.filter((item) => item.smiles !== smiles);
@@ -209,14 +306,23 @@ export const MolLabApp: React.FC<AppShellProps> = ({
     });
   }, []);
 
+  const updateActiveCompound = useCallback(
+    (smiles: string, candidateName?: string | null) => {
+      const displayName = resolveDisplayName(smiles, candidateName);
+      setActiveSmiles(smiles);
+      setActiveName(displayName);
+      setEditingActiveName(false);
+      pushRecent(smiles, displayName);
+    },
+    [pushRecent, resolveDisplayName]
+  );
+
   const handleSelectCompound = (
     smiles: string,
     name: string,
     targetTab: "profiler" | "pbpk" | "docking" | "leadlab" | "agent" = "profiler"
   ) => {
-    setActiveSmiles(smiles);
-    setActiveName(name);
-    pushRecent(smiles, name);
+    updateActiveCompound(smiles, name);
     if (targetTab === "pbpk") {
       onNavigateHash("#/mollab/pbpk");
     } else if (targetTab === "docking") {
@@ -230,11 +336,74 @@ export const MolLabApp: React.FC<AppShellProps> = ({
     }
   };
 
+  const addToWorkingSet = useCallback((items: { name: string; smiles: string }[]) => {
+    if (!items.length) return;
+    setWorkingSet((prev) => {
+      const next = [...prev];
+      const seen = new Set(prev.map((x) => x.smiles));
+      for (const item of items) {
+        const s = (item.smiles || "").trim();
+        if (!s || seen.has(s)) continue;
+        seen.add(s);
+        next.push({ name: item.name || s.slice(0, 18), smiles: s });
+      }
+      return next.slice(0, 30);
+    });
+  }, []);
+
   const handleAddToCompare = (smiles: string, name: string) => {
     setCompareSeeds((prev) => {
       if (prev.some((c) => c.smiles === smiles)) return prev;
       return [...prev, { name, smiles }];
     });
+    addToWorkingSet([{ name, smiles }]);
+  };
+
+  const handleSaveWorkingSetToProject = async () => {
+    if (workingSet.length === 0) return;
+    setWorkingBusy("save");
+    setWorkingNotice(null);
+    let savedCount = 0;
+    try {
+      for (const item of workingSet) {
+        try {
+          await mollabApi.saveCompound({
+            project_id: activeProjectId === "" ? null : Number(activeProjectId),
+            name: item.name,
+            smiles: item.smiles,
+            include_admet: false,
+          });
+          savedCount += 1;
+        } catch {
+          // skip duplicate or invalid row
+        }
+      }
+      await refreshProjects();
+      setWorkingNotice(`Saved ${savedCount}/${workingSet.length} compounds to project.`);
+    } finally {
+      setWorkingBusy(null);
+    }
+  };
+
+  const handleDownloadWorkingPack = async (
+    packType: "synthesis" | "cadd_physics" | "regulatory"
+  ) => {
+    if (workingSet.length === 0) return;
+    setWorkingBusy(packType);
+    setWorkingNotice(null);
+    try {
+      await mollabApi.downloadDownstreamPack({
+        pack_type: packType,
+        compounds: workingSet,
+        domain_profile: domainProfile,
+        pdb_id: domainProfile === "pharma" ? "3LN1" : "6J63",
+      });
+      setWorkingNotice(`Downloaded ${packType} ZIP bundle (${workingSet.length} compounds).`);
+    } catch (e) {
+      setWorkingNotice(e instanceof Error ? e.message : "Export failed");
+    } finally {
+      setWorkingBusy(null);
+    }
   };
 
   const handleOpenPbpkOverlay = (compounds: { name: string; smiles: string }[]) => {
@@ -263,47 +432,201 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   })();
 
   const isDoc2MolTab = activeTab === "mollab_doc2mol";
-  const isDiscoveryTab = activeTab === "mollab_discovery";
-  const isCompactWorkspace = isDoc2MolTab || isDiscoveryTab;
 
   return (
     <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto space-y-5">
-      {/* Compact Compute & Data Store Telemetry Banner */}
-      <div className="bg-[#0d1424] border border-slate-800 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className="font-semibold text-emerald-300">
-            {isDoc2MolTab
-              ? "MolLab · Doc2Mol & Patent SAR Extractor"
-              : isDiscoveryTab
-              ? "MolLab · Wide-Net Hit Discovery"
-              : "MolLab In Silico Discovery"}
-          </span>
-          {status && (
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-medium ${
-                status.cuda_available
-                  ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
-                  : "bg-slate-800 border-slate-700 text-slate-300"
-              }`}
-            >
-              <Cpu className="w-3 h-3" />
-              {status.cuda_available
-                ? `${status.gpu_name || "CUDA GPU"} · ADMET-AI Ready`
-                : "CPU Mode · RDKit + SciPy PBPK"}
-            </span>
-          )}
-          {!isCompactWorkspace && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-900 border border-slate-800 text-[11px] text-slate-400">
-              <Database className="w-3 h-3 text-teal-400" />
-              {IS_STANDALONE ? (
-                <span className="text-amber-300 font-medium">Portable Offline · localStorage</span>
+      {/* Single-Line Workspace Bar: Active Molecule + Seeds/Trail on Left, Campaign Controls on Right */}
+      <div className="bg-gradient-to-r from-emerald-950/60 via-[#101c33] to-cyan-950/50 border border-emerald-500/40 shadow-lg shadow-emerald-950/30 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+              {editingActiveName ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const trimmed = activeNameDraft.trim();
+                    if (trimmed) {
+                      setActiveName(trimmed);
+                      pushRecent(activeSmiles, trimmed);
+                    }
+                    setEditingActiveName(false);
+                  }}
+                  className="inline-flex items-center gap-1"
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    value={activeNameDraft}
+                    onChange={(e) => setActiveNameDraft(e.target.value)}
+                    placeholder="Molecule name"
+                    className="px-2 py-0.5 rounded-lg bg-slate-900 border border-emerald-500/60 text-xs font-semibold text-emerald-200 w-44 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    title="Apply molecule name"
+                    className="p-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200"
+                  >
+                    <Check className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Cancel rename"
+                    onClick={() => setEditingActiveName(false)}
+                    className="p-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-400"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </form>
               ) : (
-                <>
-                  Dedicated Store: <code className="text-slate-200">mollab.db</code>
-                </>
+                <div
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/60 shadow-sm shadow-emerald-500/20 max-w-[310px]"
+                  title={`${activeName} — ${activeSmiles}`}
+                >
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)] shrink-0" />
+                  <span className="text-[10px] uppercase tracking-wider text-emerald-300/85 font-semibold shrink-0">
+                    Active:
+                  </span>
+                  <span className="text-[13px] font-bold text-white tracking-tight truncate">{activeName}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveNameDraft(activeName);
+                      setEditingActiveName(true);
+                    }}
+                    title="Rename active molecule"
+                    className="p-0.5 rounded text-slate-400 hover:text-emerald-200 shrink-0"
+                  >
+                    <Pencil className="w-3 h-3" />
+                  </button>
+                </div>
               )}
-            </span>
-          )}
+
+              <div className="relative" ref={seedsMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setSeedsMenuOpen((v) => !v)}
+                  title="Quick-load starter crop actives, drugs, or session trail"
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition ${
+                    seedsMenuOpen
+                      ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-100"
+                      : "bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300"
+                  }`}
+                >
+                  <span>Seeds &amp; Trail</span>
+                  <ChevronDown className="w-3 h-3 shrink-0 text-slate-400" />
+                </button>
+
+                {seedsMenuOpen && (
+                  <div className="absolute left-0 mt-1.5 w-80 sm:w-96 max-h-[75vh] overflow-y-auto rounded-xl bg-[#0d1424] border border-slate-700 shadow-2xl p-3 z-40 space-y-3 text-[11px]">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                        <span>
+                          {IS_STANDALONE && portablePack && portablePack.quickPicks.length > 0
+                            ? `Pack Compounds (${portablePack.quickPicks.length})`
+                            : domainProfile.startsWith("agro_")
+                            ? "Starter Crop Actives"
+                            : "Starter Reference Drugs"}
+                        </span>
+                        <span className="text-slate-500 font-normal normal-case">Click to load</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {IS_STANDALONE && portablePack && portablePack.quickPicks.length > 0 ? (
+                          portablePack.quickPicks.map((pk) => {
+                            const isCurr = pk.smiles === activeSmiles;
+                            return (
+                              <button
+                                key={pk.smiles}
+                                type="button"
+                                onClick={() => {
+                                  updateActiveCompound(pk.smiles, pk.name);
+                                  setSeedsMenuOpen(false);
+                                }}
+                                className={`px-2 py-1 rounded-md border transition text-left ${
+                                  isCurr
+                                    ? "bg-amber-500/20 border-amber-500/50 text-amber-200 font-semibold"
+                                    : "bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300"
+                                }`}
+                              >
+                                {pk.name}
+                              </button>
+                            );
+                          })
+                        ) : domainProfile.startsWith("agro_") ? (
+                          EXAMPLE_AGRO_ACTIVES.map((ag) => (
+                            <button
+                              key={ag.name}
+                              type="button"
+                              onClick={() => {
+                                updateActiveCompound(ag.smiles, ag.name);
+                                setSeedsMenuOpen(false);
+                              }}
+                              className={`px-2 py-1 rounded-md border transition text-left ${
+                                activeSmiles === ag.smiles
+                                  ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-200 font-semibold"
+                                  : "bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300"
+                              }`}
+                            >
+                              {ag.name} <span className="text-slate-500">({ag.tag})</span>
+                            </button>
+                          ))
+                        ) : (
+                          EXAMPLE_DRUGS.map((dr) => (
+                            <button
+                              key={dr.name}
+                              type="button"
+                              onClick={() => {
+                                updateActiveCompound(dr.smiles, dr.name);
+                                setSeedsMenuOpen(false);
+                              }}
+                              className={`px-2 py-1 rounded-md border transition text-left ${
+                                activeSmiles === dr.smiles
+                                  ? "bg-cyan-500/20 border-cyan-500/50 text-cyan-200 font-semibold"
+                                  : "bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300"
+                              }`}
+                            >
+                              {dr.name} <span className="text-slate-500">({dr.tag})</span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </div>
+
+                    {recentCompounds.length > 0 && (
+                      <div className="pt-2.5 border-t border-slate-800 space-y-1.5">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Session Trail ({recentCompounds.length})
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {recentCompounds.map((rc) => {
+                            const isCurr = rc.smiles === activeSmiles;
+                            return (
+                              <button
+                                key={rc.smiles}
+                                type="button"
+                                onClick={() => {
+                                  if (COMPOUND_TABS.has(activeTab)) {
+                                    updateActiveCompound(rc.smiles, rc.name);
+                                  } else {
+                                    handleSelectCompound(rc.smiles, rc.name, "profiler");
+                                  }
+                                  setSeedsMenuOpen(false);
+                                }}
+                                className={`px-2 py-1 rounded-md border transition ${
+                                  isCurr
+                                    ? "bg-emerald-500/15 border-emerald-500/45 text-emerald-200 font-semibold"
+                                    : "bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300 hover:text-white"
+                                }`}
+                              >
+                                {rc.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -369,14 +692,6 @@ export const MolLabApp: React.FC<AppShellProps> = ({
               />
             </div>
           )}
-          <button
-            type="button"
-            onClick={() => openDossierPack(activeProjectId)}
-            title="Open printable Executive Dossier & Series Pack (HTML / Save PDF)"
-            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-[11px] font-semibold text-emerald-200 transition"
-          >
-            <FileText className="w-3 h-3" /> Dossier PDF
-          </button>
           {projects.length > 0 && (
             <select
               value={activeProjectId}
@@ -414,103 +729,263 @@ export const MolLabApp: React.FC<AppShellProps> = ({
               })}
             </div>
           )}
-          {!isCompactWorkspace && (
-            <div className="text-[11px] text-slate-400 truncate max-w-md" title={`${activeName}: ${activeSmiles}`}>
-              Active: <strong className="text-slate-200">{activeName}</strong>{" "}
-              <span className="font-mono text-slate-500">
-                ({activeSmiles.length > 24 ? `${activeSmiles.slice(0, 24)}…` : activeSmiles})
-              </span>
-            </div>
-          )}
-        </div>
+          <div className="relative" ref={workingMenuRef}>
+            <button
+              type="button"
+              onClick={() => {
+                setWorkingMenuOpen((v) => !v);
+                setWorkingNotice(null);
+              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition ${
+                workingMenuOpen
+                  ? "bg-cyan-500/20 border-cyan-500/50 text-cyan-100"
+                  : workingSet.length > 0
+                  ? "bg-slate-900 hover:bg-slate-800 border-cyan-500/40 text-cyan-200"
+                  : "bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300"
+              }`}
+              title="Persistent compound cohort tray carried across all MolLab pages"
+            >
+              <Layers className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Working Set ({workingSet.length})</span>
+              <ChevronDown className="w-3 h-3 opacity-75" />
+            </button>
 
-        {!isCompactWorkspace && !IS_STANDALONE && domainProfile.startsWith("agro_") && (
-          <div className="w-full pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-1.5 text-[10.5px]">
-            <span className="text-emerald-300 font-semibold mr-1">Crop Actives:</span>
-            {EXAMPLE_AGRO_ACTIVES.map((ag) => (
-              <button
-                key={ag.name}
-                type="button"
-                onClick={() => {
-                  setActiveSmiles(ag.smiles);
-                  setActiveName(ag.name);
-                  pushRecent(ag.smiles, ag.name);
-                }}
-                className={`px-2 py-0.5 rounded-md border transition ${
-                  activeSmiles === ag.smiles
-                    ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-200 font-semibold"
-                    : "bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300"
-                }`}
-              >
-                {ag.name} <span className="text-slate-500">({ag.tag})</span>
-              </button>
-            ))}
-          </div>
-        )}
+            {workingMenuOpen && (
+              <div className="absolute right-0 mt-1.5 w-80 sm:w-96 max-h-[78vh] overflow-y-auto rounded-xl bg-[#0d1424] border border-slate-700 shadow-2xl p-3 z-40 space-y-3 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+                    Active Cohort ({workingSet.length}/30)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => addToWorkingSet([{ name: activeName, smiles: activeSmiles }])}
+                      className="px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 font-semibold"
+                    >
+                      + Pin {activeName.length > 14 ? `${activeName.slice(0, 14)}…` : activeName}
+                    </button>
+                    {workingSet.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWorkingSet([]);
+                          setWorkingNotice(null);
+                        }}
+                        className="px-2 py-0.5 rounded bg-slate-900 hover:bg-rose-500/20 border border-slate-700 text-slate-400 hover:text-rose-200"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
 
-        {!isCompactWorkspace && IS_STANDALONE && portablePack && portablePack.quickPicks.length > 0 && (
-          <div className="w-full pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-1.5 text-[10.5px]">
-            <span className="text-amber-300 font-semibold mr-1">
-              Pack Compounds ({portablePack.quickPicks.length}):
-            </span>
-            {portablePack.quickPicks.map((pk) => {
-              const isCurr = pk.smiles === activeSmiles;
-              return (
-                <button
-                  key={pk.smiles}
-                  type="button"
-                  onClick={() => {
-                    setActiveSmiles(pk.smiles);
-                    setActiveName(pk.name);
-                    pushRecent(pk.smiles, pk.name);
-                  }}
-                  className={`px-2 py-0.5 rounded-md border transition ${
-                    isCurr
-                      ? "bg-amber-500/20 border-amber-500/50 text-amber-200 font-semibold"
-                      : "bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300"
-                  }`}
-                >
-                  {pk.name}
-                </button>
-              );
-            })}
-            {portableNotice && (
-              <span className="ml-auto text-emerald-300 font-medium">{portableNotice}</span>
+                {workingSet.length === 0 ? (
+                  <div className="text-slate-400 bg-slate-900/60 border border-slate-800 rounded-lg p-2.5">
+                    Pin active compounds or click <strong>+ Compare</strong> / <strong>Send Hits</strong> anywhere in MolLab to assemble a working cohort.
+                  </div>
+                ) : (
+                  <div className="max-h-44 overflow-y-auto space-y-1 pr-0.5">
+                    {workingSet.map((item) => (
+                      <div
+                        key={item.smiles}
+                        className="flex items-center justify-between gap-1.5 px-2 py-1 rounded bg-slate-900/80 border border-slate-800"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleSelectCompound(item.smiles, item.name, "profiler");
+                            setWorkingMenuOpen(false);
+                          }}
+                          className="text-left min-w-0 flex-1 hover:text-cyan-200 truncate"
+                          title={item.smiles}
+                        >
+                          <span className="font-semibold text-slate-200">{item.name}</span>{" "}
+                          <span className="font-mono text-[10px] text-slate-500">{item.smiles.slice(0, 22)}</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${item.name}`}
+                          onClick={() =>
+                            setWorkingSet((prev) => prev.filter((x) => x.smiles !== item.smiles))
+                          }
+                          className="p-0.5 rounded text-slate-500 hover:text-rose-300"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {workingNotice && <div className="text-emerald-300 font-medium">{workingNotice}</div>}
+
+                {workingSet.length > 0 && (
+                  <div className="pt-2 border-t border-slate-800 space-y-1.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Cohort Handoffs
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCompareSeeds(workingSet);
+                          setWorkingMenuOpen(false);
+                          onNavigateHash("#/mollab/compare");
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-200 font-semibold"
+                      >
+                        <GitCompare className="w-3.5 h-3.5" />
+                        Analog Matrix
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPbpkOverlaySeeds(workingSet.slice(0, 5));
+                          setWorkingMenuOpen(false);
+                          onNavigateHash("#/mollab/pbpk");
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-emerald-200 font-semibold"
+                      >
+                        <Cpu className="w-3.5 h-3.5" />
+                        Overlay Top 5 PK
+                      </button>
+                      <button
+                        type="button"
+                        disabled={workingBusy === "save"}
+                        onClick={() => void handleSaveWorkingSetToProject()}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-amber-200 font-semibold disabled:opacity-50"
+                      >
+                        <Bookmark className="w-3.5 h-3.5" />
+                        {workingBusy === "save" ? "Saving..." : "Save to Project"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void mollabApi.downloadSdf(workingSet)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-semibold"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Export 3D SDF
+                      </button>
+                    </div>
+                    {!IS_STANDALONE && (
+                      <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Downstream Handoff Packs (.zip)
+                        </div>
+                        <div className="grid grid-cols-3 gap-1">
+                          <button
+                            type="button"
+                            disabled={Boolean(workingBusy)}
+                            onClick={() => void handleDownloadWorkingPack("synthesis")}
+                            className="px-2 py-1.5 rounded bg-slate-900 hover:bg-amber-500/20 border border-slate-700 hover:border-amber-500/40 text-amber-200 font-semibold text-[10px] disabled:opacity-50"
+                            title="3D SDF + Synthesis Manifest CSV + BRICS Retrosynthesis Markdown"
+                          >
+                            {workingBusy === "synthesis" ? "..." : "CRO / Synth"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(workingBusy)}
+                            onClick={() => void handleDownloadWorkingPack("cadd_physics")}
+                            className="px-2 py-1.5 rounded bg-slate-900 hover:bg-violet-500/20 border border-slate-700 hover:border-violet-500/40 text-violet-200 font-semibold text-[10px] disabled:opacity-50"
+                            title="Boltz-2 YAMLs + AlphaFold 3 JSONs + OpenFE RBFE Star Network + OpenMM Runner"
+                          >
+                            {workingBusy === "cadd_physics" ? "..." : "CADD / RBFE"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(workingBusy)}
+                            onClick={() => void handleDownloadWorkingPack("regulatory")}
+                            className="px-2 py-1.5 rounded bg-slate-900 hover:bg-emerald-500/20 border border-slate-700 hover:border-emerald-500/40 text-emerald-200 font-semibold text-[10px] disabled:opacity-50"
+                            title="FOCUS PEARL/SWASH + US EPA PWC/BeeREX + Multi-Jurisdiction Verdicts CSVs"
+                          >
+                            {workingBusy === "regulatory" ? "..." : "FOCUS / EPA"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
           </div>
-        )}
-
-        {!isCompactWorkspace && recentCompounds.length > 1 && (
-          <div className="w-full pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-1.5 text-[10.5px]">
-            <span className="text-slate-500 font-medium mr-1">Session Trail:</span>
-            {recentCompounds.map((rc) => {
-              const isCurr = rc.smiles === activeSmiles;
-              return (
-                <button
-                  key={rc.smiles}
-                  type="button"
-                  onClick={() => {
-                    if (COMPOUND_TABS.has(activeTab)) {
-                      setActiveSmiles(rc.smiles);
-                      setActiveName(rc.name);
-                      pushRecent(rc.smiles, rc.name);
-                    } else {
-                      handleSelectCompound(rc.smiles, rc.name, "profiler");
-                    }
-                  }}
-                  className={`px-2 py-0.5 rounded-md border transition ${
-                    isCurr
-                      ? "bg-emerald-500/15 border-emerald-500/45 text-emerald-200 font-semibold"
-                      : "bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  {rc.name}
-                </button>
-              );
-            })}
-          </div>
-        )}
+          <button
+            type="button"
+            disabled={dossierBusy}
+            onClick={() => void handleOpenDossierPack()}
+            title={`Open printable Executive Dossier PDF for ${activeName} (HTML / Save PDF)`}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-50 border border-emerald-500/40 text-[11px] font-semibold text-emerald-200 transition"
+          >
+            <FileText className="w-3 h-3" />{" "}
+            {dossierBusy ? (
+              "Building..."
+            ) : (
+              <>
+                <span>Dossier PDF</span>
+                <span className="hidden xl:inline text-emerald-300/80 font-normal truncate max-w-[120px]">
+                  &middot; {activeName}
+                </span>
+              </>
+            )}
+          </button>
+          {IS_STANDALONE && portableNotice && (
+            <span className="text-[11px] text-emerald-300 font-medium">{portableNotice}</span>
+          )}
+        </div>
       </div>
+
+      {dossierErr && (
+        <div className="mb-3 flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200">
+          <span>Dossier preview failed: {dossierErr}</span>
+          <button
+            type="button"
+            onClick={() => setDossierErr(null)}
+            className="p-0.5 rounded hover:bg-rose-500/20 text-rose-300"
+            aria-label="Dismiss dossier error"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {dossierHtml !== null && (
+        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm p-3 sm:p-6 flex flex-col">
+          <div className="bg-[#0d1424] border border-slate-700 rounded-t-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-100">
+              <FileText className="w-4 h-4 text-emerald-400" />
+              <span>Project Executive Dossier &amp; Series Pack &mdash; {activeName}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => dossierIframeRef.current?.contentWindow?.print()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-xs font-semibold text-emerald-200 transition"
+              >
+                <Printer className="w-3.5 h-3.5" /> Print / Save PDF
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadDossierHtml}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition"
+              >
+                <Download className="w-3.5 h-3.5" /> Download HTML
+              </button>
+              <button
+                type="button"
+                onClick={() => setDossierHtml(null)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-300 transition"
+              >
+                <X className="w-3.5 h-3.5" /> Close
+              </button>
+            </div>
+          </div>
+          <iframe
+            ref={dossierIframeRef}
+            srcDoc={dossierHtml}
+            title="MolLab Project Executive Dossier"
+            className="w-full flex-1 bg-white rounded-b-xl border border-t-0 border-slate-700"
+          />
+        </div>
+      )}
 
       <Suspense
         fallback={
@@ -541,6 +1016,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           onOpenMolecule={handleSelectCompound}
           onSendToCompare={(items) => {
             setCompareSeeds(items);
+            addToWorkingSet(items);
             onNavigateHash("#/mollab/compare");
           }}
           onOpenAgentPrompt={handleOpenAgentPrompt}
@@ -557,11 +1033,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           projects={projects}
           activeProjectId={activeProjectId}
           onChangeProjectId={setActiveProjectId}
-          onChangeActive={(s, n) => {
-            setActiveSmiles(s);
-            setActiveName(n);
-            pushRecent(s, n);
-          }}
+          onChangeActive={(s, n) => updateActiveCompound(s, n)}
           onOpenInPbpk={(s, n) => handleSelectCompound(s, n, "pbpk")}
           onOpenInDocking={(s, n) => handleSelectCompound(s, n, "docking")}
           onOpenInLeadLab={(s, n) => handleSelectCompound(s, n, "leadlab")}
@@ -579,11 +1051,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           activeName={activeName}
           domainProfile={domainProfile}
           learningMode={learningMode}
-          onChangeActive={(s, n) => {
-            setActiveSmiles(s);
-            setActiveName(n);
-            pushRecent(s, n);
-          }}
+          onChangeActive={(s, n) => updateActiveCompound(s, n)}
         />
       )}
 
@@ -595,11 +1063,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           learningMode={learningMode}
           initialOverlay={pbpkOverlaySeeds}
           onClearInitialOverlay={() => setPbpkOverlaySeeds([])}
-          onChangeActive={(s, n) => {
-            setActiveSmiles(s);
-            setActiveName(n);
-            pushRecent(s, n);
-          }}
+          onChangeActive={(s, n) => updateActiveCompound(s, n)}
         />
       )}
 
@@ -626,10 +1090,15 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           activeProjectId={activeProjectId}
           incomingHandOff={pendingDiscoveryHandOff}
           onClearIncomingHandOff={() => setPendingDiscoveryHandOff(null)}
+          onOpenQsarStudio={() => {
+            setPendingLibrarySubView("qsar");
+            onNavigateHash("#/mollab/library");
+          }}
           onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onOpenInLeadLab={(s, n) => handleSelectCompound(s, n, "leadlab")}
           onSendHitsToCompare={(items) => {
             setCompareSeeds(items);
+            addToWorkingSet(items);
             onNavigateHash("#/mollab/compare");
           }}
           onLibraryChanged={refreshProjects}
@@ -641,11 +1110,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           activeSmiles={activeSmiles}
           activeName={activeName}
           domainProfile={domainProfile}
-          onChangeActive={(s, n) => {
-            setActiveSmiles(s);
-            setActiveName(n);
-            pushRecent(s, n);
-          }}
+          onChangeActive={(s, n) => updateActiveCompound(s, n)}
           onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onAddToCompare={handleAddToCompare}
           onOpenPbpkOverlay={handleOpenPbpkOverlay}
@@ -677,12 +1142,19 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           onClearIncomingUrl={() => setPendingDoc2MolUrl(null)}
           activeProjectId={activeProjectId}
           onSendToDiscovery={(opts) => {
-            setPendingDiscoveryHandOff(opts);
-            onNavigateHash("#/mollab/discovery");
+            if (opts.qsarExtractionId && !opts.excludeExtractionId) {
+              setPendingQsarDoc2MolId(opts.qsarExtractionId);
+              setPendingLibrarySubView("qsar");
+              onNavigateHash("#/mollab/library");
+            } else {
+              setPendingDiscoveryHandOff(opts);
+              onNavigateHash("#/mollab/discovery");
+            }
           }}
           onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onSendSeriesToCompare={(items) => {
             setCompareSeeds(items);
+            addToWorkingSet(items);
             onNavigateHash("#/mollab/compare");
           }}
           onLibraryChanged={refreshProjects}
@@ -707,12 +1179,23 @@ export const MolLabApp: React.FC<AppShellProps> = ({
         <LibraryPage
           projects={projects}
           activeProjectId={activeProjectId}
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          domainProfile={domainProfile}
+          initialSubView={pendingLibrarySubView}
+          incomingQsarDoc2MolId={pendingQsarDoc2MolId}
+          onClearIncomingTab={() => {
+            setPendingLibrarySubView(null);
+            setPendingQsarDoc2MolId(null);
+          }}
           onProjectsChanged={refreshProjects}
           onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onOpenPbpk={(s, n) => handleSelectCompound(s, n, "pbpk")}
           onOpenDocking={(s, n) => handleSelectCompound(s, n, "docking")}
+          onOpenDiscovery={() => onNavigateHash("#/mollab/discovery")}
           onSendProjectToCompare={(items) => {
             setCompareSeeds(items);
+            addToWorkingSet(items);
             onNavigateHash("#/mollab/compare");
           }}
         />

@@ -4,6 +4,7 @@ import type {
   AgentThreadDetailResponse,
   AgentThreadSummary,
   AlertScreenResponse,
+  AssayFeedbackImportResponse,
   BricsHopResponse,
   CacheClearResponse,
   CachedPanelsResponse,
@@ -16,11 +17,16 @@ import type {
   CofoldingSelectivityPairResponse,
   CompareResponse,
   CompareRow,
+  CompoundExperimentalEvidenceResponse,
   CompoundProfileResponse,
   CompoundRecord,
   ConformersResponse,
   CropHazardDatasetsResponse,
   CustomAlertRecord,
+  CustomDatasetPreviewResponse,
+  CustomDatasetRecord,
+  CustomDatasetSearchResponse,
+  CustomDatasetsListResponse,
   DeepResearchJobResponse,
   DiscoveryRunSummary,
   DockingResistanceScanResponse,
@@ -36,10 +42,16 @@ import type {
   EnumerateResponse,
   EnumerationPresetsResponse,
   EnvFateAssessmentResponse,
+  ExperimentalQsarExtractResponse,
   ExplainResponse,
+  FeaturizerBenchmarkResponse,
+  FeaturizersStatusResponse,
   GhsHazardResponse,
   GpuEnginesStatusResponse,
   HazardDatasetsStatusResponse,
+  IuclidDossierSummary,
+  IuclidImportResponse,
+  IuclidStudyRecord,
   LeadOptLoopResponse,
   LiteratureDossierResponse,
   MedChemCopilotResponse,
@@ -50,10 +62,21 @@ import type {
   MmpTransformItem,
   MoaDeepResponse,
   MoaGroupItem,
+  OecdAssessResponse,
+  OecdDegradateGenotoxResponse,
+  OecdGroupingResponse,
+  OecdQsarApplyResponse,
+  OecdQsarListResponse,
+  OecdToolboxStatusResponse,
+  OecdWorkflowRunResponse,
   PbpkOverlayResponse,
   PbpkResponse,
+  PlantBiokineticsOverlayResponse,
+  PlantBiokineticsResponse,
   ProjectRecord,
   QsarActivityCliffsResponse,
+  QsarBatchPredictResponse,
+  QsarModelDetailResponse,
   QsarModelSummary,
   ReadAcrossResponse,
   ResolveNameResponse,
@@ -63,6 +86,7 @@ import type {
   TargetSelectivityResponse,
   TxGemmaConsensusResponse,
   WideNetScreenResponse,
+  ZenodoInspectResponse,
 } from "../types";
 import { simulatePbpkLocal, simulatePbpkOverlayLocal } from "./pbpkEngine";
 
@@ -547,6 +571,7 @@ export const localMolLabApi = {
     dose_mg?: number;
     route?: string;
     domain_profile?: DomainProfileId;
+    qsar_model_id?: number | null;
   }): Promise<CompareResponse> => {
     const validEntries: { idx: number; profile: CompoundProfileResponse }[] = [];
     const errors: string[] = [];
@@ -1032,6 +1057,12 @@ export const localMolLabApi = {
 
   listQsarModels: async (): Promise<QsarModelSummary[]> => [],
 
+  getQsarModelDetail: async (): Promise<QsarModelDetailResponse> =>
+    requireLiveServer("QSAR Model Inspector"),
+
+  predictWithQsar: async (): Promise<QsarBatchPredictResponse> =>
+    requireLiveServer("QSAR Batch Endpoint Predictor"),
+
   deleteQsarModel: async (): Promise<{ deleted: boolean; id: number }> =>
     requireLiveServer("Local QSAR Training"),
 
@@ -1339,4 +1370,143 @@ export const localMolLabApi = {
 
   runDockingResistanceScan: async (): Promise<DockingResistanceScanResponse> =>
     requireLiveServer("WT vs. Resistant-Mutant TSR Docking Scan"),
+
+  listCustomDatasets: async (): Promise<CustomDatasetsListResponse> => ({
+    datasets: [],
+    catalog: [],
+  }),
+
+  previewCustomDataset: async (): Promise<CustomDatasetPreviewResponse> =>
+    requireLiveServer("Custom Dataset Preview & Schema Inference"),
+
+  importCustomDataset: async (): Promise<CustomDatasetRecord> =>
+    requireLiveServer("Custom Dataset Ingestion & Indexing"),
+
+  inspectZenodoRecord: async (): Promise<ZenodoInspectResponse> =>
+    requireLiveServer("Zenodo DOI Inspection"),
+
+  importZenodoDataset: async (): Promise<CustomDatasetRecord> =>
+    requireLiveServer("Zenodo Dataset Download & Sync"),
+
+  syncCatalogDataset: async (): Promise<CustomDatasetRecord> =>
+    requireLiveServer("Curated Zenodo Catalog Sync"),
+
+  searchCustomDataset: async (): Promise<CustomDatasetSearchResponse> =>
+    requireLiveServer("Custom Dataset Vector Search"),
+
+  deleteCustomDataset: async (): Promise<{ deleted: boolean; id: number }> =>
+    requireLiveServer("Delete Custom Dataset"),
+
+  listFeaturizers: async (): Promise<FeaturizersStatusResponse> => ({
+    featurizers: [],
+    benchmark_presets: [],
+  }),
+
+  benchmarkFeaturizers: async (): Promise<FeaturizerBenchmarkResponse> =>
+    requireLiveServer("Pluggable Featurizer CV Benchmark"),
+
+  importAssayFeedback: async (): Promise<AssayFeedbackImportResponse> =>
+    requireLiveServer("Wet-Lab Assay CSV Ingestion & QSAR Retrain"),
+
+  simulatePlantBiokinetics: async (): Promise<PlantBiokineticsResponse> =>
+    requireLiveServer("Agro Plant Phloem/Xylem Biokinetics"),
+
+  simulatePlantBiokineticsOverlay: async (): Promise<PlantBiokineticsOverlayResponse> =>
+    requireLiveServer("Agro Plant Biokinetics Cohort Overlay"),
+
+  downloadDownstreamPack: async (): Promise<void> =>
+    requireLiveServer("Downstream CRO / CADD / Regulatory ZIP Pack Export"),
+
+  getOecdStatus: async (): Promise<OecdToolboxStatusResponse> => ({
+    installed: false,
+    binary_path: "",
+    base_url: "http://127.0.0.1:16384",
+    reachable: false,
+    managed_running: false,
+    toolbox_version: "",
+    webapi_version: "",
+    profiler_count: 0,
+    simulator_count: 0,
+    workflow_count: 0,
+    calculator_count: 0,
+    simulators: [],
+    workflows: [],
+    profilers: [],
+    databases: [],
+    message: "Portable standalone mode uses built-in open Cramer/Verhaar rules.",
+    error: "",
+  }),
+
+  startOecdWebApi: async (): Promise<OecdToolboxStatusResponse> =>
+    requireLiveServer("OECD QSAR Toolbox WebAPI Lifecycle"),
+
+  stopOecdWebApi: async (): Promise<OecdToolboxStatusResponse> =>
+    requireLiveServer("OECD QSAR Toolbox WebAPI Lifecycle"),
+
+  assessOecdToolbox: async (): Promise<OecdAssessResponse> =>
+    requireLiveServer("OECD QSAR Toolbox Assessment"),
+
+  runOecdWorkflow: async (): Promise<OecdWorkflowRunResponse> =>
+    requireLiveServer("OECD QSAR Toolbox Automated Workflow"),
+
+  downloadOecdWorkflowReportPdf: async (): Promise<void> =>
+    requireLiveServer("OECD QPRF PDF Report"),
+
+  screenDegradatesOecdGenotox: async (): Promise<OecdDegradateGenotoxResponse> =>
+    requireLiveServer("OECD Degradate Genotoxicity Screen"),
+
+  runOecdGrouping: async (): Promise<OecdGroupingResponse> =>
+    requireLiveServer("OECD Mechanistic Category Grouping"),
+
+  listOecdQsarModels: async (): Promise<OecdQsarListResponse> => ({ models: [] }),
+
+  applyOecdQsarModel: async (): Promise<OecdQsarApplyResponse> =>
+    requireLiveServer("OECD / EPISUITE / ECOSAR QSAR Model"),
+
+  downloadOecdQsarReportPdf: async (): Promise<void> =>
+    requireLiveServer("OECD QPRF PDF Report"),
+
+  downloadOecdQmrfPdf: async (): Promise<void> =>
+    requireLiveServer("OECD QMRF PDF Report"),
+
+  importIuclidDossier: async (): Promise<IuclidImportResponse> =>
+    requireLiveServer("IUCLID .i6z Dossier Ingestion"),
+
+  importSampleIuclidDossier: async (): Promise<IuclidImportResponse> =>
+    requireLiveServer("IUCLID .i6z Sample Dossier Import"),
+
+  listIuclidDossiers: async (): Promise<IuclidDossierSummary[]> => [],
+
+  listIuclidStudies: async (): Promise<IuclidStudyRecord[]> => [],
+
+  deleteIuclidDossier: async (): Promise<{ deleted: boolean; id: number }> =>
+    requireLiveServer("Delete IUCLID Dossier"),
+
+  getExperimentalEvidence: async (smiles: string): Promise<CompoundExperimentalEvidenceResponse> => ({
+    canonical_smiles: smiles,
+    inchikey: "",
+    cas: null,
+    experimental_count: 0,
+    in_silico_dossier_count: 0,
+    iuclid_count: 0,
+    oecd_experimental_count: 0,
+    oecd_total_corpus_count: 0,
+    wetlab_count: 0,
+    records: [],
+    predicted_vs_measured: [],
+  }),
+
+  extractExperimentalQsarDataset: async (params?: {
+    endpoint_key?: string;
+  }): Promise<ExperimentalQsarExtractResponse> => ({
+    endpoint_key: params?.endpoint_key || "log_kow",
+    endpoint_label: "Experimental Log Kow",
+    units: "",
+    row_count: 0,
+    iuclid_rows: 0,
+    oecd_rows: 0,
+    wetlab_rows: 0,
+    labeled_text: "",
+    rows: [],
+  }),
 };

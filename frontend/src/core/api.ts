@@ -5,6 +5,11 @@ import type {
   LocalLlmProbeResponse,
   LocalLlmServerActionRequest,
   LocalLlmServerStatusResponse,
+  ServerActionRequest,
+  ServerActionResponse,
+  ServerHealthResponse,
+  ServerLogsResponse,
+  ServerStatusResponse,
   SystemSettingsResponse,
   SystemSettingsUpdate,
 } from "./types";
@@ -42,4 +47,41 @@ export const coreApi = {
       method: "POST",
       body: JSON.stringify(payload ?? {}),
     }),
+
+  getServerHealth: () =>
+    request<ServerHealthResponse>("/api/system/health", {
+      timeoutMs: 2500,
+      cache: "no-store",
+    }),
+  getServerStatus: () => request<ServerStatusResponse>("/api/system/server/status"),
+  getServerLogs: (tail = 80) =>
+    request<ServerLogsResponse>(`/api/system/server/logs?tail=${tail}`),
+  triggerServerAction: (payload: ServerActionRequest) =>
+    request<ServerActionResponse>("/api/system/server/action", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 15_000,
+    }),
 };
+
+export async function waitForServerReboot(
+  previousBootId: string,
+  maxWaitMs = 75_000,
+  onTickSec?: (elapsedSec: number) => void
+): Promise<ServerHealthResponse | null> {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < maxWaitMs) {
+    onTickSec?.(Math.floor((Date.now() - startedAt) / 1000));
+    await new Promise((resolve) => window.setTimeout(resolve, 1200));
+    onTickSec?.(Math.floor((Date.now() - startedAt) / 1000));
+    try {
+      const h = await coreApi.getServerHealth();
+      if (h.status === "ok" && h.boot_id && h.boot_id !== previousBootId) {
+        return h;
+      }
+    } catch {
+      // expected while backend restarts
+    }
+  }
+  return null;
+}

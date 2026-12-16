@@ -11,6 +11,7 @@ from .apps.mollab.router import router as mollab_router
 from .core import system_router
 from .core.database import init_db
 from .core.live_router import router as live_router
+from .core.server_control import get_health_payload
 
 
 @asynccontextmanager
@@ -41,7 +42,7 @@ app.include_router(mollab_router)
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok"}
+    return get_health_payload()
 
 
 FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"

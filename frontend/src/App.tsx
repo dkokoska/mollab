@@ -16,6 +16,7 @@ import {
 import { IS_STANDALONE } from "./apps/mollab/api";
 import { MolLabApp } from "./apps/mollab/MolLabApp";
 import { Sidebar } from "./core/components/Sidebar";
+import { parseSettingsTabFromHash } from "./core/pages/settings/shared";
 import type { AppNavItem } from "./core/types";
 
 const SettingsPage = lazy(() =>
@@ -26,18 +27,18 @@ const MOLLAB_NAV_ITEMS: AppNavItem[] = [
   { id: "mollab_home", label: "Home", hash: "#/mollab/home", icon: <Home className="w-4 h-4" /> },
   { id: "mollab_learn", label: "Learning Center", hash: "#/mollab/learn", icon: <GraduationCap className="w-4 h-4" />, group: "LEARN" },
 
-  { id: "mollab_discovery", label: "Hit Discovery", hash: "#/mollab/discovery", icon: <Radar className="w-4 h-4" />, group: "DISCOVER" },
-  { id: "mollab_doc2mol", label: "Patents & Doc2Mol", hash: "#/mollab/doc2mol", icon: <FileUp className="w-4 h-4" />, group: "DISCOVER" },
   { id: "mollab_literature", label: "Literature & Research", hash: "#/mollab/literature", icon: <BookOpen className="w-4 h-4" />, group: "DISCOVER" },
+  { id: "mollab_doc2mol", label: "Patents & Doc2Mol", hash: "#/mollab/doc2mol", icon: <FileUp className="w-4 h-4" />, group: "DISCOVER" },
+  { id: "mollab_discovery", label: "Hit Discovery", hash: "#/mollab/discovery", icon: <Radar className="w-4 h-4" />, group: "DISCOVER" },
 
   { id: "mollab_profiler", label: "Profiler & Safety", hash: "#/mollab/profiler", icon: <FlaskConical className="w-4 h-4" />, group: "PROFILE" },
   { id: "mollab_docking", label: "Docking & Co-Fold", hash: "#/mollab/docking", icon: <Box className="w-4 h-4" />, group: "PROFILE" },
-  { id: "mollab_pbpk", label: "PBPK Simulator", hash: "#/mollab/pbpk", icon: <Activity className="w-4 h-4" />, group: "PROFILE" },
+  { id: "mollab_pbpk", label: "PBPK & Biokinetics", hash: "#/mollab/pbpk", icon: <Activity className="w-4 h-4" />, group: "PROFILE" },
 
-  { id: "mollab_leadlab", label: "Lead Lab & Synthesis", hash: "#/mollab/leadlab", icon: <Sparkles className="w-4 h-4" />, group: "OPTIMIZE" },
   { id: "mollab_compare", label: "Analog Matrix", hash: "#/mollab/compare", icon: <GitCompare className="w-4 h-4" />, group: "OPTIMIZE" },
+  { id: "mollab_leadlab", label: "Lead Lab & Synthesis", hash: "#/mollab/leadlab", icon: <Sparkles className="w-4 h-4" />, group: "OPTIMIZE" },
 
-  { id: "mollab_library", label: "Library & Alerts", hash: "#/mollab/library", icon: <Database className="w-4 h-4" />, group: "WORKSPACE" },
+  { id: "mollab_library", label: "Library & Datasets", hash: "#/mollab/library", icon: <Database className="w-4 h-4" />, group: "WORKSPACE" },
   { id: "mollab_agent", label: "Discovery Agent", hash: "#/mollab/agent", icon: <Bot className="w-4 h-4" />, group: "WORKSPACE" },
 ];
 
@@ -168,6 +169,9 @@ export function App() {
           navItems={visibleNavItems}
           activeTab={route.tab}
           isSettingsActive={route.isSettings}
+          activeSettingsTab={
+            route.isSettings ? parseSettingsTabFromHash(hash) ?? "ai" : null
+          }
           isStandalone={IS_STANDALONE}
           onNavigateHash={navigateHash}
         />
@@ -183,7 +187,7 @@ export function App() {
                     </div>
                   }
                 >
-                  <SettingsPage />
+                  <SettingsPage hash={hash} onNavigateHash={navigateHash} />
                 </Suspense>
               </main>
             ) : (

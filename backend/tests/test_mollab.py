@@ -1,7 +1,9 @@
+import io
 import json
 from pathlib import Path
 import sys
 from unittest.mock import MagicMock
+import zipfile
 
 from fastapi.testclient import TestClient
 import pandas as pd
@@ -3779,6 +3781,361 @@ def test_local_llm_probe_and_server_lifecycle(mollab_client, tmp_path, monkeypat
     assert any("failed to load mock model" in ln for ln in st_fail["log_tail"])
 
 
+def test_custom_datasets_import_search_and_featurizers(mollab_client, tmp_path):
+    from pathlib import Path
+    from rdkit import Chem
+    from rdkit.Chem import Descriptors, rdMolDescriptors
+
+    _, _, client, _ = mollab_client
+
+    samples = [
+        ("2_4_D", "O=C(O)COc1ccc(Cl)cc1Cl", 6.4),
+        ("Dicamba", "COc1c(Cl)ccc(Cl)c1C(=O)O", 6.1),
+        ("Triclopyr", "O=C(O)COc1nc(Cl)c(Cl)cc1Cl", 6.3),
+        ("Mesotrione", "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1", 8.1),
+        ("Sulcotrione", "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c(Cl)c1", 7.8),
+        ("Atrazine", "CCNc1nc(Cl)nc(NC(C)C)n1", 5.9),
+        ("Simazine", "CCNc1nc(Cl)nc(NCC)n1", 5.7),
+        ("Diuron", "CN(C)C(=O)Nc1ccc(Cl)c(Cl)c1", 6.0),
+        ("Linuron", "CON(C)C(=O)Nc1ccc(Cl)c(Cl)c1", 6.2),
+        ("Boscalid", "O=C(Nc1ccccc1-c1ccc(Cl)cc1)c1cccnc1Cl", 7.5),
+        ("Tebuconazole", "CC(C)(C)C(O)(CCc1ccc(Cl)cc1)Cn1cncn1", 7.1),
+        ("Cyprodinil", "Cc1cc(C)nc(Nc2ccccc2)n1", 6.8),
+        ("Caffeine", "CN1C=NC2=C1C(=O)N(C(=O)N2C)C", 4.4),
+        ("Aspirin", "CC(=O)Oc1ccccc1C(=O)O", 4.7),
+        ("Ibuprofen", "CC(C)Cc1ccc(C(C)C(=O)O)cc1", 4.9),
+        ("Acetaminophen", "CC(=O)Nc1ccc(O)cc1", 4.3),
+    ]
+    desc_headers = [f"op_{i}" for i in range(1, 13)]
+    lines = [",".join(["smiles", "name", "pchembl"] + desc_headers)]
+    for nm, smi, pch in samples:
+        mol = Chem.MolFromSmiles(smi)
+        mw = Descriptors.MolWt(mol)
+        lp = Descriptors.MolLogP(mol)
+        tpsa = rdMolDescriptors.CalcTPSA(mol)
+        vals = [
+            round(mw / (100.0 + k), 4) if k % 3 == 0 else round(lp + 0.1 * k, 4) if k % 3 == 1 else round(tpsa / (10.0 + k), 4)
+            for k in range(12)
+        ]
+        lines.append(",".join([smi, nm, str(pch)] + [str(v) for v in vals]))
+    csv_text = "\n".join(lines)
+
+    # 1. Preview
+    r_prev = client.post(
+        "/api/mollab/custom-datasets/preview",
+        data={"raw_text": csv_text, "filename": "synthetic_sar.csv"},
+    )
+    assert r_prev.status_code == 200, r_prev.text
+    prev = r_prev.json()
+    assert prev["suggested_smiles_col"] == "smiles"
+    assert prev["suggested_target_col"] == "pchembl"
+    assert prev["numeric_descriptor_count"] == 12
+    assert prev["suggested_kind"] == "descriptor_space"
+
+    # 2. Import
+    r_imp = client.post(
+        "/api/mollab/custom-datasets/import",
+        data={
+            "name": "Synthetic Agro Descriptor SAR",
+            "slug": "synth_agro_desc",
+            "kind": "labeled_endpoint",
+            "doi": "10.9999/synth.2026",
+            "license_str": "CC-BY-4.0",
+            "smiles_col": "smiles",
+            "name_col": "name",
+            "target_col": "pchembl",
+            "include_descriptors": "true",
+            "raw_text": csv_text,
+            "filename": "synthetic_sar.csv",
+        },
+    )
+    assert r_imp.status_code == 200, r_imp.text
+    ds = r_imp.json()
+    ds_id = ds["id"]
+    assert ds["row_count"] == 16
+    assert ds["descriptor_count"] == 12
+    assert ds["has_descriptor_space"] is True
+    assert ds["has_student_projector"] is True
+
+    ds_dir = Path(ds["storage_dir"])
+    assert (ds_dir / "compounds.tsv.gz").is_file()
+    assert (ds_dir / "morgan_fps.npy").is_file()
+    assert (ds_dir / "descriptors_pca.npz").is_file()
+    assert (ds_dir / "student_proj.joblib").is_file()
+
+    # 3. Search across modes
+    for mode in ("hybrid", "tanimoto", "descriptor_space"):
+        r_srch = client.post(
+            f"/api/mollab/custom-datasets/{ds_id}/search",
+            json={"query_smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1", "mode": mode, "top_k": 5},
+        )
+        assert r_srch.status_code == 200, r_srch.text
+        srch = r_srch.json()
+        assert srch["searched_rows"] == 16
+        assert len(srch["hits"]) == 5
+        assert srch["hits"][0]["name"] in ("Mesotrione", "Sulcotrione")
+
+    # 4. Featurizers registry should expose distilled:synth_agro_desc
+    r_feat = client.get("/api/mollab/featurizers")
+    assert r_feat.status_code == 200, r_feat.text
+    f_keys = {f["key"] for f in r_feat.json()["featurizers"]}
+    assert "morgan_physchem" in f_keys
+    assert "rdkit_2d_rich" in f_keys
+    assert "distilled:synth_agro_desc" in f_keys
+    assert "latent_only:synth_agro_desc" in f_keys
+
+    # 5. Benchmark built-in + custom dataset with Murcko Scaffold & Random splits
+    r_bench_builtin = client.post(
+        "/api/mollab/featurizers/benchmark",
+        json={
+            "source_kind": "builtin",
+            "builtin_key": "agro_solubility_demo",
+            "featurizer_keys": ["morgan_physchem", "rdkit_2d_rich", "distilled:synth_agro_desc"],
+            "split_mode": "scaffold",
+            "n_splits": 4,
+        },
+    )
+    assert r_bench_builtin.status_code == 200, r_bench_builtin.text
+    b_res = r_bench_builtin.json()
+    assert b_res["task_type"] == "regression"
+    assert b_res["split_mode"] == "scaffold"
+    assert len(b_res["results"]) == 3
+    assert any(r["featurizer_key"] == "morgan_physchem" and r["recommendation"] == "Baseline" for r in b_res["results"])
+
+    r_bench_ds = client.post(
+        "/api/mollab/featurizers/benchmark",
+        json={
+            "source_kind": "custom_dataset",
+            "custom_dataset_id": ds_id,
+            "featurizer_keys": ["morgan_physchem", "morgan_maccs_physchem"],
+            "split_mode": "random",
+            "n_splits": 3,
+        },
+    )
+    assert r_bench_ds.status_code == 200, r_bench_ds.text
+    assert len(r_bench_ds.json()["results"]) == 2
+
+    # 6. Train QSAR with custom dataset & distilled featurizer + run Wide-Net Screen sourcing custom dataset
+    r_qsar = client.post(
+        "/api/mollab/discovery/qsar/train",
+        json={
+            "name": "Distilled Agro QSAR",
+            "target_name": "Agro SAR",
+            "domain_profile": "agro_herbicide",
+            "custom_dataset_id": ds_id,
+            "featurizer_key": "distilled:synth_agro_desc",
+        },
+    )
+    assert r_qsar.status_code == 200, r_qsar.text
+    q_mdl = r_qsar.json()
+    assert q_mdl["featurizer_key"] == "distilled:synth_agro_desc"
+    assert q_mdl["n_train"] == 16
+
+    r_scr = client.post(
+        "/api/mollab/discovery/screen",
+        data={
+            "run_name": "Custom Pool Screen",
+            "domain_profile": "agro_herbicide",
+            "include_starter_library": "false",
+            "custom_dataset_ids": str(ds_id),
+            "custom_dataset_limit": "20",
+            "reference_smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+            "use_3d_usrcat": "false",
+            "qsar_model_id": str(q_mdl["id"]),
+            "run_admet": "false",
+            "top_n": "10",
+        },
+    )
+    assert r_scr.status_code == 200, r_scr.text
+    scr = r_scr.json()
+    assert len(scr["hits"]) > 0
+    assert any("10.9999/synth.2026" in h["source"] for h in scr["hits"])
+    assert scr["hits"][0]["predicted_pchembl"] is not None
+
+    # Cache stats includes mollab_custom_datasets
+    r_stats = client.get("/api/mollab/cache/stats")
+    assert r_stats.status_code == 200
+    assert r_stats.json()["table_counts"]["mollab_custom_datasets"] == 1
+
+    # 7. Delete custom dataset cleans up DB & folder
+    r_del = client.delete(f"/api/mollab/custom-datasets/{ds_id}")
+    assert r_del.status_code == 200 and r_del.json()["deleted"] is True
+    assert not ds_dir.exists()
+
+
+def test_mocked_zenodo_smpi_nog_tgz_sync(mollab_client, monkeypatch):
+    import io
+    import tarfile
+    from app.apps.mollab import custom_datasets
+
+    _, _, client, _ = mollab_client
+
+    # Build a synthetic .tgz matching smpi1008nog33715mols1.txt structure (tab-delimited, col0 SMILES + descriptors)
+    smiles_rows = [
+        "O=C(O)COc1ccc(Cl)cc1Cl",
+        "COc1c(Cl)ccc(Cl)c1C(=O)O",
+        "O=C(O)COc1nc(Cl)c(Cl)cc1Cl",
+        "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+        "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c(Cl)c1",
+        "CCNc1nc(Cl)nc(NC(C)C)n1",
+        "CCNc1nc(Cl)nc(NCC)n1",
+        "CN(C)C(=O)Nc1ccc(Cl)c(Cl)c1",
+        "CON(C)C(=O)Nc1ccc(Cl)c(Cl)c1",
+        "O=C(Nc1ccccc1-c1ccc(Cl)cc1)c1cccnc1Cl",
+        "CC(C)(C)C(O)(CCc1ccc(Cl)cc1)Cn1cncn1",
+        "Cc1cc(C)nc(Nc2ccccc2)n1",
+        "CN1C=NC2=C1C(=O)N(C(=O)N2C)C",
+        "CC(=O)Oc1ccccc1C(=O)O",
+    ]
+    desc_cols = [f"L{i}L{i-1}" for i in range(2, 14)]  # 12 operator descriptors
+    txt_lines = ["\t".join([""] + desc_cols)]
+    for i, smi in enumerate(smiles_rows, start=1):
+        vals = [f"{round(0.1 * i + 0.05 * j, 4)}" for j in range(12)]
+        txt_lines.append("\t".join([smi] + vals))
+    txt_bytes = ("\n".join(txt_lines) + "\n").encode("utf-8")
+
+    tgz_buf = io.BytesIO()
+    with tarfile.open(fileobj=tgz_buf, mode="w:gz") as tar:
+        info = tarfile.TarInfo(name="smpi1008nog33715mols1.txt")
+        info.size = len(txt_bytes)
+        tar.addfile(info, io.BytesIO(txt_bytes))
+    tgz_bytes = tgz_buf.getvalue()
+
+    class FakeResp:
+        def __init__(self, status_code=200, json_data=None, content_bytes=b""):
+            self.status_code = status_code
+            self._json = json_data
+            self._bytes = content_bytes
+
+        def json(self):
+            return self._json
+
+        def iter_content(self, chunk_size=65536):
+            yield self._bytes
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+    def fake_get(url, headers=None, stream=False, timeout=30):
+        if url.endswith("/api/records/21103707"):
+            return FakeResp(
+                json_data={
+                    "doi": "10.5281/zenodo.21103707",
+                    "metadata": {
+                        "title": "A molecular descriptor dataset of 33,715 small molecules based on operator-based descriptor framework",
+                        "license": {"id": "cc-by-4.0"},
+                        "creators": [{"name": "Alexandra Farcas"}, {"name": "Lorentz Jantschi"}],
+                    },
+                    "links": {"self_html": "https://zenodo.org/records/21103707"},
+                    "files": [
+                        {
+                            "key": "smpi1008nog33715mols1.tgz",
+                            "size": len(tgz_bytes),
+                            "checksum": "md5:abc",
+                            "links": {"self": "https://zenodo.org/api/records/21103707/files/smpi1008nog33715mols1.tgz/content"},
+                        }
+                    ],
+                }
+            )
+        if "smpi1008nog33715mols1.tgz" in url:
+            return FakeResp(content_bytes=tgz_bytes)
+        return FakeResp(status_code=404)
+
+    monkeypatch.setattr(custom_datasets.requests, "get", fake_get)
+
+    # SSRF guard blocks non-zenodo URLs
+    with pytest.raises(ValueError, match="Blocked non-Zenodo"):
+        custom_datasets._validate_zenodo_download_url("https://evil.example.com/file.tgz")
+
+    # Inspect endpoint
+    r_insp = client.get("/api/mollab/custom-datasets/zenodo/inspect?record=10.5281/zenodo.21103707")
+    assert r_insp.status_code == 200, r_insp.text
+    insp = r_insp.json()
+    assert insp["record_id"] == "21103707"
+    assert insp["files"][0]["filename"] == "smpi1008nog33715mols1.tgz"
+
+    # Curated catalog sync endpoint
+    r_sync = client.post("/api/mollab/custom-datasets/catalog/smpi_nog_chemdiv_33k/sync")
+    assert r_sync.status_code == 200, r_sync.text
+    ds = r_sync.json()
+    assert ds["slug"] == "smpi_nog_chemdiv_33k"
+    assert ds["row_count"] == 14
+    assert ds["descriptor_count"] == 12
+    assert ds["has_descriptor_space"] is True
+    assert ds["has_student_projector"] is True
+
+    # Catalog listing now marks it installed
+    r_list = client.get("/api/mollab/custom-datasets")
+    assert r_list.status_code == 200
+    cat = [c for c in r_list.json()["catalog"] if c["catalog_key"] == "smpi_nog_chemdiv_33k"]
+    assert len(cat) == 1
+    assert cat[0]["installed"] is True
+    assert cat[0]["row_count"] == 14
+
+
+def test_server_control_health_status_logs_and_action(mollab_client, tmp_path, monkeypatch):
+    from app.core import server_control
+
+    _, _, client, _ = mollab_client
+
+    run_dir = tmp_path / ".run"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "server.log").write_text("stdout line 1\nstdout line 2\n", encoding="utf-8")
+    (run_dir / "server.err.log").write_text("INFO: Uvicorn running on http://0.0.0.0:8090\n", encoding="utf-8")
+    (run_dir / "control_action.log").write_text("Launching manage.ps1 -Action restart\n", encoding="utf-8")
+
+    monkeypatch.setattr(server_control, "RUN_DIR", run_dir)
+
+    spawned = []
+    monkeypatch.setattr(
+        server_control,
+        "_spawn_manage_action",
+        lambda action, port: spawned.append((action, port)),
+    )
+
+    r_h1 = client.get("/api/health")
+    assert r_h1.status_code == 200, r_h1.text
+    h1 = r_h1.json()
+    assert h1["status"] == "ok"
+    assert h1["boot_id"] == server_control.BOOT_ID
+    assert isinstance(h1["pid"], int)
+
+    r_h2 = client.get("/api/system/health")
+    assert r_h2.status_code == 200, r_h2.text
+    h2 = r_h2.json()
+    assert h2["app"] == "mollab"
+    assert h2["boot_id"] == server_control.BOOT_ID
+
+    r_st = client.get("/api/system/server/status")
+    assert r_st.status_code == 200, r_st.text
+    st = r_st.json()
+    assert st["boot_id"] == server_control.BOOT_ID
+    assert st["manage_script_available"] is True
+
+    r_logs = client.get("/api/system/server/logs?tail=50")
+    assert r_logs.status_code == 200, r_logs.text
+    logs = r_logs.json()
+    assert "stdout line 2" in logs["stdout"]
+    assert any("Uvicorn running" in ln for ln in logs["stderr"])
+    assert any("manage.ps1" in ln for ln in logs["control"])
+
+    for act in ("restart", "rebuild", "stop"):
+        r_act = client.post("/api/system/server/action", json={"action": act, "port": 8090})
+        assert r_act.status_code == 200, r_act.text
+        body = r_act.json()
+        assert body["ok"] is True
+        assert body["action"] == act
+        assert body["previous_boot_id"] == server_control.BOOT_ID
+
+    assert spawned == [("restart", 8090), ("rebuild", 8090), ("stop", 8090)]
+    last_meta = json.loads((run_dir / "last_control_action.json").read_text(encoding="utf-8"))
+    assert last_meta["action"] == "stop"
+
+    r_bad = client.post("/api/system/server/action", json={"action": "invalid_cmd"})
+    assert r_bad.status_code == 400
 
 
 
@@ -3788,3 +4145,758 @@ def test_local_llm_probe_and_server_lifecycle(mollab_client, tmp_path, monkeypat
 
 
 
+
+
+
+
+def test_qsar_upgrades_general_endpoints_classification_inspector_and_workbench(mollab_client):
+    _, _, client, _ = mollab_client
+
+    # 1. Negative logS CSV upload (must NOT clamp to [1, 14])
+    csv_logs = "\n".join(
+        [
+            "name,smiles,logS",
+            "Ethanol,CCO,-0.77",
+            "AceticAcid,CC(=O)O,-0.80",
+            "Aspirin,CC(=O)Oc1ccccc1C(=O)O,-1.85",
+            "Ibuprofen,CC(C)Cc1ccc(C(C)C(=O)O)cc1,-3.65",
+            "Naproxen,COc1ccc2cc(C(C)C(=O)O)ccc2c1,-4.10",
+            "Atrazine,CCNc1nc(Cl)nc(NC(C)C)n1,-3.82",
+            "Simazine,CCNc1nc(Cl)nc(NCC)n1,-4.55",
+            "Carbaryl,CNC(=O)Oc1cccc2ccccc12,-3.22",
+            "IndoleAcetic,O=C(O)Cc1c[nH]c2ccccc12,-2.15",
+            "Anthracene,c1ccc2cc3ccccc3cc2c1,-6.20",
+        ]
+    )
+    r_train = client.post(
+        "/api/mollab/discovery/qsar/train",
+        json={
+            "name": "ESOL LogS Test",
+            "target_name": "Aqueous Solubility",
+            "target_units": "log mol/L",
+            "higher_is_better": True,
+            "raw_file_text": csv_logs,
+            "raw_file_name": "logs.csv",
+            "smiles_col": "smiles",
+            "name_col": "name",
+            "target_col": "logS",
+            "featurizer_key": "morgan_physchem",
+        },
+    )
+    assert r_train.status_code == 200, r_train.text
+    m_reg = r_train.json()
+    assert m_reg["task_type"] == "regression"
+    assert m_reg["target_units"] == "log mol/L"
+    assert m_reg["higher_is_better"] is True
+    assert m_reg["n_train"] == 10
+    assert m_reg["best_ridge_alpha"] is not None
+    assert (m_reg["n_scaffolds"] or 0) >= 3
+    assert m_reg["r2_scaffold_cv"] is not None
+
+    # Model detail inspector endpoint
+    r_det = client.get(f"/api/mollab/discovery/qsar/models/{m_reg['id']}")
+    assert r_det.status_code == 200, r_det.text
+    det = r_det.json()
+    assert det["target_min"] is not None and det["target_min"] < -5.0
+    assert len(det["oof_records"]) == 10
+    assert len(det["outliers"]) >= 1
+    assert len(det["top_features"]) >= 1
+
+    # Batch predict endpoint (verifies negative predictions are preserved + nearest train)
+    r_pred = client.post(
+        f"/api/mollab/discovery/qsar/{m_reg['id']}/predict",
+        json={
+            "items": [
+                {"name": "Query Ibuprofen", "smiles": "CC(C)Cc1ccc(C(C)C(=O)O)cc1"},
+                {"name": "Query Naphthalene", "smiles": "c1ccc2ccccc2c1"},
+            ],
+            "render_svg": True,
+        },
+    )
+    assert r_pred.status_code == 200, r_pred.text
+    pred_body = r_pred.json()
+    assert len(pred_body["predictions"]) == 2
+    p0 = pred_body["predictions"][0]
+    assert p0["predicted_value"] < 0.0
+    assert p0["ci_low"] <= p0["predicted_value"] <= p0["ci_high"]
+    assert p0["nearest_train_name"] is not None
+    assert "<svg" in p0["svg"]
+
+    # Workbench /compare with saved QSAR model
+    r_cmp = client.post(
+        "/api/mollab/compare",
+        json={
+            "compounds": [
+                {"name": "Aspirin", "smiles": "CC(=O)Oc1ccccc1C(=O)O"},
+                {"name": "Ibuprofen", "smiles": "CC(C)Cc1ccc(C(C)C(=O)O)cc1"},
+            ],
+            "include_admet": False,
+            "include_pbpk": False,
+            "qsar_model_id": m_reg["id"],
+        },
+    )
+    assert r_cmp.status_code == 200, r_cmp.text
+    cmp_body = r_cmp.json()
+    assert cmp_body["qsar_model"]["id"] == m_reg["id"]
+    assert all(row["qsar_pred"] is not None and row["qsar_pred"] < 0.0 for row in cmp_body["rows"])
+    assert all(row["qsar_ad_status"] in ("In-Domain", "Borderline", "Out-of-Domain") for row in cmp_body["rows"])
+
+    # 2. Binary classification QSAR (auto-detected from 0/1 labels)
+    cls_text = "\n".join(
+        [
+            "c1ccc2ccccc2c1, 1, Active1",
+            "c1ccc2cc3ccccc3cc2c1, 1, Active2",
+            "c1ccc(-c2ccccc2)cc1, 1, Active3",
+            "COc1ccc2cc(Br)ccc2c1, 1, Active4",
+            "CCO, 0, Inactive1",
+            "CC(=O)O, 0, Inactive2",
+            "CCN(CC)CC, 0, Inactive3",
+            "CC(C)(C)O, 0, Inactive4",
+        ]
+    )
+    r_cls = client.post(
+        "/api/mollab/discovery/qsar/train",
+        json={
+            "name": "Aromatic Toxicity Classifier",
+            "target_name": "Aromatic Flag",
+            "labeled_text": cls_text,
+            "task_type": "auto",
+            "featurizer_key": "morgan_physchem",
+        },
+    )
+    assert r_cls.status_code == 200, r_cls.text
+    m_cls = r_cls.json()
+    assert m_cls["task_type"] == "classification"
+    assert m_cls["roc_auc_cv"] is not None
+
+    r_cls_pred = client.post(
+        f"/api/mollab/discovery/qsar/{m_cls['id']}/predict",
+        json={"items": [{"name": "Phenanthrene", "smiles": "c1ccc2c(c1)ccc1ccccc12"}], "render_svg": False},
+    )
+    assert r_cls_pred.status_code == 200, r_cls_pred.text
+    cls_p0 = r_cls_pred.json()["predictions"][0]
+    assert 0.0 <= cls_p0["predicted_value"] <= 1.0
+    assert cls_p0["predicted_label"] in ("Positive (1)", "Negative (0)")
+
+
+def test_wetlab_assay_feedback_residual_audit_and_qsar_retrain(mollab_client):
+    _, _, client, _ = mollab_client
+
+    base_train = "\n".join(
+        [
+            "c1ccc(OCc2ccccc2)cc1, 5.2, Base1",
+            "COc1ccc(C(=O)O)cc1, 5.5, Base2",
+            "CCc1ccc(C(=O)O)cc1, 5.8, Base3",
+            "Clc1ccc(OCC(=O)O)cc1, 6.0, Base4",
+            "Fc1ccc(OCC(=O)O)cc1, 6.1, Base5",
+            "O=C(O)COc1ccc(Cl)cc1Cl, 6.4, Base6",
+            "Cc1ccc(OCC(=O)O)cc1Cl, 6.2, Base7",
+        ]
+    )
+    r_base = client.post(
+        "/api/mollab/discovery/qsar/train",
+        json={
+            "name": "HPPD Baseline QSAR",
+            "target_name": "pIC50",
+            "domain_profile": "agro_herbicide",
+            "labeled_text": base_train,
+            "task_type": "regression",
+        },
+    )
+    assert r_base.status_code == 200, r_base.text
+    base_model = r_base.json()
+
+    assay_csv = "\n".join(
+        [
+            "name,smiles,ic50_nm,measured_logs,soil_dt50",
+            "Plate-1,O=C1CCCC(=O)C1C(=O)c1ccc(Cl)cc1S(=O)(=O)C,0.01,-2.85,16.4",
+            "Plate-2,O=C1CCCC(=O)C1C(=O)c1ccc(F)cc1S(=O)(=O)C,420,-2.40,21.0",
+            "Plate-3,O=C1CCCC(=O)C1C(=O)c1ccc(OC)cc1S(=O)(=O)C,950,-2.65,12.8",
+            "Plate-4,O=C1CCCC(=O)C1C(=O)c1ccc(C(F)(F)F)cc1S(=O)(=O)C,180,-3.95,48.5",
+            "Plate-5,O=C1CCCC(=O)C1C(=O)c1cc(Cl)ccc1C(=O)O,2100,-1.85,11.2",
+            "Plate-6,COc1cc(C(=O)C2C(=O)CCCC2=O)ccc1S(=O)(=O)C,640,-2.52,18.0",
+            "Plate-7,Cc1ccc(C(=O)C2C(=O)CCCC2=O)c(S(=O)(=O)C)c1,310,-2.78,24.5",
+        ]
+    )
+    r_fb = client.post(
+        "/api/mollab/library/assay-feedback",
+        json={
+            "raw_csv_text": assay_csv,
+            "qsar_model_id": base_model["id"],
+            "auto_retrain_qsar": True,
+            "retrain_model_name": "WetLab Calibrated HPPD",
+            "domain_profile": "agro_herbicide",
+        },
+    )
+    assert r_fb.status_code == 200, r_fb.text
+    fb = r_fb.json()
+    assert fb["imported_count"] == 7
+    assert fb["potency_rmse"] is not None
+    assert fb["logs_rmse"] is not None
+    assert fb["outlier_count"] >= 1
+    assert fb["retrained_qsar_model"] is not None
+    assert fb["retrained_qsar_model"]["name"] == "WetLab Calibrated HPPD"
+
+
+def test_agro_plant_biokinetics_foliar_rainfastness_and_overlay(mollab_client):
+    _, _, client, _ = mollab_client
+
+    r_single = client.post(
+        "/api/mollab/pbpk/plant",
+        json={
+            "smiles": "O=C(O)COc1ccc(Cl)cc1Cl",
+            "name": "2,4-D",
+            "application_mode": "foliar_spray",
+            "rate_g_ha": 150.0,
+            "adjuvant": "crop_oil",
+            "rain_at_hr": 4.0,
+            "sim_hours": 72.0,
+        },
+    )
+    assert r_single.status_code == 200, r_single.text
+    sbody = r_single.json()
+    assert sbody["kpis"]["kleier_phloem_index"] > 0.5
+    assert len(sbody["time_hr"]) > 10
+    assert len(sbody["series"]["phloem_sink_ug_g"]) == len(sbody["time_hr"])
+
+    r_ov = client.post(
+        "/api/mollab/pbpk/plant/overlay",
+        json={
+            "compounds": [
+                {"name": "2,4-D", "smiles": "O=C(O)COc1ccc(Cl)cc1Cl"},
+                {
+                    "name": "Bifenthrin",
+                    "smiles": "Cc1c(C(=O)OCc2cccc(c2)c2ccccc2)cccc1[C@H]1[C@@H](/C=C(/Cl)C(F)(F)F)C1(C)C",
+                },
+            ],
+            "application_mode": "foliar_spray",
+            "rate_g_ha": 100.0,
+            "adjuvant": "none",
+            "sim_hours": 48.0,
+        },
+    )
+    assert r_ov.status_code == 200, r_ov.text
+    obody = r_ov.json()
+    assert len(obody["compounds"]) == 2
+    d24, bif = obody["compounds"][0], obody["compounds"][1]
+    assert d24["cmax_phloem_ug_g"] > bif["cmax_phloem_ug_g"]
+    assert d24["kleier_phloem_index"] > bif["kleier_phloem_index"]
+
+
+def test_downstream_export_packs_synthesis_cadd_and_regulatory(mollab_client, monkeypatch):
+    _, _, client, _ = mollab_client
+    from app.apps.mollab import downstream_exports
+
+    monkeypatch.setattr(
+        downstream_exports,
+        "_resolve_target_seq",
+        lambda pdb_id: ("Plant HPPD", "MTVTQKVEAFVAANPGLVTHVFDGTDEQLAALAGLGFERFFYPGQGRQSVDHV"),
+    )
+
+    payload_compounds = [
+        {"name": "Mesotrione", "smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1"},
+        {"name": "Tembotrione", "smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c(COCC(F)(F)F)c1Cl"},
+    ]
+
+    # 1. Synthesis / CRO Pack
+    r_syn = client.post(
+        "/api/mollab/exports/pack",
+        json={"pack_type": "synthesis", "compounds": payload_compounds, "domain_profile": "agro_herbicide"},
+    )
+    assert r_syn.status_code == 200, r_syn.text
+    with zipfile.ZipFile(io.BytesIO(r_syn.content)) as zf:
+        names = set(zf.namelist())
+        assert {"structures_3d.sdf", "synthesis_manifest.csv", "retrosynthesis_disconnections.md"} <= names
+
+    # 2. Cluster CADD / Physics Pack
+    r_cadd = client.post(
+        "/api/mollab/exports/pack",
+        json={"pack_type": "cadd_physics", "compounds": payload_compounds, "pdb_id": "6J63"},
+    )
+    assert r_cadd.status_code == 200, r_cadd.text
+    with zipfile.ZipFile(io.BytesIO(r_cadd.content)) as zf:
+        names = zf.namelist()
+        assert "openfe_rbfe_network.json" in names
+        assert "run_openmm_pose_stability.py" in names
+        assert any(n.startswith("boltz2_inputs/") and n.endswith(".yaml") for n in names)
+        assert any(n.startswith("af3_inputs/") and n.endswith(".json") for n in names)
+        rbfe = json.loads(zf.read("openfe_rbfe_network.json"))
+        assert len(rbfe["transformations"]) == 1
+
+    # 3. Regulatory FOCUS / EPA Pack
+    r_reg = client.post(
+        "/api/mollab/exports/pack",
+        json={"pack_type": "regulatory", "compounds": payload_compounds, "application_rate_g_ha": 100.0},
+    )
+    assert r_reg.status_code == 200, r_reg.text
+    with zipfile.ZipFile(io.BytesIO(r_reg.content)) as zf:
+        names = set(zf.namelist())
+        assert {
+            "focus_pearl_swash_inputs.csv",
+            "epa_pwc_beerex_inputs.csv",
+            "jurisdiction_verdicts_and_degradates.csv",
+            "oecd_toolbox_batch.smi",
+            "oecd_toolbox_profilers_summary.csv",
+        } <= names
+
+
+def test_oecd_toolbox_offline_fallback_live_mock_caching_and_regulatory_zip(mollab_client, monkeypatch):
+    _, _, client, _ = mollab_client
+    from app.apps.mollab import oecd_toolbox
+
+    # 1. Force offline state -> GET status & POST assess should succeed cleanly via open fallback
+    monkeypatch.setattr(oecd_toolbox, "_http_get_text", lambda *a, **kw: (_ for _ in ()).throw(ConnectionError("offline")))
+    monkeypatch.setattr(oecd_toolbox, "_META_CACHE", {"ts": 0.0, "base_url": "", "data": None})
+
+    r_st_off = client.get("/api/mollab/oecd/status", params={"base_url": "http://127.0.0.1:19999"})
+    assert r_st_off.status_code == 200, r_st_off.text
+    assert r_st_off.json()["reachable"] is False
+
+    r_off = client.post(
+        "/api/mollab/oecd/assess",
+        json={"smiles": "O=C(O)COc1ccc(Cl)cc1Cl", "name": "2,4-D", "base_url": "http://127.0.0.1:19999"},
+    )
+    assert r_off.status_code == 200, r_off.text
+    off_body = r_off.json()
+    assert off_body["source"] == "offline_fallback"
+    assert off_body["toolbox_online"] is False
+    assert off_body["open_fallback"]["cramer_class"]
+    assert off_body["open_fallback"]["verhaar_class"]
+
+    # 2. Mock live OECD WebAPI v6 responses -> force=True should query, parse, & cache
+    monkeypatch.setattr(oecd_toolbox, "_http_get_text", lambda url, **kw: "4.9.1" if "toolbox" in url else "6")
+
+    def fake_get_json(url, *, params=None, timeout=15.0):
+        if "/api/v6/search/smiles/" in url:
+            return [{"ChemId": "5458751b-a780-6d2c-9250-dd9386a2418f", "Cas": 94757, "ECNumber": "202-361-1", "Names": ["2,4-Dichlorophenoxyacetic acid"]}]
+        if url.endswith("/api/v6/profiling"):
+            return [{"Guid": "g1", "Caption": "Cramer rules", "Type": "Empiric"}]
+        if "/api/v6/profiling/all/" in url:
+            return [
+                {"ProfilerGuid": "g1", "ProfilerName": "Cramer rules", "ProfilerType": "Empiric", "Categories": ["High (Class III)"]},
+                {"ProfilerGuid": "g2", "ProfilerName": "Acute aquatic toxicity classification by Verhaar (Modified)", "ProfilerType": "Endpoint Specific", "Categories": ["Class 2 (less inert compounds)"]},
+                {"ProfilerGuid": "g3", "ProfilerName": "DNA binding by OECD", "ProfilerType": "General Mechanistic", "Categories": ["No alert found"]},
+                {"ProfilerGuid": "g4", "ProfilerName": "Biodegradation primary (Biowin 4)", "ProfilerType": "General Mechanistic", "Categories": ["Days to weeks"]},
+            ]
+        if url.endswith("/api/v6/metabolism"):
+            return [{"Guid": "sim1", "Caption": "Rat liver S9 metabolism simulator", "IsObserved": False, "ProductName": "metabolite"}]
+        if "/api/v6/metabolism/sim1" in url:
+            return ["Oc1ccc(Cl)cc1Cl"]
+        if "/api/v6/data/all/" in url:
+            return [{"Database": "ECETOC", "Endpoint": "LC50 96h Fish", "Value": "12.5", "Unit": "mg/L", "Species": "Oncorhynchus mykiss"}]
+        if url.endswith("/api/v6/workflows") or url.endswith("/api/v6/calculation"):
+            return []
+        return []
+
+    monkeypatch.setattr(oecd_toolbox, "_http_get_json", fake_get_json)
+    monkeypatch.setattr(oecd_toolbox, "_META_CACHE", {"ts": 0.0, "base_url": "", "data": None})
+
+    r_live = client.post(
+        "/api/mollab/oecd/assess",
+        json={"smiles": "O=C(O)COc1ccc(Cl)cc1Cl", "name": "2,4-D", "force": True, "base_url": "http://127.0.0.1:19999"},
+    )
+    assert r_live.status_code == 200, r_live.text
+    live_body = r_live.json()
+    assert live_body["source"] == "live_webapi"
+    assert live_body["toolbox_online"] is True
+    assert live_body["active_alert_count"] >= 1
+    assert live_body["headline"]["cramer_class"] == "High (Class III)"
+    assert len(live_body["metabolites"]) == 1
+    assert len(live_body["experimental_data"]) == 1
+
+    # 3. Put WebAPI back offline -> cached live result must still serve cleanly
+    monkeypatch.setattr(oecd_toolbox, "_http_get_text", lambda *a, **kw: (_ for _ in ()).throw(ConnectionError("offline")))
+    r_cached = client.post(
+        "/api/mollab/oecd/assess",
+        json={"smiles": "O=C(O)COc1ccc(Cl)cc1Cl", "name": "2,4-D", "force": False, "base_url": "http://127.0.0.1:19999"},
+    )
+    assert r_cached.status_code == 200, r_cached.text
+    c_body = r_cached.json()
+    assert c_body["cached"] is True
+    assert c_body["source"] == "live_webapi"
+
+    # 4. Regulatory export ZIP picks up cached OECD data + .smi batch
+    r_zip = client.post(
+        "/api/mollab/exports/pack",
+        json={"pack_type": "regulatory", "compounds": [{"name": "2,4-D", "smiles": "O=C(O)COc1ccc(Cl)cc1Cl"}]},
+    )
+    assert r_zip.status_code == 200, r_zip.text
+    with zipfile.ZipFile(io.BytesIO(r_zip.content)) as zf:
+        smi_txt = zf.read("oecd_toolbox_batch.smi").decode("utf-8")
+        csv_txt = zf.read("oecd_toolbox_profilers_summary.csv").decode("utf-8")
+        assert "2,4-D" in smi_txt
+        assert "live_webapi_cached" in csv_txt
+
+
+def test_oecd_toolbox_upgrades_calculators_degradates_grouping_and_qsar(mollab_client, monkeypatch):
+    _, _, client, _ = mollab_client
+    from app.apps.mollab import oecd_toolbox
+
+    # 1. Offline fallback for degradate genotox gate
+    monkeypatch.setattr(oecd_toolbox, "_http_get_text", lambda *a, **kw: (_ for _ in ()).throw(ConnectionError("offline")))
+    monkeypatch.setattr(oecd_toolbox, "_META_CACHE", {"ts": 0.0, "base_url": "", "data": None})
+    r_deg_off = client.post(
+        "/api/mollab/oecd/degradates/genotox",
+        json={
+            "parent_smiles": "O=C(O)COc1ccc(Cl)cc1Cl",
+            "parent_name": "2,4-D",
+            "degradates": [{"name": "2,4-Dichlorophenol", "smiles": "Oc1ccc(Cl)cc1Cl", "pathway": "Ester cleavage"}],
+            "base_url": "http://127.0.0.1:19999",
+        },
+    )
+    assert r_deg_off.status_code == 200, r_deg_off.text
+    assert r_deg_off.json()["source"] == "offline_fallback"
+    assert r_deg_off.json()["total_screened"] == 2
+
+    # 2. Mocked live WebAPI v6 for Calculators list, Cramer v4.9 caption, Degradates + Rat S9, Grouping, and QSAR
+    def fake_get_text(url, **kw):
+        if "about/toolbox" in url:
+            return "4.9.1"
+        if "about/webapi" in url:
+            return "6"
+        if "/api/v6/qsar/domain/" in url:
+            return "In Domain"
+        return ""
+
+    def fake_get_json(url, *, params=None, timeout=15.0):
+        if "/api/v6/search/smiles/" in url:
+            smi = (params or {}).get("smiles", "")
+            if "COc" in smi or "OCC" in smi or "O=C(O)" in smi:
+                return [{"ChemId": "11111111-1111-1111-1111-111111111111", "Cas": 94757, "Names": ["2,4-D"]}]
+            return [{"ChemId": "22222222-2222-2222-2222-222222222222", "Cas": 120832, "Names": ["2,4-Dichlorophenol"]}]
+        if url.endswith("/api/v6/profiling"):
+            return [
+                {"Guid": "p-cramer", "Caption": "Toxic hazard classification by Cramer", "Type": "Empiric"},
+                {"Guid": "p-dna", "Caption": "DNA binding by OECD", "Type": "General Mechanistic"},
+                {"Guid": "p-oasis", "Caption": "Acute aquatic toxicity MOA by OASIS", "Type": "Endpoint Specific"},
+            ]
+        if url.endswith("/api/v6/metabolism"):
+            return [{"Guid": "sim-s9", "Caption": "Rat liver S9 metabolism simulator", "IsObserved": False, "ProductName": "metabolite"}]
+        if url.endswith("/api/v6/search/databases"):
+            return [{"Guid": "db-reach", "Caption": "ECHA REACH"}, {"Guid": "db-tox", "Caption": "ToxRefDB US-EPA"}]
+        if url.endswith("/api/v6/workflows") or url.endswith("/api/v6/calculation"):
+            return []
+        if "/api/v6/profiling/all/" in url:
+            return [
+                {"ProfilerGuid": "p-cramer", "ProfilerName": "Toxic hazard classification by Cramer", "ProfilerType": "Empiric", "Categories": ["1N,2N,3Y,4N", "High (Class III)"]},
+                {"ProfilerGuid": "p-dna", "ProfilerName": "DNA binding by OECD", "ProfilerType": "General Mechanistic", "Categories": ["No alert found"]},
+                {"ProfilerGuid": "p-oasis", "ProfilerName": "Acute aquatic toxicity MOA by OASIS", "ProfilerType": "Endpoint Specific", "Categories": ["Phenols and anilines"]},
+            ]
+        if "/api/v6/profiling/p-dna/22222222-2222-2222-2222-222222222222/sim-s9" in url:
+            return ["SN1 // Quinone methide formation"]
+        if "/api/v6/profiling/p-oasis/" in url:
+            return ["Phenols and anilines"]
+        if "/api/v6/calculation/all/" in url:
+            return [
+                {"CalculatorGuid": "c1", "CalculatorName": "Log Kow (KOWWIN)", "CalculatorType": "2D", "Calculation": {"Value": "2.81", "Qualifier": "None", "Unit": "", "Family": "PhysChem"}},
+                {"CalculatorGuid": "c2", "CalculatorName": "Water Solubility (WSKOW)", "CalculatorType": "2D", "Calculation": {"Value": "677", "Qualifier": "None", "Unit": "mg/L", "Family": "PhysChem"}},
+            ]
+        if "/api/v6/grouping/" in url:
+            return [
+                {"ChemId": "33333333-3333-3333-3333-333333333333", "Cas": 106489, "Names": ["4-Chlorophenol"], "Smiles": "Oc1ccc(Cl)cc1"},
+                {"ChemId": "44444444-4444-4444-4444-444444444444", "Cas": 95578, "Names": ["2-Chlorophenol"], "Smiles": "Oc1ccccc1Cl"},
+            ]
+        if url.endswith("/api/v6/data/endpointtree"):
+            return ["Ecotoxicological Information#Aquatic toxicity"]
+        if "/api/v6/qsar/list/" in url:
+            return [{"Guid": "q-lc50", "Caption": "Fish LC50 baseline (ECOSAR)", "Position": "Ecotoxicological Information#Aquatic toxicity", "Donator": "US EPA"}]
+        if "/api/v6/qsar/apply/q-lc50/" in url:
+            return {"Value": 14.2, "Unit": "mg/L", "Equation": "Baseline Narcosis"}
+        return []
+
+    monkeypatch.setattr(oecd_toolbox, "_http_get_text", fake_get_text)
+    monkeypatch.setattr(oecd_toolbox, "_http_get_json", fake_get_json)
+    monkeypatch.setattr(oecd_toolbox, "_META_CACHE", {"ts": 0.0, "base_url": "", "data": None})
+    monkeypatch.setattr(oecd_toolbox, "_QSAR_CACHE", {"ts": 0.0, "base_url": "", "query": "", "data": None})
+
+    r_ass = client.post(
+        "/api/mollab/oecd/assess",
+        json={"smiles": "O=C(O)COc1ccc(Cl)cc1Cl", "name": "2,4-D", "include_calculators": True, "force": True, "base_url": "http://127.0.0.1:19999"},
+    )
+    assert r_ass.status_code == 200, r_ass.text
+    abody = r_ass.json()
+    assert abody["headline"]["cramer_class"] == "High (Class III)"
+    assert len(abody["calculators"]) == 2
+
+    r_deg_live = client.post(
+        "/api/mollab/oecd/degradates/genotox",
+        json={
+            "parent_smiles": "O=C(O)COc1ccc(Cl)cc1Cl",
+            "parent_name": "2,4-D",
+            "degradates": [{"name": "2,4-DCP", "smiles": "Oc1ccc(Cl)cc1Cl", "pathway": "Hydrolysis"}],
+            "include_rat_s9": True,
+            "base_url": "http://127.0.0.1:19999",
+        },
+    )
+    assert r_deg_live.status_code == 200, r_deg_live.text
+    dbody = r_deg_live.json()
+    assert dbody["source"] == "live_webapi"
+    assert dbody["alert_count"] == 1
+    assert "Quinone methide" in dbody["rows"][1]["s9_metabolite_alerts"]
+
+    r_grp = client.post(
+        "/api/mollab/oecd/grouping",
+        json={"smiles": "O=C(O)COc1ccc(Cl)cc1Cl", "base_url": "http://127.0.0.1:19999"},
+    )
+    assert r_grp.status_code == 200, r_grp.text
+    gbody = r_grp.json()
+    assert gbody["total_category_members"] == 2
+    assert len(gbody["analogs"]) == 2
+    assert gbody["analogs"][0]["tanimoto"] >= gbody["analogs"][1]["tanimoto"]
+
+    r_qlist = client.get("/api/mollab/oecd/qsars", params={"base_url": "http://127.0.0.1:19999"})
+    assert r_qlist.status_code == 200, r_qlist.text
+    assert len(r_qlist.json()["models"]) == 1
+
+    r_qapp = client.post(
+        "/api/mollab/oecd/qsars/apply",
+        json={"smiles": "O=C(O)COc1ccc(Cl)cc1Cl", "qsar_guid": "q-lc50", "base_url": "http://127.0.0.1:19999"},
+    )
+    assert r_qapp.status_code == 200, r_qapp.text
+    assert r_qapp.json()["domain_status"] == "In Domain"
+
+
+def test_oecd_search_hit_scoring_and_metadata_experimental_pull(mollab_client, monkeypatch):
+    from app.apps.mollab import oecd_toolbox
+
+    _, _, client, _ = mollab_client
+
+    # Verify _pick_best_search_hit skips Cas=0 shell entries and selects valid CAS hit
+    picked = oecd_toolbox._pick_best_search_hit(
+        [
+            {"ChemId": "empty-shell-000", "Cas": 0, "Names": ["2,4-D acid"]},
+            {"ChemId": "cas-hit-94757", "Cas": 94757, "ECNumber": "202-361-1", "Names": ["2,4-D"]},
+        ]
+    )
+    assert picked["ChemId"] == "cas-hit-94757"
+
+    monkeypatch.setattr(
+        oecd_toolbox,
+        "_http_get_text",
+        lambda url, **kw: "4.9.1" if "toolbox" in url else "6",
+    )
+
+    def fake_get_json(url, *, params=None, timeout=15.0):
+        if "/api/v6/search/smiles/" in url:
+            return [
+                {"ChemId": "empty-shell-000", "Cas": 0, "Names": ["2,4-D acid"]},
+                {"ChemId": "cas-hit-94757", "Cas": 94757, "Names": ["2,4-D"]},
+            ]
+        if url.endswith("/api/v6/profiling"):
+            return []
+        if url.endswith("/api/v6/metabolism") or url.endswith("/api/v6/workflows") or url.endswith("/api/v6/calculation") or url.endswith("/api/v6/search/databases"):
+            return []
+        if "/api/v6/profiling/all/" in url:
+            return []
+        if "/api/v6/data/all/cas-hit-94757" in url:
+            assert (params or {}).get("includeMetadata") == "true"
+            return [
+                {
+                    "DataType": "Measured value.",
+                    "RigidPath": "Ecotoxicological Information#Aquatic Toxicity",
+                    "Endpoint": "LC50",
+                    "Value": "149.434890484",
+                    "Qualifier": "",
+                    "Unit": "mg/L",
+                    "MetaData": [
+                        "Database=Aquatic OASIS",
+                        "Test organisms (species)=Daphnia magna",
+                        "Duration=48 h",
+                        "Reliability=1 (reliable without restriction)",
+                        "Test guideline=OECD Guideline 202",
+                        "IUCLID identifier=IUC5-1234",
+                        "Study result type=experimental study",
+                    ],
+                },
+                {
+                    "DataType": "Estimated value.",
+                    "RigidPath": "Environmental Fate and Transport#Bioaccumulation",
+                    "Endpoint": "BCF",
+                    "Value": "3.16",
+                    "Unit": "L/kg",
+                    "MetaData": [
+                        "Database=Phys-chem EPISUITE",
+                        "Study result type=(Q)SAR",
+                    ],
+                },
+            ]
+        return []
+
+    monkeypatch.setattr(oecd_toolbox, "_http_get_json", fake_get_json)
+    monkeypatch.setattr(oecd_toolbox, "_META_CACHE", {"ts": 0.0, "base_url": "", "data": None})
+
+    r_ass = client.post(
+        "/api/mollab/oecd/assess",
+        json={"smiles": "O=C(O)COc1ccc(Cl)cc1Cl", "name": "2,4-D", "include_metabolism": False, "force": True, "base_url": "http://127.0.0.1:19998"},
+    )
+    assert r_ass.status_code == 200, r_ass.text
+    body = r_ass.json()
+    assert body["chem_id"] == "cas-hit-94757"
+    assert body["cas"] == "94757"
+    assert body["experimental_total_count"] == 2
+    assert len(body["experimental_data"]) == 2
+    oasis = next(r for r in body["experimental_data"] if r["database"] == "Aquatic OASIS")
+    assert oasis["data_origin"] == "experimental_measured"
+    assert oasis["species"] == "Daphnia magna"
+    assert oasis["duration"] == "48 h"
+    assert oasis["guideline"] == "OECD Guideline 202"
+    assert oasis["klimisch"] == "1 (reliable without restriction)"
+    assert oasis["iuclid_id"] == "IUC5-1234"
+    qsar_rec = next(r for r in body["experimental_data"] if r["database"] == "Phys-chem EPISUITE")
+    assert qsar_rec["data_origin"] == "in_silico_predicted"
+
+
+def test_iuclid_i6z_ingestion_experimental_evidence_and_upgraded_dossier_pdf(mollab_client):
+    from app.apps.mollab import iuclid
+
+    _, _, client, _ = mollab_client
+
+    # 1. Import educational sample IUCLID 6 (.i6z) dossier for 2,4-D
+    r_samp = client.post("/api/mollab/iuclid/import-sample")
+    assert r_samp.status_code == 200, r_samp.text
+    sbody = r_samp.json()
+    assert sbody["dossier"]["cas"] == "94-75-7"
+    assert sbody["dossier"]["is_sample"] is True
+    assert sbody["dossier"]["experimental_count"] == 8
+    assert sbody["dossier"]["in_silico_count"] == 1
+    dossier_id = sbody["dossier"]["id"]
+
+    # 2. Also upload raw .i6z bytes via multipart /iuclid/import
+    i6z_bytes, i6z_name = iuclid.build_sample_iuclid_i6z_bytes()
+    r_up = client.post(
+        "/api/mollab/iuclid/import",
+        files={"file": (i6z_name, i6z_bytes, "application/zip")},
+    )
+    assert r_up.status_code == 200, r_up.text
+    up_id = r_up.json()["dossier"]["id"]
+
+    # 3. List dossiers & filter studies
+    r_list = client.get("/api/mollab/iuclid/dossiers")
+    assert r_list.status_code == 200
+    assert len(r_list.json()) >= 2
+
+    r_studies = client.get("/api/mollab/iuclid/studies", params={"dossier_id": dossier_id, "experimental_only": "true"})
+    assert r_studies.status_code == 200
+    assert len(r_studies.json()) == 8
+    assert all(st["data_origin"] == "experimental_iuclid" for st in r_studies.json())
+
+    # 4. Unified experimental evidence endpoint with explicit EXPERIMENTAL vs CALC provenance & Predicted vs Measured
+    r_ev = client.get("/api/mollab/experimental-evidence", params={"smiles": "O=C(O)COc1ccc(Cl)cc1Cl"})
+    assert r_ev.status_code == 200, r_ev.text
+    ev = r_ev.json()
+    assert ev["experimental_count"] >= 8
+    assert ev["in_silico_dossier_count"] >= 1
+    assert any("EXPERIMENTAL · IUCLID" in r["evidence_badge"] for r in ev["records"])
+    assert any("CALC / QSAR · IUCLID" in r["evidence_badge"] for r in ev["records"])
+    assert any(p["property"].startswith("Lipophilicity") for p in ev["predicted_vs_measured"])
+
+    # 5. Upgraded Dossier PDF contains Molecule Learning Center, Env Fate, ADMET-AI, MMPs & EXPERIMENTAL · IUCLID badge
+    client.post(
+        "/api/mollab/compounds",
+        json={"project_id": 1, "name": "2,4-D", "smiles": "O=C(O)COc1ccc(Cl)cc1Cl"},
+    )
+    client.post(
+        "/api/mollab/compounds",
+        json={"project_id": 1, "name": "2-F-4-Cl-Phenoxy", "smiles": "O=C(O)COc1ccc(Cl)cc1F"},
+    )
+    r_pdf = client.get("/api/mollab/export/dossier-pack", params={"project_id": 1})
+    assert r_pdf.status_code == 200, r_pdf.text
+    html_txt = r_pdf.text
+    assert "Molecule Learning Center" in html_txt
+    assert "EXPERIMENTAL · IUCLID" in html_txt
+    assert "IN SILICO · ENV FATE" in html_txt
+    assert "Matched Molecular Pairs" in html_txt
+    assert "Provenance &amp; Data-Origin Legend" in html_txt
+
+    # 6. Delete uploaded dossier cleanly
+    r_del = client.delete(f"/api/mollab/iuclid/dossiers/{up_id}")
+    assert r_del.status_code == 200
+    assert r_del.json()["deleted"] is True
+
+
+def test_env_fate_measured_anchoring_agent_tools_and_experimental_qsar_extract(mollab_client):
+    from app.apps.mollab import agent
+
+    _, lab_db_path, client, _ = mollab_client
+
+    # 1. Import sample 2,4-D IUCLID .i6z (has Soil DT50 = 10.0 d, Koc = 39.3 mL/g -> log Koc ~1.59, Log Kow = 2.81, Daphnia EC50 = 134.2 mg/L, Bee >100 ug/bee, plus 1 BCF QSAR)
+    r_imp = client.post("/api/mollab/iuclid/import-sample")
+    assert r_imp.status_code == 200, r_imp.text
+
+    # 2. Env Fate with use_experimental_anchors=True anchors Soil DT50 to 10.0 d & log Koc to ~1.59
+    r_ef_on = client.post(
+        "/api/mollab/env-fate/assess",
+        json={"smiles": "O=C(O)COc1ccc(Cl)cc1Cl", "use_experimental_anchors": True, "force": True},
+    )
+    assert r_ef_on.status_code == 200, r_ef_on.text
+    ef_on = r_ef_on.json()
+    assert ef_on["measured_anchored"] is True
+    assert ef_on["soil_dt50_days"] == 10.0
+    assert "EXPERIMENTAL" in ef_on["soil_dt50_source"]
+    assert "IUCLID" in ef_on["soil_dt50_source"]
+    assert "IUCLID" in ef_on["koc_source"]
+    assert len(ef_on["measured_anchors"]) >= 2
+
+    # Turning off anchors restores pure In Silico model values
+    r_ef_off = client.post(
+        "/api/mollab/env-fate/assess",
+        json={"smiles": "O=C(O)COc1ccc(Cl)cc1Cl", "use_experimental_anchors": False, "force": True},
+    )
+    assert r_ef_off.status_code == 200, r_ef_off.text
+    ef_off = r_ef_off.json()
+    assert ef_off["measured_anchored"] is False
+    assert ef_off["soil_dt50_source"].startswith("In Silico")
+    assert ef_off["measured_anchors"] == []
+
+    # 3. Experimental QSAR extractor pulls Klimisch 1-2 experimental rows and excludes QSAR/calc studies
+    r_qext = client.get(
+        "/api/mollab/qsar/experimental-extract",
+        params={"endpoint_key": "log_kow", "max_klimisch": 2},
+    )
+    assert r_qext.status_code == 200, r_qext.text
+    qx = r_qext.json()
+    assert qx["row_count"] >= 1
+    assert qx["iuclid_rows"] >= 1
+    assert "2.81" in qx["labeled_text"]
+
+    # Confirm the sample's (Q)SAR BCF record is strictly excluded from experimental QSAR extraction
+    r_qbcf = client.get(
+        "/api/mollab/qsar/experimental-extract",
+        params={"endpoint_key": "custom", "custom_query": "BCF", "max_klimisch": 4},
+    )
+    assert r_qbcf.status_code == 200, r_qbcf.text
+    assert r_qbcf.json()["row_count"] == 0
+
+    # 4. Agent new tools: get_experimental_evidence, assess_oecd_toolbox, simulate_plant_biokinetics
+    conn = mollab_db.get_mollab_connection(lab_db_path)
+    try:
+        cards = {}
+        ev_out, ev_sum = agent._execute_agent_tool(
+            conn,
+            "get_experimental_evidence",
+            {"smiles": "O=C(O)COc1ccc(Cl)cc1Cl"},
+            cards,
+        )
+        assert ev_out["experimental_count"] >= 8
+        assert "experimental" in ev_sum.lower()
+
+        oecd_out, oecd_sum = agent._execute_agent_tool(
+            conn,
+            "assess_oecd_toolbox",
+            {"smiles": "O=C(O)COc1ccc(Cl)cc1Cl", "name": "2,4-D"},
+            cards,
+        )
+        assert oecd_out["source"] in ("offline_fallback", "live_webapi")
+        assert "cramer_class" in oecd_out["headline"]
+        assert "OECD Toolbox" in oecd_sum
+
+        pbk_out, pbk_sum = agent._execute_agent_tool(
+            conn,
+            "simulate_plant_biokinetics",
+            {"smiles": "O=C(O)COc1ccc(Cl)cc1Cl", "name": "2,4-D", "application_mode": "foliar_spray"},
+            cards,
+        )
+        assert pbk_out["translocation_class"]
+        assert "Plant Biokinetics" in pbk_sum
+    finally:
+        conn.close()

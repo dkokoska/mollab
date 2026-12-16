@@ -14,6 +14,7 @@ import {
 } from "recharts";
 import { EXAMPLE_AGRO_ACTIVES, EXAMPLE_DRUGS, mollabApi } from "../api";
 import { InfoTooltip } from "../components/InfoTooltip";
+import { PlantBiokineticsPanel } from "./pbpk/PlantBiokineticsPanel";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type { DomainProfileId, PbpkOverlayResponse, PbpkResponse } from "../types";
 
@@ -136,6 +137,13 @@ export const PbpkPage: React.FC<Props> = ({
       return prev;
     });
   }, [isAgro, initialOverlay.length, defaultAgroOverlay, defaultPharmaOverlay]);
+
+  const [engineMode, setEngineMode] = useState<"plant" | "human">(
+    isAgro ? "plant" : "human"
+  );
+  useEffect(() => {
+    setEngineMode(isAgro ? "plant" : "human");
+  }, [isAgro]);
 
   const runSimulation = useCallback(
     async (overrideOpts?: {
@@ -339,6 +347,51 @@ export const PbpkPage: React.FC<Props> = ({
 
   return (
     <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0d1424] border border-slate-800 rounded-xl px-4 py-2.5 text-xs">
+        <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5">
+          <button
+            type="button"
+            onClick={() => setEngineMode("plant")}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
+              engineMode === "plant"
+                ? "bg-emerald-500/20 text-emerald-200"
+                : "text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            Agro Plant Translocation (Phloem / Xylem)
+          </button>
+          <button
+            type="button"
+            onClick={() => setEngineMode("human")}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
+              engineMode === "human"
+                ? "bg-cyan-500/20 text-cyan-200"
+                : "text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            <Activity className="w-3.5 h-3.5" />
+            Human Clinical 8-Organ PBPK
+          </button>
+        </div>
+        <span className="text-[11px] text-slate-400">
+          {engineMode === "plant"
+            ? "Briggs TSCF xylem + Kleier weak-acid phloem trapping & foliar rainfastness"
+            : isAgro
+            ? "Operator / bystander systemic plasma & organ Margin of Safety"
+            : "Mechanistic 8-organ human PK powered by ADMET-AI priors"}
+        </span>
+      </div>
+
+      {engineMode === "plant" ? (
+        <PlantBiokineticsPanel
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          initialOverlay={initialOverlay}
+          onClearInitialOverlay={onClearInitialOverlay}
+        />
+      ) : (
+        <>
       {isAgro && (
         <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-2.5 text-xs text-amber-100 flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -1012,6 +1065,8 @@ export const PbpkPage: React.FC<Props> = ({
             </table>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

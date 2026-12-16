@@ -17,6 +17,9 @@ from .admet import get_engine_status, predict_admet, predict_admet_batch
 from .agent import delete_agent_thread, get_agent_thread, list_agent_threads, run_agent_chat
 from .agro import AGRO_REFERENCE_ACTIVES, DOMAIN_PROFILE_META, compute_agro_profile
 from .ai_copilot import generate_medchem_optimization
+from .assay_feedback import import_wetlab_assay_feedback
+from .downstream_exports import build_downstream_export_zip
+from .plant_biokinetics import simulate_plant_biokinetics, simulate_plant_biokinetics_overlay
 from .alerts import (
     ALERT_SUITES_META,
     create_custom_alert,
@@ -35,6 +38,17 @@ from .cofolding import (
     run_cofolding_job,
     run_cofolding_selectivity_pair,
 )
+from .custom_datasets import (
+    _MAX_UPLOAD_BYTES as _CUSTOM_DS_MAX_UPLOAD_BYTES,
+    delete_custom_dataset,
+    import_custom_dataset,
+    inspect_zenodo_record,
+    list_custom_datasets,
+    preview_dataset_upload,
+    search_custom_dataset,
+    sync_catalog_dataset,
+    sync_zenodo_dataset,
+)
 from .db import get_mollab_connection, load_cache
 from .discovery import (
     AGRO_NP_STARTER_LIBRARY,
@@ -43,9 +57,12 @@ from .discovery import (
     delete_qsar_model,
     generate_brics_scaffold_hops,
     get_discovery_run,
+    get_qsar_model_detail,
     list_discovery_runs,
     list_qsar_models,
     parse_uploaded_library,
+    predict_qsar_endpoint_batch,
+    predict_with_qsar,
     run_wide_net_screen,
     train_local_qsar,
 )
@@ -68,7 +85,18 @@ from .dossier_pack import build_portable_pack_data, render_dossier_pack_html
 from .env_fate import assess_environmental_fate
 from .explain import compute_atom_attribution
 from .external import _library_signature, fetch_pubchem_ghs_hazards, resolve_compound_name, run_read_across
+from .featurizers import list_available_featurizers, run_featurizer_benchmark
 from .gpu_models import get_local_gpu_engines_status, run_cellgemma_perturbation, run_txgemma_consensus, unload_loaded_hf_model
+from .iuclid import (
+    MAX_IUCLID_ARCHIVE_BYTES,
+    build_sample_iuclid_i6z_bytes,
+    delete_iuclid_dossier,
+    extract_experimental_qsar_dataset,
+    get_compound_experimental_evidence,
+    import_iuclid_i6z,
+    list_iuclid_dossiers,
+    list_iuclid_studies,
+)
 from .hazard_datasets import (
     get_hazard_datasets_status,
     screen_crop_hazard_datasets,
@@ -100,6 +128,8 @@ from .models import (
     AgentThreadSummary,
     AlertScreenRequest,
     AlertScreenResponse,
+    AssayFeedbackImportRequest,
+    AssayFeedbackImportResponse,
     BricsHopRequest,
     BricsHopResponse,
     CacheClearResponse,
@@ -129,6 +159,11 @@ from .models import (
     CustomAlertCreateRequest,
     CustomAlertRecord,
     CustomAlertUpdateRequest,
+    CustomDatasetPreviewResponse,
+    CustomDatasetRecord,
+    CustomDatasetSearchRequest,
+    CustomDatasetSearchResponse,
+    CustomDatasetsListResponse,
     DeepResearchJobResponse,
     DeepResearchRequest,
     DiscoveryRunSummary,
@@ -138,21 +173,30 @@ from .models import (
     Doc2MolExtractResponse,
     Doc2MolRepairRequest,
     Doc2MolSarAnalyticsResponse,
+    CompoundExperimentalEvidenceResponse,
     DockingRequest,
     DockingResistanceScanRequest,
     DockingResistanceScanResponse,
     DockingResponse,
     DockingTargetItem,
+    DownstreamExportPackRequest,
     EngineStatusResponse,
     EnumerateRequest,
     EnumerateResponse,
     EnvFateAssessmentResponse,
     EnvFateRequest,
+    ExperimentalQsarExtractResponse,
     ExplainRequest,
     ExplainResponse,
+    FeaturizerBenchmarkRequest,
+    FeaturizerBenchmarkResponse,
+    FeaturizersStatusResponse,
     GhsHazardResponse,
     GpuEnginesStatusResponse,
     HazardDatasetsStatusResponse,
+    IuclidDossierSummary,
+    IuclidImportResponse,
+    IuclidStudyRecord,
     LeadOptLoopRequest,
     LeadOptLoopResponse,
     LiteratureDossierRequest,
@@ -168,13 +212,33 @@ from .models import (
     MoaGroupItem,
     MetabolitesRequest,
     MetabolitesResponse,
+    OecdAssessRequest,
+    OecdAssessResponse,
+    OecdDegradateGenotoxRequest,
+    OecdDegradateGenotoxResponse,
+    OecdGroupingRequest,
+    OecdGroupingResponse,
+    OecdQsarApplyRequest,
+    OecdQsarApplyResponse,
+    OecdQsarListResponse,
+    OecdToolboxStatusResponse,
+    OecdWebApiStartRequest,
+    OecdWorkflowRunRequest,
+    OecdWorkflowRunResponse,
     PbpkOverlayRequest,
     PbpkOverlayResponse,
     PbpkRequest,
     PbpkResponse,
+    PlantBiokineticsOverlayRequest,
+    PlantBiokineticsOverlayResponse,
+    PlantBiokineticsRequest,
+    PlantBiokineticsResponse,
     ProjectCreateRequest,
     ProjectRecord,
     QsarActivityCliffsResponse,
+    QsarBatchPredictRequest,
+    QsarBatchPredictResponse,
+    QsarModelDetailResponse,
     QsarModelSummary,
     QsarTrainRequest,
     ReadAcrossRequest,
@@ -193,6 +257,8 @@ from .models import (
     TxGemmaConsensusRequest,
     TxGemmaConsensusResponse,
     WideNetScreenResponse,
+    ZenodoImportRequest,
+    ZenodoInspectResponse,
 )
 from .optimizer import run_lead_optimization_loop
 from .pbpk import simulate_pbpk, simulate_pbpk_overlay
@@ -270,6 +336,7 @@ def resolve_name(q: str = Query("")):
         return resolve_compound_name(conn, q)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     finally:
@@ -305,6 +372,7 @@ def profile_compound(payload: CompoundProfileRequest):
         return prof
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -360,6 +428,7 @@ def run_pbpk(payload: PbpkRequest):
         return res
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -389,6 +458,7 @@ def run_pbpk_overlay(payload: PbpkOverlayRequest):
         return simulate_pbpk_overlay(items_with_priors, payload.model_dump())
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -435,6 +505,14 @@ def compare_compounds(payload: CompareRequest):
             else {}
         )
         hazard_summary_map = screen_crop_hazard_summary_batch(conn, canon_smiles_list)
+        qsar_model_meta: Optional[Dict[str, Any]] = None
+        qsar_compare_map: Dict[str, Any] = {}
+        if payload.qsar_model_id is not None and canon_smiles_list:
+            try:
+                qsar_model_meta = get_qsar_model_detail(conn, int(payload.qsar_model_id))
+                qsar_compare_map = predict_with_qsar(conn, int(payload.qsar_model_id), canon_smiles_list)
+            except KeyError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
 
         rows: List[Dict[str, Any]] = []
         for e in parsed_entries:
@@ -511,6 +589,10 @@ def compare_compounds(payload: CompareRequest):
                     "aquatic_ecotox_level": hz_sum.get("aquatic_ecotox_level"),
                     "min_aquatic_mg_l": hz_sum.get("min_aquatic_mg_l"),
                     "dtxsid": hz_sum.get("dtxsid"),
+                    "qsar_pred": (qsar_compare_map.get(c_smi) or {}).get("predicted_value"),
+                    "qsar_ci_low": (qsar_compare_map.get(c_smi) or {}).get("ci_low"),
+                    "qsar_ci_high": (qsar_compare_map.get(c_smi) or {}).get("ci_high"),
+                    "qsar_ad_status": (qsar_compare_map.get(c_smi) or {}).get("qsar_ad_status"),
                     "error": admet_block.get("error") if payload.include_admet else None,
                 }
             )
@@ -521,6 +603,7 @@ def compare_compounds(payload: CompareRequest):
             "reference_smiles": ref_prof["canonical_smiles"],
             "rows": rows,
             "mmps": mmps,
+            "qsar_model": qsar_model_meta,
             "errors": errors,
         }
     finally:
@@ -581,6 +664,7 @@ def get_cached_panels(smiles: str = Query("")):
         }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -599,6 +683,7 @@ def read_across(payload: ReadAcrossRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -616,6 +701,7 @@ def optimize_compound(payload: MedChemCopilotRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     finally:
@@ -811,6 +897,7 @@ def save_compound(payload: CompoundSaveRequest):
         return _row_to_compound(row)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -973,6 +1060,7 @@ def sketch_graph(payload: SketchGraphRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+
 @router.post("/sketch/mutate", response_model=SketchGraphResponse)
 def sketch_mutate(payload: SketchMutationRequest):
     try:
@@ -987,6 +1075,7 @@ def sketch_mutate(payload: SketchMutationRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+
 @router.post("/explain", response_model=ExplainResponse)
 def explain_compound(payload: ExplainRequest):
     conn = get_mollab_connection()
@@ -999,6 +1088,7 @@ def explain_compound(payload: ExplainRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -1016,6 +1106,7 @@ def analyze_metabolites(payload: MetabolitesRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -1026,6 +1117,7 @@ def build_conformers(payload: ConformersRequest):
         return generate_conformers(payload.smiles, num_confs=payload.num_confs)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
 
 
 @router.get("/docking/targets", response_model=List[DockingTargetItem])
@@ -1049,6 +1141,7 @@ def run_docking(payload: DockingRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -1067,6 +1160,7 @@ def docking_selectivity_panel(payload: SelectivityPanelRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -1087,6 +1181,7 @@ def run_enumeration(payload: EnumerateRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
 
 
 @router.post("/export/sdf")
@@ -1178,9 +1273,11 @@ def optimize_lead_loop(payload: LeadOptLoopRequest):
             avoid_pmt_vpvm=payload.avoid_pmt_vpvm,
             avoid_tfa_triazole=payload.avoid_tfa_triazole,
             max_gus=payload.max_gus,
+            qsar_model_id=payload.qsar_model_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -1196,6 +1293,7 @@ def get_latest_lead_opt(smiles: str = Query("")):
         return None
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -1214,6 +1312,7 @@ def generate_retrosynthesis(payload: RetrosynthesisRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -1229,6 +1328,7 @@ def get_latest_retrosynthesis(smiles: str = Query("")):
         return None
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -1273,6 +1373,7 @@ async def extract_literature_sar(
         return await run_in_threadpool(_worker)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
 
 
 _DOC2MOL_JOBS: Dict[str, Dict[str, Any]] = {}
@@ -1430,6 +1531,7 @@ def repair_doc2mol_run(extraction_id: int, payload: Doc2MolRepairRequest):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -1449,6 +1551,7 @@ async def analyze_doc2mol_run(extraction_id: int, force_admet: bool = Query(Fals
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
 
 
 @router.get("/doc2mol/extractions/{extraction_id}/export")
@@ -1480,6 +1583,7 @@ def export_doc2mol_run(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -1497,6 +1601,7 @@ def export_doc2mol_sdf_direct(payload: Doc2MolExportRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+
 @router.post("/doc2mol/export/csv")
 def export_doc2mol_csv_direct(payload: Doc2MolExportRequest):
     try:
@@ -1508,6 +1613,7 @@ def export_doc2mol_csv_direct(payload: Doc2MolExportRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
 
 
 @router.post("/literature/dossier", response_model=LiteratureDossierResponse)
@@ -1522,6 +1628,7 @@ def generate_literature_dossier(payload: LiteratureDossierRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -1533,6 +1640,7 @@ def get_latest_dossier(smiles: str = Query(""), query: str = Query("")):
         return get_latest_literature_dossier(conn, smiles=smiles, query=query)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -1608,6 +1716,7 @@ def create_deep_research_job(payload: DeepResearchRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -1647,6 +1756,7 @@ def run_calibrated_triage(payload: CalibratedTriageRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -1667,6 +1777,7 @@ def reindex_lab_memory(force: bool = Query(False)):
         return index_all_lab_memory(conn, force=force)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -1684,6 +1795,7 @@ def search_lab_semantic_memory(payload: MemorySearchRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -1711,6 +1823,7 @@ def txgemma_consensus_admet(payload: TxGemmaConsensusRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -1729,6 +1842,7 @@ def cellgemma_perturbation(payload: CellGemmaPerturbationRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -1747,6 +1861,7 @@ def prepare_cofolding(payload: CofoldingPrepareRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+
 @router.post("/cofolding/run", response_model=CofoldingJobResponse)
 def execute_cofolding(payload: CofoldingRunRequest):
     conn = get_mollab_connection()
@@ -1762,6 +1877,7 @@ def execute_cofolding(payload: CofoldingRunRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -1811,6 +1927,7 @@ async def import_cofolding_result(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+
 @router.get("/cofolding/jobs", response_model=List[CofoldingJobResponse])
 def list_cofolding_history(limit: int = Query(20, ge=1, le=50)):
     conn = get_mollab_connection()
@@ -1847,6 +1964,7 @@ async def execute_cofolding_selectivity_pair(payload: CofoldingSelectivityPairRe
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+
 # ── Agro Mode & Wide-Net Hit Discovery Funnel Routes ─────────────────────────
 
 
@@ -1867,6 +1985,7 @@ def build_brics_hops(payload: BricsHopRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+
 @router.post("/discovery/qsar/train", response_model=QsarModelSummary)
 def train_qsar_endpoint(payload: QsarTrainRequest):
     conn = get_mollab_connection()
@@ -1878,9 +1997,19 @@ def train_qsar_endpoint(payload: QsarTrainRequest):
             domain_profile=payload.domain_profile,
             doc2mol_extraction_ids=payload.doc2mol_extraction_ids,
             project_id=payload.project_id,
+            custom_dataset_id=payload.custom_dataset_id,
             labeled_text=payload.labeled_text,
+            featurizer_key=payload.featurizer_key,
+            task_type=payload.task_type,
+            target_units=payload.target_units,
+            higher_is_better=payload.higher_is_better,
+            raw_file_text=payload.raw_file_text,
+            raw_file_name=payload.raw_file_name,
+            smiles_col=payload.smiles_col,
+            name_col=payload.name_col,
+            target_col=payload.target_col,
         )
-    except ValueError as exc:
+    except (ValueError, KeyError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     finally:
         conn.close()
@@ -1891,6 +2020,36 @@ def get_qsar_models():
     conn = get_mollab_connection()
     try:
         return list_qsar_models(conn)
+    finally:
+        conn.close()
+
+
+@router.get("/discovery/qsar/models/{model_id}", response_model=QsarModelDetailResponse)
+def get_qsar_model_detail_endpoint(model_id: int):
+    conn = get_mollab_connection()
+    try:
+        return get_qsar_model_detail(conn, model_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/discovery/qsar/{model_id}/predict", response_model=QsarBatchPredictResponse)
+def predict_qsar_endpoint(model_id: int, payload: QsarBatchPredictRequest):
+    conn = get_mollab_connection()
+    try:
+        return predict_qsar_endpoint_batch(
+            conn,
+            model_id,
+            [{"name": it.name or "", "smiles": it.smiles} for it in payload.items],
+            render_svg=payload.render_svg,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -1931,6 +2090,8 @@ async def execute_wide_net_screen(
     domain_profile: str = Form("agro_herbicide"),
     include_starter_library: bool = Form(True),
     include_local_agro_pool: bool = Form(False),
+    custom_dataset_ids: str = Form(""),
+    custom_dataset_limit: int = Form(150),
     moa_group_code: str = Form(""),
     raw_smiles_text: str = Form(""),
     public_query: str = Form(""),
@@ -1970,6 +2131,10 @@ async def execute_wide_net_screen(
     for tok in exclude_doc2mol_ids.replace(" ", ",").split(","):
         if tok.strip().isdigit():
             excl_id_list.append(int(tok.strip()))
+    custom_ds_id_list: List[int] = []
+    for tok in custom_dataset_ids.replace(" ", ",").split(","):
+        if tok.strip().isdigit():
+            custom_ds_id_list.append(int(tok.strip()))
     suite_list = [s.strip() for s in alert_suites.replace(" ", ",").split(",") if s.strip()]
 
     def _worker():
@@ -1981,6 +2146,8 @@ async def execute_wide_net_screen(
                 domain_profile=domain_profile,
                 include_starter_library=include_starter_library,
                 include_local_agro_pool=include_local_agro_pool,
+                custom_dataset_ids=custom_ds_id_list or None,
+                custom_dataset_limit=custom_dataset_limit,
                 moa_group_code=moa_group_code,
                 uploaded_candidates=uploaded_cands,
                 public_query=public_query,
@@ -2012,6 +2179,7 @@ async def execute_wide_net_screen(
         return await run_in_threadpool(_worker)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -2067,6 +2235,7 @@ def screen_alerts_endpoint(payload: AlertScreenRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -2087,6 +2256,7 @@ def add_custom_alert(payload: CustomAlertCreateRequest):
         return create_custom_alert(conn, payload.model_dump())
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -2100,6 +2270,7 @@ def edit_custom_alert(alert_id: int, payload: CustomAlertUpdateRequest):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     finally:
         conn.close()
 
@@ -2122,6 +2293,7 @@ _CACHE_CATEGORY_SPECS = [
     ("gpu", "TxGemma & CellGemma", ("txgemma:", "cellgemma:")),
     ("env_fate", "Environmental Fate & Degradates", ("env_fate:",)),
     ("moa", "ML / 3D MoA & USRCAT Index", ("moa_deep:", "moa_usrcat_ref_index:")),
+    ("oecd", "OECD QSAR Toolbox Cache", ("oecd:",)),
     ("docking", "Docking, TSR Scans, Metabolites & Lead Lab", ("dock:", "dock_tsr:", "metab:", "lead_opt:", "retro:", "copilot:")),
 ]
 
@@ -2174,6 +2346,9 @@ def get_cache_stats():
             "mollab_efsa_hazards",
             "mollab_ecotox",
             "mollab_agro_moa",
+            "mollab_custom_datasets",
+            "mollab_iuclid_dossiers",
+            "mollab_iuclid_studies",
         ):
             try:
                 table_counts[tbl] = int(conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0])
@@ -2239,6 +2414,7 @@ async def get_ghs_hazards(smiles: str = Query(...), force: bool = Query(False)):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+
 @router.get("/datasets/status", response_model=HazardDatasetsStatusResponse)
 def hazard_datasets_status():
     conn = get_mollab_connection()
@@ -2280,6 +2456,7 @@ async def hazard_datasets_sync(dataset: str = Query("all")):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+
 @router.get("/hazards/datasets", response_model=CropHazardDatasetsResponse)
 async def screen_hazard_datasets_endpoint(smiles: str = Query(...), top_k: int = Query(5, ge=1, le=12)):
     def _worker():
@@ -2293,6 +2470,29 @@ async def screen_hazard_datasets_endpoint(smiles: str = Query(...), top_k: int =
         return await run_in_threadpool(_worker)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+
+@router.get("/qsar/experimental-extract", response_model=ExperimentalQsarExtractResponse)
+def extract_experimental_qsar_endpoint(
+    endpoint_key: str = Query("log_kow"),
+    max_klimisch: Optional[int] = Query(2, ge=1, le=4),
+    include_oecd: bool = Query(True),
+    include_wetlab: bool = Query(True),
+    custom_query: str = Query(""),
+):
+    conn = get_mollab_connection()
+    try:
+        return extract_experimental_qsar_dataset(
+            conn,
+            endpoint_key=endpoint_key,
+            max_klimisch=max_klimisch,
+            include_oecd=include_oecd,
+            include_wetlab=include_wetlab,
+            custom_query=custom_query,
+        )
+    finally:
+        conn.close()
 
 
 @router.post("/env-fate/assess", response_model=EnvFateAssessmentResponse)
@@ -2311,6 +2511,7 @@ async def assess_env_fate_endpoint(payload: EnvFateRequest):
                 domain_profile=payload.domain_profile,
                 include_admet=payload.include_admet,
                 max_degradates=payload.max_degradates,
+                use_experimental_anchors=payload.use_experimental_anchors,
                 force=payload.force,
             )
         finally:
@@ -2320,6 +2521,7 @@ async def assess_env_fate_endpoint(payload: EnvFateRequest):
         return await run_in_threadpool(_worker)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
 
 
 @router.post("/moa/predict-deep", response_model=MoaDeepResponse)
@@ -2343,6 +2545,7 @@ async def predict_moa_deep_endpoint(payload: MoaDeepRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+
 @router.post("/moa/selectivity", response_model=TargetSelectivityResponse)
 async def lookup_moa_selectivity_endpoint(payload: TargetSelectivityRequest):
     def _worker():
@@ -2364,6 +2567,7 @@ async def lookup_moa_selectivity_endpoint(payload: TargetSelectivityRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+
 @router.post("/docking/resistance-scan", response_model=DockingResistanceScanResponse)
 async def docking_resistance_scan_endpoint(payload: DockingResistanceScanRequest):
     def _worker():
@@ -2377,6 +2581,647 @@ async def docking_resistance_scan_endpoint(payload: DockingResistanceScanRequest
                 conformer_count=payload.conformer_count,
                 box_size=payload.box_size,
                 force=payload.force,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+
+# ---- Custom / External Datasets & Zenodo Connector ----
+
+@router.get("/custom-datasets", response_model=CustomDatasetsListResponse)
+def list_custom_datasets_endpoint():
+    conn = get_mollab_connection()
+    try:
+        return list_custom_datasets(conn)
+    finally:
+        conn.close()
+
+
+@router.post("/custom-datasets/preview", response_model=CustomDatasetPreviewResponse)
+async def preview_custom_dataset_endpoint(
+    file: Optional[UploadFile] = File(None),
+    raw_text: str = Form(""),
+    filename: str = Form(""),
+):
+    file_bytes: Optional[bytes] = None
+    eff_name = filename
+    if file is not None and file.filename:
+        file_bytes = await file.read(_CUSTOM_DS_MAX_UPLOAD_BYTES + 1)
+        if len(file_bytes) > _CUSTOM_DS_MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Dataset exceeds 150 MB direct upload limit.")
+        eff_name = file.filename
+    try:
+        return await run_in_threadpool(
+            preview_dataset_upload,
+            file_bytes=file_bytes,
+            filename=eff_name,
+            raw_text=raw_text,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+
+@router.post("/custom-datasets/import", response_model=CustomDatasetRecord)
+async def import_custom_dataset_endpoint(
+    file: Optional[UploadFile] = File(None),
+    name: str = Form(...),
+    slug: str = Form(""),
+    kind: str = Form("auto"),
+    doi: str = Form(""),
+    paper_doi: str = Form(""),
+    license_str: str = Form(""),
+    description: str = Form(""),
+    smiles_col: str = Form(""),
+    name_col: str = Form(""),
+    target_col: str = Form(""),
+    target_units: str = Form(""),
+    include_descriptors: bool = Form(True),
+    max_rows: int = Form(50000),
+    raw_text: str = Form(""),
+    filename: str = Form(""),
+):
+    file_bytes: Optional[bytes] = None
+    eff_name = filename
+    if file is not None and file.filename:
+        file_bytes = await file.read(_CUSTOM_DS_MAX_UPLOAD_BYTES + 1)
+        if len(file_bytes) > _CUSTOM_DS_MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Dataset exceeds 150 MB direct upload limit.")
+        eff_name = file.filename
+
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return import_custom_dataset(
+                conn,
+                file_bytes=file_bytes,
+                filename=eff_name,
+                raw_text=raw_text,
+                name=name,
+                slug=slug,
+                kind=kind,
+                doi=doi,
+                paper_doi=paper_doi,
+                license_str=license_str,
+                description=description,
+                smiles_col=smiles_col,
+                name_col=name_col,
+                target_col=target_col,
+                target_units=target_units,
+                include_descriptors=include_descriptors,
+                max_rows=max_rows,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+
+@router.get("/custom-datasets/zenodo/inspect", response_model=ZenodoInspectResponse)
+async def inspect_zenodo_endpoint(record: str = Query(...)):
+    try:
+        return await run_in_threadpool(inspect_zenodo_record, record)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+
+@router.post("/custom-datasets/zenodo/import", response_model=CustomDatasetRecord)
+async def import_zenodo_endpoint(payload: ZenodoImportRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return sync_zenodo_dataset(
+                conn,
+                record_or_doi=payload.record_or_doi,
+                filename=payload.filename,
+                name=payload.name,
+                slug=payload.slug,
+                kind=payload.kind,
+                smiles_col=payload.smiles_col,
+                name_col=payload.name_col,
+                target_col=payload.target_col,
+                paper_doi=payload.paper_doi,
+                max_rows=payload.max_rows,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+
+@router.post("/custom-datasets/catalog/{catalog_key}/sync", response_model=CustomDatasetRecord)
+async def sync_catalog_dataset_endpoint(catalog_key: str):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return sync_catalog_dataset(conn, catalog_key)
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+
+@router.post("/custom-datasets/{dataset_id}/search", response_model=CustomDatasetSearchResponse)
+async def search_custom_dataset_endpoint(dataset_id: int, payload: CustomDatasetSearchRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return search_custom_dataset(
+                conn,
+                dataset_id=dataset_id,
+                query_smiles=payload.query_smiles,
+                mode=payload.mode,
+                top_k=payload.top_k,
+                render_svg=True,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+
+@router.delete("/custom-datasets/{dataset_id}")
+def delete_custom_dataset_endpoint(dataset_id: int):
+    conn = get_mollab_connection()
+    try:
+        return {"deleted": delete_custom_dataset(conn, dataset_id), "id": dataset_id}
+    finally:
+        conn.close()
+
+
+# ---- Pluggable Featurizer Registry & QSAR Benchmark Studio ----
+
+@router.get("/featurizers", response_model=FeaturizersStatusResponse)
+def list_featurizers_endpoint():
+    conn = get_mollab_connection()
+    try:
+        return list_available_featurizers(conn)
+    finally:
+        conn.close()
+
+
+@router.post("/featurizers/benchmark", response_model=FeaturizerBenchmarkResponse)
+async def benchmark_featurizers_endpoint(payload: FeaturizerBenchmarkRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return run_featurizer_benchmark(
+                conn,
+                source_kind=payload.source_kind,
+                builtin_key=payload.builtin_key,
+                custom_dataset_id=payload.custom_dataset_id,
+                qsar_model_id=payload.qsar_model_id,
+                doc2mol_extraction_ids=payload.doc2mol_extraction_ids,
+                project_id=payload.project_id,
+                labeled_text=payload.labeled_text,
+                featurizer_keys=payload.featurizer_keys,
+                split_mode=payload.split_mode,
+                n_splits=payload.n_splits,
+                task_type=payload.task_type,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+
+# ---- Wet-Lab Assay Loop, Agro Plant Biokinetics & Downstream Handoff Packs ----
+
+@router.post("/library/assay-feedback", response_model=AssayFeedbackImportResponse)
+async def import_assay_feedback_endpoint(payload: AssayFeedbackImportRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return import_wetlab_assay_feedback(
+                conn,
+                raw_csv_text=payload.raw_csv_text,
+                project_id=payload.project_id,
+                qsar_model_id=payload.qsar_model_id,
+                auto_retrain_qsar=payload.auto_retrain_qsar,
+                retrain_model_name=payload.retrain_model_name,
+                target_col_override=payload.target_col_override,
+                domain_profile=payload.domain_profile,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+
+@router.post("/pbpk/plant", response_model=PlantBiokineticsResponse)
+async def simulate_plant_biokinetics_endpoint(payload: PlantBiokineticsRequest):
+    try:
+        return await run_in_threadpool(simulate_plant_biokinetics, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+
+@router.post("/pbpk/plant/overlay", response_model=PlantBiokineticsOverlayResponse)
+async def simulate_plant_biokinetics_overlay_endpoint(payload: PlantBiokineticsOverlayRequest):
+    try:
+        compounds = [c.model_dump() for c in payload.compounds]
+        params = payload.model_dump(exclude={"compounds"})
+        return await run_in_threadpool(simulate_plant_biokinetics_overlay, compounds, params)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+
+@router.post("/exports/pack")
+async def export_downstream_pack_endpoint(payload: DownstreamExportPackRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return build_downstream_export_zip(
+                conn,
+                pack_type=payload.pack_type,
+                compounds=[c.model_dump() for c in payload.compounds],
+                pdb_id=payload.pdb_id,
+                domain_profile=payload.domain_profile,
+                application_rate_g_ha=payload.application_rate_g_ha,
+            )
+        finally:
+            conn.close()
+
+    try:
+        zip_bytes, fname = await run_in_threadpool(_worker)
+        return Response(
+            content=zip_bytes,
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# ---- OECD QSAR Toolbox Local WebAPI Integration ----
+
+from .oecd_toolbox import (
+    apply_oecd_qsar_model,
+    assess_with_oecd_toolbox,
+    fetch_oecd_qmrf_pdf,
+    fetch_oecd_qsar_report_pdf,
+    fetch_oecd_workflow_report_pdf,
+    get_oecd_toolbox_status,
+    list_oecd_qsar_models,
+    run_oecd_mechanistic_grouping,
+    run_oecd_workflow,
+    screen_degradates_oecd_genotox,
+    start_oecd_webapi,
+    stop_oecd_webapi,
+)
+
+
+@router.get("/oecd/status", response_model=OecdToolboxStatusResponse)
+async def oecd_toolbox_status_endpoint(base_url: Optional[str] = None):
+    return await run_in_threadpool(get_oecd_toolbox_status, base_url)
+
+
+@router.post("/oecd/webapi/start", response_model=OecdToolboxStatusResponse)
+async def oecd_toolbox_start_endpoint(payload: OecdWebApiStartRequest):
+    try:
+        return await run_in_threadpool(start_oecd_webapi, payload.port)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/oecd/webapi/stop", response_model=OecdToolboxStatusResponse)
+async def oecd_toolbox_stop_endpoint():
+    return await run_in_threadpool(stop_oecd_webapi)
+
+
+@router.post("/oecd/assess", response_model=OecdAssessResponse)
+async def oecd_toolbox_assess_endpoint(payload: OecdAssessRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return assess_with_oecd_toolbox(
+                conn,
+                payload.smiles,
+                name=payload.name,
+                include_metabolism=payload.include_metabolism,
+                simulator_guids=payload.simulator_guids,
+                include_experimental_data=payload.include_experimental_data,
+                include_calculators=payload.include_calculators,
+                force=payload.force,
+                base_url=payload.base_url,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"OECD QSAR Toolbox WebAPI error: {exc}") from exc
+
+
+@router.post("/oecd/workflows/run", response_model=OecdWorkflowRunResponse)
+async def oecd_toolbox_workflow_run_endpoint(payload: OecdWorkflowRunRequest):
+    try:
+        return await run_in_threadpool(
+            run_oecd_workflow,
+            payload.smiles,
+            payload.workflow_guid,
+            base_url=payload.base_url,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"OECD workflow error: {exc}") from exc
+
+
+@router.get("/oecd/report/workflow/{chem_id}/{workflow_guid}")
+async def oecd_toolbox_workflow_report_endpoint(
+    chem_id: str,
+    workflow_guid: str,
+    comments: str = "Generated via MolLab",
+    base_url: Optional[str] = None,
+):
+    try:
+        pdf_bytes = await run_in_threadpool(
+            fetch_oecd_workflow_report_pdf,
+            chem_id,
+            workflow_guid,
+            comments=comments,
+            base_url=base_url,
+        )
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="oecd_qprf_{chem_id[:8]}.pdf"'},
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"OECD report download error: {exc}") from exc
+
+
+@router.post("/oecd/degradates/genotox", response_model=OecdDegradateGenotoxResponse)
+async def oecd_degradates_genotox_endpoint(payload: OecdDegradateGenotoxRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return screen_degradates_oecd_genotox(
+                conn,
+                parent_smiles=payload.parent_smiles,
+                parent_name=payload.parent_name,
+                degradates=[d.model_dump() for d in payload.degradates],
+                include_rat_s9=payload.include_rat_s9,
+                base_url=payload.base_url,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"OECD degradate genotox gate error: {exc}") from exc
+
+
+@router.post("/oecd/grouping", response_model=OecdGroupingResponse)
+async def oecd_mechanistic_grouping_endpoint(payload: OecdGroupingRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return run_oecd_mechanistic_grouping(
+                conn,
+                smiles=payload.smiles,
+                profiler_guid=payload.profiler_guid,
+                database_guids=payload.database_guids,
+                top_k=payload.top_k,
+                base_url=payload.base_url,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"OECD grouping error: {exc}") from exc
+
+
+@router.get("/oecd/qsars", response_model=OecdQsarListResponse)
+async def oecd_list_qsars_endpoint(position_query: str = "", base_url: Optional[str] = None):
+    try:
+        models = await run_in_threadpool(list_oecd_qsar_models, position_query, base_url)
+        return {"models": models}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"OECD QSAR list error: {exc}") from exc
+
+
+@router.post("/oecd/qsars/apply", response_model=OecdQsarApplyResponse)
+async def oecd_apply_qsar_endpoint(payload: OecdQsarApplyRequest):
+    try:
+        return await run_in_threadpool(
+            apply_oecd_qsar_model,
+            payload.smiles,
+            payload.qsar_guid,
+            base_url=payload.base_url,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"OECD QSAR prediction error: {exc}") from exc
+
+
+@router.get("/oecd/report/qsar/{chem_id}/{qsar_guid}")
+async def oecd_qsar_report_endpoint(
+    chem_id: str,
+    qsar_guid: str,
+    comments: str = "Generated via MolLab",
+    base_url: Optional[str] = None,
+):
+    try:
+        pdf_bytes = await run_in_threadpool(
+            fetch_oecd_qsar_report_pdf,
+            chem_id,
+            qsar_guid,
+            comments=comments,
+            base_url=base_url,
+        )
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="oecd_qsar_qprf_{chem_id[:8]}.pdf"'},
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"OECD QPRF download error: {exc}") from exc
+
+
+@router.get("/oecd/report/qmrf/{qsar_guid}")
+async def oecd_qmrf_report_endpoint(qsar_guid: str, base_url: Optional[str] = None):
+    try:
+        pdf_bytes = await run_in_threadpool(fetch_oecd_qmrf_pdf, qsar_guid, base_url=base_url)
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="oecd_qmrf_{qsar_guid[:8]}.pdf"'},
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"OECD QMRF download error: {exc}") from exc
+
+
+# ---- IUCLID 6 (.i6z) Dossier Ingestion & Unified Experimental Evidence ----
+
+
+@router.post("/iuclid/import", response_model=IuclidImportResponse)
+async def import_iuclid_dossier_endpoint(
+    file: UploadFile = File(...),
+    smiles_override: str = Form(""),
+):
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="Supply a .i6z IUCLID dossier archive.")
+    raw_bytes = await file.read(MAX_IUCLID_ARCHIVE_BYTES + 1)
+    if len(raw_bytes) > MAX_IUCLID_ARCHIVE_BYTES:
+        raise HTTPException(status_code=413, detail="Uploaded .i6z archive exceeds 50 MB limit.")
+
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return import_iuclid_i6z(
+                conn,
+                raw_bytes,
+                filename=file.filename or "dossier.i6z",
+                smiles_override=smiles_override,
+                is_sample=False,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/iuclid/import-sample", response_model=IuclidImportResponse)
+async def import_sample_iuclid_dossier_endpoint():
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            raw_bytes, fname = build_sample_iuclid_i6z_bytes()
+            return import_iuclid_i6z(
+                conn,
+                raw_bytes,
+                filename=fname,
+                is_sample=True,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/iuclid/dossiers", response_model=List[IuclidDossierSummary])
+def list_iuclid_dossiers_endpoint():
+    conn = get_mollab_connection()
+    try:
+        return list_iuclid_dossiers(conn)
+    finally:
+        conn.close()
+
+
+@router.get("/iuclid/studies", response_model=List[IuclidStudyRecord])
+def list_iuclid_studies_endpoint(
+    dossier_id: Optional[int] = Query(None),
+    smiles: Optional[str] = Query(None),
+    inchikey: Optional[str] = Query(None),
+    cas: Optional[str] = Query(None),
+    section: Optional[str] = Query(None),
+    experimental_only: bool = Query(False),
+    limit: int = Query(200, ge=1, le=1000),
+):
+    conn = get_mollab_connection()
+    try:
+        return list_iuclid_studies(
+            conn,
+            dossier_id=dossier_id,
+            smiles=smiles,
+            inchikey=inchikey,
+            cas=cas,
+            section=section,
+            experimental_only=experimental_only,
+            limit=limit,
+        )
+    finally:
+        conn.close()
+
+
+@router.delete("/iuclid/dossiers/{dossier_id}")
+def delete_iuclid_dossier_endpoint(dossier_id: int):
+    conn = get_mollab_connection()
+    try:
+        deleted = delete_iuclid_dossier(conn, dossier_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="IUCLID dossier not found.")
+        return {"deleted": True, "id": dossier_id}
+    finally:
+        conn.close()
+
+
+@router.get("/experimental-evidence", response_model=CompoundExperimentalEvidenceResponse)
+async def get_compound_experimental_evidence_endpoint(
+    smiles: str = Query(...),
+    cas: Optional[str] = Query(None),
+    include_live_oecd: bool = Query(False),
+):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return get_compound_experimental_evidence(
+                conn,
+                smiles,
+                cas=cas,
+                include_live_oecd=include_live_oecd,
             )
         finally:
             conn.close()

@@ -315,6 +315,7 @@ class CompareRequest(BaseModel):
     dose_mg: float = Field(100.0, gt=0.0, le=5000.0)
     route: str = "oral"
     domain_profile: str = "agro_herbicide"
+    qsar_model_id: Optional[int] = None
 
 
 class CompareRow(BaseModel):
@@ -367,6 +368,10 @@ class CompareRow(BaseModel):
     aquatic_ecotox_level: Optional[str] = None
     min_aquatic_mg_l: Optional[float] = None
     dtxsid: Optional[str] = None
+    qsar_pred: Optional[float] = None
+    qsar_ci_low: Optional[float] = None
+    qsar_ci_high: Optional[float] = None
+    qsar_ad_status: Optional[str] = None
     error: Optional[str] = None
 
 
@@ -387,6 +392,7 @@ class MmpTransformItem(BaseModel):
 class CompareResponse(BaseModel):
     reference_name: Optional[str] = None
     reference_smiles: Optional[str] = None
+    qsar_model: Optional["QsarModelSummary"] = None
     rows: List[CompareRow] = Field(default_factory=list)
     mmps: List[MmpTransformItem] = Field(default_factory=list)
     errors: List[str] = Field(default_factory=list)
@@ -846,6 +852,7 @@ class LeadOptLoopRequest(BaseModel):
     avoid_pmt_vpvm: bool = True
     avoid_tfa_triazole: bool = True
     max_gus: float = Field(2.8, ge=0.0, le=10.0)
+    qsar_model_id: Optional[int] = None
     force: bool = False
 
 
@@ -887,6 +894,8 @@ class LeadOptCandidate(BaseModel):
     degradate_trap_count: Optional[int] = None
     aquatic_rq: Optional[float] = None
     bee_rq: Optional[float] = None
+    qsar_pred: Optional[float] = None
+    qsar_ad_status: Optional[str] = None
 
 
 class LeadOptGeneration(BaseModel):
@@ -904,6 +913,7 @@ class LeadOptLoopResponse(BaseModel):
     objective: str
     include_docking: bool = False
     docking_pdb_id: Optional[str] = None
+    qsar_model_name: Optional[str] = None
     parent_score: float
     best_score: float
     score_gain: float
@@ -1458,7 +1468,17 @@ class QsarTrainRequest(BaseModel):
     domain_profile: str = "agro_herbicide"
     doc2mol_extraction_ids: List[int] = Field(default_factory=list)
     project_id: Optional[int] = None
+    custom_dataset_id: Optional[int] = None
     labeled_text: str = ""
+    featurizer_key: str = "morgan_physchem"
+    task_type: str = "auto"
+    target_units: str = ""
+    higher_is_better: Optional[bool] = None
+    raw_file_text: str = ""
+    raw_file_name: str = ""
+    smiles_col: str = ""
+    name_col: str = ""
+    target_col: str = ""
 
 
 class QsarModelSummary(BaseModel):
@@ -1470,8 +1490,79 @@ class QsarModelSummary(BaseModel):
     n_train: int
     r2_cv: Optional[float] = None
     rmse_cv: Optional[float] = None
+    featurizer_key: str = "morgan_physchem"
+    task_type: str = "regression"
+    target_units: str = ""
+    higher_is_better: bool = True
+    n_scaffolds: Optional[int] = None
+    r2_scaffold_cv: Optional[float] = None
+    rmse_scaffold_cv: Optional[float] = None
+    mae_cv: Optional[float] = None
+    spearman_r: Optional[float] = None
+    roc_auc_cv: Optional[float] = None
+    roc_auc_scaffold_cv: Optional[float] = None
+    f1_cv: Optional[float] = None
+    accuracy_cv: Optional[float] = None
+    best_ridge_alpha: Optional[float] = None
     created_at: str
     updated_at: str
+
+
+class QsarOofRecord(BaseModel):
+    name: str
+    canonical_smiles: str
+    observed: float
+    oof_pred: float
+    residual: float
+    abs_error: float
+    scaffold: str = ""
+
+
+class QsarFeatureDriver(BaseModel):
+    feature_index: int
+    label: str
+    importance: float
+
+
+class QsarModelDetailResponse(QsarModelSummary):
+    target_min: Optional[float] = None
+    target_max: Optional[float] = None
+    oof_records: List[QsarOofRecord] = Field(default_factory=list)
+    outliers: List[QsarOofRecord] = Field(default_factory=list)
+    top_features: List[QsarFeatureDriver] = Field(default_factory=list)
+
+
+class QsarPredictItemInput(BaseModel):
+    name: Optional[str] = None
+    smiles: str
+
+
+class QsarBatchPredictRequest(BaseModel):
+    items: List[QsarPredictItemInput] = Field(..., min_length=1, max_length=200)
+    render_svg: bool = True
+
+
+class QsarPredictionRow(BaseModel):
+    name: str
+    canonical_smiles: str
+    inchikey: str
+    svg: str = ""
+    predicted_value: float
+    predicted_label: Optional[str] = None
+    uncertainty: float
+    ci_low: float
+    ci_high: float
+    qsar_train_sim: float
+    qsar_ad_status: str
+    nearest_train_name: Optional[str] = None
+    nearest_train_smiles: Optional[str] = None
+    nearest_train_observed: Optional[float] = None
+
+
+class QsarBatchPredictResponse(BaseModel):
+    model: QsarModelSummary
+    predictions: List[QsarPredictionRow] = Field(default_factory=list)
+    errors: List[str] = Field(default_factory=list)
 
 
 class BricsHopRequest(BaseModel):
@@ -1826,6 +1917,7 @@ class EnvFateRequest(BaseModel):
     domain_profile: str = "agro_herbicide"
     include_admet: bool = True
     max_degradates: int = Field(12, ge=1, le=20)
+    use_experimental_anchors: bool = True
     force: bool = False
 
 
@@ -1907,6 +1999,16 @@ class HigherTierStudyItem(BaseModel):
     impact: str
 
 
+class EnvMeasuredAnchorItem(BaseModel):
+    parameter: str
+    measured_value: str
+    in_silico_value: str
+    unit: str = ""
+    source_badge: str = "EXPERIMENTAL"
+    klimisch: str = ""
+    guideline: str = ""
+
+
 class EnvFateAssessmentResponse(BaseModel):
     canonical_smiles: str
     inchikey: str
@@ -1927,6 +2029,10 @@ class EnvFateAssessmentResponse(BaseModel):
     jurisdictions: List[JurisdictionVerdict] = Field(default_factory=list)
     higher_tier_studies: List[HigherTierStudyItem] = Field(default_factory=list)
     recommended_mitigations: List[str] = Field(default_factory=list)
+    measured_anchored: bool = False
+    soil_dt50_source: str = "In Silico (MolLab Env Fate)"
+    koc_source: str = "In Silico (pH-Aware Koc)"
+    measured_anchors: List[EnvMeasuredAnchorItem] = Field(default_factory=list)
     cached: bool = False
 
 
@@ -2118,6 +2224,701 @@ class CofoldingSelectivityPairResponse(BaseModel):
     offtarget_job: CofoldingJobResponse
 
 
+# ---- Custom / External Dataset Registry & Zenodo Connector ----
+
+class CuratedCatalogItem(BaseModel):
+    catalog_key: str
+    slug: str
+    name: str
+    kind: str
+    paper_doi: str = ""
+    doi: str = ""
+    zenodo_record_id: str = ""
+    license: str = ""
+    source_url: str = ""
+    paper_url: str = ""
+    preferred_filename: str = ""
+    description: str = ""
+    installed: bool = False
+    dataset_id: Optional[int] = None
+    row_count: int = 0
+    descriptor_count: int = 0
+    updated_at: Optional[str] = None
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
+class CustomDatasetRecord(BaseModel):
+    id: int
+    slug: str
+    name: str
+    kind: str
+    source_type: str
+    source_url: str = ""
+    doi: str = ""
+    license: str = ""
+    description: str = ""
+    smiles_col: str = "smiles"
+    name_col: str = ""
+    target_col: str = ""
+    target_units: str = ""
+    descriptor_count: int = 0
+    row_count: int = 0
+    storage_dir: str = ""
+    status: str = "ready"
+    has_descriptor_space: bool = False
+    has_student_projector: bool = False
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+    created_at: str
+    updated_at: str
+
+
+class CustomDatasetsListResponse(BaseModel):
+    datasets: List[CustomDatasetRecord] = Field(default_factory=list)
+    catalog: List[CuratedCatalogItem] = Field(default_factory=list)
+
+
+class CustomDatasetPreviewResponse(BaseModel):
+    filename: str
+    format: str
+    delimiter: str
+    columns: List[str] = Field(default_factory=list)
+    total_columns: int = 0
+    estimated_rows: int = 0
+    sample_rows: List[Dict[str, str]] = Field(default_factory=list)
+    numeric_descriptor_count: int = 0
+    numeric_descriptor_sample: List[str] = Field(default_factory=list)
+    suggested_smiles_col: str = ""
+    suggested_name_col: str = ""
+    suggested_target_col: str = ""
+    suggested_kind: str = "screening_library"
+
+
+class CustomDatasetSearchRequest(BaseModel):
+    query_smiles: str
+    mode: str = "hybrid"
+    top_k: int = Field(20, ge=1, le=200)
+
+
+class CustomDatasetSearchHit(BaseModel):
+    name: str
+    canonical_smiles: str
+    inchikey: str
+    target_value: str = ""
+    tanimoto: float
+    descriptor_sim: Optional[float] = None
+    combined_score: float
+    svg: str = ""
+    provenance: str = ""
+
+
+class CustomDatasetSearchResponse(BaseModel):
+    dataset_id: int
+    dataset_name: str
+    doi: str = ""
+    query_canonical_smiles: str
+    mode_used: str
+    searched_rows: int
+    hits: List[CustomDatasetSearchHit] = Field(default_factory=list)
+
+
+class ZenodoFileItem(BaseModel):
+    filename: str
+    size_bytes: int = 0
+    checksum: str = ""
+    download_url: str
+
+
+class ZenodoInspectResponse(BaseModel):
+    record_id: str
+    title: str
+    doi: str = ""
+    license: str = ""
+    creators: List[str] = Field(default_factory=list)
+    source_url: str = ""
+    files: List[ZenodoFileItem] = Field(default_factory=list)
+
+
+class ZenodoImportRequest(BaseModel):
+    record_or_doi: str
+    filename: str = ""
+    name: str = ""
+    slug: str = ""
+    kind: str = "auto"
+    smiles_col: str = ""
+    name_col: str = ""
+    target_col: str = ""
+    paper_doi: str = ""
+    max_rows: int = Field(50000, ge=6, le=100000)
+
+
+# ---- Pluggable Featurizer Registry & QSAR Benchmark Studio ----
+
+class FeaturizerInfoItem(BaseModel):
+    key: str
+    label: str
+    dims: int
+    kind: str
+    description: str = ""
+    is_baseline: bool = False
+    default_selected: bool = False
+    source_dataset_slug: Optional[str] = None
+    doi: Optional[str] = None
+
+
+class BenchmarkSourcePreset(BaseModel):
+    source_kind: str
+    key: str
+    label: str
+    task_type: str
+    n_samples: int
+
+
+class FeaturizersStatusResponse(BaseModel):
+    featurizers: List[FeaturizerInfoItem] = Field(default_factory=list)
+    benchmark_presets: List[BenchmarkSourcePreset] = Field(default_factory=list)
+
+
+class FeaturizerBenchmarkRequest(BaseModel):
+    source_kind: str = "builtin"
+    builtin_key: str = "agro_solubility_demo"
+    custom_dataset_id: Optional[int] = None
+    qsar_model_id: Optional[int] = None
+    doc2mol_extraction_ids: List[int] = Field(default_factory=list)
+    project_id: Optional[int] = None
+    labeled_text: str = ""
+    featurizer_keys: List[str] = Field(default_factory=list)
+    split_mode: str = "scaffold"
+    n_splits: int = Field(5, ge=2, le=10)
+    task_type: str = "auto"
+
+
+class FeaturizerBenchmarkRow(BaseModel):
+    featurizer_key: str
+    label: str
+    kind: str
+    dims: int
+    ms_per_mol: float
+    primary_metric_name: str
+    primary_score: float
+    delta_vs_baseline: float
+    recommendation: str
+    r2_cv: Optional[float] = None
+    rmse_cv: Optional[float] = None
+    mae_cv: Optional[float] = None
+    spearman_r: Optional[float] = None
+    roc_auc_cv: Optional[float] = None
+    f1_cv: Optional[float] = None
+    accuracy_cv: Optional[float] = None
+
+
+class FeaturizerBenchmarkResponse(BaseModel):
+    dataset_label: str
+    task_type: str
+    split_mode: str
+    n_splits: int
+    n_samples: int
+    n_scaffolds: int
+    baseline_key: str
+    recommended_key: str
+    results: List[FeaturizerBenchmarkRow] = Field(default_factory=list)
+    notes: List[str] = Field(default_factory=list)
+
+
+class AssayFeedbackImportRequest(BaseModel):
+    raw_csv_text: str = Field(..., min_length=5)
+    project_id: Optional[int] = None
+    qsar_model_id: Optional[int] = None
+    auto_retrain_qsar: bool = False
+    retrain_model_name: str = ""
+    target_col_override: str = ""
+    domain_profile: str = "agro_herbicide"
+
+
+class AssayFeedbackRowResult(BaseModel):
+    compound_id: int
+    name: str
+    canonical_smiles: str
+    inchikey: str = ""
+    status: str
+    measured_potency: Optional[float] = None
+    predicted_qsar: Optional[float] = None
+    qsar_ci_low: Optional[float] = None
+    qsar_ci_high: Optional[float] = None
+    qsar_ad_status: Optional[str] = None
+    potency_residual: Optional[float] = None
+    outside_ci90: bool = False
+    measured_logs: Optional[float] = None
+    esol_logs: Optional[float] = None
+    logs_residual: Optional[float] = None
+
+
+class AssayFeedbackImportResponse(BaseModel):
+    project_id: int
+    imported_count: int
+    updated_count: int
+    created_count: int
+    potency_rmse: Optional[float] = None
+    potency_mae: Optional[float] = None
+    logs_rmse: Optional[float] = None
+    outlier_count: int = 0
+    retrained_qsar_model: Optional[QsarModelSummary] = None
+    rows: List[AssayFeedbackRowResult] = Field(default_factory=list)
+    warnings: List[str] = Field(default_factory=list)
+
+
+class PlantBiokineticsRequest(BaseModel):
+    smiles: str
+    name: Optional[str] = None
+    application_mode: str = "foliar_spray"
+    rate_g_ha: float = Field(100.0, ge=1.0, le=5000.0)
+    adjuvant: str = "none"
+    rain_at_hr: Optional[float] = Field(None, ge=0.0, le=168.0)
+    sim_hours: float = Field(72.0, ge=12.0, le=168.0)
+
+
+class PlantBiokineticsKpis(BaseModel):
+    systemicity_class: str
+    foliar_uptake_24h_pct: float
+    rainfastness_pct: float
+    tscf: float
+    kleier_phloem_index: float
+    phloem_to_xylem_ratio: float
+    cmax_phloem_ug_g: float
+    tmax_phloem_hr: float
+    cmax_xylem_ug_g: float
+    plant_half_life_hr: float
+
+
+class PlantBiokineticsSeries(BaseModel):
+    surface_pct: List[float] = Field(default_factory=list)
+    cuticle_pct: List[float] = Field(default_factory=list)
+    mesophyll_ug_g: List[float] = Field(default_factory=list)
+    xylem_ug_g: List[float] = Field(default_factory=list)
+    phloem_sink_ug_g: List[float] = Field(default_factory=list)
+
+
+class PlantBiokineticsResponse(BaseModel):
+    canonical_smiles: str
+    name: str
+    application_mode: str
+    rate_g_ha: float
+    adjuvant: str
+    rain_at_hr: Optional[float] = None
+    time_hr: List[float] = Field(default_factory=list)
+    series: PlantBiokineticsSeries
+    kpis: PlantBiokineticsKpis
+    notes: List[str] = Field(default_factory=list)
+
+
+class PlantBiokineticsOverlayRequest(BaseModel):
+    compounds: List[CompareItemInput] = Field(..., min_length=1, max_length=5)
+    application_mode: str = "foliar_spray"
+    rate_g_ha: float = Field(100.0, ge=1.0, le=5000.0)
+    adjuvant: str = "none"
+    rain_at_hr: Optional[float] = Field(None, ge=0.0, le=168.0)
+    sim_hours: float = Field(72.0, ge=12.0, le=168.0)
+
+
+class PlantBiokineticsOverlayItem(BaseModel):
+    name: str
+    canonical_smiles: str
+    systemicity_class: str
+    tscf: float
+    kleier_phloem_index: float
+    foliar_uptake_24h_pct: float
+    cmax_phloem_ug_g: float
+    cmax_xylem_ug_g: float
+    phloem_sink_ug_g: List[float] = Field(default_factory=list)
+    xylem_ug_g: List[float] = Field(default_factory=list)
+
+
+class PlantBiokineticsOverlayResponse(BaseModel):
+    application_mode: str
+    rate_g_ha: float
+    adjuvant: str
+    rain_at_hr: Optional[float] = None
+    time_hr: List[float] = Field(default_factory=list)
+    compounds: List[PlantBiokineticsOverlayItem] = Field(default_factory=list)
+    errors: List[str] = Field(default_factory=list)
+
+
+class DownstreamExportPackRequest(BaseModel):
+    pack_type: str  # "synthesis" | "cadd_physics" | "regulatory"
+    compounds: List[CompareItemInput] = Field(..., min_length=1, max_length=30)
+    pdb_id: str = "6J63"
+    domain_profile: str = "agro_herbicide"
+    application_rate_g_ha: float = Field(100.0, ge=1.0, le=5000.0)
+
+
+class OecdSimulatorItem(BaseModel):
+    guid: str
+    caption: str
+    is_observed: bool = False
+    product_name: str = "metabolite"
+
+
+class OecdWorkflowItem(BaseModel):
+    guid: str
+    caption: str
+    endpoint: Optional[str] = None
+    rigid_path: Optional[str] = None
+
+
+class OecdCatalogOptionItem(BaseModel):
+    guid: str
+    caption: str
+    extra: str = ""
+
+
+class OecdToolboxStatusResponse(BaseModel):
+    installed: bool = False
+    binary_path: str = ""
+    base_url: str = "http://127.0.0.1:16384"
+    reachable: bool = False
+    managed_running: bool = False
+    pid: Optional[int] = None
+    toolbox_version: str = ""
+    webapi_version: str = ""
+    profiler_count: int = 0
+    simulator_count: int = 0
+    workflow_count: int = 0
+    calculator_count: int = 0
+    simulators: List[OecdSimulatorItem] = Field(default_factory=list)
+    workflows: List[OecdWorkflowItem] = Field(default_factory=list)
+    profilers: List[OecdCatalogOptionItem] = Field(default_factory=list)
+    databases: List[OecdCatalogOptionItem] = Field(default_factory=list)
+    message: str = ""
+    error: str = ""
+
+
+class OecdWebApiStartRequest(BaseModel):
+    port: int = Field(16384, ge=1024, le=65535)
+
+
+class OecdAssessRequest(BaseModel):
+    smiles: str
+    name: Optional[str] = None
+    include_metabolism: bool = True
+    simulator_guids: Optional[List[str]] = None
+    include_experimental_data: bool = True
+    include_calculators: bool = False
+    force: bool = False
+    base_url: Optional[str] = None
+
+
+class OecdFallbackSummary(BaseModel):
+    cramer_class: str
+    ttc_ug_kg_day: float
+    verhaar_class: str
+    rationale: List[str] = Field(default_factory=list)
+
+
+class OecdProfilerFinding(BaseModel):
+    profiler_guid: str
+    profiler_name: str
+    profiler_type: str = ""
+    domain: str = "other"
+    categories: List[str] = Field(default_factory=list)
+    is_alert: bool = False
+
+
+class OecdMetaboliteItem(BaseModel):
+    simulator: str
+    smiles: str
+    inchikey: str = ""
+    mw: float
+    clogp: float
+    alert_count: int = 0
+    top_alert: str = ""
+
+
+class OecdExperimentalRecord(BaseModel):
+    database: str
+    endpoint: str
+    position: str = ""
+    section: str = ""
+    value: str = ""
+    unit: str = ""
+    species: str = ""
+    duration: str = ""
+    effect: str = ""
+    guideline: str = ""
+    klimisch: str = ""
+    glp: str = ""
+    purpose_flag: str = ""
+    study_result_type: str = ""
+    data_origin: str = "experimental_measured"
+    year: str = ""
+    reference: str = ""
+    iuclid_id: str = ""
+
+
+class OecdCalculatorValue(BaseModel):
+    calculator: str
+    value: str
+    units: str = ""
+
+
+class OecdAssessResponse(BaseModel):
+    canonical_smiles: str
+    name: str
+    inchikey: str
+    source: str
+    toolbox_online: bool = False
+    toolbox_version: str = ""
+    cached: bool = False
+    chem_id: Optional[str] = None
+    cas: Optional[str] = None
+    ec_number: Optional[str] = None
+    registered_names: List[str] = Field(default_factory=list)
+    open_fallback: OecdFallbackSummary
+    headline: Dict[str, str] = Field(default_factory=dict)
+    total_profilers: int = 0
+    active_alert_count: int = 0
+    profilers: List[OecdProfilerFinding] = Field(default_factory=list)
+    metabolites: List[OecdMetaboliteItem] = Field(default_factory=list)
+    experimental_data: List[OecdExperimentalRecord] = Field(default_factory=list)
+    experimental_total_count: int = 0
+    experimental_databases: Dict[str, int] = Field(default_factory=dict)
+    calculators: List[OecdCalculatorValue] = Field(default_factory=list)
+    notes: List[str] = Field(default_factory=list)
+
+
+class OecdWorkflowRunRequest(BaseModel):
+    smiles: str
+    workflow_guid: str
+    base_url: Optional[str] = None
+
+
+class OecdWorkflowRunResponse(BaseModel):
+    canonical_smiles: str
+    chem_id: str
+    workflow_guid: str
+    result: Any = None
+    report_pdf_url: str
+
+
+class OecdDegradateInput(BaseModel):
+    name: str = ""
+    smiles: str
+    pathway: str = "Environmental Degradate"
+
+
+class OecdDegradateGenotoxRequest(BaseModel):
+    parent_smiles: str
+    parent_name: str = ""
+    degradates: List[OecdDegradateInput] = Field(default_factory=list)
+    include_rat_s9: bool = True
+    base_url: Optional[str] = None
+
+
+class OecdDegradateGenotoxRow(BaseModel):
+    name: str
+    canonical_smiles: str
+    pathway: str
+    cramer_class: str
+    ttc_ug_kg_day: float
+    dna_alerts: str
+    ames_alerts: str
+    s9_metabolite_alerts: str
+    genotox_verdict: str
+    eu_gw_relevance: str
+
+
+class OecdDegradateGenotoxResponse(BaseModel):
+    parent_name: str
+    canonical_parent_smiles: str
+    source: str
+    toolbox_online: bool = False
+    toolbox_version: str = ""
+    total_screened: int = 0
+    alert_count: int = 0
+    rows: List[OecdDegradateGenotoxRow] = Field(default_factory=list)
+    notes: List[str] = Field(default_factory=list)
+
+
+class OecdGroupingRequest(BaseModel):
+    smiles: str
+    profiler_guid: Optional[str] = None
+    database_guids: Optional[List[str]] = None
+    top_k: int = Field(12, ge=1, le=25)
+    base_url: Optional[str] = None
+
+
+class OecdGroupedAnalogItem(BaseModel):
+    chem_id: str
+    name: str
+    cas: Optional[str] = None
+    ec_number: Optional[str] = None
+    canonical_smiles: str
+    tanimoto: float
+    mw: float
+    clogp: float
+    svg: str
+
+
+class OecdGroupingResponse(BaseModel):
+    canonical_smiles: str
+    chem_id: str
+    toolbox_version: str = ""
+    profiler_guid: str
+    profiler_name: str
+    target_categories: List[str] = Field(default_factory=list)
+    databases_used: List[str] = Field(default_factory=list)
+    total_category_members: int = 0
+    analogs: List[OecdGroupedAnalogItem] = Field(default_factory=list)
+
+
+class OecdQsarModelItem(BaseModel):
+    guid: str
+    caption: str
+    position: str
+    donator: str = ""
+
+
+class OecdQsarListResponse(BaseModel):
+    models: List[OecdQsarModelItem] = Field(default_factory=list)
+
+
+class OecdQsarApplyRequest(BaseModel):
+    smiles: str
+    qsar_guid: str
+    base_url: Optional[str] = None
+
+
+class OecdQsarApplyResponse(BaseModel):
+    canonical_smiles: str
+    chem_id: str
+    qsar_guid: str
+    prediction: Any = None
+    domain_status: str = "Unknown"
+    qprf_pdf_url: str
+    qmrf_pdf_url: str
+
+
+# ── IUCLID 6 (.i6z) Dossier Ingestion & Unified Experimental Evidence ────────
+
+
+class IuclidStudyRecord(BaseModel):
+    id: int
+    dossier_id: int
+    dossier_filename: str = ""
+    is_sample: bool = False
+    substance_name: str = ""
+    cas: str = ""
+    canonical_smiles: str = ""
+    inchikey: str = ""
+    oht_template: str = ""
+    section: str = "Other"
+    endpoint: str = ""
+    qualifier: str = ""
+    numeric_value: Optional[float] = None
+    value_text: str = ""
+    unit: str = ""
+    species: str = ""
+    duration: str = ""
+    guideline: str = ""
+    klimisch_score: Optional[int] = None
+    klimisch_label: str = ""
+    glp_compliant: str = ""
+    purpose_flag: str = ""
+    study_result_type: str = ""
+    data_origin: str = "experimental_iuclid"
+    reference_year: str = ""
+    notes: str = ""
+    created_at: str = ""
+
+
+class IuclidDossierSummary(BaseModel):
+    id: int
+    filename: str
+    dossier_uuid: str = ""
+    substance_name: str = ""
+    cas: str = ""
+    ec_number: str = ""
+    iupac_name: str = ""
+    canonical_smiles: str = ""
+    inchikey: str = ""
+    study_count: int = 0
+    experimental_count: int = 0
+    in_silico_count: int = 0
+    is_sample: bool = False
+    imported_at: str = ""
+
+
+class IuclidImportResponse(BaseModel):
+    dossier: IuclidDossierSummary
+    studies: List[IuclidStudyRecord] = Field(default_factory=list)
+    notes: List[str] = Field(default_factory=list)
+
+
+class ExperimentalEvidenceRecord(BaseModel):
+    source_kind: str
+    source_label: str
+    is_experimental: bool = True
+    evidence_badge: str
+    section: str = "Other"
+    endpoint: str = ""
+    value: str = ""
+    unit: str = ""
+    species: str = ""
+    duration: str = ""
+    guideline: str = ""
+    klimisch: str = ""
+    glp: str = ""
+    purpose_flag: str = ""
+    year: str = ""
+    reference: str = ""
+    iuclid_id: str = ""
+
+
+class PredictedVsMeasuredItem(BaseModel):
+    property: str
+    predicted_value: str
+    predicted_source: str
+    measured_value: str
+    measured_source: str
+    evidence_badge: str
+    klimisch: str = ""
+
+
+class CompoundExperimentalEvidenceResponse(BaseModel):
+    canonical_smiles: str
+    inchikey: str
+    cas: Optional[str] = None
+    experimental_count: int = 0
+    in_silico_dossier_count: int = 0
+    iuclid_count: int = 0
+    oecd_experimental_count: int = 0
+    oecd_total_corpus_count: int = 0
+    wetlab_count: int = 0
+    records: List[ExperimentalEvidenceRecord] = Field(default_factory=list)
+    predicted_vs_measured: List[PredictedVsMeasuredItem] = Field(default_factory=list)
+
+
+class ExperimentalQsarRow(BaseModel):
+    name: str
+    canonical_smiles: str
+    value: float
+    unit: str = ""
+    source_badge: str = "EXPERIMENTAL"
+    klimisch: str = ""
+    endpoint: str = ""
+
+
+class ExperimentalQsarExtractResponse(BaseModel):
+    endpoint_key: str
+    endpoint_label: str
+    units: str = ""
+    row_count: int = 0
+    iuclid_rows: int = 0
+    oecd_rows: int = 0
+    wetlab_rows: int = 0
+    labeled_text: str = ""
+    rows: List[ExperimentalQsarRow] = Field(default_factory=list)
+
+
+CompareResponse.model_rebuild()
 CachedPanelsResponse.model_rebuild()
 
 

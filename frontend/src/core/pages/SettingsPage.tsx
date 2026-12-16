@@ -1,46 +1,75 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
-  ChevronDown,
-  ChevronRight,
   Cpu,
   Database,
-  DownloadCloud,
-  Eye,
-  EyeOff,
   KeyRound,
-  Loader2,
-  Play,
-  RefreshCw,
-  RotateCcw,
   Save,
   Server,
-  ShieldAlert,
-  Square,
-  Terminal,
-  Trash2,
   Wrench,
 } from "lucide-react";
 import { mollabApi } from "../../apps/mollab/api";
-import type { CacheStatsResponse, EngineStatusResponse, GpuEnginesStatusResponse, HazardDatasetStatusItem } from "../../apps/mollab/types";
-import { formatElapsed, useElapsedSeconds } from "../../apps/mollab/useElapsedSeconds";
+import type {
+  CacheStatsResponse,
+  CustomDatasetRecord,
+  EngineStatusResponse,
+  GpuEnginesStatusResponse,
+  HazardDatasetStatusItem,
+} from "../../apps/mollab/types";
+import { useElapsedSeconds } from "../../apps/mollab/useElapsedSeconds";
 import { coreApi } from "../api";
 import type {
   LocalLlmModelMeta,
   LocalLlmProbeResponse,
   LocalLlmServerStatusResponse,
+  ServerHealthResponse,
   SystemSettingsResponse,
 } from "../types";
+import { AiLlmTab } from "./settings/AiLlmTab";
+import { ComputeGpuTab } from "./settings/ComputeGpuTab";
+import { DataCacheTab } from "./settings/DataCacheTab";
+import { ServerTab } from "./settings/ServerTab";
+import { parseSettingsTabFromHash, type SettingsTabId } from "./settings/shared";
 
 interface Props {
+  hash?: string;
+  onNavigateHash?: (targetHash: string) => void;
   onSettingsSaved?: (updated: SystemSettingsResponse) => void;
 }
 
-export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
+export const SettingsPage: React.FC<Props> = ({
+  hash,
+  onNavigateHash,
+  onSettingsSaved,
+}) => {
+  const [activeTab, setActiveTab] = useState<SettingsTabId>(() => {
+    const fromHash = parseSettingsTabFromHash(hash ?? window.location.hash);
+    if (fromHash) return fromHash;
+    try {
+      const queued = sessionStorage.getItem("mollab_settings_tab") as SettingsTabId | null;
+      if (queued && ["ai", "compute", "data", "server"].includes(queued)) {
+        sessionStorage.removeItem("mollab_settings_tab");
+        return queued;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return "ai";
+  });
+
+  useEffect(() => {
+    const fromHash = parseSettingsTabFromHash(hash);
+    if (fromHash) {
+      setActiveTab(fromHash);
+    }
+  }, [hash]);
+
   const [settings, setSettings] = useState<SystemSettingsResponse | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // AI & Local LLM draft state
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [newGeminiKey, setNewGeminiKey] = useState("");
   const [clearGeminiKey, setClearGeminiKey] = useState(false);
@@ -53,6 +82,8 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
   const [detectedLocalModels, setDetectedLocalModels] = useState<LocalLlmModelMeta[]>([]);
   const [probingLocal, setProbingLocal] = useState(false);
   const [localProbe, setLocalProbe] = useState<LocalLlmProbeResponse | null>(null);
+
+  // Local llama-server control state
   const [serverCommand, setServerCommand] = useState("llama-server");
   const [serverModelPath, setServerModelPath] = useState("");
   const [serverHost, setServerHost] = useState("127.0.0.1");
@@ -63,28 +94,37 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
   const [serverActionMsg, setServerActionMsg] = useState<string | null>(null);
   const [showServerConfig, setShowServerConfig] = useState(false);
   const [showServerLogs, setShowServerLogs] = useState(false);
+
+  // Compute, Data & Server telemetry state
   const [engineStatus, setEngineStatus] = useState<EngineStatusResponse | null>(null);
   const [gpuStatus, setGpuStatus] = useState<GpuEnginesStatusResponse | null>(null);
   const [cacheStats, setCacheStats] = useState<CacheStatsResponse | null>(null);
   const [clearingCat, setClearingCat] = useState<string | null>(null);
   const [cacheMsg, setCacheMsg] = useState<string | null>(null);
   const [datasets, setDatasets] = useState<HazardDatasetStatusItem[]>([]);
+  const [customDatasets, setCustomDatasets] = useState<CustomDatasetRecord[]>([]);
   const [syncingDataset, setSyncingDataset] = useState<string | null>(null);
   const [datasetMsg, setDatasetMsg] = useState<string | null>(null);
-  const [unloadingGpu, setUnloadingGpu] = useState(false);
+  const [mollabHealth, setMollabHealth] = useState<ServerHealthResponse | null>(null);
   const syncElapsedSec = useElapsedSeconds(syncingDataset !== null);
 
+  const saveShortcutRef = useRef<() => void>(() => {});
+
   const loadOpsTelemetry = useCallback(async () => {
-    const [rSt, rGpu, rCache, rDs] = await Promise.allSettled([
+    const [rSt, rGpu, rCache, rDs, rCustom, rHealth] = await Promise.allSettled([
       mollabApi.getStatus(),
       mollabApi.getGpuEnginesStatus(),
       mollabApi.getCacheStats(),
       mollabApi.getHazardDatasetsStatus(),
+      mollabApi.listCustomDatasets(),
+      coreApi.getServerHealth(),
     ]);
     if (rSt.status === "fulfilled") setEngineStatus(rSt.value);
     if (rGpu.status === "fulfilled") setGpuStatus(rGpu.value);
     if (rCache.status === "fulfilled") setCacheStats(rCache.value);
     if (rDs.status === "fulfilled") setDatasets(rDs.value.datasets);
+    if (rCustom.status === "fulfilled") setCustomDatasets(rCustom.value.datasets);
+    if (rHealth.status === "fulfilled") setMollabHealth(rHealth.value);
   }, []);
 
   const refreshServerStatus = useCallback(
@@ -110,26 +150,30 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
     []
   );
 
+  const applyServerSettings = useCallback((res: SystemSettingsResponse) => {
+    setSettings(res);
+    setClearGeminiKey(false);
+    setNewGeminiKey("");
+    setNewLocalLlmKey("");
+    setGeminiModel(res.gemini_model || "gemini-3.5-flash-lite");
+    setGeminiLiveModel(res.gemini_live_model || "gemini-4-live");
+    setLlmProvider(res.llm_provider === "local_openai" ? "local_openai" : "gemini");
+    setLocalLlmBaseUrl(res.local_llm_base_url || "http://127.0.0.1:11434/v1");
+    setLocalLlmModel(res.local_llm_model || "gemma4:latest");
+    setServerCommand(res.local_llm_server_command || "llama-server");
+    setServerModelPath(res.local_llm_server_model_path || "");
+    setServerHost(res.local_llm_server_host || "127.0.0.1");
+    setServerPort(res.local_llm_server_port ?? 8080);
+    setServerExtraArgs(res.local_llm_server_extra_args || "");
+  }, []);
+
   const loadSettings = useCallback(() => {
     setErrorMsg(null);
     coreApi
       .getSystemSettings()
-      .then((res) => {
-        setSettings(res);
-        setClearGeminiKey(false);
-        setGeminiModel(res.gemini_model || "gemini-3.5-flash-lite");
-        setGeminiLiveModel(res.gemini_live_model || "gemini-4-live");
-        setLlmProvider(res.llm_provider === "local_openai" ? "local_openai" : "gemini");
-        setLocalLlmBaseUrl(res.local_llm_base_url || "http://127.0.0.1:11434/v1");
-        setLocalLlmModel(res.local_llm_model || "gemma4:latest");
-        setServerCommand(res.local_llm_server_command || "llama-server");
-        setServerModelPath(res.local_llm_server_model_path || "");
-        setServerHost(res.local_llm_server_host || "127.0.0.1");
-        setServerPort(res.local_llm_server_port ?? 8080);
-        setServerExtraArgs(res.local_llm_server_extra_args || "");
-      })
+      .then((res) => applyServerSettings(res))
       .catch((err) => setErrorMsg(err instanceof Error ? err.message : "Failed to load settings"));
-  }, []);
+  }, [applyServerSettings]);
 
   useEffect(() => {
     loadSettings();
@@ -148,6 +192,119 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
     }, 2000);
     return () => window.clearInterval(timer);
   }, [serverStatus?.status, refreshServerStatus, loadOpsTelemetry]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        saveShortcutRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const isDirty = useMemo(() => {
+    if (!settings) return false;
+    if (clearGeminiKey || newGeminiKey.trim() !== "" || newLocalLlmKey.trim() !== "") {
+      return true;
+    }
+    if (geminiModel !== (settings.gemini_model || "gemini-3.5-flash-lite")) return true;
+    if (geminiLiveModel !== (settings.gemini_live_model || "gemini-4-live")) return true;
+    const savedProv = settings.llm_provider === "local_openai" ? "local_openai" : "gemini";
+    if (llmProvider !== savedProv) return true;
+    if ((localLlmBaseUrl.trim() || "http://127.0.0.1:11434/v1") !== (settings.local_llm_base_url || "http://127.0.0.1:11434/v1")) {
+      return true;
+    }
+    if ((localLlmModel.trim() || "gemma4:latest") !== (settings.local_llm_model || "gemma4:latest")) {
+      return true;
+    }
+    if ((serverCommand.trim() || "llama-server") !== (settings.local_llm_server_command || "llama-server")) {
+      return true;
+    }
+    if (serverModelPath.trim() !== (settings.local_llm_server_model_path || "")) return true;
+    if ((serverHost.trim() || "127.0.0.1") !== (settings.local_llm_server_host || "127.0.0.1")) {
+      return true;
+    }
+    if ((Number(serverPort) || 8080) !== (settings.local_llm_server_port ?? 8080)) return true;
+    if (serverExtraArgs.trim() !== (settings.local_llm_server_extra_args || "")) return true;
+    return false;
+  }, [
+    settings,
+    clearGeminiKey,
+    newGeminiKey,
+    newLocalLlmKey,
+    geminiModel,
+    geminiLiveModel,
+    llmProvider,
+    localLlmBaseUrl,
+    localLlmModel,
+    serverCommand,
+    serverModelPath,
+    serverHost,
+    serverPort,
+    serverExtraArgs,
+  ]);
+
+  const handleSave = useCallback(async () => {
+    if (!settings || saving) return;
+    setSaving(true);
+    setSavedMsg(false);
+    setErrorMsg(null);
+    try {
+      const trimmedKey = newGeminiKey.trim();
+      const trimmedLocalKey = newLocalLlmKey.trim();
+      const updated = await coreApi.saveSystemSettings({
+        gemini_api_key: clearGeminiKey ? undefined : trimmedKey || undefined,
+        clear_gemini_api_key: clearGeminiKey,
+        gemini_model: geminiModel,
+        gemini_live_model: geminiLiveModel,
+        llm_provider: llmProvider,
+        local_llm_base_url: localLlmBaseUrl.trim() || "http://127.0.0.1:11434/v1",
+        local_llm_model: localLlmModel.trim() || "gemma4:latest",
+        local_llm_api_key: trimmedLocalKey || undefined,
+        local_llm_server_command: serverCommand.trim() || "llama-server",
+        local_llm_server_model_path: serverModelPath.trim(),
+        local_llm_server_host: serverHost.trim() || "127.0.0.1",
+        local_llm_server_port: Number(serverPort) || 8080,
+        local_llm_server_extra_args: serverExtraArgs.trim(),
+      });
+      applyServerSettings(updated);
+      setSavedMsg(true);
+      onSettingsSaved?.(updated);
+      void refreshServerStatus();
+      window.setTimeout(() => setSavedMsg(false), 3000);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to save settings");
+    } finally {
+      setSaving(false);
+    }
+  }, [
+    settings,
+    saving,
+    newGeminiKey,
+    newLocalLlmKey,
+    clearGeminiKey,
+    geminiModel,
+    geminiLiveModel,
+    llmProvider,
+    localLlmBaseUrl,
+    localLlmModel,
+    serverCommand,
+    serverModelPath,
+    serverHost,
+    serverPort,
+    serverExtraArgs,
+    applyServerSettings,
+    onSettingsSaved,
+    refreshServerStatus,
+  ]);
+
+  saveShortcutRef.current = () => {
+    if (isDirty && !saving) {
+      void handleSave();
+    }
+  };
 
   const handleClearCache = async (category: string) => {
     setClearingCat(category);
@@ -179,26 +336,6 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
       setSyncingDataset(null);
     }
   };
-
-  if (!settings) {
-    if (errorMsg) {
-      return (
-        <div className="max-w-xl py-8 space-y-3">
-          <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/35 text-xs text-rose-300">
-            {errorMsg}
-          </div>
-          <button
-            type="button"
-            onClick={loadSettings}
-            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200 font-medium"
-          >
-            Retry
-          </button>
-        </div>
-      );
-    }
-    return <div className="py-10 text-center text-sm text-slate-400">Loading MolLab settings...</div>;
-  }
 
   const handleProbeLocalLlm = async (runTest = true) => {
     setProbingLocal(true);
@@ -282,877 +419,242 @@ export const SettingsPage: React.FC<Props> = ({ onSettingsSaved }) => {
 
   const handleSyncBaseUrl = () => {
     const rawHost = serverHost.trim() || "127.0.0.1";
-    const syncHost = rawHost === "0.0.0.0" || rawHost === "::" ? "127.0.0.1" : rawHost.includes(":") && !rawHost.startsWith("[") ? `[${rawHost}]` : rawHost;
+    const syncHost =
+      rawHost === "0.0.0.0" || rawHost === "::"
+        ? "127.0.0.1"
+        : rawHost.includes(":") && !rawHost.startsWith("[")
+        ? `[${rawHost}]`
+        : rawHost;
     const portNum = Number(serverPort) || 8080;
     setLocalLlmBaseUrl(`http://${syncHost}:${portNum}/v1`);
   };
 
-  const handleSave = async () => {
-    setSaving(true);
-    setSavedMsg(false);
-    setErrorMsg(null);
-    try {
-      const trimmedKey = newGeminiKey.trim();
-      const trimmedLocalKey = newLocalLlmKey.trim();
-      const updated = await coreApi.saveSystemSettings({
-        gemini_api_key: clearGeminiKey ? undefined : trimmedKey || undefined,
-        clear_gemini_api_key: clearGeminiKey,
-        gemini_model: geminiModel,
-        gemini_live_model: geminiLiveModel,
-        llm_provider: llmProvider,
-        local_llm_base_url: localLlmBaseUrl.trim() || "http://127.0.0.1:11434/v1",
-        local_llm_model: localLlmModel.trim() || "gemma4:latest",
-        local_llm_api_key: trimmedLocalKey || undefined,
-        local_llm_server_command: serverCommand.trim() || "llama-server",
-        local_llm_server_model_path: serverModelPath.trim(),
-        local_llm_server_host: serverHost.trim() || "127.0.0.1",
-        local_llm_server_port: Number(serverPort) || 8080,
-        local_llm_server_extra_args: serverExtraArgs.trim(),
-      });
-      setSettings(updated);
-      setNewGeminiKey("");
-      setNewLocalLlmKey("");
-      setClearGeminiKey(false);
-      setGeminiModel(updated.gemini_model || geminiModel);
-      setGeminiLiveModel(updated.gemini_live_model || geminiLiveModel);
-      setLlmProvider(updated.llm_provider === "local_openai" ? "local_openai" : "gemini");
-      if (updated.local_llm_base_url) setLocalLlmBaseUrl(updated.local_llm_base_url);
-      if (updated.local_llm_model) setLocalLlmModel(updated.local_llm_model);
-      if (updated.local_llm_server_command) setServerCommand(updated.local_llm_server_command);
-      setServerModelPath(updated.local_llm_server_model_path ?? "");
-      if (updated.local_llm_server_host) setServerHost(updated.local_llm_server_host);
-      if (updated.local_llm_server_port != null) setServerPort(updated.local_llm_server_port);
-      setServerExtraArgs(updated.local_llm_server_extra_args ?? "");
-      setSavedMsg(true);
-      onSettingsSaved?.(updated);
-      void refreshServerStatus();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to save settings");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="max-w-3xl space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-slate-100 flex items-center gap-2">
-          <Wrench className="w-5 h-5 text-emerald-400" />
-          <span>MolLab Settings</span>
-        </h1>
-        <p className="text-xs text-slate-400 mt-1">
-          Configure Gemini API credentials and model defaults used by Doc2Mol, Deep Research, Lead Lab, Copilot, and Live Voice.
-        </p>
-      </div>
-
-      {errorMsg && (
-        <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/35 text-xs text-rose-300">
-          {errorMsg}
-        </div>
-      )}
-
-      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-5 space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <KeyRound className="w-4 h-4 text-amber-400" />
-            <h2 className="text-sm font-semibold text-slate-200">Gemini API Credentials &amp; Models</h2>
-          </div>
-          {settings.gemini_api_key_configured ? (
-            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">
-              Configured ({settings.gemini_api_key_masked || "••••"})
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-400">
-              Not Set
-            </span>
-          )}
-        </div>
-
-        <div className="space-y-2">
-          <label className="text-xs text-slate-400 block">
-            {settings.gemini_api_key_configured ? "Replace Gemini API Key" : "Enter Gemini API Key"}
-          </label>
-          <div className="flex gap-2">
-            <input
-              type={showGeminiKey ? "text" : "password"}
-              value={newGeminiKey}
-              onChange={(e) => {
-                setNewGeminiKey(e.target.value);
-                setClearGeminiKey(false);
-              }}
-              placeholder={
-                settings.gemini_api_key_configured
-                  ? `Stored (${settings.gemini_api_key_masked}) — leave blank to keep existing`
-                  : "Paste Gemini API key (AIza... / AQ...)"
-              }
-              className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
-            />
-            <button
-              type="button"
-              onClick={() => setShowGeminiKey((v) => !v)}
-              className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300"
-              title={showGeminiKey ? "Hide API Key" : "Show API Key"}
-            >
-              {showGeminiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
-          </div>
-
-          {settings.gemini_api_key_configured && (
-            <label className="inline-flex items-center gap-2 text-xs text-slate-400 cursor-pointer pt-1">
-              <input
-                type="checkbox"
-                checked={clearGeminiKey}
-                onChange={(e) => {
-                  setClearGeminiKey(e.target.checked);
-                  if (e.target.checked) setNewGeminiKey("");
-                }}
-                className="rounded border-slate-700 bg-slate-950"
-              />
-              <span>Clear stored Gemini API key on save</span>
-            </label>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-800/80">
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-300 block">Default Gemini Model</label>
-            <select
-              value={geminiModel}
-              onChange={(e) => setGeminiModel(e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
-            >
-              {(settings.available_gemini_models || []).map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label} ({m.tier})
-                </option>
-              ))}
-            </select>
-            <p className="text-[11px] text-slate-500">
-              {(settings.available_gemini_models || []).find((m) => m.id === geminiModel)?.description || ""}
-            </p>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-300 block">Gemini Live Voice Model</label>
-            <select
-              value={geminiLiveModel}
-              onChange={(e) => setGeminiLiveModel(e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
-            >
-              {(settings.available_gemini_live_models || []).map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label} ({m.tier})
-                </option>
-              ))}
-            </select>
-            <p className="text-[11px] text-slate-500">
-              Used when clicking Live Voice inside MedChem Agent.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* LLM Backend Provider: Gemini Cloud vs. Local llama-server / Ollama */}
-      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-200">
-              LLM Execution Backend (Copilot, Lead Lab &amp; MedChem Agent)
-            </h2>
-            <p className="text-[11px] text-slate-400">
-              Run offline via local llama.cpp <code className="text-cyan-300">llama-server</code> or Ollama, or use Gemini Cloud.
-            </p>
-          </div>
-          <div className="flex rounded-lg bg-slate-950 border border-slate-800 p-0.5 text-[11px] font-semibold">
-            <button
-              type="button"
-              onClick={() => setLlmProvider("gemini")}
-              className={`px-3 py-1 rounded-md transition ${
-                llmProvider === "gemini" ? "bg-emerald-500 text-slate-950" : "text-slate-300 hover:text-white"
-              }`}
-            >
-              Gemini Cloud
-            </button>
-            <button
-              type="button"
-              onClick={() => setLlmProvider("local_openai")}
-              className={`px-3 py-1 rounded-md transition ${
-                llmProvider === "local_openai" ? "bg-cyan-400 text-slate-950" : "text-slate-300 hover:text-white"
-              }`}
-            >
-              Local LLM (llama-server / Ollama)
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="font-medium text-slate-300">OpenAI-Compatible Base URL</label>
-              <div className="flex gap-1.5 text-[10px]">
-                <button
-                  type="button"
-                  onClick={() => setLocalLlmBaseUrl("http://127.0.0.1:11434/v1")}
-                  className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-cyan-300 hover:border-cyan-500"
-                >
-                  Ollama :11434/v1
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLocalLlmBaseUrl("http://127.0.0.1:8080/v1")}
-                  className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-cyan-300 hover:border-cyan-500"
-                >
-                  llama-server :8080/v1
-                </button>
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={localLlmBaseUrl}
-                onChange={(e) => setLocalLlmBaseUrl(e.target.value)}
-                placeholder="http://127.0.0.1:11434/v1"
-                className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-100"
-              />
-              <button
-                type="button"
-                disabled={probingLocal}
-                onClick={() => void handleProbeLocalLlm(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-200 font-semibold whitespace-nowrap disabled:opacity-50"
-              >
-                {probingLocal && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                {probingLocal ? "Testing..." : "Detect Models & Test"}
-              </button>
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="font-medium text-slate-300 block">Local Model ID</label>
-            {detectedLocalModels.length > 0 ? (
-              <div className="flex gap-2">
-                <select
-                  value={localLlmModel}
-                  onChange={(e) => setLocalLlmModel(e.target.value)}
-                  className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 font-mono"
-                >
-                  {detectedLocalModels.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.id} [{m.status}] ({m.modalities.join(", ")}
-                      {m.vram_gb != null ? `, ~${m.vram_gb} GB` : ""})
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  value={localLlmModel}
-                  onChange={(e) => setLocalLlmModel(e.target.value)}
-                  placeholder="or custom"
-                  className="w-36 bg-slate-900 border border-slate-700 rounded-lg px-2 py-2 text-slate-100 font-mono"
-                />
-              </div>
-            ) : (
-              <input
-                type="text"
-                value={localLlmModel}
-                onChange={(e) => setLocalLlmModel(e.target.value)}
-                placeholder="gemma4:latest"
-                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-100"
-              />
-            )}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <input
-            type="password"
-            value={newLocalLlmKey}
-            onChange={(e) => setNewLocalLlmKey(e.target.value)}
-            placeholder={
-              settings.local_llm_api_key_configured
-                ? `Optional Bearer Key stored (${settings.local_llm_api_key_masked})`
-                : "Optional Bearer Token (leave blank for local Ollama / llama-server)"
-            }
-            className="flex-1 min-w-[260px] bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-600"
-          />
-        </div>
-
-        {localProbe && (
-          <div
-            className={`p-3 rounded-lg border text-[11px] space-y-1 ${
-              localProbe.reachable && localProbe.test_ok !== false
-                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-200"
-                : "bg-amber-500/10 border-amber-500/35 text-amber-200"
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold">
-                {localProbe.reachable
-                  ? localProbe.test_ok === true
-                    ? "Connected & JSON test passed"
-                    : localProbe.test_ok === false
-                    ? "Server reachable (chat test failed)"
-                    : "Server reachable"
-                  : "Server unreachable"}
-              </span>
-              <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px]">
-                {localProbe.loaded_model && (
-                  <span className="px-1.5 py-0.5 rounded bg-slate-950/60 border border-slate-700/80">
-                    Loaded: {localProbe.loaded_model}
-                  </span>
-                )}
-                {localProbe.tokens_per_sec != null && (
-                  <span className="px-1.5 py-0.5 rounded bg-slate-950/60 border border-slate-700/80">
-                    {localProbe.tokens_per_sec} tok/s
-                  </span>
-                )}
-                {localProbe.test_latency_ms != null && (
-                  <span className="px-1.5 py-0.5 rounded bg-slate-950/60 border border-slate-700/80">
-                    {localProbe.test_latency_ms} ms
-                  </span>
-                )}
-              </div>
-            </div>
-            {localProbe.error && <div className="text-rose-300">{localProbe.error}</div>}
-            {localProbe.test_reply && (
-              <div className="text-slate-300 font-mono truncate">Reply: {localProbe.test_reply}</div>
-            )}
-          </div>
-        )}
-
-        {/* Local llama-server Process Control */}
-        <div className="pt-3 border-t border-slate-800/80 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Server className="w-4 h-4 text-cyan-400" />
-              <span className="text-xs font-semibold text-slate-200">Local llama-server Process Control</span>
-              {serverStatus && (
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-semibold ${
-                    serverStatus.status === "running"
-                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                      : serverStatus.status === "starting"
-                      ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
-                      : serverStatus.status === "external"
-                      ? "bg-cyan-500/15 border-cyan-500/40 text-cyan-200"
-                      : "bg-slate-800 border-slate-700 text-slate-400"
-                  }`}
-                >
-                  {serverStatus.status === "running"
-                    ? `Running${serverStatus.pid ? ` · PID ${serverStatus.pid}` : ""} · :${serverStatus.port}`
-                    : serverStatus.status === "starting"
-                    ? `Starting / Loading... · :${serverStatus.port}`
-                    : serverStatus.status === "external"
-                    ? `External${serverStatus.pid ? ` · PID ${serverStatus.pid}` : ""} · :${serverStatus.port}`
-                    : `Stopped · :${serverStatus.port}`}
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <button
-                type="button"
-                disabled={serverAction !== null || serverStatus?.status === "running" || serverStatus?.status === "starting" || serverStatus?.status === "external"}
-                onClick={() => void handleServerAction("start")}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 font-semibold disabled:opacity-40 transition"
-              >
-                {serverAction === "starting" ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
-                {serverAction === "starting" ? "Starting..." : "Start Server"}
-              </button>
-              <button
-                type="button"
-                disabled={serverAction !== null}
-                onClick={() => void handleServerAction("restart")}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-200 font-semibold disabled:opacity-40 transition"
-              >
-                {serverAction === "restarting" ? <Loader2 className="w-3 h-3 animate-spin" /> : <RotateCcw className="w-3 h-3" />}
-                {serverAction === "restarting" ? "Restarting..." : "Restart"}
-              </button>
-              <button
-                type="button"
-                disabled={serverAction !== null || !serverStatus?.stoppable}
-                onClick={() => void handleServerAction("stop")}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 font-semibold disabled:opacity-40 transition"
-              >
-                {serverAction === "stopping" ? <Loader2 className="w-3 h-3 animate-spin" /> : <Square className="w-3 h-3" />}
-                {serverAction === "stopping" ? "Stopping..." : "Stop Server"}
-              </button>
-              <button
-                type="button"
-                disabled={serverAction !== null}
-                onClick={() => void refreshServerStatus()}
-                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300"
-                title="Refresh server status"
-              >
-                <RefreshCw className="w-3 h-3" />
-              </button>
-            </div>
-          </div>
-
-          {(serverActionMsg || (serverStatus?.error && serverStatus.status === "stopped")) && (
-            <div
-              className={`p-2.5 rounded-lg border text-[11px] ${
-                serverStatus?.error
-                  ? "bg-rose-500/10 border-rose-500/35 text-rose-200"
-                  : "bg-slate-900/80 border-slate-700 text-slate-300"
-              }`}
-            >
-              {serverActionMsg || serverStatus?.error}
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-3 text-[11px]">
-            <button
-              type="button"
-              onClick={() => setShowServerConfig((v) => !v)}
-              className="inline-flex items-center gap-1 text-slate-300 hover:text-white font-medium"
-            >
-              {showServerConfig ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-              <span>Launch Configuration</span>
-              {serverStatus && (
-                <span
-                  className={`ml-1.5 px-1.5 py-0.5 rounded text-[10px] border ${
-                    serverStatus.command_found
-                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-                      : "bg-amber-500/10 border-amber-500/30 text-amber-200"
-                  }`}
-                >
-                  {serverStatus.command_found ? "Found" : "Not found on PATH"}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowServerLogs((v) => !v)}
-              className="inline-flex items-center gap-1 text-slate-400 hover:text-slate-200"
-            >
-              <Terminal className="w-3.5 h-3.5" />
-              <span>Server Log ({serverStatus?.log_tail?.length ?? 0} lines)</span>
-            </button>
-
-            <span className="text-slate-500">
-              Stop llama-server to reclaim GPU VRAM before loading ADMET-AI, TxGemma, or Boltz-2.
-            </span>
-          </div>
-
-          {showServerConfig && (
-            <div className="p-3.5 rounded-lg bg-slate-950/70 border border-slate-800 space-y-3 text-xs">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="font-medium text-slate-300">Executable or Launch Script</label>
-                    {serverStatus && (
-                      <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded border ${
-                          serverStatus.command_found
-                            ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-                            : "bg-amber-500/10 border-amber-500/30 text-amber-200"
-                        }`}
-                      >
-                        {serverStatus.command_found ? "Found" : "Not found on PATH"}
-                      </span>
-                    )}
-                  </div>
-                  <input
-                    type="text"
-                    value={serverCommand}
-                    onChange={(e) => setServerCommand(e.target.value)}
-                    placeholder="llama-server or C:\tools\start-llama.ps1"
-                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 font-mono text-slate-100"
-                  />
-                  <p className="text-[10.5px] text-slate-500">
-                    Binary name on PATH, full path to <code className="text-slate-300">llama-server.exe</code>, or a <code className="text-slate-300">.ps1</code> / <code className="text-slate-300">.bat</code> / <code className="text-slate-300">.sh</code> script.
-                  </p>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="font-medium text-slate-300 block">Model File (.gguf) or Models Directory</label>
-                  <input
-                    type="text"
-                    value={serverModelPath}
-                    onChange={(e) => setServerModelPath(e.target.value)}
-                    placeholder="Optional if using a launch script (e.g. C:\models\gemma.gguf)"
-                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 font-mono text-slate-100"
-                  />
-                  <p className="text-[10.5px] text-slate-500">
-                    Passed as <code className="text-slate-300">-m</code> for a file or <code className="text-slate-300">--models-dir</code> for a folder.
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
-                <div className="space-y-1">
-                  <label className="font-medium text-slate-300 block">Host</label>
-                  <input
-                    type="text"
-                    value={serverHost}
-                    onChange={(e) => setServerHost(e.target.value)}
-                    placeholder="127.0.0.1"
-                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 font-mono text-slate-100"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-medium text-slate-300 block">Port</label>
-                  <input
-                    type="number"
-                    min={1024}
-                    max={65535}
-                    value={serverPort}
-                    onChange={(e) => setServerPort(Number(e.target.value) || 8080)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 font-mono text-slate-100"
-                  />
-                </div>
-                <div className="md:col-span-2 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <label className="font-medium text-slate-300">Extra CLI Flags</label>
-                    <button
-                      type="button"
-                      onClick={handleSyncBaseUrl}
-                      className="text-[10.5px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-cyan-300 hover:border-cyan-500"
-                    >
-                      Sync Base URL
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    value={serverExtraArgs}
-                    onChange={(e) => setServerExtraArgs(e.target.value)}
-                    placeholder="-ngl 99 -c 16384 --jinja --flash-attn on"
-                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 font-mono text-slate-100"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {showServerLogs && (
-            <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 space-y-1.5">
-              <div className="flex items-center justify-between text-[10.5px] text-slate-400">
-                <span>Recent output from <code>.run/llama_server.log</code></span>
-                <button
-                  type="button"
-                  onClick={() => void refreshServerStatus()}
-                  className="text-cyan-300 hover:text-cyan-200 underline"
-                >
-                  Refresh Log
-                </button>
-              </div>
-              <pre className="text-[10.5px] font-mono text-slate-300 max-h-44 overflow-y-auto whitespace-pre-wrap break-words">
-                {serverStatus?.log_tail && serverStatus.log_tail.length > 0
-                  ? serverStatus.log_tail.join("\n")
-                  : "(No log output yet — start the server from MolLab to capture logs.)"}
-              </pre>
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs disabled:opacity-50 transition"
-        >
-          <Save className="w-4 h-4" />
-          <span>{saving ? "Saving..." : "Save Settings"}</span>
-        </button>
-        {savedMsg && (
-          <span className="inline-flex items-center gap-1 text-xs text-emerald-400">
-            <CheckCircle2 className="w-4 h-4" />
-            <span>Saved to mollab_settings.db</span>
-          </span>
-        )}
-      </div>
-
-      {/* Compute Engines & GPU Readiness */}
-      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-5 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Cpu className="w-4 h-4 text-emerald-400" />
-            <h2 className="text-sm font-semibold text-slate-200">Local Compute Engines &amp; GPU Readiness</h2>
-          </div>
-          <div className="flex items-center gap-2">
-            {gpuStatus?.loaded_hf_model_id && (
-              <button
-                type="button"
-                disabled={unloadingGpu}
-                onClick={async () => {
-                  setUnloadingGpu(true);
-                  try {
-                    await mollabApi.unloadGpuModels();
-                    await loadOpsTelemetry();
-                  } finally {
-                    setUnloadingGpu(false);
-                  }
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[11px] text-amber-200 font-semibold disabled:opacity-50"
-              >
-                {unloadingGpu ? "Freeing VRAM..." : `Free VRAM (${gpuStatus.loaded_hf_model_id})`}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => void loadOpsTelemetry()}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-300"
-            >
-              <RefreshCw className="w-3 h-3" />
-              Refresh
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
-          <div className="p-3 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1">
-            <div className="text-[10.5px] text-slate-400">Accelerator</div>
-            <div className="font-semibold text-slate-100">
-              {engineStatus?.cuda_available
-                ? `${engineStatus.gpu_name || "CUDA GPU"}`
-                : "CPU Fallback"}
-            </div>
-            {gpuStatus?.vram_free_gb != null && gpuStatus?.vram_gb != null && (
-              <div className="text-[10.5px] text-cyan-300 tabular-nums">
-                Free VRAM: {gpuStatus.vram_free_gb} / {gpuStatus.vram_gb} GB
-              </div>
-            )}
-            <div className="text-[10.5px] text-emerald-300">
-              RDKit: {engineStatus?.rdkit_available ? "Ready" : "Unavailable"} · SciPy: {engineStatus?.scipy_available ? "Ready" : "Missing"}
-            </div>
-          </div>
-
-          <div className="p-3 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1">
-            <div className="text-[10.5px] text-slate-400">ADMET-AI Deep Learning</div>
-            <div className="font-semibold text-slate-100">
-              {engineStatus?.admet_ai_available ? "Installed" : "Not Installed"}
-            </div>
-            <div className="text-[10.5px] text-slate-400">
-              {engineStatus?.admet_ai_loaded ? "Weights Loaded in VRAM" : "Lazy-loaded on first prediction"}
-            </div>
-          </div>
-
-          <div className="p-3 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1">
-            <div className="text-[10.5px] text-slate-400">Boltz-2 Co-Folding</div>
-            <div className="font-semibold text-slate-100">
-              {gpuStatus?.boltz_installed ? "Local CLI Ready" : "YAML / AF3 Export Mode"}
-            </div>
-            <div className="text-[10.5px] text-slate-400">
-              {(gpuStatus?.engines || []).find((e) => e.id === "boltz2")?.mode || "Standalone .boltz_venv"}
-            </div>
-          </div>
-
-          {(gpuStatus?.engines || [])
-            .filter((e) => e.id === "txgemma" || e.id === "cellgemma")
-            .map((eng) => (
-              <div key={eng.id} className="p-3 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1">
-                <div className="text-[10.5px] text-slate-400">{eng.name}</div>
-                <div className="font-semibold text-slate-100">{eng.mode}</div>
-                <div className="text-[10.5px] text-slate-400 truncate" title={eng.reason}>
-                  {eng.reason}
-                </div>
-                {!eng.ready && eng.setup_command && (
-                  <div
-                    className="text-[10px] font-mono text-slate-300 bg-slate-950/70 border border-slate-800 rounded px-2 py-1 truncate"
-                    title={eng.setup_command}
-                  >
-                    {eng.setup_command}
-                  </div>
-                )}
-              </div>
-            ))}
-        </div>
-      </div>
-
-      {/* SQLite Persistence & Cache Manager */}
-      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Database className="w-4 h-4 text-teal-400" />
-            <div>
-              <h2 className="text-sm font-semibold text-slate-200">SQLite Store &amp; Cache Management</h2>
-              {cacheStats && (
-                <div className="text-[11px] text-slate-400">
-                  <code className="text-slate-300">{cacheStats.db_path}</code> · {cacheStats.db_size_kb} KB · {cacheStats.total_cache_entries} cached entries
-                </div>
-              )}
-            </div>
+  if (!settings) {
+    if (errorMsg) {
+      return (
+        <div className="max-w-xl py-8 space-y-3">
+          <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/35 text-xs text-rose-300">
+            {errorMsg}
           </div>
           <button
             type="button"
-            disabled={clearingCat !== null || (cacheStats?.total_cache_entries ?? 0) === 0}
-            onClick={() => void handleClearCache("all")}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 text-xs font-semibold disabled:opacity-40"
+            onClick={loadSettings}
+            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200 font-medium"
           >
-            <Trash2 className="w-3.5 h-3.5" />
-            {clearingCat === "all" ? "Clearing..." : "Clear All Cache"}
+            Retry
           </button>
         </div>
+      );
+    }
+    return <div className="py-10 text-center text-sm text-slate-400">Loading MolLab settings...</div>;
+  }
 
-        {cacheMsg && (
-          <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/35 text-xs text-emerald-300">
-            {cacheMsg}
-          </div>
-        )}
+  const syncedHazardCount = datasets.filter((d) => d.status === "ready" && d.row_count > 0).length;
 
-        {cacheStats && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap gap-2 text-[11px]">
-              {[
-                ["Projects", cacheStats.table_counts.mollab_projects ?? 0],
-                ["Compounds", cacheStats.table_counts.mollab_compounds ?? 0],
-                ["Doc2Mol Runs", cacheStats.table_counts.mollab_doc2mol_extractions ?? 0],
-                ["Discovery Runs", cacheStats.table_counts.mollab_discovery_runs ?? 0],
-                ["QSAR Models", cacheStats.table_counts.mollab_qsar_models ?? 0],
-                ["Custom Alerts", cacheStats.table_counts.mollab_custom_alerts ?? 0],
-                ["ApisTox Bees", cacheStats.table_counts.mollab_apistox ?? 0],
-                ["EFSA / EU Hazards", cacheStats.table_counts.mollab_efsa_hazards ?? 0],
-                ["EPA ECOTOX", cacheStats.table_counts.mollab_ecotox ?? 0],
-                ["HRAC/FRAC/IRAC MoA", cacheStats.table_counts.mollab_agro_moa ?? 0],
-              ].map(([lbl, cnt]) => (
-                <span key={String(lbl)} className="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 text-slate-300">
-                  {lbl}: <strong className="text-slate-100">{cnt}</strong>
-                </span>
-              ))}
-            </div>
+  const tabs: {
+    id: SettingsTabId;
+    label: string;
+    icon: React.ReactNode;
+    badge?: string;
+  }[] = [
+    {
+      id: "ai",
+      label: "AI & Local LLM",
+      icon: <KeyRound className="w-3.5 h-3.5" />,
+      badge: llmProvider === "local_openai" ? "Local LLM" : "Gemini",
+    },
+    {
+      id: "compute",
+      label: "Compute & GPU",
+      icon: <Cpu className="w-3.5 h-3.5" />,
+      badge:
+        gpuStatus?.vram_free_gb != null
+          ? `${gpuStatus.vram_free_gb} GB Free`
+          : engineStatus?.cuda_available
+          ? "CUDA"
+          : "CPU",
+    },
+    {
+      id: "data",
+      label: "Data & Cache",
+      icon: <Database className="w-3.5 h-3.5" />,
+      badge: `${syncedHazardCount + customDatasets.length} datasets`,
+    },
+    {
+      id: "server",
+      label: "Server",
+      icon: <Server className="w-3.5 h-3.5" />,
+      badge: mollabHealth?.status === "ok" ? `PID ${mollabHealth.pid}` : undefined,
+    },
+  ];
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
-              {cacheStats.categories.map((cat) => (
-                <div
-                  key={cat.category}
-                  className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-900/70 border border-slate-800"
-                >
-                  <div className="min-w-0">
-                    <div className="font-medium text-slate-200 truncate">{cat.label}</div>
-                    <div className="text-[10.5px] text-slate-400">{cat.count} entries</div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={cat.count === 0 || clearingCat !== null}
-                    onClick={() => void handleClearCache(cat.category)}
-                    className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10.5px] text-slate-300 border border-slate-700 disabled:opacity-35"
-                  >
-                    {clearingCat === cat.category ? "..." : "Clear"}
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
+  const selectTab = (tabId: SettingsTabId) => {
+    setActiveTab(tabId);
+    onNavigateHash?.(`#/settings?tab=${tabId}`);
+  };
 
-      {/* Crop-Protection Hazard Datasets (ApisTox, EFSA OpenFoodTox & US EPA ECOTOX) */}
-      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-amber-400" />
-            <div>
-              <h2 className="text-sm font-semibold text-slate-200">
-                Crop-Protection Hazard Datasets (ApisTox, EFSA OpenFoodTox &amp; US EPA ECOTOX)
-              </h2>
-              <p className="text-[11px] text-slate-400">
-                Local SQLite + Morgan fingerprint read-across, CompTox/GenRA DTXSID links &amp; ML pollinator classifier stored in <code>mollab.db</code>.
+  return (
+    <div className="max-w-5xl space-y-5">
+      {/* Sticky Top Header & Tab Bar (sits cleanly below the 36px learning banner) */}
+      <div className="sticky top-9 z-20 -mx-2 px-2 pt-1 pb-3 bg-[#0b1120]/95 backdrop-blur-md border-b border-slate-800/80 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Wrench className="w-5 h-5 text-emerald-400 shrink-0" />
+            <div className="min-w-0">
+              <h1 className="text-lg font-bold text-slate-100 leading-tight">MolLab Settings</h1>
+              <p className="text-xs text-slate-400 truncate">
+                AI providers &amp; llama-server, GPU compute, local datasets/cache, and MolLab runtime control
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+
+          <div className="flex items-center gap-2 shrink-0">
+            {isDirty ? (
+              <span className="hidden sm:inline-flex items-center px-2 py-1 rounded-full bg-amber-500/15 border border-amber-500/35 text-[11px] font-medium text-amber-300">
+                Unsaved changes
+              </span>
+            ) : savedMsg ? (
+              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-medium text-emerald-300">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Saved
+              </span>
+            ) : null}
+
             <button
               type="button"
-              disabled={syncingDataset !== null}
-              onClick={() => void handleSyncDataset("apistox")}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-200 text-xs font-semibold disabled:opacity-50"
+              onClick={() => void handleSave()}
+              disabled={saving || !isDirty}
+              title="Save changes (Ctrl+S)"
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+                isDirty
+                  ? "bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-sm shadow-emerald-500/20"
+                  : "bg-slate-800/80 text-slate-400 border border-slate-700/80 cursor-default"
+              } disabled:opacity-60`}
             >
-              <DownloadCloud className="w-3.5 h-3.5" />
-              {syncingDataset === "apistox" ? `Syncing ApisTox (${formatElapsed(syncElapsedSec)})...` : "Sync ApisTox"}
-            </button>
-            <button
-              type="button"
-              disabled={syncingDataset !== null}
-              onClick={() => void handleSyncDataset("efsa")}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-200 text-xs font-semibold disabled:opacity-50"
-            >
-              <DownloadCloud className="w-3.5 h-3.5" />
-              {syncingDataset === "efsa" ? `Syncing EFSA (${formatElapsed(syncElapsedSec)})...` : "Sync EFSA OpenFoodTox"}
-            </button>
-            <button
-              type="button"
-              disabled={syncingDataset !== null}
-              onClick={() => void handleSyncDataset("ecotox")}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 text-xs font-semibold disabled:opacity-50"
-            >
-              <DownloadCloud className="w-3.5 h-3.5" />
-              {syncingDataset === "ecotox"
-                ? `Syncing ECOTOX (${formatElapsed(syncElapsedSec)})...`
-                : "Sync EPA ECOTOX (~137 MB)"}
-            </button>
-            <button
-              type="button"
-              disabled={syncingDataset !== null}
-              onClick={() => void handleSyncDataset("moa")}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-violet-300 text-xs font-semibold disabled:opacity-50"
-            >
-              <DownloadCloud className="w-3.5 h-3.5" />
-              {syncingDataset === "moa"
-                ? `Syncing MoA (${formatElapsed(syncElapsedSec)})...`
-                : "Sync HRAC / FRAC / IRAC MoA"}
-            </button>
-            <button
-              type="button"
-              disabled={syncingDataset !== null}
-              onClick={() => void handleSyncDataset("all")}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold disabled:opacity-50"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${syncingDataset === "all" ? "animate-spin" : ""}`} />
-              {syncingDataset === "all" ? `Syncing Core (${formatElapsed(syncElapsedSec)})...` : "Sync Core Datasets"}
+              <Save className="w-3.5 h-3.5" />
+              {saving ? "Saving..." : isDirty ? "Save Changes" : "Saved"}
             </button>
           </div>
         </div>
 
-        {datasetMsg && (
-          <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/35 text-xs text-emerald-300">
-            {datasetMsg}
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-          {datasets.map((ds) => {
-            const isReady = ds.status === "ready" && ds.row_count > 0;
-            const meta = ds.metadata || {};
+        <div
+          role="tablist"
+          aria-label="MolLab Settings sections"
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          {tabs.map((tab) => {
+            const active = activeTab === tab.id;
             return (
-              <div key={ds.dataset_key} className="p-3 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-200 truncate" title={ds.label}>
-                    {ds.label}
-                  </span>
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => selectTab(tab.id)}
+                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
+                  active
+                    ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+                    : "bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+                }`}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+                {tab.badge && (
                   <span
-                    className={`px-1.5 py-0.5 rounded border text-[9.5px] font-bold uppercase shrink-0 ${
-                      isReady
-                        ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                        : "bg-slate-800 border-slate-700 text-slate-400"
+                    className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${
+                      active ? "bg-emerald-500/20 text-emerald-200" : "bg-slate-800 text-slate-400"
                     }`}
                   >
-                    {isReady ? "Synced" : "Not Synced"}
+                    {tab.badge}
                   </span>
-                </div>
-                <div className="text-[11px] text-slate-300 tabular-nums">
-                  {ds.row_count.toLocaleString()} chemicals indexed
-                  {meta.cv_roc_auc != null ? ` · Bee ML CV AUC ${Number(meta.cv_roc_auc).toFixed(3)}` : ""}
-                  {meta.toxic_count != null ? ` (${meta.toxic_count} bee-toxic)` : ""}
-                  {meta.structure_linked_count != null
-                    ? ` · ${Number(meta.structure_linked_count).toLocaleString()} SMILES-linked`
-                    : ""}
-                  {meta.high_aquatic_count != null
-                    ? ` (${Number(meta.high_aquatic_count).toLocaleString()} high aquatic)`
-                    : ""}
-                </div>
-                <div className="text-[10px] text-slate-500 truncate" title={meta.archive ? String(meta.archive) : undefined}>
-                  {ds.synced_at
-                    ? `Updated ${ds.synced_at.slice(0, 16).replace("T", " ")} UTC${meta.archive ? ` · ${meta.archive}` : ""}`
-                    : "Click Sync above to download into mollab.db"}
-                </div>
-              </div>
+                )}
+              </button>
             );
           })}
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/35 text-xs text-rose-300">
+          {errorMsg}
+        </div>
+      )}
+
+      {activeTab === "ai" && (
+        <AiLlmTab
+          settings={settings}
+          showGeminiKey={showGeminiKey}
+          onToggleShowGeminiKey={() => setShowGeminiKey((v) => !v)}
+          newGeminiKey={newGeminiKey}
+          onChangeNewGeminiKey={setNewGeminiKey}
+          clearGeminiKey={clearGeminiKey}
+          onChangeClearGeminiKey={setClearGeminiKey}
+          geminiModel={geminiModel}
+          onChangeGeminiModel={setGeminiModel}
+          geminiLiveModel={geminiLiveModel}
+          onChangeGeminiLiveModel={setGeminiLiveModel}
+          llmProvider={llmProvider}
+          onChangeLlmProvider={setLlmProvider}
+          localLlmBaseUrl={localLlmBaseUrl}
+          onChangeLocalLlmBaseUrl={setLocalLlmBaseUrl}
+          localLlmModel={localLlmModel}
+          onChangeLocalLlmModel={setLocalLlmModel}
+          newLocalLlmKey={newLocalLlmKey}
+          onChangeNewLocalLlmKey={setNewLocalLlmKey}
+          detectedLocalModels={detectedLocalModels}
+          probingLocal={probingLocal}
+          localProbe={localProbe}
+          onProbeLocalLlm={(runTest) => void handleProbeLocalLlm(runTest)}
+          serverCommand={serverCommand}
+          onChangeServerCommand={setServerCommand}
+          serverModelPath={serverModelPath}
+          onChangeServerModelPath={setServerModelPath}
+          serverHost={serverHost}
+          onChangeServerHost={setServerHost}
+          serverPort={serverPort}
+          onChangeServerPort={setServerPort}
+          serverExtraArgs={serverExtraArgs}
+          onChangeServerExtraArgs={setServerExtraArgs}
+          serverStatus={serverStatus}
+          serverAction={serverAction}
+          serverActionMsg={serverActionMsg}
+          showServerConfig={showServerConfig}
+          onToggleServerConfig={() => setShowServerConfig((v) => !v)}
+          showServerLogs={showServerLogs}
+          onToggleServerLogs={() => setShowServerLogs((v) => !v)}
+          onServerAction={(act) => void handleServerAction(act)}
+          onRefreshServerStatus={() => void refreshServerStatus()}
+          onSyncBaseUrl={handleSyncBaseUrl}
+        />
+      )}
+
+      {activeTab === "compute" && (
+        <ComputeGpuTab
+          engineStatus={engineStatus}
+          gpuStatus={gpuStatus}
+          llamaStatus={serverStatus}
+          llamaStopping={serverAction === "stopping"}
+          onStopLlamaServer={() => void handleServerAction("stop")}
+          onRefreshTelemetry={loadOpsTelemetry}
+        />
+      )}
+
+      {activeTab === "data" && (
+        <DataCacheTab
+          datasets={datasets}
+          syncingDataset={syncingDataset}
+          syncElapsedSec={syncElapsedSec}
+          datasetMsg={datasetMsg}
+          onSyncDataset={(ds) => void handleSyncDataset(ds)}
+          customDatasets={customDatasets}
+          onNavigateHash={onNavigateHash}
+          cacheStats={cacheStats}
+          clearingCat={clearingCat}
+          cacheMsg={cacheMsg}
+          onClearCache={(cat) => void handleClearCache(cat)}
+        />
+      )}
+
+      {activeTab === "server" && <ServerTab />}
     </div>
   );
 };

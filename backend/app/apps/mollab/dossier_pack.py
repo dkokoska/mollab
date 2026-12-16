@@ -23,9 +23,11 @@ from .hazard_datasets import (
     screen_crop_hazard_datasets,
     screen_crop_hazard_summary_batch,
 )
+from .iuclid import get_compound_experimental_evidence, list_iuclid_dossiers
 from .mmp import discover_mmps
 from .moa_datasets import list_moa_groups
 from .pbpk import simulate_pbpk
+from .plant_biokinetics import simulate_plant_biokinetics
 from .structure3d import generate_conformers
 
 DEMO_COMPOUNDS: List[Dict[str, Any]] = [
@@ -291,6 +293,9 @@ def build_portable_pack_data(
     hazard_summary_map: Dict[str, Dict[str, Any]] = {}
     cached_panels_map: Dict[str, Dict[str, Any]] = {}
     env_fate_map: Dict[str, Dict[str, Any]] = {}
+    oecd_map: Dict[str, Dict[str, Any]] = {}
+    exp_evidence_map: Dict[str, Dict[str, Any]] = {}
+    plant_bk_map: Dict[str, Dict[str, Any]] = {}
     conformers_map: Dict[str, Dict[str, Any]] = {}
     baseline_pbpk_map: Dict[str, Dict[str, Any]] = {}
     fp_map: Dict[str, Any] = {}
@@ -415,6 +420,45 @@ def build_portable_pack_data(
             if env_payload is not None:
                 env_fate_map[canon] = env_payload
 
+            oecd_payload = None
+            oecd_cached = (
+                load_cache(conn, f"oecd:v2:latest:{canon}", ttl_seconds=0)
+                or load_cache(conn, f"oecd:v1:latest:{canon}", ttl_seconds=0)
+            )
+            if isinstance(oecd_cached, dict) and oecd_cached.get("source") == "live_webapi":
+                oecd_payload = {**oecd_cached, "cached": True}
+                oecd_map[canon] = oecd_payload
+
+            try:
+                exp_ev = get_compound_experimental_evidence(conn, canon, include_live_oecd=False)
+            except Exception:
+                exp_ev = None
+            if exp_ev is not None:
+                exp_evidence_map[canon] = exp_ev
+
+            if str(ent.get("domain_profile") or "").startswith("agro_"):
+                try:
+                    pbk = simulate_plant_biokinetics(
+                        {
+                            "smiles": canon,
+                            "name": prof["name"],
+                            "application_mode": "foliar_spray",
+                            "rate_g_ha": 100.0,
+                        },
+                        profile=prof,
+                    )
+                    pbk_sum = pbk.get("summary") or {}
+                    pbk_drv = pbk.get("drivers") or {}
+                    plant_bk_map[canon] = {
+                        "translocation_class": pbk_sum.get("translocation_class") or pbk.get("translocation_class") or "",
+                        "tscf": pbk_drv.get("tscf"),
+                        "kleier_phloem_index": pbk_drv.get("kleier_phloem_index"),
+                        "foliar_uptake_pct": pbk_sum.get("foliar_uptake_pct"),
+                        "rainfast_hr": pbk_sum.get("rainfast_hr"),
+                    }
+                except Exception:
+                    pass
+
             cached_panels_map[canon] = {
                 "canonical_smiles": canon,
                 "read_across": ra_payload,
@@ -423,6 +467,7 @@ def build_portable_pack_data(
                 "txgemma": tx_payload,
                 "cellgemma": cg_payload,
                 "env_fate": env_payload,
+                "oecd": oecd_payload,
             }
 
             try:
@@ -540,6 +585,11 @@ def build_portable_pack_data(
     except Exception:
         datasets_status = None
 
+    try:
+        iuclid_dossier_count = 0 if demo_only else len(list_iuclid_dossiers(conn))
+    except Exception:
+        iuclid_dossier_count = 0
+
     resolved_title = pack_title or (
         "MolLab Benchmark Reference Dossier"
         if demo_only
@@ -558,6 +608,8 @@ def build_portable_pack_data(
             "compound_count": len(profiles),
             "project_count": len(projects_out),
             "discovery_run_count": len(discovery_runs),
+            "iuclid_dossier_count": iuclid_dossier_count,
+            "oecd_cached_count": len(oecd_map),
         },
         "engine_status": get_engine_status(),
         "gpu_status": get_local_gpu_engines_status(),
@@ -569,6 +621,9 @@ def build_portable_pack_data(
         "hazard_summaries": hazard_summary_map,
         "cached_panels": cached_panels_map,
         "env_fate": env_fate_map,
+        "oecd": oecd_map,
+        "experimental_evidence": exp_evidence_map,
+        "plant_biokinetics": plant_bk_map,
         "conformers": conformers_map,
         "baseline_pbpk": baseline_pbpk_map,
         "tanimoto_matrix": tanimoto_matrix,
@@ -673,10 +728,25 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
     crop_hazards: Dict[str, Dict[str, Any]] = pack.get("crop_hazards") or {}
     ghs_map: Dict[str, Dict[str, Any]] = pack.get("ghs") or {}
     pbpk_map: Dict[str, Dict[str, Any]] = pack.get("baseline_pbpk") or {}
+    env_fate_map: Dict[str, Dict[str, Any]] = pack.get("env_fate") or {}
+    oecd_map: Dict[str, Dict[str, Any]] = pack.get("oecd") or {}
+    exp_ev_map: Dict[str, Dict[str, Any]] = pack.get("experimental_evidence") or {}
+    plant_bk_map: Dict[str, Dict[str, Any]] = pack.get("plant_biokinetics") or {}
+    mmps_list: List[Dict[str, Any]] = pack.get("mmps") or []
     discovery_runs: List[Dict[str, Any]] = (pack.get("seed") or {}).get("discovery_runs") or []
 
     gen_at = str(meta.get("generated_at") or datetime.now(timezone.utc).isoformat())[:19].replace("T", " ") + " UTC"
     pareto_svg = _render_pareto_svg(profiles_list)
+
+    def _provenance_badge_html(ev_badge: str, is_exp: bool) -> str:
+        up = (ev_badge or "").upper()
+        if not is_exp or "QSAR" in up or "CALC" in up or "IN SILICO" in up:
+            return f'<span class="badge qsar">{esc(ev_badge or "IN SILICO / CALC")}</span>'
+        if "IUCLID" in up:
+            return f'<span class="badge exp-iuclid">{esc(ev_badge)}</span>'
+        if "WET-LAB" in up:
+            return f'<span class="badge exp-wetlab">{esc(ev_badge)}</span>'
+        return f'<span class="badge exp-oecd">{esc(ev_badge or "EXPERIMENTAL")}</span>'
 
     matrix_rows: List[str] = []
     dossier_cards: List[str] = []
@@ -689,6 +759,10 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
         hz_full = crop_hazards.get(canon) or {}
         ghs = ghs_map.get(canon) or {}
         nca = (pbpk_map.get(canon) or {}).get("nca") or {}
+        ef = env_fate_map.get(canon) or {}
+        oecd = oecd_map.get(canon) or {}
+        exp_ev = exp_ev_map.get(canon) or {}
+        plant_bk = plant_bk_map.get(canon) or {}
 
         moa_pred = hz_full.get("moa_prediction") or {}
         moa_exact = moa_pred.get("exact_match") or {}
@@ -713,6 +787,23 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
         pbpk_f = f"{nca['bioavailability_pct']}%" if nca.get("bioavailability_pct") is not None else "—"
         pbpk_t12 = f"{nca['half_life_hr']} h" if nca.get("half_life_hr") is not None else "—"
 
+        gus_val = (ef.get("exposure") or {}).get("gus_at_ph")
+        pmt_str = ef.get("pmt_status") or "—"
+        gus_pmt_str = f"GUS {gus_val} · {pmt_str}" if gus_val is not None else pmt_str
+
+        exp_cnt = int(exp_ev.get("experimental_count") or 0)
+        basis_badge = (
+            f'<span class="badge exp-iuclid">Exp ({exp_cnt}) + In Silico</span>'
+            if exp_cnt > 0
+            else '<span class="badge pred">In Silico Only</span>'
+        )
+        plant_mob_label = plant_bk.get("translocation_class") or agro.get("mobility_class") or ""
+        pk_cell = (
+            f"{esc(plant_mob_label[:26])}<br/><span class='muted'>Oral F {esc(pbpk_f)} / {esc(pbpk_t12)}</span>"
+            if plant_mob_label
+            else f"{esc(pbpk_f)} / {esc(pbpk_t12)}"
+        )
+
         matrix_rows.append(
             f"<tr>"
             f'<td class="thumb-cell">{prof.get("svg") or ""}</td>'
@@ -720,13 +811,13 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
             f"<td>{d['mw']}</td>"
             f"<td>{d['clogp']}</td>"
             f"<td>{d['tpsa']}</td>"
-            f"<td>{d['qed']}</td>"
             f"<td>{rule_badge}</td>"
-            f'<td class="small">{esc(moa_label[:48])}</td>'
-            f'<td class="small">{esc(str(bee_risk))}</td>'
-            f'<td class="small">{esc(aq_str)}</td>'
+            f'<td class="small">{esc(moa_label[:42])}</td>'
+            f'<td class="small">{esc(str(bee_risk))} / {esc(aq_str)}</td>'
+            f'<td class="small">{esc(gus_pmt_str[:32])}</td>'
             f'<td class="small">{esc(str(reg_flag))}</td>'
-            f"<td>{esc(pbpk_f)} / {esc(pbpk_t12)}</td>"
+            f'<td class="small">{pk_cell}</td>'
+            f'<td class="small">{basis_badge}</td>'
             f"</tr>"
         )
 
@@ -747,12 +838,150 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
             else "Not cached"
         )
 
+        # Section A: ADMET-AI 6-axis + clinical alerts
+        admet_blk = prof.get("admet") or {}
+        admet_sum = admet_blk.get("summary") or {}
+        admet_raw = admet_blk.get("raw") or {}
+        admet_html = ""
+        if admet_sum or admet_raw:
+            axes_parts = [
+                f"{lbl}: <strong>{admet_sum[key]}</strong>/100"
+                for key, lbl in (
+                    ("absorption_score", "Abs"),
+                    ("cns_score", "CNS"),
+                    ("cyp_safety_score", "CYP"),
+                    ("clearance_score", "Clear"),
+                    ("tox_safety_score", "Tox"),
+                    ("druglike_score", "DrugLike"),
+                )
+                if admet_sum.get(key) is not None
+            ]
+            tox_parts = [
+                f"{lbl} {round(float(admet_raw[k]) * 100)}%"
+                for k, lbl in (
+                    ("hERG", "hERG"),
+                    ("DILI", "DILI"),
+                    ("AMES", "AMES"),
+                    ("Carcinogens_Lagunin", "Carc"),
+                    ("ClinTox", "ClinTox"),
+                )
+                if isinstance(admet_raw.get(k), (int, float))
+            ]
+            admet_html = (
+                f'<div class="sub-box"><span class="badge pred">IN SILICO · ADMET-AI</span> '
+                + (" · ".join(axes_parts) if axes_parts else "")
+                + (f'<br/><span class="muted small">Key Risk Probabilities: {", ".join(tox_parts)}</span>' if tox_parts else "")
+                + "</div>"
+            )
+
+        # Section B: Environmental Fate & Plant Biokinetics
+        env_html = ""
+        if ef:
+            ef_exp = ef.get("exposure") or {}
+            jur_badges = "".join(
+                f'<span class="badge {"warn" if "fail" in str(j.get("verdict", "")).lower() or "cut-off" in str(j.get("verdict", "")).lower() or "high" in str(j.get("verdict", "")).lower() else "pass"}">{esc(str(j.get("jurisdiction", "")))}: {esc(str(j.get("verdict", "")))}</span> '
+                for j in (ef.get("jurisdictions") or [])[:5]
+            )
+            traps_n = int(ef.get("degradate_trap_count") or 0)
+            degs_n = len(ef.get("degradates") or [])
+            pbk_line = ""
+            if plant_bk:
+                pbk_line = (
+                    f'<div class="small" style="margin-top:4px;"><strong>Plant Biokinetics (Foliar):</strong> '
+                    f'{esc(str(plant_bk.get("translocation_class") or "—"))} · '
+                    f'Briggs TSCF {plant_bk.get("tscf", "—")} · Kleier Phloem {plant_bk.get("kleier_phloem_index", "—")} · '
+                    f'Foliar Uptake {plant_bk.get("foliar_uptake_pct", "—")}%</div>'
+                )
+            env_html = (
+                f'<div class="sub-box">'
+                f'<span class="badge pred">IN SILICO · ENV FATE &amp; REG</span> '
+                f'Soil DT50 <strong>{ef.get("soil_dt50_days", "—")} d</strong> ({esc(str(ef.get("persistence_class", "")))}) · '
+                f'log Koc(pH {ef_exp.get("soil_ph", 6.5)}) <strong>{ef_exp.get("log_koc_at_ph", "—")}</strong> · '
+                f'GUS <strong>{ef_exp.get("gus_at_ph", "—")}</strong> ({esc(str(ef_exp.get("gus_class_at_ph", "")))}) · '
+                f'PMT: <strong>{esc(str(ef.get("pmt_status", "—")))}</strong> · '
+                f'Degradates: {degs_n} ({traps_n} traps)'
+                f'<div style="margin-top:4px;">{jur_badges}</div>'
+                f'{pbk_line}'
+                f'</div>'
+            )
+
+        # Section C: OECD QSAR Toolbox 4.9
+        oecd_html = ""
+        if oecd:
+            oh = oecd.get("headline") or {}
+            oecd_html = (
+                f'<div class="sub-box">'
+                f'<span class="badge oecd">OECD QSAR TOOLBOX {esc(str(oecd.get("toolbox_version") or "4.9"))}</span> '
+                f'Cramer: <strong>{esc(str(oh.get("cramer_class") or "—"))}</strong> · '
+                f'Verhaar: <strong>{esc(str(oh.get("verhaar_class") or "—"))}</strong> · '
+                f'DNA: {esc(str(oh.get("dna_binding") or "—"))} · '
+                f'ISS Ames: {esc(str(oh.get("mutagenicity") or "—"))} · '
+                f'Alerts: <strong>{oecd.get("active_alert_count", 0)}/{oecd.get("total_profilers", 0)}</strong> · '
+                f'Simulated Metabolites: {len(oecd.get("metabolites") or [])}'
+                f'</div>'
+            )
+
+        # Section D: Unified Experimental & IUCLID Study Evidence
+        exp_section_html = ""
+        ev_recs = exp_ev.get("records") or []
+        pvm_list = exp_ev.get("predicted_vs_measured") or []
+        if ev_recs or pvm_list:
+            pvm_html = ""
+            if pvm_list:
+                pvm_chips = "".join(
+                    f'<div class="pvm-chip"><strong>{esc(str(p.get("property", "")))}</strong>: '
+                    f'<span class="muted">In Silico</span> {esc(str(p.get("predicted_value", "")))} vs. '
+                    f'<span style="color:#065f46;font-weight:700;">Measured {esc(str(p.get("measured_value", "")))}</span> '
+                    f'({_provenance_badge_html(str(p.get("evidence_badge", "")), True)})</div>'
+                    for p in pvm_list[:5]
+                )
+                pvm_html = f'<div class="pvm-strip">{pvm_chips}</div>'
+
+            # Balanced selection up to 12 records preferring experimental IUCLID + Wet-Lab + OECD sections
+            shown_recs = sorted(
+                ev_recs,
+                key=lambda r: (
+                    0 if r.get("is_experimental") else 1,
+                    0 if r.get("source_kind") == "iuclid" else (1 if r.get("source_kind") == "wetlab" else 2),
+                ),
+            )[:12]
+            rec_rows_html = "".join(
+                f"<tr>"
+                f"<td>{_provenance_badge_html(str(r.get('evidence_badge', '')), bool(r.get('is_experimental')))}</td>"
+                f"<td><strong>{esc(str(r.get('endpoint', '')))}</strong><br/><span class='muted small'>{esc(str(r.get('section', '')))}</span></td>"
+                f"<td class='mono'><strong>{esc(str(r.get('value', '')))}</strong> {esc(str(r.get('unit', '')))}</td>"
+                f"<td class='small'>{esc(str(r.get('species', '') or '—'))}{(' · ' + esc(str(r.get('duration', '')))) if r.get('duration') else ''}</td>"
+                f"<td class='small'>{esc(str(r.get('guideline', '') or '—'))}{(' · ' + esc(str(r.get('klimisch', '')))) if r.get('klimisch') else ''}{(' · GLP: ' + esc(str(r.get('glp', '')))) if r.get('glp') else ''}</td>"
+                f"</tr>"
+                for r in shown_recs
+            )
+            oecd_corp = int(exp_ev.get("oecd_total_corpus_count") or 0)
+            corp_note = (
+                f' <span class="muted small">(Showing {len(shown_recs)} representative studies; {oecd_corp:,} total experimental rows in OECD Toolbox DB)</span>'
+                if oecd_corp > len(shown_recs)
+                else ""
+            )
+            exp_section_html = (
+                f'<div class="exp-box">'
+                f'<div class="small" style="font-weight:700;color:#065f46;margin-bottom:4px;">'
+                f'Experimental &amp; Regulatory Study Evidence ({exp_cnt} experimental · {int(exp_ev.get("in_silico_dossier_count") or 0)} QSAR/calc)'
+                f'{corp_note}</div>'
+                f'{pvm_html}'
+                + (
+                    f'<table><thead><tr><th>Data Origin</th><th>Section / Endpoint</th><th>Value</th><th>Species / Duration</th><th>Guideline / Klimisch / GLP</th></tr></thead>'
+                    f'<tbody>{rec_rows_html}</tbody></table>'
+                    if shown_recs
+                    else ""
+                )
+                + "</div>"
+            )
+
         dossier_cards.append(
             f"""
             <div class="card break-inside">
               <div class="card-head">
                 <div>
-                  <h3>{esc(prof["name"])}</h3>
+                  <h3>{esc(prof["name"])} {basis_badge}</h3>
                   <div class="muted small">{esc(prof["formula"])} · InChIKey: <code>{esc(prof["inchikey"])}</code> · pH 7.4: <strong>{esc((prof.get("ionization") or {}).get("ionization_type", "neutral"))}</strong></div>
                 </div>
                 <div class="mono smiles-pill">{esc(canon)}</div>
@@ -772,10 +1001,34 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
                   </div>
                   <div class="meta-line"><strong>Regulatory / EU Watchlist:</strong> {esc(str(reg_flag))} · <strong>GHS:</strong> {ghs_str} · <strong>BOILED-Egg:</strong> {esc((prof.get("boiled_egg") or {}).get("region", ""))}</div>
                   {alerts_html}
+                  {admet_html}
+                  {env_html}
+                  {oecd_html}
                 </div>
               </div>
+              {exp_section_html}
             </div>
             """
+        )
+
+    mmps_html = ""
+    if mmps_list:
+        mmp_rows = "".join(
+            f"<tr>"
+            f"<td class='mono small'><strong>{esc(str(m.get('transform', '')))}</strong></td>"
+            f"<td>{m.get('pair_count', 1)}</td>"
+            f"<td class='small'>{esc(', '.join(str(p) for p in (m.get('example_pairs') or [])) or '—')}</td>"
+            f"<td>{m.get('mean_delta_clogp', '—')}</td>"
+            f"<td>{m.get('mean_delta_tpsa', '—')}</td>"
+            f"<td>{m.get('mean_delta_qed', '—')}</td>"
+            f"<td>{m.get('mean_delta_herg') if m.get('mean_delta_herg') is not None else '—'}</td>"
+            f"</tr>"
+            for m in mmps_list[:14]
+        )
+        mmps_html = (
+            f"<h2>Matched Molecular Pairs ({len(mmps_list)} Series Transforms)</h2>"
+            f"<table><thead><tr><th>R-Group Transform</th><th>Pairs</th><th>Example Pairs</th><th>ΔcLogP</th><th>ΔTPSA</th><th>ΔQED</th><th>ΔhERG</th></tr></thead>"
+            f"<tbody>{mmp_rows}</tbody></table>"
         )
 
     discovery_html = ""
@@ -809,12 +1062,13 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
   <style>
     @page {{ size: letter; margin: 14mm; }}
     * {{ box-sizing: border-box; }}
-    body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; background: #ffffff; margin: 24px auto; max-width: 1080px; padding: 0 18px; line-height: 1.45; }}
+    body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; background: #ffffff; margin: 24px auto; max-width: 1120px; padding: 0 18px; line-height: 1.45; }}
     h1 {{ font-size: 22px; margin: 0 0 4px; color: #064e3b; }}
     h2 {{ font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: #334155; border-bottom: 2px solid #cbd5e1; padding-bottom: 4px; margin: 24px 0 10px; }}
-    h3 {{ font-size: 15px; margin: 0 0 2px; }}
+    h3 {{ font-size: 15px; margin: 0 0 2px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }}
     h4 {{ font-size: 13.5px; margin: 0 0 4px; }}
     .hero {{ border: 1px solid #cbd5e1; border-left: 5px solid #059669; border-radius: 8px; padding: 14px 16px; background: #f8fafc; }}
+    .edu-pill {{ display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; background: #ecfdf5; border: 1px solid #6ee7b7; color: #065f46; }}
     .meta {{ font-size: 12px; color: #475569; margin-top: 4px; }}
     .disclaimer {{ margin-top: 8px; font-size: 11px; color: #64748b; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 6px 10px; }}
     .mono {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }}
@@ -827,6 +1081,12 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
     .badge {{ display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; border: 1px solid #cbd5e1; background: #f8fafc; }}
     .badge.pass {{ background: #ecfdf5; border-color: #6ee7b7; color: #065f46; }}
     .badge.warn {{ background: #fef2f2; border-color: #fca5a5; color: #991b1b; }}
+    .badge.pred {{ background: #f1f5f9; border-color: #cbd5e1; color: #334155; }}
+    .badge.oecd {{ background: #ecfeff; border-color: #67e8f9; color: #155e75; }}
+    .badge.exp-iuclid {{ background: #d1fae5; border-color: #34d399; color: #065f46; }}
+    .badge.exp-oecd {{ background: #ccfbf1; border-color: #2dd4bf; color: #115e59; }}
+    .badge.exp-wetlab {{ background: #e0e7ff; border-color: #818cf8; color: #3730a3; }}
+    .badge.qsar {{ background: #fef3c7; border-color: #fcd34d; color: #92400e; }}
     .card {{ border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; background: #ffffff; }}
     .break-inside {{ break-inside: avoid; page-break-inside: avoid; }}
     .card-head {{ display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; border-bottom: 1px solid #e2e8f0; padding-bottom: 8px; margin-bottom: 10px; }}
@@ -839,18 +1099,26 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
     .kpi-lbl {{ font-size: 9.5px; color: #64748b; text-transform: uppercase; }}
     .kpi-val {{ font-size: 12px; font-weight: 700; color: #0f172a; }}
     .meta-line {{ font-size: 11px; color: #334155; margin: 8px 0 4px; }}
+    .sub-box {{ margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: 11px; color: #1e293b; }}
+    .exp-box {{ margin-top: 10px; padding: 8px 10px; border-radius: 6px; background: #f0fdf4; border: 1px solid #bbf7d0; }}
+    .pvm-strip {{ display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }}
+    .pvm-chip {{ background: #ffffff; border: 1px solid #a7f3d0; border-radius: 5px; padding: 3px 7px; font-size: 10.5px; }}
     .alert-list {{ margin: 4px 0 0 18px; padding: 0; font-size: 11px; color: #991b1b; }}
+    .legend-footer {{ margin-top: 24px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 12px; background: #f8fafc; font-size: 11px; color: #475569; }}
     @media print {{ body {{ margin: 0; max-width: none; padding: 0; }} .no-print {{ display: none; }} }}
   </style>
 </head>
 <body>
   <div class="hero">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
-      <h1>{esc(str(meta.get("title") or "MolLab Executive Dossier"))}</h1>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+      <div>
+        <span class="edu-pill">Molecule Learning Center · Educational Sandbox</span>
+        <h1 style="margin-top:4px;">{esc(str(meta.get("title") or "MolLab Executive Dossier"))}</h1>
+      </div>
       <button class="no-print" onclick="window.print()" style="padding:6px 12px;border-radius:6px;border:1px solid #059669;background:#059669;color:#fff;font-weight:600;cursor:pointer;">Print / Save PDF</button>
     </div>
-    <div class="meta">Generated <strong>{esc(gen_at)}</strong> · Compounds: <strong>{meta.get("compound_count", len(profiles_list))}</strong> · Projects: <strong>{meta.get("project_count", 0)}</strong> · Discovery Snapshots: <strong>{meta.get("discovery_run_count", 0)}</strong></div>
-    <div class="disclaimer"><strong>Research Disclaimer:</strong> In silico descriptors, ADMET-AI predictions, ecotoxicology read-across scores, MoA assignments, and Rodgers &amp; Rowland PBPK projections are for early-stage discovery triage only. Verify critical hazard and regulatory decisions against authoritative experimental dossier data.</div>
+    <div class="meta">Generated <strong>{esc(gen_at)}</strong> · Compounds: <strong>{meta.get("compound_count", len(profiles_list))}</strong> · Projects: <strong>{meta.get("project_count", 0)}</strong> · IUCLID Dossiers: <strong>{meta.get("iuclid_dossier_count", 0)}</strong> · OECD Cached: <strong>{meta.get("oecd_cached_count", 0)}</strong> · Discovery Snapshots: <strong>{meta.get("discovery_run_count", 0)}</strong></div>
+    <div class="disclaimer"><strong>Research Disclaimer &amp; Provenance Notice:</strong> Experimental measurements imported from IUCLID 6 (.i6z), OECD QSAR Toolbox databases, and Wet-Lab plates are explicitly tagged with <span class="badge exp-iuclid">EXPERIMENTAL</span> badges; model outputs (RDKit, ADMET-AI, Env Fate, Plant Biokinetics, PBPK) are tagged <span class="badge pred">IN SILICO</span> for exploratory learning and discovery triage only.</div>
   </div>
 
   <h2>Series Comparison &amp; Hazard Triage Matrix</h2>
@@ -862,13 +1130,13 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
         <th>MW</th>
         <th>cLogP</th>
         <th>TPSA</th>
-        <th>QED</th>
         <th>Rules</th>
         <th>HRAC / FRAC / IRAC MoA</th>
-        <th>Bee ApisTox</th>
-        <th>EPA Aquatic</th>
+        <th>Bee / Aquatic</th>
+        <th>Soil GUS / PMT</th>
         <th>EU Status</th>
-        <th>PBPK F% / t½</th>
+        <th>Plant / Oral PK</th>
+        <th>Data Basis</th>
       </tr>
     </thead>
     <tbody>
@@ -882,6 +1150,16 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
   <h2>Compound Dossier Cards ({len(profiles_list)})</h2>
   {"".join(dossier_cards)}
 
+  {mmps_html}
   {discovery_html}
+
+  <div class="legend-footer">
+    <strong>Provenance &amp; Data-Origin Legend:</strong>
+    <span class="badge exp-iuclid">EXPERIMENTAL · IUCLID .i6z</span> Measured OHT study records with Klimisch score &amp; OECD TG ·
+    <span class="badge exp-oecd">EXPERIMENTAL · OECD DB</span> Literature / REACH / ECOTOX / EFSA records from OECD QSAR Toolbox 4.9 ·
+    <span class="badge exp-wetlab">EXPERIMENTAL · Wet-Lab</span> Internal laboratory assay plate measurements ·
+    <span class="badge qsar">CALC / QSAR</span> QSAR or calculation study records inside a regulatory dossier ·
+    <span class="badge pred">IN SILICO</span> RDKit, ADMET-AI, Env Fate, Plant Biokinetics, and Rodgers &amp; Rowland PBPK estimates.
+  </div>
 </body>
 </html>"""

@@ -18,11 +18,14 @@ from .chem import compute_full_rdkit_profile, morgan_fp_bytes
 from .docking import dock_ligand_cached, run_selectivity_panel
 from .explain import compute_atom_attribution
 from .external import resolve_compound_name, run_read_across
+from .iuclid import get_compound_experimental_evidence
 from .literature import build_literature_dossier, start_mollab_deep_research
 from .memory import search_lab_memory
 from .metabolism import predict_metabolites
 from .mmp import discover_mmps
+from .oecd_toolbox import assess_with_oecd_toolbox
 from .pbpk import simulate_pbpk
+from .plant_biokinetics import simulate_plant_biokinetics
 from .retrosynthesis import plan_retrosynthesis
 from .triage import triage_analogs_calibrated
 
@@ -250,6 +253,46 @@ AGENT_TOOL_DECLARATIONS: List[Dict[str, Any]] = [
                     "mode": {"type": "STRING", "description": "'standard' or 'max'."},
                 },
                 "required": ["query"],
+            },
+        },
+        {
+            "name": "get_experimental_evidence",
+            "description": "Retrieve authoritative experimental study records (IUCLID .i6z OHT studies with Klimisch 1-4 & GLP, OECD Toolbox Experimental DB hits, Wet-Lab plate measurements, and Predicted vs. Measured comparisons) with explicit EXPERIMENTAL vs. IN SILICO provenance.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "smiles": {"type": "STRING", "description": "Compound SMILES."},
+                    "include_live_oecd": {"type": "BOOLEAN", "description": "Whether to query the live local OECD Toolbox WebAPI if not yet cached (default false)."},
+                },
+                "required": ["smiles"],
+            },
+        },
+        {
+            "name": "assess_oecd_toolbox",
+            "description": "Run or inspect cached OECD QSAR Toolbox 4.9 mechanistic profilers (Cramer/TTC, Verhaar Aquatic MoA, DNA/Protein binding, ISS Ames, BIOWIN 4), active alerts, simulated Rat S9/microbial metabolites, and experimental DB corpus counts.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "smiles": {"type": "STRING", "description": "Compound SMILES."},
+                    "name": {"type": "STRING", "description": "Optional compound label."},
+                    "include_metabolism": {"type": "BOOLEAN", "description": "Include Rat S9 & microbial metabolite simulation (default true)."},
+                },
+                "required": ["smiles"],
+            },
+        },
+        {
+            "name": "simulate_plant_biokinetics",
+            "description": "Simulate agrochemical foliar/soil/seed uptake, rainfastness, Briggs TSCF xylem translocation, and Kleier weak-acid phloem mobility envelope.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "smiles": {"type": "STRING", "description": "Agrochemical SMILES."},
+                    "name": {"type": "STRING", "description": "Optional compound label."},
+                    "application_mode": {"type": "STRING", "description": "'foliar_spray', 'soil_drench', or 'seed_coating' (default 'foliar_spray')."},
+                    "rate_g_ha": {"type": "NUMBER", "description": "Application rate in g/ha (default 100)."},
+                    "adjuvant": {"type": "STRING", "description": "'none', 'crop_oil', or 'nonionic_surfactant'."},
+                },
+                "required": ["smiles"],
             },
         },
 ]
@@ -788,6 +831,98 @@ def _execute_agent_tool(
             "note": "Poll or view the full cited report in MolLab -> Literature -> Deep Research Agent.",
         }, f"Launched Deep Research job #{job['id']} ({job['status']})"
 
+    if tool_name == "get_experimental_evidence":
+        smi = str(args.get("smiles") or "").strip()
+        inc_live = bool(args.get("include_live_oecd", False))
+        ev = get_compound_experimental_evidence(conn, smi, include_live_oecd=inc_live)
+        prof = compute_full_rdkit_profile(ev["canonical_smiles"], conn=conn)
+        prof.pop("mol", None)
+        _upsert_card(
+            cards,
+            _card_from_profile(
+                prof,
+                badge=f"{ev['experimental_count']} Exp Records",
+            ),
+        )
+        return {
+            "canonical_smiles": ev["canonical_smiles"],
+            "cas": ev.get("cas"),
+            "experimental_count": ev["experimental_count"],
+            "in_silico_dossier_count": ev["in_silico_dossier_count"],
+            "iuclid_count": ev["iuclid_count"],
+            "oecd_experimental_count": ev["oecd_experimental_count"],
+            "oecd_total_corpus_count": ev["oecd_total_corpus_count"],
+            "wetlab_count": ev["wetlab_count"],
+            "predicted_vs_measured": ev["predicted_vs_measured"],
+            "top_records": (ev.get("records") or [])[:15],
+        }, (
+            f"Found {ev['experimental_count']} experimental & {ev['in_silico_dossier_count']} QSAR study records "
+            f"(IUCLID {ev['iuclid_count']}, OECD {ev['oecd_experimental_count']}, Wet-Lab {ev['wetlab_count']})"
+        )
+
+    if tool_name == "assess_oecd_toolbox":
+        smi = str(args.get("smiles") or "").strip()
+        nm = str(args.get("name") or "").strip() or None
+        inc_met = bool(args.get("include_metabolism", True))
+        res = assess_with_oecd_toolbox(
+            conn,
+            smi,
+            name=nm,
+            include_metabolism=inc_met,
+            include_experimental_data=True,
+            force=False,
+        )
+        top_alerts = [
+            {"profiler": p["profiler_name"], "categories": p["categories"]}
+            for p in (res.get("profilers") or [])
+            if p.get("is_alert")
+        ][:12]
+        return {
+            "canonical_smiles": res["canonical_smiles"],
+            "source": res["source"],
+            "toolbox_version": res.get("toolbox_version", ""),
+            "cas": res.get("cas"),
+            "headline": res.get("headline"),
+            "active_alert_count": res.get("active_alert_count", 0),
+            "total_profilers": res.get("total_profilers", 0),
+            "top_alerts": top_alerts,
+            "metabolites": (res.get("metabolites") or [])[:6],
+            "experimental_total_count": res.get("experimental_total_count", 0),
+        }, (
+            f"OECD Toolbox ({res['source']}): {res['headline'].get('cramer_class', '')} · "
+            f"{res.get('active_alert_count', 0)}/{res.get('total_profilers', 0)} alerts · "
+            f"{res.get('experimental_total_count', 0)} exp DB records"
+        )
+
+    if tool_name == "simulate_plant_biokinetics":
+        smi = str(args.get("smiles") or "").strip()
+        nm = str(args.get("name") or "").strip()
+        app_mode = str(args.get("application_mode") or "foliar_spray").strip()
+        rate = float(args.get("rate_g_ha") or 100.0)
+        adj = str(args.get("adjuvant") or "none").strip()
+        res = simulate_plant_biokinetics(
+            {
+                "smiles": smi,
+                "name": nm,
+                "application_mode": app_mode,
+                "rate_g_ha": rate,
+                "adjuvant": adj,
+            }
+        )
+        summ = res.get("summary") or {}
+        drv = res.get("drivers") or {}
+        tclass = summ.get("translocation_class") or res.get("translocation_class") or "Evaluated"
+        return {
+            "canonical_smiles": res.get("canonical_smiles", smi),
+            "translocation_class": tclass,
+            "drivers": drv,
+            "summary": summ,
+            "notes": res.get("notes", []),
+        }, (
+            f"Plant Biokinetics ({app_mode}): {tclass} "
+            f"(TSCF {drv.get('tscf', '—')}, Kleier {drv.get('kleier_phloem_index', '—')})"
+        )
+
     raise ValueError(f"Unknown agent tool '{tool_name}'.")
 
 
@@ -939,13 +1074,14 @@ def run_agent_chat(
     )
     system_instruction = (
         "You are MolLab's autonomous Medicinal Chemistry & DMPK Research Agent.\n"
-        "You have direct tool access to local RDKit, Local GPU ADMET-AI, Atom Attribution, Phase I Metabolites, Rodgers-Rowland PBPK, PyTorch CUDA Vina Docking, ChEMBL Read-Across, Retrosynthesis, PubMed/OpenAlex Literature, and the SQLite Library.\n"
+        "You have direct tool access to local RDKit, Local GPU ADMET-AI, Atom Attribution, Phase I Metabolites, Rodgers-Rowland PBPK, Agro Plant Biokinetics, PyTorch CUDA Vina Docking, ChEMBL Read-Across, Retrosynthesis, PubMed/OpenAlex Literature, IUCLID .i6z Experimental Evidence, OECD QSAR Toolbox 4.9, and the SQLite Library.\n"
         "Rules:\n"
-        "1. NEVER invent or guess molecular descriptors, ADMET probabilities, PBPK numbers, docking scores, or citations — always invoke tools and cite only verified tool outputs.\n"
-        "2. Whenever you propose new analogs, ALWAYS run them through `compare_analogs_batch` or `profile_molecule` before recommending them, so every analog SMILES is RDKit-validated and scored.\n"
-        "3. Avoid E/Z backslash stereochemistry (\\) when generating SMILES strings.\n"
-        "4. Chain multiple tools logically when diagnosing or redesigning a lead, then synthesize a clear, well-structured final recommendation.\n"
-        f"5. {teaching_note}"
+        "1. NEVER invent or guess molecular descriptors, ADMET probabilities, PBPK numbers, docking scores, experimental study results, or citations — always invoke tools and cite only verified tool outputs.\n"
+        "2. Always distinguish authoritative experimental measurements (`[EXPERIMENTAL · IUCLID]`, `[EXPERIMENTAL · OECD DB]`, `[EXPERIMENTAL · Wet-Lab]`) from computational estimates (`[IN SILICO]`) when citing endpoints or regulatory verdicts.\n"
+        "3. Whenever you propose new analogs, ALWAYS run them through `compare_analogs_batch` or `profile_molecule` before recommending them, so every analog SMILES is RDKit-validated and scored.\n"
+        "4. Avoid E/Z backslash stereochemistry (\\) when generating SMILES strings.\n"
+        "5. Chain multiple tools logically when diagnosing or diagnosing/redesigning a lead, then synthesize a clear, well-structured final recommendation.\n"
+        f"6. {teaching_note}"
         + domain_guidance
     )
 

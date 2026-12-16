@@ -294,6 +294,10 @@ export interface CompareRow {
   aquatic_ecotox_level?: string | null;
   min_aquatic_mg_l?: number | null;
   dtxsid?: string | null;
+  qsar_pred?: number | null;
+  qsar_ci_low?: number | null;
+  qsar_ci_high?: number | null;
+  qsar_ad_status?: string | null;
   error?: string | null;
 }
 
@@ -314,6 +318,7 @@ export interface MmpTransformItem {
 export interface CompareResponse {
   reference_name?: string | null;
   reference_smiles?: string | null;
+  qsar_model?: QsarModelSummary | null;
   rows: CompareRow[];
   mmps?: MmpTransformItem[];
   errors: string[];
@@ -690,6 +695,8 @@ export interface LeadOptCandidate {
   degradate_trap_count?: number | null;
   aquatic_rq?: number | null;
   bee_rq?: number | null;
+  qsar_pred?: number | null;
+  qsar_ad_status?: string | null;
 }
 
 export interface LeadOptGeneration {
@@ -707,6 +714,7 @@ export interface LeadOptLoopResponse {
   objective: string;
   include_docking: boolean;
   docking_pdb_id?: string | null;
+  qsar_model_name?: string | null;
   parent_score: number;
   best_score: number;
   score_gain: number;
@@ -1192,8 +1200,69 @@ export interface QsarModelSummary {
   n_train: number;
   r2_cv?: number | null;
   rmse_cv?: number | null;
+  featurizer_key?: string;
+  task_type?: string;
+  target_units?: string;
+  higher_is_better?: boolean;
+  n_scaffolds?: number | null;
+  r2_scaffold_cv?: number | null;
+  rmse_scaffold_cv?: number | null;
+  mae_cv?: number | null;
+  spearman_r?: number | null;
+  roc_auc_cv?: number | null;
+  roc_auc_scaffold_cv?: number | null;
+  f1_cv?: number | null;
+  accuracy_cv?: number | null;
+  best_ridge_alpha?: number | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface QsarOofRecord {
+  name: string;
+  canonical_smiles: string;
+  observed: number;
+  oof_pred: number;
+  residual: number;
+  abs_error: number;
+  scaffold: string;
+}
+
+export interface QsarFeatureDriver {
+  feature_index: number;
+  label: string;
+  importance: number;
+}
+
+export interface QsarModelDetailResponse extends QsarModelSummary {
+  target_min?: number | null;
+  target_max?: number | null;
+  oof_records: QsarOofRecord[];
+  outliers: QsarOofRecord[];
+  top_features: QsarFeatureDriver[];
+}
+
+export interface QsarPredictionRow {
+  name: string;
+  canonical_smiles: string;
+  inchikey: string;
+  svg: string;
+  predicted_value: number;
+  predicted_label?: string | null;
+  uncertainty: number;
+  ci_low: number;
+  ci_high: number;
+  qsar_train_sim: number;
+  qsar_ad_status: string;
+  nearest_train_name?: string | null;
+  nearest_train_smiles?: string | null;
+  nearest_train_observed?: number | null;
+}
+
+export interface QsarBatchPredictResponse {
+  model: QsarModelSummary;
+  predictions: QsarPredictionRow[];
+  errors: string[];
 }
 
 export interface BricsHopResponse {
@@ -1581,6 +1650,16 @@ export interface HigherTierStudyItem {
   impact: string;
 }
 
+export interface EnvMeasuredAnchorItem {
+  parameter: string;
+  measured_value: string;
+  in_silico_value: string;
+  unit: string;
+  source_badge: string;
+  klimisch: string;
+  guideline: string;
+}
+
 export interface EnvFateAssessmentResponse {
   canonical_smiles: string;
   inchikey: string;
@@ -1601,6 +1680,10 @@ export interface EnvFateAssessmentResponse {
   jurisdictions: JurisdictionVerdict[];
   higher_tier_studies: HigherTierStudyItem[];
   recommended_mitigations: string[];
+  measured_anchored?: boolean;
+  soil_dt50_source?: string;
+  koc_source?: string;
+  measured_anchors?: EnvMeasuredAnchorItem[];
   cached?: boolean;
 }
 
@@ -1759,4 +1842,582 @@ export interface CofoldingSelectivityPairResponse {
   selectivity_verdict: string;
   target_job: CofoldingJobResponse;
   offtarget_job: CofoldingJobResponse;
+}
+
+// ---- External / Custom Datasets & Zenodo Connector ----
+
+export interface CuratedCatalogItem {
+  catalog_key: string;
+  slug: string;
+  name: string;
+  kind: string;
+  paper_doi: string;
+  doi: string;
+  zenodo_record_id: string;
+  license: string;
+  source_url: string;
+  paper_url: string;
+  preferred_filename: string;
+  description: string;
+  installed: boolean;
+  dataset_id?: number | null;
+  row_count: number;
+  descriptor_count: number;
+  updated_at?: string | null;
+  metadata: Record<string, any>;
+}
+
+export interface CustomDatasetRecord {
+  id: number;
+  slug: string;
+  name: string;
+  kind: string;
+  source_type: string;
+  source_url: string;
+  doi: string;
+  license: string;
+  description: string;
+  smiles_col: string;
+  name_col: string;
+  target_col: string;
+  target_units: string;
+  descriptor_count: number;
+  row_count: number;
+  storage_dir: string;
+  status: string;
+  has_descriptor_space: boolean;
+  has_student_projector: boolean;
+  metadata: Record<string, any>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CustomDatasetsListResponse {
+  datasets: CustomDatasetRecord[];
+  catalog: CuratedCatalogItem[];
+}
+
+export interface CustomDatasetPreviewResponse {
+  filename: string;
+  format: string;
+  delimiter: string;
+  columns: string[];
+  total_columns: number;
+  estimated_rows: number;
+  sample_rows: Record<string, string>[];
+  numeric_descriptor_count: number;
+  numeric_descriptor_sample: string[];
+  suggested_smiles_col: string;
+  suggested_name_col: string;
+  suggested_target_col: string;
+  suggested_kind: string;
+}
+
+export interface CustomDatasetSearchHit {
+  name: string;
+  canonical_smiles: string;
+  inchikey: string;
+  target_value: string;
+  tanimoto: number;
+  descriptor_sim?: number | null;
+  combined_score: number;
+  svg: string;
+  provenance: string;
+}
+
+export interface CustomDatasetSearchResponse {
+  dataset_id: number;
+  dataset_name: string;
+  doi: string;
+  query_canonical_smiles: string;
+  mode_used: string;
+  searched_rows: number;
+  hits: CustomDatasetSearchHit[];
+}
+
+export interface ZenodoFileItem {
+  filename: string;
+  size_bytes: number;
+  checksum: string;
+  download_url: string;
+}
+
+export interface ZenodoInspectResponse {
+  record_id: string;
+  title: string;
+  doi: string;
+  license: string;
+  creators: string[];
+  source_url: string;
+  files: ZenodoFileItem[];
+}
+
+// ---- Pluggable Featurizer Registry & QSAR Benchmark Studio ----
+
+export interface FeaturizerInfoItem {
+  key: string;
+  label: string;
+  dims: number;
+  kind: string;
+  description: string;
+  is_baseline: boolean;
+  default_selected: boolean;
+  source_dataset_slug?: string | null;
+  doi?: string | null;
+}
+
+export interface BenchmarkSourcePreset {
+  source_kind: string;
+  key: string;
+  label: string;
+  task_type: string;
+  n_samples: number;
+}
+
+export interface FeaturizersStatusResponse {
+  featurizers: FeaturizerInfoItem[];
+  benchmark_presets: BenchmarkSourcePreset[];
+}
+
+export interface FeaturizerBenchmarkRow {
+  featurizer_key: string;
+  label: string;
+  kind: string;
+  dims: number;
+  ms_per_mol: number;
+  primary_metric_name: string;
+  primary_score: number;
+  delta_vs_baseline: number;
+  recommendation: "Promote" | "Competitive" | "Baseline" | "Below Baseline" | string;
+  r2_cv?: number | null;
+  rmse_cv?: number | null;
+  mae_cv?: number | null;
+  spearman_r?: number | null;
+  roc_auc_cv?: number | null;
+  f1_cv?: number | null;
+  accuracy_cv?: number | null;
+}
+
+export interface FeaturizerBenchmarkResponse {
+  dataset_label: string;
+  task_type: string;
+  split_mode: string;
+  n_splits: number;
+  n_samples: number;
+  n_scaffolds: number;
+  baseline_key: string;
+  recommended_key: string;
+  results: FeaturizerBenchmarkRow[];
+  notes: string[];
+}
+
+// ---- Wet-Lab Assay Feedback, Agro Plant Biokinetics & Downstream Export Packs ----
+
+export interface AssayFeedbackRowResult {
+  compound_id: number;
+  name: string;
+  canonical_smiles: string;
+  inchikey: string;
+  status: "updated" | "created" | string;
+  measured_potency?: number | null;
+  predicted_qsar?: number | null;
+  qsar_ci_low?: number | null;
+  qsar_ci_high?: number | null;
+  qsar_ad_status?: string | null;
+  potency_residual?: number | null;
+  outside_ci90: boolean;
+  measured_logs?: number | null;
+  esol_logs?: number | null;
+  logs_residual?: number | null;
+}
+
+export interface AssayFeedbackImportResponse {
+  project_id: number;
+  imported_count: number;
+  updated_count: number;
+  created_count: number;
+  potency_rmse?: number | null;
+  potency_mae?: number | null;
+  logs_rmse?: number | null;
+  outlier_count: number;
+  retrained_qsar_model?: QsarModelSummary | null;
+  rows: AssayFeedbackRowResult[];
+  warnings: string[];
+}
+
+export interface PlantBiokineticsKpis {
+  systemicity_class: string;
+  foliar_uptake_24h_pct: number;
+  rainfastness_pct: number;
+  tscf: number;
+  kleier_phloem_index: number;
+  phloem_to_xylem_ratio: number;
+  cmax_phloem_ug_g: number;
+  tmax_phloem_hr: number;
+  cmax_xylem_ug_g: number;
+  plant_half_life_hr: number;
+}
+
+export interface PlantBiokineticsSeries {
+  surface_pct: number[];
+  cuticle_pct: number[];
+  mesophyll_ug_g: number[];
+  xylem_ug_g: number[];
+  phloem_sink_ug_g: number[];
+}
+
+export interface PlantBiokineticsResponse {
+  canonical_smiles: string;
+  name: string;
+  application_mode: string;
+  rate_g_ha: number;
+  adjuvant: string;
+  rain_at_hr?: number | null;
+  time_hr: number[];
+  series: PlantBiokineticsSeries;
+  kpis: PlantBiokineticsKpis;
+  notes: string[];
+}
+
+export interface PlantBiokineticsOverlayItem {
+  name: string;
+  canonical_smiles: string;
+  systemicity_class: string;
+  tscf: number;
+  kleier_phloem_index: number;
+  foliar_uptake_24h_pct: number;
+  cmax_phloem_ug_g: number;
+  cmax_xylem_ug_g: number;
+  phloem_sink_ug_g: number[];
+  xylem_ug_g: number[];
+}
+
+export interface PlantBiokineticsOverlayResponse {
+  application_mode: string;
+  rate_g_ha: number;
+  adjuvant: string;
+  rain_at_hr?: number | null;
+  time_hr: number[];
+  compounds: PlantBiokineticsOverlayItem[];
+  errors: string[];
+}
+
+// ---- OECD QSAR Toolbox Local WebAPI Integration ----
+
+export interface OecdSimulatorItem {
+  guid: string;
+  caption: string;
+  is_observed: boolean;
+  product_name: string;
+}
+
+export interface OecdWorkflowItem {
+  guid: string;
+  caption: string;
+  endpoint?: string | null;
+  rigid_path?: string | null;
+}
+
+export interface OecdCatalogOptionItem {
+  guid: string;
+  caption: string;
+  extra: string;
+}
+
+export interface OecdToolboxStatusResponse {
+  installed: boolean;
+  binary_path: string;
+  base_url: string;
+  reachable: boolean;
+  managed_running: boolean;
+  pid?: number | null;
+  toolbox_version: string;
+  webapi_version: string;
+  profiler_count: number;
+  simulator_count: number;
+  workflow_count: number;
+  calculator_count: number;
+  simulators: OecdSimulatorItem[];
+  workflows: OecdWorkflowItem[];
+  profilers: OecdCatalogOptionItem[];
+  databases: OecdCatalogOptionItem[];
+  message: string;
+  error: string;
+}
+
+export interface OecdFallbackSummary {
+  cramer_class: string;
+  ttc_ug_kg_day: number;
+  verhaar_class: string;
+  rationale: string[];
+}
+
+export interface OecdProfilerFinding {
+  profiler_guid: string;
+  profiler_name: string;
+  profiler_type: string;
+  domain: "genotox_carc" | "ecotox_aquatic" | "cramer_ttc" | "reactivity_sens" | "endocrine_dart" | "other" | string;
+  categories: string[];
+  is_alert: boolean;
+}
+
+export interface OecdMetaboliteItem {
+  simulator: string;
+  smiles: string;
+  inchikey: string;
+  mw: number;
+  clogp: number;
+  alert_count: number;
+  top_alert: string;
+}
+
+export interface OecdExperimentalRecord {
+  database: string;
+  endpoint: string;
+  position: string;
+  section?: string;
+  value: string;
+  unit: string;
+  species: string;
+  duration?: string;
+  effect?: string;
+  guideline?: string;
+  klimisch?: string;
+  glp?: string;
+  purpose_flag?: string;
+  study_result_type?: string;
+  data_origin?: string;
+  year?: string;
+  reference?: string;
+  iuclid_id?: string;
+}
+
+export interface OecdCalculatorValue {
+  calculator: string;
+  value: string;
+  units: string;
+}
+
+export interface OecdAssessResponse {
+  canonical_smiles: string;
+  name: string;
+  inchikey: string;
+  source: "live_webapi" | "offline_fallback" | string;
+  toolbox_online: boolean;
+  toolbox_version: string;
+  cached: boolean;
+  chem_id?: string | null;
+  cas?: string | null;
+  ec_number?: string | null;
+  registered_names: string[];
+  open_fallback: OecdFallbackSummary;
+  headline: Record<string, string>;
+  total_profilers: number;
+  active_alert_count: number;
+  profilers: OecdProfilerFinding[];
+  metabolites: OecdMetaboliteItem[];
+  experimental_data: OecdExperimentalRecord[];
+  experimental_total_count?: number;
+  experimental_databases?: Record<string, number>;
+  calculators: OecdCalculatorValue[];
+  notes: string[];
+}
+
+export interface OecdWorkflowRunResponse {
+  canonical_smiles: string;
+  chem_id: string;
+  workflow_guid: string;
+  result: unknown;
+  report_pdf_url: string;
+}
+
+export interface OecdDegradateGenotoxRow {
+  name: string;
+  canonical_smiles: string;
+  pathway: string;
+  cramer_class: string;
+  ttc_ug_kg_day: number;
+  dna_alerts: string;
+  ames_alerts: string;
+  s9_metabolite_alerts: string;
+  genotox_verdict: "Genotox Alert" | "No Alert Found" | string;
+  eu_gw_relevance: string;
+}
+
+export interface OecdDegradateGenotoxResponse {
+  parent_name: string;
+  canonical_parent_smiles: string;
+  source: "live_webapi" | "offline_fallback" | string;
+  toolbox_online: boolean;
+  toolbox_version: string;
+  total_screened: number;
+  alert_count: number;
+  rows: OecdDegradateGenotoxRow[];
+  notes: string[];
+}
+
+export interface OecdGroupedAnalogItem {
+  chem_id: string;
+  name: string;
+  cas?: string | null;
+  ec_number?: string | null;
+  canonical_smiles: string;
+  tanimoto: number;
+  mw: number;
+  clogp: number;
+  svg: string;
+}
+
+export interface OecdGroupingResponse {
+  canonical_smiles: string;
+  chem_id: string;
+  toolbox_version: string;
+  profiler_guid: string;
+  profiler_name: string;
+  target_categories: string[];
+  databases_used: string[];
+  total_category_members: number;
+  analogs: OecdGroupedAnalogItem[];
+}
+
+export interface OecdQsarModelItem {
+  guid: string;
+  caption: string;
+  position: string;
+  donator: string;
+}
+
+export interface OecdQsarListResponse {
+  models: OecdQsarModelItem[];
+}
+
+export interface OecdQsarApplyResponse {
+  canonical_smiles: string;
+  chem_id: string;
+  qsar_guid: string;
+  prediction: unknown;
+  domain_status: string;
+  qprf_pdf_url: string;
+  qmrf_pdf_url: string;
+}
+
+// ── IUCLID 6 (.i6z) Dossier Ingestion & Unified Experimental Evidence ────────
+
+export interface IuclidStudyRecord {
+  id: number;
+  dossier_id: number;
+  dossier_filename: string;
+  is_sample: boolean;
+  substance_name: string;
+  cas: string;
+  canonical_smiles: string;
+  inchikey: string;
+  oht_template: string;
+  section: string;
+  endpoint: string;
+  qualifier: string;
+  numeric_value?: number | null;
+  value_text: string;
+  unit: string;
+  species: string;
+  duration: string;
+  guideline: string;
+  klimisch_score?: number | null;
+  klimisch_label: string;
+  glp_compliant: string;
+  purpose_flag: string;
+  study_result_type: string;
+  data_origin: "experimental_iuclid" | "in_silico_iuclid_qsar" | string;
+  reference_year: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface IuclidDossierSummary {
+  id: number;
+  filename: string;
+  dossier_uuid: string;
+  substance_name: string;
+  cas: string;
+  ec_number: string;
+  iupac_name: string;
+  canonical_smiles: string;
+  inchikey: string;
+  study_count: number;
+  experimental_count: number;
+  in_silico_count: number;
+  is_sample: boolean;
+  imported_at: string;
+}
+
+export interface IuclidImportResponse {
+  dossier: IuclidDossierSummary;
+  studies: IuclidStudyRecord[];
+  notes: string[];
+}
+
+export interface ExperimentalEvidenceRecord {
+  source_kind: "iuclid" | "oecd" | "wetlab" | string;
+  source_label: string;
+  is_experimental: boolean;
+  evidence_badge: string;
+  section: string;
+  endpoint: string;
+  value: string;
+  unit: string;
+  species: string;
+  duration: string;
+  guideline: string;
+  klimisch: string;
+  glp: string;
+  purpose_flag: string;
+  year: string;
+  reference: string;
+  iuclid_id: string;
+}
+
+export interface PredictedVsMeasuredItem {
+  property: string;
+  predicted_value: string;
+  predicted_source: string;
+  measured_value: string;
+  measured_source: string;
+  evidence_badge: string;
+  klimisch: string;
+}
+
+export interface CompoundExperimentalEvidenceResponse {
+  canonical_smiles: string;
+  inchikey: string;
+  cas?: string | null;
+  experimental_count: number;
+  in_silico_dossier_count: number;
+  iuclid_count: number;
+  oecd_experimental_count: number;
+  oecd_total_corpus_count: number;
+  wetlab_count: number;
+  records: ExperimentalEvidenceRecord[];
+  predicted_vs_measured: PredictedVsMeasuredItem[];
+}
+
+export interface ExperimentalQsarRow {
+  name: string;
+  canonical_smiles: string;
+  value: number;
+  unit: string;
+  source_badge: string;
+  klimisch: string;
+  endpoint: string;
+}
+
+export interface ExperimentalQsarExtractResponse {
+  endpoint_key: string;
+  endpoint_label: string;
+  units: string;
+  row_count: number;
+  iuclid_rows: number;
+  oecd_rows: number;
+  wetlab_rows: number;
+  labeled_text: string;
+  rows: ExperimentalQsarRow[];
 }

@@ -127,3 +127,59 @@ export interface LocalLlmServerStatusResponse {
   message: string;
   error: string;
 }
+
+export interface ServerHealthResponse {
+  status: string;
+  app: string;
+  pid: number;
+  boot_id: string;
+  started_at: string;
+  uptime_sec: number;
+}
+
+export interface ServerLastControlAction {
+  action: string;
+  port: number;
+  requested_at: string;
+  previous_pid: number;
+  previous_boot_id: string;
+}
+
+export interface ServerStatusResponse {
+  status: string;
+  app: string;
+  pid: number;
+  boot_id: string;
+  started_at: string;
+  uptime_sec: number;
+  port: number;
+  lan_url: string;
+  python_version: string;
+  platform: string;
+  manage_script_available: boolean;
+  supports_restart: boolean;
+  last_control_action?: ServerLastControlAction | null;
+}
+
+export interface ServerLogsResponse {
+  stdout: string[];
+  stderr: string[];
+  control: string[];
+  stdout_path: string;
+  stderr_path: string;
+  control_path: string;
+}
+
+export interface ServerActionRequest {
+  action: "restart" | "rebuild" | "stop";
+  port?: number;
+}
+
+export interface ServerActionResponse {
+  ok: boolean;
+  action: string;
+  port: number;
+  previous_boot_id: string;
+  previous_pid: number;
+  message: string;
+}

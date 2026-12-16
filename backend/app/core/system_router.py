@@ -1,9 +1,15 @@
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from .database import get_connection, get_core_settings, save_core_settings
+from .server_control import (
+    get_health_payload,
+    get_server_status,
+    read_server_logs,
+    trigger_server_action,
+)
 from .llm import (
     AVAILABLE_GEMINI_LIVE_MODELS,
     AVAILABLE_GEMINI_MODELS,
@@ -140,6 +146,54 @@ class LocalLlmModelsResponse(BaseModel):
     base_url: str
     models: List[str] = []
     error: Optional[str] = None
+
+
+class ServerHealthResponse(BaseModel):
+    status: str
+    app: str = "mollab"
+    pid: int
+    boot_id: str
+    started_at: str
+    uptime_sec: float
+
+
+class ServerStatusResponse(BaseModel):
+    status: str
+    app: str = "mollab"
+    pid: int
+    boot_id: str
+    started_at: str
+    uptime_sec: float
+    port: int
+    lan_url: str
+    python_version: str
+    platform: str
+    manage_script_available: bool
+    supports_restart: bool
+    last_control_action: Optional[Dict[str, Any]] = None
+
+
+class ServerLogsResponse(BaseModel):
+    stdout: List[str] = []
+    stderr: List[str] = []
+    control: List[str] = []
+    stdout_path: str
+    stderr_path: str
+    control_path: str
+
+
+class ServerActionRequest(BaseModel):
+    action: str
+    port: Optional[int] = None
+
+
+class ServerActionResponse(BaseModel):
+    ok: bool
+    action: str
+    port: int
+    previous_boot_id: str
+    previous_pid: int
+    message: str
 
 
 router = APIRouter(prefix="/api/system", tags=["system"])
@@ -354,3 +408,30 @@ def local_llm_server_restart(payload: Optional[LocalLlmServerActionRequest] = No
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return LocalLlmServerStatusResponse(**result)
+
+
+# ---- MolLab Server Runtime Control & Logs ----
+
+@router.get("/health", response_model=ServerHealthResponse)
+def read_system_health():
+    return get_health_payload()
+
+
+@router.get("/server/status", response_model=ServerStatusResponse)
+def read_server_status(request: Request):
+    eff_port = request.url.port or 8090
+    return get_server_status(port=eff_port)
+
+
+@router.get("/server/logs", response_model=ServerLogsResponse)
+def get_server_logs_endpoint(tail: int = Query(80, ge=10, le=300)):
+    return read_server_logs(tail_lines=tail)
+
+
+@router.post("/server/action", response_model=ServerActionResponse)
+def post_server_action(payload: ServerActionRequest, request: Request):
+    eff_port = payload.port or request.url.port or 8090
+    try:
+        return trigger_server_action(payload.action, port=eff_port)
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

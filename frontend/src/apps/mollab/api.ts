@@ -13,6 +13,7 @@ import type {
   AgentThreadDetailResponse,
   AgentThreadSummary,
   AlertScreenResponse,
+  AssayFeedbackImportResponse,
   BricsHopResponse,
   CacheClearResponse,
   CachedPanelsResponse,
@@ -24,11 +25,16 @@ import type {
   CofoldingSelectivityPairPreset,
   CofoldingSelectivityPairResponse,
   CompareResponse,
+  CompoundExperimentalEvidenceResponse,
   CompoundProfileResponse,
   CompoundRecord,
   ConformersResponse,
   CropHazardDatasetsResponse,
   CustomAlertRecord,
+  CustomDatasetPreviewResponse,
+  CustomDatasetRecord,
+  CustomDatasetSearchResponse,
+  CustomDatasetsListResponse,
   DeepResearchJobResponse,
   DiscoveryRunSummary,
   DockingResistanceScanResponse,
@@ -44,10 +50,16 @@ import type {
   EnumerateResponse,
   EnumerationPresetsResponse,
   EnvFateAssessmentResponse,
+  ExperimentalQsarExtractResponse,
   ExplainResponse,
+  FeaturizerBenchmarkResponse,
+  FeaturizersStatusResponse,
   GhsHazardResponse,
   GpuEnginesStatusResponse,
   HazardDatasetsStatusResponse,
+  IuclidDossierSummary,
+  IuclidImportResponse,
+  IuclidStudyRecord,
   LeadOptLoopResponse,
   LiteratureDossierResponse,
   MedChemCopilotResponse,
@@ -57,10 +69,21 @@ import type {
   MetabolitesResponse,
   MoaDeepResponse,
   MoaGroupItem,
+  OecdAssessResponse,
+  OecdDegradateGenotoxResponse,
+  OecdGroupingResponse,
+  OecdQsarApplyResponse,
+  OecdQsarListResponse,
+  OecdToolboxStatusResponse,
+  OecdWorkflowRunResponse,
   PbpkOverlayResponse,
   PbpkResponse,
+  PlantBiokineticsOverlayResponse,
+  PlantBiokineticsResponse,
   ProjectRecord,
   QsarActivityCliffsResponse,
+  QsarBatchPredictResponse,
+  QsarModelDetailResponse,
   QsarModelSummary,
   ReadAcrossResponse,
   ResolveNameResponse,
@@ -70,6 +93,7 @@ import type {
   TargetSelectivityResponse,
   TxGemmaConsensusResponse,
   WideNetScreenResponse,
+  ZenodoInspectResponse,
 } from "./types";
 
 export const DOMAIN_PROFILES: {
@@ -263,6 +287,7 @@ export const serverMolLabApi = {
     dose_mg?: number;
     route?: string;
     domain_profile?: DomainProfileId;
+    qsar_model_id?: number | null;
   }) =>
     request<CompareResponse>("/api/mollab/compare", {
       method: "POST",
@@ -497,6 +522,7 @@ export const serverMolLabApi = {
     avoid_pmt_vpvm?: boolean;
     avoid_tfa_triazole?: boolean;
     max_gus?: number;
+    qsar_model_id?: number | null;
     force?: boolean;
   }) =>
     request<LeadOptLoopResponse>("/api/mollab/optimize/loop", {
@@ -845,16 +871,39 @@ export const serverMolLabApi = {
     domain_profile?: DomainProfileId;
     doc2mol_extraction_ids?: number[];
     project_id?: number | null;
+    custom_dataset_id?: number | null;
     labeled_text?: string;
+    featurizer_key?: string;
+    task_type?: string;
+    target_units?: string;
+    higher_is_better?: boolean | null;
+    raw_file_text?: string;
+    raw_file_name?: string;
+    smiles_col?: string;
+    name_col?: string;
+    target_col?: string;
   }) =>
     request<QsarModelSummary>("/api/mollab/discovery/qsar/train", {
       method: "POST",
       body: JSON.stringify(payload),
-      timeoutMs: 90_000,
+      timeoutMs: 120_000,
     }),
 
   listQsarModels: () =>
     request<QsarModelSummary[]>("/api/mollab/discovery/qsar/models"),
+
+  getQsarModelDetail: (modelId: number) =>
+    request<QsarModelDetailResponse>(`/api/mollab/discovery/qsar/models/${modelId}`),
+
+  predictWithQsar: (
+    modelId: number,
+    payload: { items: { name?: string; smiles: string }[]; render_svg?: boolean }
+  ) =>
+    request<QsarBatchPredictResponse>(`/api/mollab/discovery/qsar/${modelId}/predict`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 60_000,
+    }),
 
   deleteQsarModel: (modelId: number) =>
     request<{ deleted: boolean; id: number }>(`/api/mollab/discovery/qsar/models/${modelId}`, {
@@ -877,6 +926,8 @@ export const serverMolLabApi = {
     domainProfile?: DomainProfileId;
     includeStarterLibrary?: boolean;
     includeLocalAgroPool?: boolean;
+    customDatasetIds?: number[];
+    customDatasetLimit?: number;
     moaGroupCode?: string;
     rawSmilesText?: string;
     publicQuery?: string;
@@ -907,6 +958,12 @@ export const serverMolLabApi = {
     fd.append("domain_profile", payload.domainProfile || "agro_herbicide");
     fd.append("include_starter_library", payload.includeStarterLibrary === false ? "false" : "true");
     fd.append("include_local_agro_pool", payload.includeLocalAgroPool ? "true" : "false");
+    if (payload.customDatasetIds && payload.customDatasetIds.length > 0) {
+      fd.append("custom_dataset_ids", payload.customDatasetIds.join(","));
+    }
+    if (payload.customDatasetLimit != null) {
+      fd.append("custom_dataset_limit", String(payload.customDatasetLimit));
+    }
     if (payload.moaGroupCode) fd.append("moa_group_code", payload.moaGroupCode);
     if (payload.rawSmilesText) fd.append("raw_smiles_text", payload.rawSmilesText);
     if (payload.publicQuery) fd.append("public_query", payload.publicQuery);
@@ -1050,6 +1107,7 @@ export const serverMolLabApi = {
     domain_profile?: DomainProfileId;
     include_admet?: boolean;
     max_degradates?: number;
+    use_experimental_anchors?: boolean;
     force?: boolean;
   }) =>
     request<EnvFateAssessmentResponse>("/api/mollab/env-fate/assess", {
@@ -1094,11 +1152,491 @@ export const serverMolLabApi = {
       body: JSON.stringify(payload),
       timeoutMs: 180_000,
     }),
+
+  // ── External / Custom Datasets & Zenodo Connector ────────────────────────
+
+  listCustomDatasets: () =>
+    request<CustomDatasetsListResponse>("/api/mollab/custom-datasets"),
+
+  previewCustomDataset: (payload: { file?: File | null; rawText?: string; filename?: string }) => {
+    const fd = new FormData();
+    if (payload.file) fd.append("file", payload.file);
+    if (payload.rawText) fd.append("raw_text", payload.rawText);
+    if (payload.filename) fd.append("filename", payload.filename);
+    return request<CustomDatasetPreviewResponse>("/api/mollab/custom-datasets/preview", {
+      method: "POST",
+      body: fd,
+      timeoutMs: 60_000,
+    });
+  },
+
+  importCustomDataset: (payload: {
+    file?: File | null;
+    name: string;
+    slug?: string;
+    kind?: string;
+    doi?: string;
+    paperDoi?: string;
+    licenseStr?: string;
+    description?: string;
+    smilesCol?: string;
+    nameCol?: string;
+    targetCol?: string;
+    targetUnits?: string;
+    includeDescriptors?: boolean;
+    maxRows?: number;
+    rawText?: string;
+    filename?: string;
+  }) => {
+    const fd = new FormData();
+    if (payload.file) fd.append("file", payload.file);
+    fd.append("name", payload.name);
+    if (payload.slug) fd.append("slug", payload.slug);
+    fd.append("kind", payload.kind || "auto");
+    if (payload.doi) fd.append("doi", payload.doi);
+    if (payload.paperDoi) fd.append("paper_doi", payload.paperDoi);
+    if (payload.licenseStr) fd.append("license_str", payload.licenseStr);
+    if (payload.description) fd.append("description", payload.description);
+    if (payload.smilesCol) fd.append("smiles_col", payload.smilesCol);
+    if (payload.nameCol) fd.append("name_col", payload.nameCol);
+    if (payload.targetCol) fd.append("target_col", payload.targetCol);
+    if (payload.targetUnits) fd.append("target_units", payload.targetUnits);
+    fd.append("include_descriptors", payload.includeDescriptors === false ? "false" : "true");
+    if (payload.maxRows != null) fd.append("max_rows", String(payload.maxRows));
+    if (payload.rawText) fd.append("raw_text", payload.rawText);
+    if (payload.filename) fd.append("filename", payload.filename);
+    return request<CustomDatasetRecord>("/api/mollab/custom-datasets/import", {
+      method: "POST",
+      body: fd,
+      timeoutMs: 300_000,
+    });
+  },
+
+  inspectZenodoRecord: (recordOrDoi: string) =>
+    request<ZenodoInspectResponse>(
+      `/api/mollab/custom-datasets/zenodo/inspect?record=${encodeURIComponent(recordOrDoi)}`
+    ),
+
+  importZenodoDataset: (payload: {
+    record_or_doi: string;
+    filename?: string;
+    name?: string;
+    slug?: string;
+    kind?: string;
+    smiles_col?: string;
+    name_col?: string;
+    target_col?: string;
+    paper_doi?: string;
+    max_rows?: number;
+  }) =>
+    request<CustomDatasetRecord>("/api/mollab/custom-datasets/zenodo/import", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 600_000,
+    }),
+
+  syncCatalogDataset: (catalogKey: string) =>
+    request<CustomDatasetRecord>(
+      `/api/mollab/custom-datasets/catalog/${encodeURIComponent(catalogKey)}/sync`,
+      {
+        method: "POST",
+        timeoutMs: 600_000,
+      }
+    ),
+
+  searchCustomDataset: (
+    datasetId: number,
+    payload: { query_smiles: string; mode?: string; top_k?: number }
+  ) =>
+    request<CustomDatasetSearchResponse>(`/api/mollab/custom-datasets/${datasetId}/search`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 60_000,
+    }),
+
+  deleteCustomDataset: (datasetId: number) =>
+    request<{ deleted: boolean; id: number }>(`/api/mollab/custom-datasets/${datasetId}`, {
+      method: "DELETE",
+    }),
+
+  // ── Pluggable Featurizer Registry & QSAR Benchmark Studio ────────────────
+
+  listFeaturizers: () =>
+    request<FeaturizersStatusResponse>("/api/mollab/featurizers"),
+
+  benchmarkFeaturizers: (payload: {
+    source_kind: string;
+    builtin_key?: string;
+    custom_dataset_id?: number | null;
+    qsar_model_id?: number | null;
+    doc2mol_extraction_ids?: number[];
+    project_id?: number | null;
+    labeled_text?: string;
+    featurizer_keys?: string[];
+    split_mode?: string;
+    n_splits?: number;
+    task_type?: string;
+  }) =>
+    request<FeaturizerBenchmarkResponse>("/api/mollab/featurizers/benchmark", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 180_000,
+    }),
+
+  // ── Wet-Lab Assay Loop, Plant Biokinetics & Downstream ZIP Handoffs ─────
+
+  importAssayFeedback: (payload: {
+    raw_csv_text: string;
+    project_id?: number | null;
+    qsar_model_id?: number | null;
+    auto_retrain_qsar?: boolean;
+    retrain_model_name?: string;
+    target_col_override?: string;
+    domain_profile?: string;
+  }) =>
+    request<AssayFeedbackImportResponse>("/api/mollab/library/assay-feedback", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 180_000,
+    }),
+
+  simulatePlantBiokinetics: (payload: {
+    smiles: string;
+    name?: string;
+    application_mode?: string;
+    rate_g_ha?: number;
+    adjuvant?: string;
+    rain_at_hr?: number | null;
+    sim_hours?: number;
+  }) =>
+    request<PlantBiokineticsResponse>("/api/mollab/pbpk/plant", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 60_000,
+    }),
+
+  simulatePlantBiokineticsOverlay: (payload: {
+    compounds: { name?: string; smiles: string }[];
+    application_mode?: string;
+    rate_g_ha?: number;
+    adjuvant?: string;
+    rain_at_hr?: number | null;
+    sim_hours?: number;
+  }) =>
+    request<PlantBiokineticsOverlayResponse>("/api/mollab/pbpk/plant/overlay", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 90_000,
+    }),
+
+  downloadDownstreamPack: async (payload: {
+    pack_type: "synthesis" | "cadd_physics" | "regulatory";
+    compounds: { name?: string; smiles: string }[];
+    pdb_id?: string;
+    domain_profile?: string;
+    application_rate_g_ha?: number;
+  }): Promise<void> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 180_000);
+    try {
+      const resp = await fetch("/api/mollab/exports/pack", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      if (!resp.ok) {
+        let detail = `Downstream export failed (${resp.status})`;
+        try {
+          const j = await resp.json();
+          if (j?.detail) detail = String(j.detail);
+        } catch {
+          // ignore parse failure
+        }
+        throw new Error(detail);
+      }
+      const disp = resp.headers.get("Content-Disposition") || "";
+      const m = /filename="?([^";]+)"?/i.exec(disp);
+      const fname = m?.[1] || `mollab_${payload.pack_type}_pack.zip`;
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fname;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        throw new Error("Downstream pack export timed out");
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  },
+
+  // ── OECD QSAR Toolbox Local WebAPI ──────────────────────────────────────
+
+  getOecdStatus: (baseUrl?: string) =>
+    request<OecdToolboxStatusResponse>(
+      baseUrl
+        ? `/api/mollab/oecd/status?base_url=${encodeURIComponent(baseUrl)}`
+        : "/api/mollab/oecd/status"
+    ),
+
+  startOecdWebApi: (port = 16384) =>
+    request<OecdToolboxStatusResponse>("/api/mollab/oecd/webapi/start", {
+      method: "POST",
+      body: JSON.stringify({ port }),
+      timeoutMs: 30_000,
+    }),
+
+  stopOecdWebApi: () =>
+    request<OecdToolboxStatusResponse>("/api/mollab/oecd/webapi/stop", {
+      method: "POST",
+    }),
+
+  assessOecdToolbox: (payload: {
+    smiles: string;
+    name?: string;
+    include_metabolism?: boolean;
+    simulator_guids?: string[];
+    include_experimental_data?: boolean;
+    include_calculators?: boolean;
+    force?: boolean;
+    base_url?: string;
+  }) =>
+    request<OecdAssessResponse>("/api/mollab/oecd/assess", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 120_000,
+    }),
+
+  runOecdWorkflow: (payload: { smiles: string; workflow_guid: string; base_url?: string }) =>
+    request<OecdWorkflowRunResponse>("/api/mollab/oecd/workflows/run", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 120_000,
+    }),
+
+  downloadOecdWorkflowReportPdf: (
+    chemId: string,
+    workflowGuid: string,
+    comments = "Generated via MolLab"
+  ): Promise<void> =>
+    downloadBinaryUrl(
+      `/api/mollab/oecd/report/workflow/${encodeURIComponent(chemId)}/${encodeURIComponent(workflowGuid)}?comments=${encodeURIComponent(comments)}`,
+      `oecd_qprf_${chemId.slice(0, 8)}.pdf`,
+      "OECD PDF report"
+    ),
+
+  screenDegradatesOecdGenotox: (payload: {
+    parent_smiles: string;
+    parent_name?: string;
+    degradates: { name?: string; smiles: string; pathway?: string }[];
+    include_rat_s9?: boolean;
+    base_url?: string;
+  }) =>
+    request<OecdDegradateGenotoxResponse>("/api/mollab/oecd/degradates/genotox", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 180_000,
+    }),
+
+  runOecdGrouping: (payload: {
+    smiles: string;
+    profiler_guid?: string;
+    database_guids?: string[];
+    top_k?: number;
+    base_url?: string;
+  }) =>
+    request<OecdGroupingResponse>("/api/mollab/oecd/grouping", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 120_000,
+    }),
+
+  listOecdQsarModels: (positionQuery = "", baseUrl?: string) => {
+    const qs = new URLSearchParams();
+    if (positionQuery) qs.set("position_query", positionQuery);
+    if (baseUrl) qs.set("base_url", baseUrl);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<OecdQsarListResponse>(`/api/mollab/oecd/qsars${suffix}`);
+  },
+
+  applyOecdQsarModel: (payload: { smiles: string; qsar_guid: string; base_url?: string }) =>
+    request<OecdQsarApplyResponse>("/api/mollab/oecd/qsars/apply", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 120_000,
+    }),
+
+  downloadOecdQsarReportPdf: (
+    chemId: string,
+    qsarGuid: string,
+    comments = "Generated via MolLab"
+  ): Promise<void> =>
+    downloadBinaryUrl(
+      `/api/mollab/oecd/report/qsar/${encodeURIComponent(chemId)}/${encodeURIComponent(qsarGuid)}?comments=${encodeURIComponent(comments)}`,
+      `oecd_qsar_qprf_${chemId.slice(0, 8)}.pdf`,
+      "OECD QPRF report"
+    ),
+
+  downloadOecdQmrfPdf: (qsarGuid: string): Promise<void> =>
+    downloadBinaryUrl(
+      `/api/mollab/oecd/report/qmrf/${encodeURIComponent(qsarGuid)}`,
+      `oecd_qmrf_${qsarGuid.slice(0, 8)}.pdf`,
+      "OECD QMRF report"
+    ),
+
+  // ── IUCLID 6 (.i6z) Dossier Ingestion & Unified Experimental Evidence ─────
+
+  importIuclidDossier: (file: File, smilesOverride = "") => {
+    const fd = new FormData();
+    fd.append("file", file);
+    if (smilesOverride.trim()) fd.append("smiles_override", smilesOverride.trim());
+    return request<IuclidImportResponse>("/api/mollab/iuclid/import", {
+      method: "POST",
+      body: fd,
+      timeoutMs: 180_000,
+    });
+  },
+
+  importSampleIuclidDossier: () =>
+    request<IuclidImportResponse>("/api/mollab/iuclid/import-sample", {
+      method: "POST",
+      timeoutMs: 60_000,
+    }),
+
+  listIuclidDossiers: () =>
+    request<IuclidDossierSummary[]>("/api/mollab/iuclid/dossiers"),
+
+  listIuclidStudies: (params?: {
+    dossier_id?: number;
+    smiles?: string;
+    inchikey?: string;
+    cas?: string;
+    section?: string;
+    experimental_only?: boolean;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.dossier_id != null) qs.set("dossier_id", String(params.dossier_id));
+    if (params?.smiles) qs.set("smiles", params.smiles);
+    if (params?.inchikey) qs.set("inchikey", params.inchikey);
+    if (params?.cas) qs.set("cas", params.cas);
+    if (params?.section) qs.set("section", params.section);
+    if (params?.experimental_only) qs.set("experimental_only", "true");
+    if (params?.limit != null) qs.set("limit", String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<IuclidStudyRecord[]>(`/api/mollab/iuclid/studies${suffix}`);
+  },
+
+  deleteIuclidDossier: (dossierId: number) =>
+    request<{ deleted: boolean; id: number }>(`/api/mollab/iuclid/dossiers/${dossierId}`, {
+      method: "DELETE",
+    }),
+
+  getExperimentalEvidence: (smiles: string, cas?: string, includeLiveOecd = false) => {
+    const qs = new URLSearchParams({ smiles });
+    if (cas) qs.set("cas", cas);
+    if (includeLiveOecd) qs.set("include_live_oecd", "true");
+    return request<CompoundExperimentalEvidenceResponse>(
+      `/api/mollab/experimental-evidence?${qs.toString()}`,
+      { timeoutMs: includeLiveOecd ? 120_000 : 30_000 }
+    );
+  },
+
+  extractExperimentalQsarDataset: (params: {
+    endpoint_key?: string;
+    max_klimisch?: number | null;
+    include_oecd?: boolean;
+    include_wetlab?: boolean;
+    custom_query?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params.endpoint_key) qs.set("endpoint_key", params.endpoint_key);
+    if (params.max_klimisch != null) qs.set("max_klimisch", String(params.max_klimisch));
+    if (params.include_oecd === false) qs.set("include_oecd", "false");
+    if (params.include_wetlab === false) qs.set("include_wetlab", "false");
+    if (params.custom_query) qs.set("custom_query", params.custom_query);
+    return request<ExperimentalQsarExtractResponse>(
+      `/api/mollab/qsar/experimental-extract?${qs.toString()}`
+    );
+  },
 };
+
+async function downloadBinaryUrl(
+  urlPath: string,
+  filename: string,
+  label: string
+): Promise<void> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 90_000);
+  try {
+    const resp = await fetch(urlPath, { signal: controller.signal });
+    if (!resp.ok) {
+      let detail = `${label} failed (${resp.status})`;
+      try {
+        const j = await resp.json();
+        if (j?.detail) detail = String(j.detail);
+      } catch {
+        // ignore
+      }
+      throw new Error(detail);
+    }
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new Error(`${label} download timed out`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export const mollabApi: typeof serverMolLabApi = IS_STANDALONE ? localMolLabApi : serverMolLabApi;
 
 export { getPortablePackInfo };
+
+export async function fetchDossierPackHtml(projectId?: number | ""): Promise<string> {
+  if (IS_STANDALONE) {
+    return renderLocalDossierHtml();
+  }
+  const qs = typeof projectId === "number" ? `?project_id=${projectId}` : "";
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 90_000);
+  try {
+    const resp = await fetch(`/api/mollab/export/dossier-pack${qs}`, {
+      signal: controller.signal,
+    });
+    if (!resp.ok) {
+      let detail = `Dossier export failed (${resp.status})`;
+      try {
+        const j = await resp.json();
+        if (j?.detail) detail = String(j.detail);
+      } catch {
+        // ignore
+      }
+      throw new Error(detail);
+    }
+    return await resp.text();
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new Error("Dossier generation timed out");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export function openDossierPack(projectId?: number | ""): void {
   if (IS_STANDALONE) {

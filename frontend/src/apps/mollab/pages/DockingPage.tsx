@@ -70,6 +70,7 @@ export const DockingPage: React.FC<Props> = ({
   onChangeActive,
 }) => {
   const [mode, setMode] = useState<"docking" | "cofolding">("docking");
+  const [dockLens, setDockLens] = useState<"plif" | "selectivity" | "tsr" | "conformers">("plif");
   const [smilesInput, setSmilesInput] = useState(activeSmiles);
   const [nameInput, setNameInput] = useState(activeName);
 
@@ -240,6 +241,7 @@ export const DockingPage: React.FC<Props> = ({
       if (seq !== dockSeqRef.current) return;
       setDockRes(res);
       setSelectedPoseIdx(0);
+      setDockLens("plif");
       syncedSmiRef.current = res.ligand_smiles;
       const changed = res.ligand_smiles !== activeSmiles;
       onChangeActive(res.ligand_smiles, nameInput.trim() || res.ligand_smiles.slice(0, 24));
@@ -273,6 +275,7 @@ export const DockingPage: React.FC<Props> = ({
       });
       if (seq !== selSeqRef.current) return;
       setSelectRes(res);
+      setDockLens("selectivity");
       syncedSmiRef.current = res.ligand_smiles;
       onChangeActive(res.ligand_smiles, nameInput.trim() || res.ligand_smiles.slice(0, 24));
     } catch (e) {
@@ -300,6 +303,7 @@ export const DockingPage: React.FC<Props> = ({
         force,
       });
       setTsrRes(res);
+      setDockLens("tsr");
     } catch (e) {
       setTsrErr(e instanceof Error ? e.message : "WT vs. Mutant TSR docking scan failed.");
     } finally {
@@ -685,83 +689,6 @@ export const DockingPage: React.FC<Props> = ({
                     {tsrErr}
                   </div>
                 )}
-                {tsrRes && tsrRes.pdb_id === effectivePdb && (
-                  <div className="pt-2 border-t border-slate-800 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-amber-200">
-                          In-Silico TSR Scan · WT {tsrRes.wt_affinity_kcal_mol} kcal/mol
-                        </span>
-                        <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-700 font-mono text-[10px] text-emerald-200">
-                          TSR Resilience: {tsrRes.tsr_resilience_score}/100
-                        </span>
-                      </div>
-                      <span className="text-[10.5px] text-slate-300">{tsrRes.summary_verdict}</span>
-                    </div>
-                    <div className="overflow-x-auto border border-slate-800 rounded-lg">
-                      <table className="w-full text-[10.5px] text-left">
-                        <thead className="bg-slate-950 text-slate-400 uppercase text-[9.5px]">
-                          <tr>
-                            <th className="px-2 py-1">Mutant</th>
-                            <th className="px-2 py-1">WT Contact</th>
-                            <th className="px-2 py-1">Mutant Aff</th>
-                            <th className="px-2 py-1">ΔΔG (kcal/mol)</th>
-                            <th className="px-2 py-1">Est. Fold Loss</th>
-                            <th className="px-2 py-1">Verdict</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-800">
-                          {tsrRes.mutants.map((m) => (
-                            <tr key={`${m.mutation}-${m.residue}`}>
-                              <td className="px-2 py-1 font-mono font-semibold text-slate-100">
-                                {m.mutation}{" "}
-                                <span className="text-[9.5px] text-slate-400 font-sans">({m.risk})</span>
-                              </td>
-                              <td className="px-2 py-1">
-                                {m.wt_contact_present ? (
-                                  <span className="text-amber-300 font-semibold">Yes</span>
-                                ) : (
-                                  <span className="text-slate-500">No</span>
-                                )}
-                              </td>
-                              <td className="px-2 py-1 font-mono text-slate-200">
-                                {m.mutant_affinity_kcal_mol} kcal/mol
-                              </td>
-                              <td
-                                className={`px-2 py-1 font-mono font-bold ${
-                                  m.delta_delta_g <= 0.5
-                                    ? "text-emerald-300"
-                                    : m.delta_delta_g <= 1.5
-                                    ? "text-amber-300"
-                                    : "text-rose-300"
-                                }`}
-                              >
-                                {m.delta_delta_g > 0 ? `+${m.delta_delta_g}` : m.delta_delta_g}
-                              </td>
-                              <td className="px-2 py-1 font-mono text-slate-300">{m.estimated_fold_loss}x</td>
-                              <td className="px-2 py-1">
-                                <span
-                                  title={m.note}
-                                  className={`px-1.5 py-0.5 rounded border text-[9.5px] font-semibold ${
-                                    m.verdict === "Resistance-Breaking"
-                                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
-                                      : m.verdict === "Moderate Shift"
-                                      ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
-                                      : m.verdict === "Resistance-Vulnerable"
-                                      ? "bg-rose-500/15 border-rose-500/40 text-rose-200"
-                                      : "bg-slate-900 border-slate-700 text-slate-400"
-                                  }`}
-                                >
-                                  {m.verdict}
-                                </span>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
               </div>
             )}
           </>
@@ -1077,407 +1004,562 @@ export const DockingPage: React.FC<Props> = ({
         </div>
       )}
 
-      {/* 8-Target GPU Selectivity & Off-Target Safety Panel */}
-      {selectRes && (
-        <div className="bg-[#0d1424] border border-violet-500/35 rounded-xl p-4 space-y-3 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <InfoTooltip term="selectivity_panel" showIcon>
-                <h3 className="text-sm font-semibold text-slate-100">
-                  8-Target Selectivity &amp; Off-Target Safety Sweep
-                </h3>
-              </InfoTooltip>
-              <p className="text-[11px] text-slate-400">
-                Click any target row to inspect the docked 3D complex inside its crystal pocket ({selectRes.device} · {(selectRes.runtime_ms / 1000).toFixed(2)}s)
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={selectLoading}
-              onClick={() => void handleRunSelectivity(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px]"
-            >
-              <RefreshCw className={`w-3 h-3 ${selectLoading ? "animate-spin" : ""}`} />
-              Force Re-run All
-            </button>
-          </div>
-
-          <div className="space-y-2">
-            {selectRes.results.map((r) => {
-              const aff = r.best_affinity_kcal_mol;
-              const barPct = aff != null ? Math.min(100, Math.max(8, (-aff / 12.0) * 100)) : 0;
-              return (
-                <button
-                  key={r.pdb_id}
-                  type="button"
-                  disabled={aff == null || dockLoading}
-                  onClick={() => void handleRunDocking(r.pdb_id, false)}
-                  className="w-full text-left bg-slate-900/70 hover:bg-slate-900 border border-slate-800 hover:border-cyan-500/45 rounded-lg px-3 py-2 grid grid-cols-1 md:grid-cols-12 gap-2 items-center transition disabled:opacity-50"
-                >
-                  <div className="md:col-span-4 min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono font-bold text-cyan-300">{r.pdb_id}</span>
-                      {r.moa_code && (
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-[9px] font-bold text-emerald-200 shrink-0">
-                          {r.moa_code}
-                        </span>
-                      )}
-                      <span className="font-semibold text-slate-100 truncate">{r.target_name}</span>
-                      {r.is_off_target && (
-                        <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-[9px] font-bold text-rose-200 uppercase shrink-0">
-                          Off-Target
-                        </span>
-                      )}
+      {/* Split 3D Pocket Workbench (Sticky Left 3D Pocket + Right 4-Lens Rail) */}
+      {mode === "docking" && (dockRes || selectRes || tsrRes || confRes) && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          {/* Left Sticky 3D Receptor-Ligand Pocket */}
+          <div className="lg:col-span-6 xl:col-span-7 lg:sticky lg:top-4 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+            {dockRes && activePose ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-100">
+                      {dockRes.pdb_id} · {dockRes.target_name} — Pose #{activePose.pose_rank}
+                    </h3>
+                    <div className="text-[11px] text-slate-400">
+                      Center ({dockRes.pocket_center.join(", ")}) · Box {dockRes.box_size} Å
                     </div>
-                    <div className="text-[10px] text-slate-500 truncate">{r.family}</div>
                   </div>
-
-                  <div className="md:col-span-4">
-                    {aff != null ? (
-                      <div className="h-2.5 bg-slate-950 border border-slate-800 rounded-full overflow-hidden">
-                        <div
-                          className={`h-full ${
-                            r.is_off_target && aff <= -7.0
-                              ? "bg-rose-500"
-                              : aff <= -7.5
-                              ? "bg-emerald-400"
-                              : "bg-cyan-400"
-                          }`}
-                          style={{ width: `${barPct}%` }}
-                        />
-                      </div>
-                    ) : (
-                      <span className="text-[10px] text-rose-300 truncate block">{r.error}</span>
-                    )}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { label: "Cartoon", state: showCartoon, set: setShowCartoon },
+                      { label: "Surface", state: showSurface, set: setShowSurface },
+                      { label: "Pocket Sticks", state: showPocketSticks, set: setShowPocketSticks },
+                      { label: "H-Bonds", state: showHbonds, set: setShowHbonds },
+                    ].map((t) => (
+                      <button
+                        key={t.label}
+                        type="button"
+                        onClick={() => t.set((v) => !v)}
+                        className={`px-2 py-1 rounded border text-[10px] font-semibold ${
+                          t.state
+                            ? "bg-cyan-500/20 border-cyan-500/45 text-cyan-200"
+                            : "bg-slate-900 border-slate-700 text-slate-400"
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={handleDownloadPoseSdf}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[10px] font-semibold"
+                    >
+                      <Download className="w-3 h-3" />
+                      Docked SDF
+                    </button>
                   </div>
-
-                  <div className="md:col-span-2 tabular-nums">
-                    {aff != null ? (
-                      <div>
-                        <span
-                          className={`font-bold ${
-                            r.is_off_target && aff <= -7.0 ? "text-rose-300" : "text-emerald-300"
-                          }`}
-                        >
-                          {aff.toFixed(2)} kcal/mol
-                        </span>
-                        <span className="text-[10px] text-slate-400 ml-1.5">LE {r.ligand_efficiency}</span>
-                      </div>
-                    ) : (
-                      <span className="text-slate-500">—</span>
-                    )}
-                  </div>
-
-                  <div className="md:col-span-2 text-[10px] text-slate-400 truncate text-right">
-                    {r.top_residues.length > 0 ? r.top_residues.join(", ") : `${r.hbond_count} H-bonds`}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Docked Receptor-Ligand 3D Workspace */}
-      {dockRes && activePose && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-7 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div>
-                <h3 className="text-sm font-semibold text-slate-100">
-                  {dockRes.pdb_id} · {dockRes.target_name} — Pose #{activePose.pose_rank}
-                </h3>
-                <div className="text-[11px] text-slate-400">
-                  Center ({dockRes.pocket_center.join(", ")}) · Box {dockRes.box_size} Å
                 </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {[
-                  { label: "Cartoon", state: showCartoon, set: setShowCartoon },
-                  { label: "Surface", state: showSurface, set: setShowSurface },
-                  { label: "Pocket Sticks", state: showPocketSticks, set: setShowPocketSticks },
-                  { label: "H-Bonds", state: showHbonds, set: setShowHbonds },
-                ].map((t) => (
-                  <button
-                    key={t.label}
-                    type="button"
-                    onClick={() => t.set((v) => !v)}
-                    className={`px-2 py-1 rounded border text-[10px] font-semibold ${
-                      t.state
-                        ? "bg-cyan-500/20 border-cyan-500/45 text-cyan-200"
-                        : "bg-slate-900 border-slate-700 text-slate-400"
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
+
+                <Viewer3D
+                  receptorPdb={dockRes.receptor_pdb}
+                  ligandMolblock={activePose.molblock}
+                  pocketCenter={dockRes.pocket_center}
+                  interactions={activePose.interactions}
+                  height={420}
+                  showCartoon={showCartoon}
+                  showSurface={showSurface}
+                  showPocketSticks={showPocketSticks}
+                  showHbonds={showHbonds}
+                />
+
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+                  {dockRes.poses.map((p, idx) => (
+                    <button
+                      key={p.pose_rank}
+                      type="button"
+                      onClick={() => setSelectedPoseIdx(idx)}
+                      className={`text-left rounded-lg border p-2.5 transition ${
+                        selectedPoseIdx === idx
+                          ? "bg-emerald-500/15 border-emerald-500/50"
+                          : "bg-slate-900/70 border-slate-800 hover:border-slate-700"
+                      }`}
+                    >
+                      <div className="text-[10px] text-slate-400">Pose #{p.pose_rank}</div>
+                      <div className="text-sm font-bold text-emerald-300 tabular-nums">
+                        {p.affinity_kcal_mol} kcal
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">
+                        LE {p.ligand_efficiency} · {p.hbond_count} H-bonds
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div className="h-[360px] flex flex-col items-center justify-center text-center gap-3 p-6 bg-slate-900/50 border border-dashed border-slate-800 rounded-xl">
+                <Box className="w-8 h-8 text-cyan-400/80" />
+                <div className="space-y-1 max-w-sm">
+                  <div className="text-sm font-semibold text-slate-100">
+                    3D Pocket Canvas ({effectivePdb})
+                  </div>
+                  <div className="text-xs text-slate-400">
+                    Dock the active ligand into {activeTarget?.name || effectivePdb} to visualize receptor-ligand H-bonds, clash sites, and resistance hotspots alongside the lenses on the right.
+                  </div>
+                </div>
                 <button
                   type="button"
-                  onClick={handleDownloadPoseSdf}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[10px] font-semibold"
+                  disabled={dockLoading}
+                  onClick={() => void handleRunDocking(undefined, false)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs disabled:opacity-50"
                 >
-                  <Download className="w-3 h-3" />
-                  Docked SDF
+                  <Play className="w-3.5 h-3.5" />
+                  {dockLoading ? `Docking... (${formatElapsed(dockElapsed)})` : "Dock Pocket Now"}
                 </button>
               </div>
-            </div>
+            )}
+          </div>
 
-            <Viewer3D
-              receptorPdb={dockRes.receptor_pdb}
-              ligandMolblock={activePose.molblock}
-              pocketCenter={dockRes.pocket_center}
-              interactions={activePose.interactions}
-              height={420}
-              showCartoon={showCartoon}
-              showSurface={showSurface}
-              showPocketSticks={showPocketSticks}
-              showHbonds={showHbonds}
-            />
-
-            {/* Pose Cards */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
-              {dockRes.poses.map((p, idx) => (
+          {/* Right Analytical Lens Column */}
+          <div className="lg:col-span-6 xl:col-span-5 space-y-3">
+            {/* 4-Lens Pocket Bar */}
+            <div className="bg-[#080d1a]/95 border border-slate-800 rounded-xl p-1.5 flex flex-wrap items-center gap-1 text-[11px]">
+              {[
+                { id: "plif" as const, label: "1 · Contacts & PLIF", badge: activePose ? `${activePose.interactions.length}` : null },
+                { id: "selectivity" as const, label: "2 · 8-Target Selectivity", badge: selectRes ? `${selectRes.results.length}` : null },
+                { id: "tsr" as const, label: "3 · Mutant ΔΔG (TSR)", badge: tsrRes ? `${tsrRes.tsr_resilience_score}/100` : null },
+                { id: "conformers" as const, label: "4 · Conformers & PMI", badge: confRes ? `${confRes.conformers.length}` : null },
+              ].map((lt) => (
                 <button
-                  key={p.pose_rank}
+                  key={lt.id}
                   type="button"
-                  onClick={() => setSelectedPoseIdx(idx)}
-                  className={`text-left rounded-lg border p-2.5 transition ${
-                    selectedPoseIdx === idx
-                      ? "bg-emerald-500/15 border-emerald-500/50"
-                      : "bg-slate-900/70 border-slate-800 hover:border-slate-700"
+                  onClick={() => setDockLens(lt.id)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-semibold transition ${
+                    dockLens === lt.id
+                      ? "bg-emerald-500/20 border border-emerald-500/45 text-emerald-200"
+                      : "border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/70"
                   }`}
                 >
-                  <div className="text-[10px] text-slate-400">Pose #{p.pose_rank}</div>
-                  <div className="text-sm font-bold text-emerald-300 tabular-nums">
-                    {p.affinity_kcal_mol} kcal/mol
-                  </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">
-                    LE {p.ligand_efficiency} · {p.hbond_count} H-bonds
-                  </div>
+                  <span>{lt.label}</span>
+                  {lt.badge && (
+                    <span className="px-1.5 py-0.2 rounded bg-slate-900 border border-slate-800 text-[9.5px] font-mono text-cyan-300">
+                      {lt.badge}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
-          </div>
 
-          {/* Right Panel: Metrics & 3D PLIF */}
-          <div className="lg:col-span-5 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
-            <div className="grid grid-cols-3 gap-2 text-xs">
-              <div className="bg-slate-900/80 border border-slate-800 rounded-lg p-2.5">
-                <div className="text-[10px] text-slate-400">
-                  <InfoTooltip term="vina_affinity">Vina ΔG</InfoTooltip>
-                </div>
-                <div className="text-base font-bold text-emerald-300 tabular-nums">
-                  {activePose.affinity_kcal_mol}
-                </div>
-                <div className="text-[10px] text-slate-500">kcal/mol</div>
-              </div>
-              <div className="bg-slate-900/80 border border-slate-800 rounded-lg p-2.5">
-                <div className="text-[10px] text-slate-400">
-                  <InfoTooltip term="ligand_efficiency">Ligand Eff.</InfoTooltip>
-                </div>
-                <div className="text-base font-bold text-cyan-300 tabular-nums">
-                  {activePose.ligand_efficiency}
-                </div>
-                <div className="text-[10px] text-slate-500">per heavy atom</div>
-              </div>
-              <div className="bg-slate-900/80 border border-slate-800 rounded-lg p-2.5">
-                <div className="text-[10px] text-slate-400">Conf. Strain</div>
-                <div className="text-base font-bold text-amber-200 tabular-nums">
-                  +{activePose.strain_kcal_mol}
-                </div>
-                <div className="text-[10px] text-slate-500">kcal/mol vs min</div>
-              </div>
-            </div>
+            {/* Lens 1: Contacts & PLIF */}
+            {dockLens === "plif" && (
+              <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+                {dockRes && activePose ? (
+                  <>
+                    <div className="grid grid-cols-3 gap-2 text-xs">
+                      <div className="bg-slate-900/80 border border-slate-800 rounded-lg p-2.5">
+                        <div className="text-[10px] text-slate-400">
+                          <InfoTooltip term="vina_affinity">Vina ΔG</InfoTooltip>
+                        </div>
+                        <div className="text-base font-bold text-emerald-300 tabular-nums">
+                          {activePose.affinity_kcal_mol}
+                        </div>
+                        <div className="text-[10px] text-slate-500">kcal/mol</div>
+                      </div>
+                      <div className="bg-slate-900/80 border border-slate-800 rounded-lg p-2.5">
+                        <div className="text-[10px] text-slate-400">
+                          <InfoTooltip term="ligand_efficiency">Ligand Eff.</InfoTooltip>
+                        </div>
+                        <div className="text-base font-bold text-cyan-300 tabular-nums">
+                          {activePose.ligand_efficiency}
+                        </div>
+                        <div className="text-[10px] text-slate-500">per heavy atom</div>
+                      </div>
+                      <div className="bg-slate-900/80 border border-slate-800 rounded-lg p-2.5">
+                        <div className="text-[10px] text-slate-400">Conf. Strain</div>
+                        <div className="text-base font-bold text-amber-200 tabular-nums">
+                          +{activePose.strain_kcal_mol}
+                        </div>
+                        <div className="text-[10px] text-slate-500">kcal/mol vs min</div>
+                      </div>
+                    </div>
 
-            {learningMode && (
-              <div className="rounded-lg bg-slate-950/75 border border-amber-500/30 border-l-2 border-l-amber-400 px-3 py-2 text-[11px] text-slate-300 leading-relaxed flex items-start gap-2">
-                <Lightbulb className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
-                <div>
-                  <strong className="text-amber-200">Binding Intuition:</strong>{" "}
-                  {activePose.affinity_kcal_mol <= -9.0
-                    ? "Strong pocket fit (≤ −9.0 kcal/mol, ~nM range)"
-                    : activePose.affinity_kcal_mol <= -7.0
-                    ? "Moderate/good pocket fit (−7 to −9 kcal/mol, ~µM range)"
-                    : "Weak or exploratory fit (> −7.0 kcal/mol)"}
-                  ; LE {activePose.ligand_efficiency} ({activePose.ligand_efficiency >= 0.3 ? "efficient atom economy ≥ 0.30" : "could be more compact"}). Keep conformational strain low (&lt; 3 kcal/mol).
-                </div>
+                    {learningMode && (
+                      <div className="rounded-lg bg-slate-950/75 border border-amber-500/30 border-l-2 border-l-amber-400 px-3 py-2 text-[11px] text-slate-300 leading-relaxed flex items-start gap-2">
+                        <Lightbulb className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
+                        <div>
+                          <strong className="text-amber-200">Binding Intuition:</strong>{" "}
+                          {activePose.affinity_kcal_mol <= -9.0
+                            ? "Strong pocket fit (≤ −9.0 kcal/mol, ~nM range)"
+                            : activePose.affinity_kcal_mol <= -7.0
+                            ? "Moderate/good pocket fit (−7 to −9 kcal/mol, ~µM range)"
+                            : "Weak or exploratory fit (> −7.0 kcal/mol)"}
+                          ; LE {activePose.ligand_efficiency} ({activePose.ligand_efficiency >= 0.3 ? "efficient atom economy ≥ 0.30" : "could be more compact"}). Keep conformational strain low (&lt; 3 kcal/mol).
+                        </div>
+                      </div>
+                    )}
+
+                    <InfoTooltip term="plif" showIcon>
+                      <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                        3D Protein-Ligand Interaction Fingerprint ({activePose.interactions.length})
+                      </h4>
+                    </InfoTooltip>
+
+                    {(() => {
+                      const tsrHits = activePose.interactions
+                        .map((inter) => ({
+                          inter,
+                          site: findMatchingTsrSite(inter.residue, activeTarget?.resistance_sites),
+                        }))
+                        .filter((x) => Boolean(x.site));
+                      if (tsrHits.length === 0) return null;
+                      const uniq = Array.from(new Set(tsrHits.map((x) => x.site!.residue)));
+                      return (
+                        <div className="bg-amber-500/10 border border-amber-500/35 rounded-lg px-2.5 py-1.5 text-[11px] text-amber-200 flex items-center gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                          <span>
+                            Pose contacts known resistance hotspot{uniq.length > 1 ? "s" : ""}:{" "}
+                            <strong className="font-mono text-amber-100">{uniq.join(", ")}</strong> — check Mutant ΔΔG lens.
+                          </span>
+                        </div>
+                      );
+                    })()}
+
+                    {activePose.interactions.length === 0 ? (
+                      <div className="text-xs text-slate-400 bg-slate-900/60 border border-slate-800 rounded-lg p-3">
+                        No close H-bond, salt-bridge, or hydrophobic contacts detected within 4.5 Å for this pose.
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto max-h-[380px] overflow-y-auto border border-slate-800 rounded-lg">
+                        <table className="w-full text-xs text-left">
+                          <thead className="bg-slate-900 text-slate-400 uppercase text-[10px] sticky top-0">
+                            <tr>
+                              <th className="px-2.5 py-2">Residue</th>
+                              <th className="px-2.5 py-2">Type</th>
+                              <th className="px-2.5 py-2">Contacts</th>
+                              <th className="px-2.5 py-2">Dist</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800 tabular-nums">
+                            {activePose.interactions.map((inter, idx) => {
+                              const tsrMatch = findMatchingTsrSite(inter.residue, activeTarget?.resistance_sites);
+                              return (
+                                <tr key={idx} className="hover:bg-slate-900/50">
+                                  <td className="px-2.5 py-2 font-semibold text-slate-100">
+                                    <div className="flex items-center gap-1.5">
+                                      <span>{inter.residue}</span>
+                                      {tsrMatch && (
+                                        <span
+                                          title={`${tsrMatch.mutation} (${tsrMatch.risk}) — ${tsrMatch.note}`}
+                                          className={`px-1 py-0.2 rounded border text-[9px] font-bold uppercase cursor-help ${
+                                            TSR_RISK_BADGE[tsrMatch.risk] ?? TSR_RISK_BADGE.Moderate
+                                          }`}
+                                        >
+                                          TSR
+                                        </span>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td className="px-2.5 py-2">
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
+                                        INTER_BADGE[inter.interaction_type] ?? "bg-slate-800 border-slate-700 text-slate-300"
+                                      }`}
+                                    >
+                                      {inter.interaction_type}
+                                    </span>
+                                  </td>
+                                  <td className="px-2.5 py-2 text-[11px] font-mono text-slate-300">
+                                    {inter.ligand_atom} ↔ {inter.receptor_atom}
+                                  </td>
+                                  <td className="px-2.5 py-2 text-cyan-300">{inter.distance_angstrom} Å</td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="text-xs text-slate-400 py-4 text-center">
+                    Click <strong>Dock Pocket Now</strong> on the left to inspect binding energy, strain, and residue contacts.
+                  </div>
+                )}
               </div>
             )}
 
-            <InfoTooltip term="plif" showIcon>
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                3D Protein-Ligand Interaction Fingerprint ({activePose.interactions.length})
-              </h4>
-            </InfoTooltip>
-
-            {(() => {
-              const tsrHits = activePose.interactions
-                .map((inter) => ({
-                  inter,
-                  site: findMatchingTsrSite(inter.residue, activeTarget?.resistance_sites),
-                }))
-                .filter((x) => Boolean(x.site));
-              if (tsrHits.length === 0) return null;
-              const uniq = Array.from(new Set(tsrHits.map((x) => x.site!.residue)));
-              return (
-                <div className="bg-amber-500/10 border border-amber-500/35 rounded-lg px-2.5 py-1.5 text-[11px] text-amber-200 flex items-center gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span>
-                    Pose contacts known resistance hotspot{uniq.length > 1 ? "s" : ""}:{" "}
-                    <strong className="font-mono text-amber-100">{uniq.join(", ")}</strong> — check mutation cross-resistance risk.
-                  </span>
+            {/* Lens 2: 8-Target GPU Selectivity */}
+            {dockLens === "selectivity" && (
+              <div className="bg-[#0d1424] border border-violet-500/35 rounded-xl p-4 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <InfoTooltip term="selectivity_panel" showIcon>
+                      <h3 className="text-sm font-semibold text-slate-100">
+                        8-Target Selectivity &amp; Off-Target Sweep
+                      </h3>
+                    </InfoTooltip>
+                    {selectRes && (
+                      <p className="text-[11px] text-slate-400">
+                        Click any row to swap its docked 3D complex on the left ({selectRes.device} · {(selectRes.runtime_ms / 1000).toFixed(2)}s)
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={selectLoading}
+                    onClick={() => void handleRunSelectivity(Boolean(selectRes))}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/45 text-violet-200 text-[11px] font-semibold"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${selectLoading ? "animate-spin" : ""}`} />
+                    {selectRes ? "Re-run All" : "Run 8-Target Sweep"}
+                  </button>
                 </div>
-              );
-            })()}
 
-            {activePose.interactions.length === 0 ? (
-              <div className="text-xs text-slate-400 bg-slate-900/60 border border-slate-800 rounded-lg p-3">
-                No close H-bond, salt-bridge, or hydrophobic contacts detected within 4.5 Å for this pose.
-              </div>
-            ) : (
-              <div className="overflow-x-auto max-h-[380px] overflow-y-auto border border-slate-800 rounded-lg">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-900 text-slate-400 uppercase text-[10px] sticky top-0">
-                    <tr>
-                      <th className="px-2.5 py-2">Residue</th>
-                      <th className="px-2.5 py-2">Type</th>
-                      <th className="px-2.5 py-2">Contacts</th>
-                      <th className="px-2.5 py-2">Dist</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800 tabular-nums">
-                    {activePose.interactions.map((inter, idx) => {
-                      const tsrMatch = findMatchingTsrSite(inter.residue, activeTarget?.resistance_sites);
+                {selectRes ? (
+                  <div className="space-y-2 max-h-[460px] overflow-y-auto pr-0.5">
+                    {selectRes.results.map((r) => {
+                      const aff = r.best_affinity_kcal_mol;
+                      const barPct = aff != null ? Math.min(100, Math.max(8, (-aff / 12.0) * 100)) : 0;
                       return (
-                      <tr key={idx} className="hover:bg-slate-900/50">
-                        <td className="px-2.5 py-2 font-semibold text-slate-100">
-                          <div className="flex items-center gap-1.5">
-                            <span>{inter.residue}</span>
-                            {tsrMatch && (
-                              <span
-                                title={`${tsrMatch.mutation} (${tsrMatch.risk}) — ${tsrMatch.note}`}
-                                className={`px-1 py-0.2 rounded border text-[9px] font-bold uppercase cursor-help ${
-                                  TSR_RISK_BADGE[tsrMatch.risk] ?? TSR_RISK_BADGE.Moderate
-                                }`}
-                              >
-                                TSR
-                              </span>
-                            )}
+                        <button
+                          key={r.pdb_id}
+                          type="button"
+                          disabled={aff == null || dockLoading}
+                          onClick={() => void handleRunDocking(r.pdb_id, false)}
+                          className="w-full text-left bg-slate-900/70 hover:bg-slate-900 border border-slate-800 hover:border-cyan-500/45 rounded-lg px-3 py-2 space-y-1 transition disabled:opacity-50"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="font-mono font-bold text-cyan-300">{r.pdb_id}</span>
+                              {r.moa_code && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-[9px] font-bold text-emerald-200 shrink-0">
+                                  {r.moa_code}
+                                </span>
+                              )}
+                              <span className="font-semibold text-slate-100 truncate">{r.target_name}</span>
+                              {r.is_off_target && (
+                                <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-[9px] font-bold text-rose-200 uppercase shrink-0">
+                                  Off-Target
+                                </span>
+                              )}
+                            </div>
+                            <span
+                              className={`font-bold tabular-nums shrink-0 ${
+                                aff != null && r.is_off_target && aff <= -7.0 ? "text-rose-300" : "text-emerald-300"
+                              }`}
+                            >
+                              {aff != null ? `${aff.toFixed(2)} kcal` : "—"}
+                            </span>
                           </div>
-                        </td>
-                        <td className="px-2.5 py-2">
-                          <span
-                            className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
-                              INTER_BADGE[inter.interaction_type] ?? "bg-slate-800 border-slate-700 text-slate-300"
-                            }`}
-                          >
-                            {inter.interaction_type}
-                          </span>
-                        </td>
-                        <td className="px-2.5 py-2 text-[11px] font-mono text-slate-300">
-                          {inter.ligand_atom} ↔ {inter.receptor_atom}
-                        </td>
-                        <td className="px-2.5 py-2 text-cyan-300">{inter.distance_angstrom} Å</td>
-                      </tr>
+                          {aff != null ? (
+                            <div className="h-2 bg-slate-950 border border-slate-800 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full ${
+                                  r.is_off_target && aff <= -7.0
+                                    ? "bg-rose-500"
+                                    : aff <= -7.5
+                                    ? "bg-emerald-400"
+                                    : "bg-cyan-400"
+                                }`}
+                                style={{ width: `${barPct}%` }}
+                              />
+                            </div>
+                          ) : (
+                            <div className="text-[10px] text-rose-300 truncate">{r.error}</div>
+                          )}
+                        </button>
                       );
                     })}
-                  </tbody>
-                </table>
+                  </div>
+                ) : (
+                  <div className="text-xs text-slate-400 py-4 text-center">
+                    Click <strong>Run 8-Target Sweep</strong> to compare on-target potency vs. hERG / CYP3A4 off-target affinity.
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Lens 3: Mutant ΔΔG Resistance (TSR) */}
+            {dockLens === "tsr" && (
+              <div className="bg-[#0d1424] border border-amber-500/30 rounded-xl p-4 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-100">
+                      Target-Site Resistance (WT vs. Mutant ΔΔG)
+                    </h3>
+                    <div className="text-[11px] text-slate-400">
+                      Evaluates mutation resilience across field resistance alleles for {effectivePdb}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={tsrLoading || dockLoading}
+                    onClick={() => void handleRunTsrScan(Boolean(tsrRes))}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-100 text-[11px] font-semibold disabled:opacity-50"
+                  >
+                    <Sparkles className={`w-3 h-3 ${tsrLoading ? "animate-pulse" : ""}`} />
+                    {tsrLoading ? `Scanning (${formatElapsed(tsrElapsed)})` : tsrRes ? "Re-run TSR" : "Run TSR Scan"}
+                  </button>
+                </div>
+
+                {tsrRes && tsrRes.pdb_id === effectivePdb ? (
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/70 border border-slate-800 rounded-lg px-3 py-2">
+                      <span className="font-semibold text-amber-200">
+                        WT {tsrRes.wt_affinity_kcal_mol} kcal/mol
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-700 font-mono text-[10.5px] text-emerald-200">
+                        Resilience: {tsrRes.tsr_resilience_score}/100
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-300">{tsrRes.summary_verdict}</div>
+                    <div className="overflow-x-auto border border-slate-800 rounded-lg">
+                      <table className="w-full text-[10.5px] text-left">
+                        <thead className="bg-slate-950 text-slate-400 uppercase text-[9.5px]">
+                          <tr>
+                            <th className="px-2 py-1.5">Mutant</th>
+                            <th className="px-2 py-1.5">WT Hit</th>
+                            <th className="px-2 py-1.5">ΔΔG</th>
+                            <th className="px-2 py-1.5">Fold</th>
+                            <th className="px-2 py-1.5">Verdict</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800">
+                          {tsrRes.mutants.map((m) => (
+                            <tr key={`${m.mutation}-${m.residue}`}>
+                              <td className="px-2 py-1.5 font-mono font-semibold text-slate-100">{m.mutation}</td>
+                              <td className="px-2 py-1.5">
+                                {m.wt_contact_present ? (
+                                  <span className="text-amber-300 font-semibold">Yes</span>
+                                ) : (
+                                  <span className="text-slate-500">No</span>
+                                )}
+                              </td>
+                              <td
+                                className={`px-2 py-1.5 font-mono font-bold ${
+                                  m.delta_delta_g <= 0.5
+                                    ? "text-emerald-300"
+                                    : m.delta_delta_g <= 1.5
+                                    ? "text-amber-300"
+                                    : "text-rose-300"
+                                }`}
+                              >
+                                {m.delta_delta_g > 0 ? `+${m.delta_delta_g}` : m.delta_delta_g}
+                              </td>
+                              <td className="px-2 py-1.5 font-mono text-slate-300">{m.estimated_fold_loss}x</td>
+                              <td className="px-2 py-1.5">
+                                <span
+                                  title={m.note}
+                                  className={`px-1.5 py-0.5 rounded border text-[9.5px] font-semibold ${
+                                    m.verdict === "Resistance-Breaking"
+                                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+                                      : m.verdict === "Moderate Shift"
+                                      ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
+                                      : m.verdict === "Resistance-Vulnerable"
+                                      ? "bg-rose-500/15 border-rose-500/40 text-rose-200"
+                                      : "bg-slate-900 border-slate-700 text-slate-400"
+                                  }`}
+                                >
+                                  {m.verdict}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-xs text-slate-400 py-4 text-center">
+                    {(activeTarget?.resistance_sites?.length ?? 0) > 0
+                      ? "Click Run TSR Scan to measure mutant binding affinity shifts (ΔΔG)."
+                      : "Select an agro/resistance target with annotated TSR alleles above to run a mutant scan."}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Lens 4: 3D Conformer Ensemble & PMI Shape */}
+            {dockLens === "conformers" && (
+              <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Layers className="w-4 h-4 text-cyan-400" />
+                    <InfoTooltip term="etkdg_conformer" showIcon>
+                      <h3 className="text-sm font-semibold text-slate-100">
+                        3D Conformer Ensemble &amp; PMI Shape
+                      </h3>
+                    </InfoTooltip>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={confLoading}
+                    onClick={() => void loadConformers(smilesInput)}
+                    className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs text-cyan-200 font-medium"
+                  >
+                    {confLoading ? `Sampling... (${formatElapsed(confElapsed)})` : "Refresh 3D"}
+                  </button>
+                </div>
+
+                {confErr && (
+                  <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/35 rounded-lg p-2.5">
+                    {confErr}
+                  </div>
+                )}
+
+                {confRes && (
+                  <div className="space-y-3">
+                    <Viewer3D
+                      ligandMolblock={confRes.conformers[selectedConfIdx]?.molblock}
+                      height={220}
+                    />
+                    <div className="flex flex-wrap gap-1.5">
+                      {confRes.conformers.map((c, idx) => (
+                        <button
+                          key={c.conf_id}
+                          type="button"
+                          onClick={() => setSelectedConfIdx(idx)}
+                          className={`px-2 py-1 rounded border text-[10px] font-mono ${
+                            selectedConfIdx === idx
+                              ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
+                              : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
+                          }`}
+                        >
+                          #{c.rank} (+{c.rel_energy_kcal} kcal)
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+                      <div className="space-y-1.5">
+                        <InfoTooltip term="pmi_shape" showIcon>
+                          <div className="text-xs font-semibold text-slate-300">PMI Shape Triangle</div>
+                        </InfoTooltip>
+                        <PmiTriangleChart
+                          npr1={confRes.npr1}
+                          npr2={confRes.npr2}
+                          shapeClass={confRes.shape_class}
+                          label={nameInput}
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                        {[
+                          { label: "Shape Class", val: confRes.shape_class, term: "pmi_shape" },
+                          { label: "Fsp3", val: String(confRes.fsp3), term: "fsp3" },
+                          { label: "Rg", val: `${confRes.radius_of_gyration} Å` },
+                          { label: "Volume", val: `${confRes.mol_volume_3d} Å³` },
+                          { label: "Asphericity", val: String(confRes.asphericity) },
+                          { label: "Rot Bonds", val: String(confRes.rotatable_bonds), term: "rotb" },
+                        ].map((m) => (
+                          <div
+                            key={m.label}
+                            className="bg-slate-900/70 border border-slate-800 rounded-lg px-2 py-1.5"
+                          >
+                            <div className="text-[9.5px] text-slate-400">
+                              {m.term ? <InfoTooltip term={m.term}>{m.label}</InfoTooltip> : m.label}
+                            </div>
+                            <div className="font-bold text-slate-100 tabular-nums truncate">{m.val}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
         </div>
       )}
-
-      {/* 3D Conformer Ensemble & PMI Shape Triangle */}
-      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Layers className="w-4 h-4 text-cyan-400" />
-            <InfoTooltip term="etkdg_conformer" showIcon>
-              <h3 className="text-sm font-semibold text-slate-100">
-                3D Conformer Ensemble &amp; Molecular Shape Analysis
-              </h3>
-            </InfoTooltip>
-          </div>
-          <button
-            type="button"
-            disabled={confLoading}
-            onClick={() => void loadConformers(smilesInput)}
-            className="px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs text-cyan-200 font-medium"
-          >
-            {confLoading ? `Sampling... (${formatElapsed(confElapsed)})` : "Refresh 3D Conformers"}
-          </button>
-        </div>
-
-        {confErr && (
-          <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/35 rounded-lg p-2.5">
-            {confErr}
-          </div>
-        )}
-
-        {confRes && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-5 space-y-2.5">
-              <Viewer3D
-                ligandMolblock={confRes.conformers[selectedConfIdx]?.molblock}
-                height={270}
-              />
-              <div className="flex flex-wrap gap-1.5">
-                {confRes.conformers.map((c, idx) => (
-                  <button
-                    key={c.conf_id}
-                    type="button"
-                    onClick={() => setSelectedConfIdx(idx)}
-                    className={`px-2 py-1 rounded border text-[10px] font-mono ${
-                      selectedConfIdx === idx
-                        ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
-                        : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    #{c.rank} (+{c.rel_energy_kcal} kcal)
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="lg:col-span-3 space-y-2">
-              <InfoTooltip term="pmi_shape" showIcon>
-                <div className="text-xs font-semibold text-slate-300">PMI Shape Triangle</div>
-              </InfoTooltip>
-              <PmiTriangleChart
-                npr1={confRes.npr1}
-                npr2={confRes.npr2}
-                shapeClass={confRes.shape_class}
-                label={nameInput}
-              />
-            </div>
-
-            <div className="lg:col-span-4 grid grid-cols-2 gap-2 text-xs self-start">
-              {[
-                { label: "3D Shape Class", val: confRes.shape_class, term: "pmi_shape" },
-                { label: "Fsp3 (Saturation)", val: String(confRes.fsp3), term: "fsp3" },
-                { label: "Radius of Gyration", val: `${confRes.radius_of_gyration} Å` },
-                { label: "3D Volume", val: `${confRes.mol_volume_3d} Å³` },
-                { label: "Asphericity", val: String(confRes.asphericity) },
-                { label: "Spherocity Index", val: String(confRes.spherocity) },
-                { label: "Intramol H-Bonds", val: String(confRes.intramol_hbonds) },
-                { label: "Rotatable Bonds", val: String(confRes.rotatable_bonds), term: "rotb" },
-              ].map((m) => (
-                <div
-                  key={m.label}
-                  className="bg-slate-900/70 border border-slate-800 rounded-lg px-3 py-2"
-                >
-                  <div className="text-[10px] text-slate-400">
-                    {m.term ? <InfoTooltip term={m.term}>{m.label}</InfoTooltip> : m.label}
-                  </div>
-                  <div className="text-sm font-bold text-slate-100 tabular-nums">{m.val}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
     </div>
   );
 };

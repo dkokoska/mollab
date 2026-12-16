@@ -29,6 +29,7 @@ import type {
   CofoldingSelectivityPairResponse,
   DomainProfileId,
   LeadOptLoopResponse,
+  QsarModelSummary,
   RetrosynthesisResponse,
 } from "../types";
 
@@ -96,6 +97,8 @@ export const LeadLabPage: React.FC<Props> = ({
   const [avoidPmtVpvm, setAvoidPmtVpvm] = useState(true);
   const [avoidTfaTriazole, setAvoidTfaTriazole] = useState(true);
   const [maxGus, setMaxGus] = useState(2.8);
+  const [qsarModels, setQsarModels] = useState<QsarModelSummary[]>([]);
+  const [selectedQsarId, setSelectedQsarId] = useState<number | "">("");
   const [cofoldValBySmiles, setCofoldValBySmiles] = useState<Record<string, CofoldingSelectivityPairResponse>>({});
   const [cofoldValBusySmiles, setCofoldValBusySmiles] = useState<string | null>(null);
   const [cofoldValErr, setCofoldValErr] = useState<string | null>(null);
@@ -156,6 +159,15 @@ export const LeadLabPage: React.FC<Props> = ({
   }, [activeSmiles, activeName, hydrateLatest]);
 
   useEffect(() => {
+    mollabApi
+      .listQsarModels()
+      .then(setQsarModels)
+      .catch(() => {
+        // non-fatal
+      });
+  }, []);
+
+  useEffect(() => {
     const match = DOMAIN_PROFILES.find((d) => d.id === domainProfile);
     if (match) {
       setObjective((prev) => {
@@ -195,6 +207,7 @@ export const LeadLabPage: React.FC<Props> = ({
         avoid_pmt_vpvm: avoidPmtVpvm,
         avoid_tfa_triazole: avoidTfaTriazole,
         max_gus: maxGus,
+        qsar_model_id: selectedQsarId === "" ? null : Number(selectedQsarId),
         force,
       });
       if (seq !== optSeqRef.current) return;
@@ -479,6 +492,21 @@ export const LeadLabPage: React.FC<Props> = ({
                   ))}
                 </select>
               )}
+              {qsarModels.length > 0 && (
+                <select
+                  value={selectedQsarId}
+                  onChange={(e) => setSelectedQsarId(e.target.value ? Number(e.target.value) : "")}
+                  className="px-2.5 py-1 rounded bg-slate-900 border border-violet-500/40 text-violet-200 max-w-[260px]"
+                >
+                  <option value="">Co-Optimize Saved QSAR: None</option>
+                  {qsarModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                      {m.target_units ? ` (${m.target_units})` : ""}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             {domainProfile.startsWith("agro_") && (
@@ -742,6 +770,12 @@ export const LeadLabPage: React.FC<Props> = ({
                             {cand.docking_affinity_kcal} kcal
                           </span>
                         )}
+                        {cand.qsar_pred != null && (
+                          <span className="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-500/35 text-violet-200">
+                            QSAR {cand.qsar_pred}
+                            {cand.qsar_ad_status ? ` (${cand.qsar_ad_status})` : ""}
+                          </span>
+                        )}
                         {cand.alerts_count > 0 ? (
                           <span
                             title={
@@ -927,7 +961,14 @@ export const LeadLabPage: React.FC<Props> = ({
                       <tr key={`${c.canonical_smiles}-${idx}`} className="hover:bg-slate-900/50">
                         <td className="px-3 py-2 font-semibold text-slate-100">{c.name}</td>
                         <td className="px-3 py-2 text-slate-300 max-w-[240px] truncate">{c.modification}</td>
-                        <td className="px-3 py-2 font-bold text-emerald-300">{c.mpo_score}</td>
+                        <td className="px-3 py-2 font-bold text-emerald-300">
+                          {c.mpo_score}
+                          {c.qsar_pred != null && (
+                            <div className="text-[10px] font-normal text-violet-300">
+                              QSAR {c.qsar_pred}
+                            </div>
+                          )}
+                        </td>
                         <td className="px-3 py-2 text-slate-300">
                           {c.clogp} / {c.qed} / {c.sa_score}
                         </td>

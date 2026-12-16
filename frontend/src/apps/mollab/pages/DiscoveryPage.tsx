@@ -23,8 +23,10 @@ import {
 } from "lucide-react";
 import { DOMAIN_PROFILES, EXAMPLE_AGRO_ACTIVES, mollabApi } from "../api";
 import { InfoTooltip } from "../components/InfoTooltip";
+import { QsarInspectorPanel } from "../components/QsarInspectorPanel";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
+  CustomDatasetRecord,
   DiscoveryRunSummary,
   Doc2MolExtractionSummary,
   DomainProfileId,
@@ -46,6 +48,7 @@ interface Props {
   activeProjectId?: number | "";
   incomingHandOff?: { qsarExtractionId?: number; excludeExtractionId?: number } | null;
   onClearIncomingHandOff?: () => void;
+  onOpenQsarStudio?: () => void;
   onOpenProfiler: (smiles: string, name: string) => void;
   onOpenInLeadLab: (smiles: string, name: string) => void;
   onSendHitsToCompare: (items: { name: string; smiles: string }[]) => void;
@@ -96,10 +99,11 @@ export const DiscoveryPage: React.FC<Props> = ({
   domainProfile,
   learningMode = false,
   onChangeDomainProfile: _onChangeDomainProfile,
-  projects,
-  activeProjectId,
+  projects: _projects,
+  activeProjectId: _activeProjectId,
   incomingHandOff,
   onClearIncomingHandOff,
+  onOpenQsarStudio,
   onOpenProfiler,
   onOpenInLeadLab,
   onSendHitsToCompare,
@@ -115,6 +119,9 @@ export const DiscoveryPage: React.FC<Props> = ({
   const [runName, setRunName] = useState("");
   const [includeStarter, setIncludeStarter] = useState(true);
   const [includeLocalAgroPool, setIncludeLocalAgroPool] = useState(false);
+  const [customDatasets, setCustomDatasets] = useState<CustomDatasetRecord[]>([]);
+  const [selectedCustomDatasetIds, setSelectedCustomDatasetIds] = useState<number[]>([]);
+  const [customDatasetLimit, setCustomDatasetLimit] = useState(150);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [libraryFile, setLibraryFile] = useState<File | null>(null);
   const [rawSmilesText, setRawSmilesText] = useState("");
@@ -155,15 +162,8 @@ export const DiscoveryPage: React.FC<Props> = ({
   const [savingHits, setSavingHits] = useState(false);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
 
-  // Local QSAR Trainer Drawer
-  const [showQsarForm, setShowQsarForm] = useState(false);
-  const [qsarName, setQsarName] = useState("");
-  const [qsarTarget, setQsarTarget] = useState("");
-  const [qsarDoc2molIds, setQsarDoc2molIds] = useState<number[]>([]);
-  const [qsarProjectId, setQsarProjectId] = useState<number | "">("");
-  const [qsarLabeledText, setQsarLabeledText] = useState("");
-  const [qsarBusy, setQsarBusy] = useState(false);
-  const [qsarErr, setQsarErr] = useState<string | null>(null);
+  // QSAR Inspector & Activity Cliffs State (creation/benchmark moved to Library -> QSAR Studio)
+  const [showQsarInspector, setShowQsarInspector] = useState(false);
   const [qsarCliffsData, setQsarCliffsData] = useState<QsarActivityCliffsResponse | null>(null);
   const [qsarCliffsLoading, setQsarCliffsLoading] = useState(false);
   const [qsarCliffsErr, setQsarCliffsErr] = useState<string | null>(null);
@@ -177,7 +177,6 @@ export const DiscoveryPage: React.FC<Props> = ({
     }
   });
   const screenElapsed = useElapsedSeconds(screening);
-  const qsarElapsed = useElapsedSeconds(qsarBusy);
 
   useEffect(() => {
     try {
@@ -188,11 +187,12 @@ export const DiscoveryPage: React.FC<Props> = ({
   }, [hitsViewMode]);
 
   const refreshMetadata = useCallback(async () => {
-    const [rRuns, rQsar, rDoc, rMoa] = await Promise.allSettled([
+    const [rRuns, rQsar, rDoc, rMoa, rCustomDs] = await Promise.allSettled([
       mollabApi.listDiscoveryRuns(30),
       mollabApi.listQsarModels(),
       mollabApi.listDoc2MolExtractions(30),
       mollabApi.listMoaGroups(),
+      mollabApi.listCustomDatasets(),
     ]);
     if (rRuns.status === "fulfilled") {
       setRuns(rRuns.value);
@@ -201,7 +201,6 @@ export const DiscoveryPage: React.FC<Props> = ({
           .getDiscoveryRun(rRuns.value[0].id)
           .then((loaded) => {
             setScreenRes(loaded);
-            setShowFunnelConfig(false);
           })
           .catch(() => {});
       }
@@ -209,6 +208,7 @@ export const DiscoveryPage: React.FC<Props> = ({
     if (rQsar.status === "fulfilled") setQsarModels(rQsar.value);
     if (rDoc.status === "fulfilled") setDoc2molRuns(rDoc.value);
     if (rMoa.status === "fulfilled") setMoaGroups(rMoa.value);
+    if (rCustomDs.status === "fulfilled") setCustomDatasets(rCustomDs.value.datasets);
   }, [screenRes]);
 
   useEffect(() => {
@@ -216,18 +216,7 @@ export const DiscoveryPage: React.FC<Props> = ({
   }, [refreshMetadata]);
 
   useEffect(() => {
-    if (activeProjectId != null && activeProjectId !== "" && qsarProjectId === "") {
-      setQsarProjectId(activeProjectId);
-    }
-  }, [activeProjectId, qsarProjectId]);
-
-  useEffect(() => {
     if (!incomingHandOff) return;
-    if (incomingHandOff.qsarExtractionId) {
-      const id = incomingHandOff.qsarExtractionId;
-      setShowQsarForm(true);
-      setQsarDoc2molIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
-    }
     if (incomingHandOff.excludeExtractionId) {
       const id = incomingHandOff.excludeExtractionId;
       setShowFunnelConfig(true);
@@ -262,6 +251,8 @@ export const DiscoveryPage: React.FC<Props> = ({
         domainProfile,
         includeStarterLibrary: includeStarter,
         includeLocalAgroPool,
+        customDatasetIds: selectedCustomDatasetIds,
+        customDatasetLimit,
         moaGroupCode,
         rawSmilesText: rawSmilesText.trim(),
         publicQuery: publicQuery.trim(),
@@ -334,41 +325,13 @@ export const DiscoveryPage: React.FC<Props> = ({
       await mollabApi.deleteQsarModel(id);
       if (selectedQsarId === id) {
         setSelectedQsarId("");
+        setShowQsarInspector(false);
         setQsarCliffsData(null);
         setQsarCliffsErr(null);
       }
       await refreshMetadata();
     } catch {
       // non-fatal
-    }
-  };
-
-  const handleTrainQsar = async () => {
-    if (!qsarName.trim()) {
-      setQsarErr("Enter a name for the QSAR model.");
-      return;
-    }
-    setQsarBusy(true);
-    setQsarErr(null);
-    try {
-      const created = await mollabApi.trainQsarModel({
-        name: qsarName.trim(),
-        target_name: qsarTarget.trim(),
-        domain_profile: domainProfile,
-        doc2mol_extraction_ids: qsarDoc2molIds,
-        project_id: qsarProjectId === "" ? null : Number(qsarProjectId),
-        labeled_text: qsarLabeledText.trim(),
-      });
-      setQsarModels((prev) => [created, ...prev]);
-      setSelectedQsarId(created.id);
-      setShowQsarForm(false);
-      setQsarName("");
-      setQsarTarget("");
-      setQsarLabeledText("");
-    } catch (e) {
-      setQsarErr(e instanceof Error ? e.message : "QSAR training failed");
-    } finally {
-      setQsarBusy(false);
     }
   };
 
@@ -515,267 +478,29 @@ export const DiscoveryPage: React.FC<Props> = ({
 
   const isAgro = domainProfile.startsWith("agro_");
 
+  const refLabel = referenceSmiles.trim()
+    ? activeSmiles && referenceSmiles.trim() === activeSmiles.trim()
+      ? activeName
+      : referenceSmiles.trim().slice(0, 18)
+    : "";
+
   return (
     <div className="space-y-4 text-xs">
-      {/* COMPACT TOP SWITCHER BAR: CAMPAIGNS + LOCAL QSAR + SETUP TOGGLE */}
-      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-3.5 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3 flex-1 min-w-0">
-            {/* Campaign Switcher */}
-            <div className="flex items-center gap-1.5 min-w-0 flex-1 basis-[260px] max-w-md">
-              <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 uppercase tracking-wider shrink-0">
-                <Radar className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Campaign ({runs.length})</span>
-              </div>
-              <select
-                value={screenRes?.id ?? ""}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val) void handleLoadRun(Number(val));
-                }}
-                className="flex-1 min-w-0 w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 text-[11.5px]"
-              >
-                {runs.length === 0 ? (
-                  <option value="">No saved campaigns yet</option>
-                ) : (
-                  <>
-                    {!screenRes?.id && <option value="">Select a saved campaign...</option>}
-                    {runs.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.run_name} — {r.returned_count} hits · {r.domain_profile}
-                      </option>
-                    ))}
-                  </>
-                )}
-              </select>
-              {screenRes?.id != null && (
-                <button
-                  type="button"
-                  title="Delete active campaign"
-                  onClick={() => {
-                    if (screenRes?.id != null) void handleDeleteRun(screenRes.id);
-                  }}
-                  className="p-1.5 rounded-lg bg-slate-900 hover:bg-rose-500/20 border border-slate-700 hover:border-rose-500/40 text-slate-400 hover:text-rose-300 transition shrink-0"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            {/* Local QSAR Switcher */}
-            <div className="flex items-center gap-1.5 min-w-0 flex-1 basis-[250px] max-w-md">
-              <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 uppercase tracking-wider shrink-0">
-                <Brain className="w-3.5 h-3.5 text-violet-400" />
-                <span>QSAR ({qsarModels.length})</span>
-              </div>
-              <select
-                value={selectedQsarId}
-                onChange={(e) => {
-                  setSelectedQsarId(e.target.value ? Number(e.target.value) : "");
-                  setQsarCliffsData(null);
-                  setQsarCliffsErr(null);
-                }}
-                className="flex-1 min-w-0 w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-violet-200 text-[11.5px]"
-              >
-                <option value="">No Local QSAR Model</option>
-                {qsarModels.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} (n={m.n_train}
-                    {m.r2_cv != null ? `, R²=${m.r2_cv}` : ""})
-                  </option>
-                ))}
-              </select>
-              {selectedQsarId !== "" && (
-                <button
-                  type="button"
-                  title="Delete selected QSAR model"
-                  onClick={() => void handleDeleteQsarModel(Number(selectedQsarId))}
-                  className="p-1.5 rounded-lg bg-slate-900 hover:bg-rose-500/20 border border-slate-700 hover:border-rose-500/40 text-slate-400 hover:text-rose-300 transition shrink-0"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowQsarForm((v) => !v)}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border font-semibold text-[11px] shrink-0 transition ${
-                  showQsarForm
-                    ? "bg-violet-500/25 border-violet-500/60 text-violet-100"
-                    : "bg-violet-500/15 hover:bg-violet-500/25 border-violet-500/40 text-violet-200"
-                }`}
-              >
-                {showQsarForm ? <ChevronDown className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
-                Train QSAR
-              </button>
-            </div>
-          </div>
-
-          {/* Right-side Funnel Setup Controls */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <span className="px-2.5 py-1 rounded-lg bg-slate-900 border border-emerald-500/35 text-emerald-200 font-semibold text-[11px]">
-              {DOMAIN_PROFILES.find((p) => p.id === domainProfile)?.label ?? domainProfile}
-            </span>
-            {screenRes && (
-              <button
-                type="button"
-                onClick={() => setShowFunnelConfig((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-semibold text-[11px] transition ${
-                  showFunnelConfig
-                    ? "bg-slate-800 border-slate-600 text-slate-100"
-                    : "bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200"
-                }`}
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-400" />
-                {showFunnelConfig ? "Hide Config" : "Configure Screen"}
-              </button>
-            )}
-            {screenRes && !showFunnelConfig && (
-              <button
-                type="button"
-                onClick={() => setShowFunnelConfig(true)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-[11px]"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                New Screen
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Quick Recent Campaign Pills */}
-        {runs.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-            <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold mr-1">
-              Recent:
-            </span>
-            {runs.slice(0, 6).map((r) => {
-              const active = screenRes?.id === r.id;
-              return (
-                <button
-                  key={r.id}
-                  type="button"
-                  onClick={() => void handleLoadRun(r.id)}
-                  title={`${r.run_name} · ${r.domain_profile} (${r.input_count} -> ${r.returned_count} hits)`}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] transition ${
-                    active
-                      ? "bg-emerald-500/20 border-emerald-500/55 text-emerald-100 font-semibold"
-                      : "bg-slate-900/80 hover:bg-slate-800 border-slate-800 text-slate-300"
-                  }`}
-                >
-                  <span className="max-w-[200px] truncate">{r.run_name}</span>
-                  <span className="px-1.5 py-0.2 rounded-full bg-slate-950/80 text-emerald-300 font-mono text-[10px]">
-                    {r.returned_count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {/* COLLAPSIBLE INLINE QSAR TRAINER */}
-        {showQsarForm && (
-          <div className="bg-slate-900/75 border border-violet-500/35 rounded-xl p-3.5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="font-semibold text-violet-200 uppercase text-[11px] tracking-wider flex items-center gap-1.5">
-                <Brain className="w-3.5 h-3.5 text-violet-400" />
-                Train Local Series QSAR Regressor (Ridge + RandomForest + Conformal 90% CI)
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowQsarForm(false)}
-                className="text-[11px] text-slate-400 hover:text-slate-200 underline"
-              >
-                Close
-              </button>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-              <div className="md:col-span-5 space-y-2">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={qsarName}
-                    onChange={(e) => setQsarName(e.target.value)}
-                    placeholder="Model name (e.g. HPPD Triketone QSAR)"
-                    className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100"
-                  />
-                  <input
-                    type="text"
-                    value={qsarTarget}
-                    onChange={(e) => setQsarTarget(e.target.value)}
-                    placeholder="Target (e.g. HPPD / SDHI / COX-2)"
-                    className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-200"
-                  />
-                </div>
-                {doc2molRuns.length > 0 && (
-                  <div className="space-y-1">
-                    <div className="text-[10.5px] text-slate-400">From Doc2Mol Patents/Papers:</div>
-                    <div className="max-h-24 overflow-y-auto space-y-1 bg-slate-950/60 border border-slate-800 rounded p-2">
-                      {doc2molRuns.map((d) => (
-                        <label key={d.id} className="flex items-center gap-1.5 text-[10.5px] text-slate-300 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={qsarDoc2molIds.includes(d.id)}
-                            onChange={() => toggleDoc2molId(d.id, qsarDoc2molIds, setQsarDoc2molIds)}
-                            className="rounded border-slate-700 bg-slate-950"
-                          />
-                          <span className="truncate">{d.document_title}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-              <div className="md:col-span-7 space-y-2">
-                {projects.length > 0 && (
-                  <select
-                    value={qsarProjectId}
-                    onChange={(e) => setQsarProjectId(e.target.value ? Number(e.target.value) : "")}
-                    className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-200"
-                  >
-                    <option value="">Optional: Library Project...</option>
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                <textarea
-                  rows={3}
-                  value={qsarLabeledText}
-                  onChange={(e) => setQsarLabeledText(e.target.value)}
-                  placeholder={"Optional rows (>=6 total SMILES, pChEMBL):\nO=C(O)COc1ccc(Cl)cc1Cl, 6.4\n..."}
-                  className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 font-mono text-[10.5px] text-emerald-200"
-                />
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  {qsarErr ? <div className="text-[10.5px] text-rose-300">{qsarErr}</div> : <span />}
-                  <button
-                    type="button"
-                    disabled={qsarBusy}
-                    onClick={() => void handleTrainQsar()}
-                    className="px-4 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 font-semibold disabled:opacity-50"
-                  >
-                    {qsarBusy
-                      ? `Fitting Ridge + RF Ensemble... (${formatElapsed(qsarElapsed)})`
-                      : "Train Local QSAR"}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* MAIN WIDE-NET DISCOVERY FUNNEL */}
+      {/* MAIN WIDE-NET DISCOVERY FUNNEL (NEW SCREEN DRAFT) */}
       <section className="space-y-4">
         {(showFunnelConfig || !screenRes) && (
-        <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Radar className="w-4 h-4 text-emerald-400" />
-              <h2 className="text-sm font-bold text-slate-100">
+        <div className="bg-[#0d1424] border border-cyan-500/25 rounded-xl p-4 space-y-3.5">
+          <div className="-mx-4 -mt-4 px-4 py-3 rounded-t-xl bg-gradient-to-r from-cyan-500/15 via-slate-900/80 to-emerald-500/10 border-b border-cyan-500/25 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="p-1.5 rounded-lg bg-cyan-500/15 border border-cyan-400/40 shrink-0">
+                <Radar className="w-4 h-4 text-cyan-300" />
+              </span>
+              <h2 className="text-[15px] font-bold tracking-tight text-white">
                 Wide-Net Hit Discovery Funnel
               </h2>
+              <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-cyan-200 text-[10px] font-semibold uppercase tracking-wider">
+                New Screen Draft
+              </span>
               <InfoTooltip term="admet_physchem" showIcon>
                 <span className="text-[11px] text-slate-400">
                   Ingest SDF/CSV/ChEMBL + BRICS scaffold hops &rarr; Patent Novelty &amp; Tice/Ro5 Filter &rarr; 3D USRCAT + Local QSAR + GPU ADMET-AI
@@ -783,9 +508,27 @@ export const DiscoveryPage: React.FC<Props> = ({
               </InfoTooltip>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
+              {refLabel && (
+                <span
+                  title={`3D USRCAT / 2D Reference Active: ${referenceSmiles.trim()}`}
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 border border-cyan-500/35 text-cyan-200 font-semibold text-[11px] max-w-[190px] truncate"
+                >
+                  Ref: {refLabel}
+                </span>
+              )}
               <span className="px-2.5 py-1 rounded-lg bg-slate-900 border border-emerald-500/35 text-emerald-200 font-semibold text-[11px]">
                 {DOMAIN_PROFILES.find((p) => p.id === domainProfile)?.label ?? domainProfile}
               </span>
+              {screenRes && (
+                <button
+                  type="button"
+                  onClick={() => setShowFunnelConfig(false)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-semibold text-[11px] transition"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-400" />
+                  Hide Config
+                </button>
+              )}
             </div>
           </div>
 
@@ -954,6 +697,50 @@ export const DiscoveryPage: React.FC<Props> = ({
                 />
                 <span>Include Local mollab.db Agro Pool (MoA / ApisTox / EFSA)</span>
               </label>
+              {customDatasets.length > 0 && (
+                <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-2 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-[10px] text-cyan-300 font-semibold uppercase tracking-wider">
+                    <span>External / Custom Pools ({customDatasets.length})</span>
+                    <span className="flex items-center gap-1 font-normal normal-case text-slate-400">
+                      Cap:
+                      <input
+                        type="number"
+                        min={10}
+                        max={500}
+                        value={customDatasetLimit}
+                        onChange={(e) => setCustomDatasetLimit(Number(e.target.value) || 150)}
+                        className="w-14 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200 font-mono text-[10px]"
+                      />
+                    </span>
+                  </div>
+                  <div className="max-h-24 overflow-y-auto space-y-1">
+                    {customDatasets.map((ds) => (
+                      <label
+                        key={ds.id}
+                        className="flex items-center gap-1.5 text-[10.5px] text-slate-200 cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selectedCustomDatasetIds.includes(ds.id)}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedCustomDatasetIds((prev) => Array.from(new Set([...prev, ds.id])));
+                            } else {
+                              setSelectedCustomDatasetIds((prev) => prev.filter((id) => id !== ds.id));
+                            }
+                          }}
+                          className="rounded border-slate-700 bg-slate-950"
+                        />
+                        <span className="truncate flex-1">{ds.name}</span>
+                        <span className="text-[9.5px] font-mono text-emerald-300 shrink-0">
+                          {ds.row_count.toLocaleString()}
+                          {ds.doi ? ` · ${ds.doi.replace("10.5281/zenodo.", "zen:")}` : ""}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div
                 onClick={() => fileInputRef.current?.click()}
                 className="border border-dashed border-slate-700 hover:border-cyan-500/60 rounded-lg px-2.5 py-2 cursor-pointer flex items-center gap-2 text-[11px] text-slate-300"
@@ -1098,43 +885,95 @@ export const DiscoveryPage: React.FC<Props> = ({
                   className="w-16 px-2 py-0.5 rounded bg-slate-950 border border-slate-700 text-amber-200"
                 />
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="bg-slate-950/60 border border-violet-500/25 rounded-lg p-2 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1 text-[10px] font-semibold text-violet-300 uppercase tracking-wider">
+                    <Brain className="w-3 h-3 text-violet-400" />
+                    <span>Local QSAR Scoring ({qsarModels.length})</span>
+                  </div>
+                  {onOpenQsarStudio && (
+                    <button
+                      type="button"
+                      onClick={onOpenQsarStudio}
+                      className="inline-flex items-center gap-1 text-[10px] text-violet-300 hover:text-violet-200 hover:underline font-semibold"
+                    >
+                      QSAR Studio &rarr;
+                    </button>
+                  )}
+                </div>
                 <select
                   value={selectedQsarId}
                   onChange={(e) => {
-                    setSelectedQsarId(e.target.value ? Number(e.target.value) : "");
+                    const nextVal = e.target.value ? Number(e.target.value) : "";
+                    setSelectedQsarId(nextVal);
                     setQsarCliffsData(null);
                     setQsarCliffsErr(null);
+                    if (nextVal === "") {
+                      setShowQsarInspector(false);
+                    }
                   }}
-                  className="flex-1 px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-violet-200"
+                  className="w-full px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-violet-200 text-[11px]"
                 >
                   <option value="">No Local QSAR Model</option>
                   {qsarModels.map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.name} (n={m.n_train})
+                      {m.name} (n={m.n_train}
+                      {m.task_type === "classification"
+                        ? m.roc_auc_cv != null
+                          ? `, ROC-AUC=${m.roc_auc_cv}`
+                          : ""
+                        : m.r2_cv != null
+                        ? `, R²=${m.r2_cv}`
+                        : ""}
+                      {m.r2_scaffold_cv != null && m.task_type !== "classification"
+                        ? ` · Scaf=${m.r2_scaffold_cv}`
+                        : ""}
+                      {m.featurizer_key && m.featurizer_key !== "morgan_physchem" ? ` · ${m.featurizer_key}` : ""})
                     </option>
                   ))}
                 </select>
                 {selectedQsarId !== "" && (
-                  <button
-                    type="button"
-                    disabled={qsarCliffsLoading}
-                    onClick={async () => {
-                      setQsarCliffsLoading(true);
-                      setQsarCliffsErr(null);
-                      try {
-                        const res = await mollabApi.getQsarActivityCliffs(Number(selectedQsarId));
-                        setQsarCliffsData(res);
-                      } catch (err) {
-                        setQsarCliffsErr(err instanceof Error ? err.message : "Could not analyze MMP cliffs");
-                      } finally {
-                        setQsarCliffsLoading(false);
-                      }
-                    }}
-                    className="px-2 py-1.5 rounded bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/40 text-violet-200 text-[10.5px] font-semibold whitespace-nowrap disabled:opacity-50"
-                  >
-                    {qsarCliffsLoading ? "Mining..." : "MMP Cliffs"}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowQsarInspector((v) => !v)}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[10.5px] font-semibold transition ${
+                        showQsarInspector
+                          ? "bg-cyan-500/25 border-cyan-500/60 text-cyan-100"
+                          : "bg-slate-900 hover:bg-slate-800 border-slate-700 text-cyan-200"
+                      }`}
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      Inspect &amp; Predict
+                    </button>
+                    <button
+                      type="button"
+                      disabled={qsarCliffsLoading}
+                      onClick={async () => {
+                        setQsarCliffsLoading(true);
+                        setQsarCliffsErr(null);
+                        try {
+                          const res = await mollabApi.getQsarActivityCliffs(Number(selectedQsarId));
+                          setQsarCliffsData(res);
+                        } catch (err) {
+                          setQsarCliffsErr(err instanceof Error ? err.message : "Could not analyze MMP cliffs");
+                        } finally {
+                          setQsarCliffsLoading(false);
+                        }
+                      }}
+                      className="px-2 py-1 rounded bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/40 text-violet-200 text-[10.5px] font-semibold whitespace-nowrap disabled:opacity-50"
+                    >
+                      {qsarCliffsLoading ? "Mining..." : "MMP Cliffs"}
+                    </button>
+                    <button
+                      type="button"
+                      title="Delete selected QSAR model"
+                      onClick={() => void handleDeleteQsarModel(Number(selectedQsarId))}
+                      className="ml-auto p-1 rounded bg-slate-900 hover:bg-rose-500/20 border border-slate-700 hover:border-rose-500/40 text-slate-400 hover:text-rose-300 transition"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 )}
               </div>
               {qsarCliffsErr && (
@@ -1253,6 +1092,17 @@ export const DiscoveryPage: React.FC<Props> = ({
             </div>
           </div>
 
+          {/* COLLAPSIBLE QSAR INSPECTOR & INSTANT PREDICTOR */}
+          {showQsarInspector && selectedQsarId !== "" && (
+            <QsarInspectorPanel
+              modelId={Number(selectedQsarId)}
+              activeSmiles={activeSmiles}
+              activeName={activeName}
+              onOpenProfiler={onOpenProfiler}
+              onClose={() => setShowQsarInspector(false)}
+            />
+          )}
+
           {/* Launch Bar */}
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <input
@@ -1300,12 +1150,119 @@ export const DiscoveryPage: React.FC<Props> = ({
           </div>
         )}
 
+        {/* SAVED CAMPAIGNS SWITCHER BAR (DIRECTLY ABOVE RESULTS) */}
+        {(runs.length > 0 || screenRes) && (
+          <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3 flex-1 min-w-0">
+                {/* Campaign Switcher */}
+                <div className="flex items-center gap-1.5 min-w-0 flex-1 basis-[280px] max-w-lg">
+                  <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 uppercase tracking-wider shrink-0">
+                    <Radar className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Saved Campaigns ({runs.length})</span>
+                  </div>
+                  <select
+                    value={screenRes?.id ?? ""}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val) void handleLoadRun(Number(val));
+                    }}
+                    className="flex-1 min-w-0 w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 text-[11.5px]"
+                  >
+                    {runs.length === 0 ? (
+                      <option value="">No saved campaigns yet</option>
+                    ) : (
+                      <>
+                        {!screenRes?.id && <option value="">Select a saved campaign...</option>}
+                        {runs.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.run_name} — {r.returned_count} hits · {r.domain_profile}
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </select>
+                  {screenRes?.id != null && (
+                    <button
+                      type="button"
+                      title="Delete active campaign"
+                      onClick={() => {
+                        if (screenRes?.id != null) void handleDeleteRun(screenRes.id);
+                      }}
+                      className="p-1.5 rounded-lg bg-slate-900 hover:bg-rose-500/20 border border-slate-700 hover:border-rose-500/40 text-slate-400 hover:text-rose-300 transition shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Re-open Funnel Setup Controls when collapsed */}
+              {screenRes && !showFunnelConfig && (
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowFunnelConfig(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-semibold text-[11px] transition"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-400" />
+                    Configure Screen
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowFunnelConfig(true)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-[11px]"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    New Screen
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Quick Recent Campaign Pills */}
+            {runs.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold mr-1">
+                  Recent:
+                </span>
+                {runs.slice(0, 6).map((r) => {
+                  const active = screenRes?.id === r.id;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => void handleLoadRun(r.id)}
+                      title={`${r.run_name} · ${r.domain_profile} (${r.input_count} -> ${r.returned_count} hits)`}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] transition ${
+                        active
+                          ? "bg-emerald-500/20 border-emerald-500/55 text-emerald-100 font-semibold"
+                          : "bg-slate-900/80 hover:bg-slate-800 border-slate-800 text-slate-300"
+                      }`}
+                    >
+                      <span className="max-w-[200px] truncate">{r.run_name}</span>
+                      <span className="px-1.5 py-0.2 rounded-full bg-slate-950/80 text-emerald-300 font-mono text-[10px]">
+                        {r.returned_count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* SCREENING RESULTS & FUNNEL TELEMETRY */}
         {screenRes && (
           <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="-mx-4 -mt-4 px-4 py-3 rounded-t-xl bg-gradient-to-r from-emerald-500/15 via-slate-900/80 to-transparent border-b border-emerald-500/25 flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-sm font-bold text-slate-100">{screenRes.run_name}</h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-200 text-[10px] font-semibold uppercase tracking-wider">
+                    Viewing Campaign
+                  </span>
+                  <h3 className="text-[15px] font-bold tracking-tight text-white">{screenRes.run_name}</h3>
+                </div>
                 <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-2">
                   <span>Mode: <strong className="text-emerald-300">{screenRes.domain_profile}</strong></span>
                   {screenRes.summary.admet_device && (

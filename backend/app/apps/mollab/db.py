@@ -385,6 +385,110 @@ def init_mollab_db(db_path: Optional[Path] = None) -> None:
                 """
             )
 
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS mollab_custom_datasets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    slug TEXT NOT NULL UNIQUE,
+                    name TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    source_type TEXT NOT NULL DEFAULT 'upload',
+                    source_url TEXT NOT NULL DEFAULT '',
+                    doi TEXT NOT NULL DEFAULT '',
+                    license TEXT NOT NULL DEFAULT '',
+                    description TEXT NOT NULL DEFAULT '',
+                    smiles_col TEXT NOT NULL DEFAULT 'smiles',
+                    name_col TEXT NOT NULL DEFAULT '',
+                    target_col TEXT NOT NULL DEFAULT '',
+                    target_units TEXT NOT NULL DEFAULT '',
+                    descriptor_count INTEGER NOT NULL DEFAULT 0,
+                    row_count INTEGER NOT NULL DEFAULT 0,
+                    storage_dir TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'ready',
+                    metadata_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS mollab_iuclid_dossiers (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    filename TEXT NOT NULL,
+                    dossier_uuid TEXT NOT NULL DEFAULT '',
+                    substance_name TEXT NOT NULL DEFAULT '',
+                    cas TEXT NOT NULL DEFAULT '',
+                    ec_number TEXT NOT NULL DEFAULT '',
+                    iupac_name TEXT NOT NULL DEFAULT '',
+                    canonical_smiles TEXT NOT NULL DEFAULT '',
+                    inchikey TEXT NOT NULL DEFAULT '',
+                    study_count INTEGER NOT NULL DEFAULT 0,
+                    is_sample INTEGER NOT NULL DEFAULT 0,
+                    metadata_json TEXT NOT NULL DEFAULT '{}',
+                    imported_at TEXT NOT NULL
+                )
+                """
+            )
+
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS mollab_iuclid_studies (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    dossier_id INTEGER NOT NULL,
+                    substance_name TEXT NOT NULL DEFAULT '',
+                    cas TEXT NOT NULL DEFAULT '',
+                    canonical_smiles TEXT NOT NULL DEFAULT '',
+                    inchikey TEXT NOT NULL DEFAULT '',
+                    oht_template TEXT NOT NULL DEFAULT '',
+                    section TEXT NOT NULL DEFAULT 'Other',
+                    endpoint TEXT NOT NULL DEFAULT '',
+                    qualifier TEXT NOT NULL DEFAULT '',
+                    numeric_value REAL,
+                    value_text TEXT NOT NULL DEFAULT '',
+                    unit TEXT NOT NULL DEFAULT '',
+                    species TEXT NOT NULL DEFAULT '',
+                    duration TEXT NOT NULL DEFAULT '',
+                    guideline TEXT NOT NULL DEFAULT '',
+                    klimisch_score INTEGER,
+                    klimisch_label TEXT NOT NULL DEFAULT '',
+                    glp_compliant TEXT NOT NULL DEFAULT '',
+                    purpose_flag TEXT NOT NULL DEFAULT '',
+                    study_result_type TEXT NOT NULL DEFAULT 'experimental study',
+                    data_origin TEXT NOT NULL DEFAULT 'experimental_iuclid',
+                    reference_year TEXT NOT NULL DEFAULT '',
+                    source_doc_uuid TEXT NOT NULL DEFAULT '',
+                    notes TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (dossier_id) REFERENCES mollab_iuclid_dossiers(id) ON DELETE CASCADE
+                )
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_mollab_iuclid_studies_inchikey ON mollab_iuclid_studies(inchikey)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_mollab_iuclid_studies_cas ON mollab_iuclid_studies(cas)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_mollab_iuclid_studies_dossier ON mollab_iuclid_studies(dossier_id)"
+            )
+
+            # Safe migrations for existing mollab_qsar_models tables
+            qsar_cols = {
+                str(r["name"])
+                for r in conn.execute("PRAGMA table_info(mollab_qsar_models)").fetchall()
+            }
+            if "featurizer_key" not in qsar_cols:
+                conn.execute(
+                    "ALTER TABLE mollab_qsar_models ADD COLUMN featurizer_key TEXT NOT NULL DEFAULT 'morgan_physchem'"
+                )
+            if "metadata_json" not in qsar_cols:
+                conn.execute(
+                    "ALTER TABLE mollab_qsar_models ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}'"
+                )
+
             now = datetime.now(timezone.utc).isoformat()
             conn.execute(
                 """

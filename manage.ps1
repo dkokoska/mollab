@@ -2,6 +2,7 @@
     [ValidateSet("start", "stop", "restart", "rebuild", "status", "logs", "dev", "firewall")]
     [string]$Action = "status",
     [int]$Port = 8090,
+    [int]$CallerPid = 0,
     [switch]$Follow
 )
 
@@ -65,21 +66,102 @@ function Get-PortListeners {
     return $pids.ToArray()
 }
 
+function Get-ProtectedSelfTreePids {
+    param([hashtable]$ChildrenByParent)
+    $protected = New-Object 'System.Collections.Generic.HashSet[int]'
+    $queue = New-Object System.Collections.Generic.Queue[int]
+    $selfPid = [int]$PID
+    [void]$protected.Add($selfPid)
+    $queue.Enqueue($selfPid)
+    try {
+        if ($null -eq $ChildrenByParent) {
+            $ChildrenByParent = @{}
+            $all = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue
+            if ($null -ne $all) {
+                foreach ($item in $all) {
+                    $ppid = [int]$item.ParentProcessId
+                    if (!$ChildrenByParent.ContainsKey($ppid)) {
+                        $ChildrenByParent[$ppid] = New-Object System.Collections.Generic.List[int]
+                    }
+                    [void]$ChildrenByParent[$ppid].Add([int]$item.ProcessId)
+                }
+            }
+        }
+        while ($queue.Count -gt 0) {
+            $curr = $queue.Dequeue()
+            if ($ChildrenByParent.ContainsKey($curr)) {
+                foreach ($ch in $ChildrenByParent[$curr]) {
+                    if ($protected.Add([int]$ch)) {
+                        $queue.Enqueue([int]$ch)
+                    }
+                }
+            }
+        }
+    } catch {
+        # keep at least current PID protected
+    }
+    return ,$protected
+}
+
 function Kill-ProcessTree {
     param([int]$TargetPid)
     if ($TargetPid -le 0) { return }
+    $protected = New-Object 'System.Collections.Generic.HashSet[int]'
+    [void]$protected.Add([int]$PID)
     try {
-        $p = Get-Process -Id $TargetPid -ErrorAction SilentlyContinue
-        if ($null -ne $p) {
-            & taskkill /F /T /PID $TargetPid 2>$null | Out-Null
+        $all = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue
+        if ($null -ne $all) {
+            $childrenByParent = @{}
+            foreach ($item in $all) {
+                $ppid = [int]$item.ParentProcessId
+                if (!$childrenByParent.ContainsKey($ppid)) {
+                    $childrenByParent[$ppid] = New-Object System.Collections.Generic.List[int]
+                }
+                [void]$childrenByParent[$ppid].Add([int]$item.ProcessId)
+            }
+            $protected = Get-ProtectedSelfTreePids -ChildrenByParent $childrenByParent
+            $toKill = New-Object System.Collections.Generic.List[int]
+            $queue = New-Object System.Collections.Generic.Queue[int]
+            $queue.Enqueue($TargetPid)
+            while ($queue.Count -gt 0) {
+                $curr = $queue.Dequeue()
+                if ($protected.Contains($curr)) { continue }
+                if (!$toKill.Contains($curr)) { $toKill.Add($curr) }
+                if ($childrenByParent.ContainsKey($curr)) {
+                    foreach ($ch in $childrenByParent[$curr]) {
+                        if (!$protected.Contains($ch) -and !$toKill.Contains($ch)) {
+                            $queue.Enqueue($ch)
+                        }
+                    }
+                }
+            }
+            # Stop children before parent while leaving our own PowerShell manager alive
+            for ($i = $toKill.Count - 1; $i -ge 0; $i--) {
+                $killId = [int]$toKill[$i]
+                try {
+                    Stop-Process -Id $killId -Force -ErrorAction SilentlyContinue
+                } catch {}
+            }
+            return
         }
     } catch {
-        # already exited
+        # fall back below
+    }
+    if (!$protected.Contains($TargetPid)) {
+        try {
+            $p = Get-Process -Id $TargetPid -ErrorAction SilentlyContinue
+            if ($null -ne $p) {
+                Stop-Process -Id $TargetPid -Force -ErrorAction SilentlyContinue
+            }
+        } catch {}
     }
 }
 
 function Stop-ServerTree {
-    param([int]$TargetPort)
+    param(
+        [int]$TargetPort,
+        [int]$TargetCallerPid = 0
+    )
     $killedAny = $false
 
     if (Test-Path $PidFile) {
@@ -96,21 +178,37 @@ function Stop-ServerTree {
         Remove-Item $PidFile -Force -ErrorAction SilentlyContinue
     }
 
-    $listeners = Get-PortListeners -TargetPort $TargetPort
+    if ($TargetCallerPid -gt 0) {
+        $callerProc = Get-Process -Id $TargetCallerPid -ErrorAction SilentlyContinue
+        if ($null -ne $callerProc) {
+            Write-Host "Stopping caller MolLab server process tree (PID $TargetCallerPid)..." -ForegroundColor Yellow
+            Kill-ProcessTree -TargetPid $TargetCallerPid
+            $killedAny = $true
+        }
+    }
+
+    $listeners = @(Get-PortListeners -TargetPort $TargetPort)
     foreach ($lp in $listeners) {
         Write-Host "Stopping listener on port $TargetPort (PID $lp)..." -ForegroundColor Yellow
-        Kill-ProcessTree -TargetPid $lp
+        Kill-ProcessTree -TargetPid ([int]$lp)
         $killedAny = $true
     }
 
-    $deadline = (Get-Date).AddSeconds(6)
+    $deadline = (Get-Date).AddSeconds(8)
+    $retryKillDone = $false
     while ((Get-Date) -lt $deadline) {
-        $remaining = Get-PortListeners -TargetPort $TargetPort
+        $remaining = @(Get-PortListeners -TargetPort $TargetPort)
         if ($remaining.Count -eq 0) { break }
+        if (!$retryKillDone -and ($deadline - (Get-Date)).TotalSeconds -lt 5) {
+            $retryKillDone = $true
+            foreach ($rp in $remaining) {
+                Kill-ProcessTree -TargetPid ([int]$rp)
+            }
+        }
         Start-Sleep -Milliseconds 250
     }
 
-    $stillBusy = Get-PortListeners -TargetPort $TargetPort
+    $stillBusy = @(Get-PortListeners -TargetPort $TargetPort)
     if ($stillBusy.Count -gt 0) {
         Write-Warning "Port $TargetPort is still held by PID(s): $($stillBusy -join ', '). Try running PowerShell as Administrator."
         return $false
@@ -318,14 +416,14 @@ function Configure-Firewall {
 
 switch ($Action) {
     "start"    { Start-SingleServer -TargetPort $Port }
-    "stop"     { Stop-ServerTree -TargetPort $Port | Out-Null }
+    "stop"     { Stop-ServerTree -TargetPort $Port -TargetCallerPid $CallerPid | Out-Null }
     "restart"  {
-        $ok = Stop-ServerTree -TargetPort $Port
+        $ok = Stop-ServerTree -TargetPort $Port -TargetCallerPid $CallerPid
         if ($ok) { Start-SingleServer -TargetPort $Port }
     }
     "rebuild"  {
         Build-Frontend
-        $ok = Stop-ServerTree -TargetPort $Port
+        $ok = Stop-ServerTree -TargetPort $Port -TargetCallerPid $CallerPid
         if ($ok) { Start-SingleServer -TargetPort $Port }
     }
     "status"   { Show-Status -TargetPort $Port }
