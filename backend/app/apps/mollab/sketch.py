@@ -52,6 +52,13 @@ def get_2d_graph(smiles: str) -> Dict[str, Any]:
     mol = Chem.Mol(prof["mol"])
     prof.pop("mol", None)
 
+    from .agro import compute_agro_profile
+
+    agro_blk = compute_agro_profile(prof)
+    alerts_list = prof.get("alerts") or []
+    high_alerts_count = sum(1 for a in alerts_list if a.get("severity") == "high")
+    dom_pka = (prof.get("ionization") or {}).get("dominant_pka")
+
     rdDepictor.Compute2DCoords(mol)
     conf = mol.GetConformer()
     n_atoms = mol.GetNumAtoms()
@@ -128,6 +135,16 @@ def get_2d_graph(smiles: str) -> Dict[str, Any]:
         "descriptors": prof["descriptors"],
         "boiled_egg": prof["boiled_egg"],
         "solubility": prof["solubility"],
+        "alerts_count": len(alerts_list),
+        "high_alerts_count": high_alerts_count,
+        "dominant_pka": float(dom_pka) if dom_pka is not None else None,
+        "agro_herbicide_score": round(float(agro_blk.get("herbicide_score", 0.0)), 1),
+        "agro_mobility_class": str(agro_blk.get("mobility_class") or ""),
+        "soil_dt50_days": (
+            round(float(agro_blk["soil_dt50_days"]), 1)
+            if agro_blk.get("soil_dt50_days") is not None
+            else None
+        ),
     }
 
 
@@ -330,6 +347,11 @@ def apply_sketch_mutation(
         "clogp": round(new_desc["clogp"] - base_desc["clogp"], 2),
         "tpsa": round(new_desc["tpsa"] - base_desc["tpsa"], 2),
         "qed": round(new_desc["qed"] - base_desc["qed"], 3),
+        "alerts_count": int(updated["alerts_count"] - base_graph["alerts_count"]),
+        "agro_herbicide_score": round(
+            float(updated["agro_herbicide_score"] - base_graph["agro_herbicide_score"]),
+            1,
+        ),
     }
     updated["change_summary"] = change_summary
     return updated

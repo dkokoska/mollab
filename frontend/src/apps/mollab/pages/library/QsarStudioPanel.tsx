@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Compass,
   FileUp,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
 } from "lucide-react";
@@ -92,6 +93,7 @@ export const QsarStudioPanel: React.FC<Props> = ({
   const [autoBenchmark, setAutoBenchmark] = useState(true);
   const [splitMode, setSplitMode] = useState<"scaffold" | "random">("scaffold");
   const [featurizerKey, setFeaturizerKey] = useState("morgan_physchem");
+  const [showAdvConfig, setShowAdvConfig] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [phaseLabel, setPhaseLabel] = useState("");
@@ -668,17 +670,27 @@ export const QsarStudioPanel: React.FC<Props> = ({
 
           {/* Step 2: Configure & Train (+ Auto-Benchmark) */}
           <div className="space-y-2.5 border-t border-slate-800 pt-3">
-            <div className="text-[10.5px] uppercase tracking-wider font-semibold text-slate-400">
-              Step 2 · Configure Endpoint &amp; Train
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[10.5px] uppercase tracking-wider font-semibold text-slate-400">
+                Step 2 · Configure Endpoint &amp; Train
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowAdvConfig((v) => !v)}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] text-slate-300"
+              >
+                <SlidersHorizontal className="w-3 h-3" />
+                {showAdvConfig ? "Hide Endpoint & Split Options" : "Endpoint & Split Options"}
+              </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input
                 type="text"
                 value={modelName}
                 onChange={(e) => setModelName(e.target.value)}
                 placeholder="Model name (e.g. Log Kow QSAR)"
-                className="lg:col-span-2 px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100"
+                className="px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100"
               />
               <input
                 type="text"
@@ -687,37 +699,37 @@ export const QsarStudioPanel: React.FC<Props> = ({
                 placeholder="Target (e.g. logKow, pIC50)"
                 className="px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-200"
               />
-              <select
-                value={taskType}
-                onChange={(e) => setTaskType(e.target.value as "auto" | "regression" | "classification")}
-                className="px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-200"
-              >
-                <option value="auto">Task: Auto</option>
-                <option value="regression">Regression</option>
-                <option value="classification">Binary (0/1)</option>
-              </select>
-              <div className="grid grid-cols-2 gap-1.5">
-                <input
-                  type="text"
-                  value={targetUnits}
-                  onChange={(e) => setTargetUnits(e.target.value)}
-                  placeholder="Units"
-                  className="px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-200"
-                />
-                <select
-                  value={direction}
-                  onChange={(e) => setDirection(e.target.value as "auto" | "higher" | "lower")}
-                  className="px-1.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-200"
-                >
-                  <option value="auto">Dir: Auto</option>
-                  <option value="higher">Higher ↑</option>
-                  <option value="lower">Lower ↓</option>
-                </select>
-              </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/70 border border-slate-800 rounded-lg px-3 py-2">
-              <div className="flex flex-wrap items-center gap-3">
+            {showAdvConfig && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2.5 rounded-lg bg-slate-900/60 border border-slate-800">
+                <select
+                  value={taskType}
+                  onChange={(e) => setTaskType(e.target.value as "auto" | "regression" | "classification")}
+                  className="px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-200"
+                >
+                  <option value="auto">Task: Auto</option>
+                  <option value="regression">Regression</option>
+                  <option value="classification">Binary (0/1)</option>
+                </select>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="text"
+                    value={targetUnits}
+                    onChange={(e) => setTargetUnits(e.target.value)}
+                    placeholder="Units"
+                    className="px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-200"
+                  />
+                  <select
+                    value={direction}
+                    onChange={(e) => setDirection(e.target.value as "auto" | "higher" | "lower")}
+                    className="px-1.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-200"
+                  >
+                    <option value="auto">Dir: Auto</option>
+                    <option value="higher">Higher ↑</option>
+                    <option value="lower">Lower ↓</option>
+                  </select>
+                </div>
                 {sourceMode !== "file" && (
                   <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-cyan-200 cursor-pointer">
                     <input
@@ -727,10 +739,14 @@ export const QsarStudioPanel: React.FC<Props> = ({
                       className="rounded border-slate-600 bg-slate-950"
                     />
                     <BarChart3 className="w-3.5 h-3.5 text-cyan-400" />
-                    Auto-benchmark featurizers &amp; train winner
+                    Auto-benchmark featurizers
                   </label>
                 )}
+              </div>
+            )}
 
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/70 border border-slate-800 rounded-lg px-3 py-2">
+              <div className="flex flex-wrap items-center gap-3">
                 {autoBenchmark && sourceMode !== "file" ? (
                   <select
                     value={splitMode}

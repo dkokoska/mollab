@@ -4971,3 +4971,172 @@ def test_gemini_tts_synthesis_and_disk_cache(mollab_client, monkeypatch):
     assert len(captured_requests) == 1
     wav_files = list((mollab_db.MOLLAB_DATA_DIR / "tts_cache").glob("*.wav"))
     assert len(wav_files) == 1
+
+
+def test_sketch_parent_deltas_and_dossier_dmta_badges(mollab_client):
+    from app.apps.mollab.dossier_pack import build_portable_pack_data, render_dossier_pack_html
+
+    _core_db, _mol_db, client, _fake_model = mollab_client
+    smiles_24d = "O=C(O)COc1ccc(Cl)cc1Cl"
+
+    g_resp = client.post("/api/mollab/sketch/graph", json={"smiles": smiles_24d})
+    assert g_resp.status_code == 200
+    g_body = g_resp.json()
+    assert isinstance(g_body["alerts_count"], int)
+    assert g_body["agro_herbicide_score"] is not None
+    assert bool(g_body["agro_mobility_class"])
+
+    m_resp = client.post(
+        "/api/mollab/sketch/mutate",
+        json={"smiles": smiles_24d, "action": "bioisostere", "value": "add_fluoro"},
+    )
+    assert m_resp.status_code == 200
+    m_body = m_resp.json()
+    assert "agro_herbicide_score" in m_body["deltas"]
+    assert "alerts_count" in m_body["deltas"]
+
+    save_resp = client.post(
+        "/api/mollab/compounds",
+        json={
+            "name": "2,4-D-Lead",
+            "smiles": smiles_24d,
+            "notes": "[DMTA: Lead] Swap -Cl to cut Soil DT50",
+            "tags": ["DMTA:lead"],
+            "include_admet": False,
+        },
+    )
+    assert save_resp.status_code == 200
+
+    conn = mollab_db.get_mollab_connection()
+    try:
+        pack = build_portable_pack_data(conn, fetch_ghs=False)
+        html_out = render_dossier_pack_html(pack)
+    finally:
+        conn.close()
+
+    assert "DMTA: LEAD" in html_out
+    assert "Swap -Cl to cut Soil DT50" in html_out
+
+
+def test_harvest_public_candidates_chembl_timeout_pubchem_fallback_and_cache(mollab_client, monkeypatch):
+    import requests as req_mod
+    from app.apps.mollab import discovery
+
+    _core_db, _mol_db, _client, _fake_model = mollab_client
+    http_calls = []
+
+    class FakeHttpResp:
+        def __init__(self, status_code, payload):
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        http_calls.append(url)
+        if "ebi.ac.uk/chembl" in url:
+            raise req_mod.exceptions.ReadTimeout("Read timed out.")
+        if "pubchem.ncbi.nlm.nih.gov/rest/autocomplete" in url:
+            return FakeHttpResp(200, {"dictionary_terms": {"compound": ["propiconazole", "tebuconazole"]}})
+        if "propiconazole" in url:
+            return FakeHttpResp(
+                200,
+                {
+                    "PropertyTable": {
+                        "Properties": [
+                            {"CanonicalSMILES": "CCCC1COC(Cn2cncn2)(c2ccc(Cl)cc2Cl)O1"}
+                        ]
+                    }
+                },
+            )
+        if "tebuconazole" in url:
+            return FakeHttpResp(
+                200,
+                {
+                    "PropertyTable": {
+                        "Properties": [
+                            {"CanonicalSMILES": "CC(C)(C)C(O)(CCc1ccc(Cl)cc1)Cn1cncn1"}
+                        ]
+                    }
+                },
+            )
+        return FakeHttpResp(404, {})
+
+    monkeypatch.setattr(discovery.requests, "get", fake_get)
+    monkeypatch.setattr(discovery.time, "sleep", lambda _s: None)
+
+    conn = mollab_db.get_mollab_connection()
+    try:
+        hits1, warns1 = discovery.harvest_public_candidates("triazole", limit=20, conn=conn)
+        assert len(hits1) >= 2
+        assert all(h["source"] == "PubChem" for h in hits1)
+        assert any("PubChem fallback" in w and "HTTPSConnectionPool" not in w for w in warns1)
+        calls_after_first = len(http_calls)
+        assert calls_after_first >= 3
+
+        # Second call for same query should serve cached candidates with zero HTTP calls
+        hits2, warns2 = discovery.harvest_public_candidates("triazole", limit=20, conn=conn)
+        assert hits2 == hits1
+        assert warns2 == []
+        assert len(http_calls) == calls_after_first
+    finally:
+        conn.close()
+
+
+def test_office_exports_xlsx_pptx_and_sdf(mollab_client):
+    import openpyxl
+    from pptx import Presentation
+    from app.apps.mollab.dossier_pack import build_portable_pack_data
+    from app.apps.mollab.office_exports import (
+        render_series_excel_bytes,
+        render_series_pptx_bytes,
+        render_series_sdf_bytes,
+    )
+
+    _core_db, _mol_db, client, _fake_model = mollab_client
+    save_resp = client.post(
+        "/api/mollab/compounds",
+        json={
+            "name": "2,4-D-Office",
+            "smiles": "O=C(O)COc1ccc(Cl)cc1Cl",
+            "notes": "[DMTA: Lead] Swap -Cl to cut Soil DT50",
+            "tags": ["DMTA:lead"],
+            "include_admet": False,
+        },
+    )
+    assert save_resp.status_code == 200
+
+    conn = mollab_db.get_mollab_connection()
+    try:
+        pack = build_portable_pack_data(conn, fetch_ghs=False)
+    finally:
+        conn.close()
+
+    xlsx_bytes = render_series_excel_bytes(pack)
+    wb = openpyxl.load_workbook(io.BytesIO(xlsx_bytes))
+    assert wb.sheetnames == [
+        "Summary Matrix",
+        "ADMET & Env Fate",
+        "Experimental Evidence",
+        "MMP Cliff Transforms",
+    ]
+    ws1 = wb["Summary Matrix"]
+    assert len(ws1._images) >= 1
+    assert any(ws1.cell(row=r, column=3).value == "LEAD" for r in range(2, ws1.max_row + 1))
+
+    pptx_bytes = render_series_pptx_bytes(pack)
+    prs = Presentation(io.BytesIO(pptx_bytes))
+    assert len(prs.slides) >= 3
+    all_pptx_text = "\n".join(
+        shp.text
+        for slide in prs.slides
+        for shp in slide.shapes
+        if getattr(shp, "has_text_frame", False)
+    )
+    assert "DMTA: LEAD" in all_pptx_text
+
+    sdf_text = render_series_sdf_bytes(pack).decode("utf-8")
+    assert "$$$$" in sdf_text
+    assert "<DMTA_Status>" in sdf_text
+    assert "<InChIKey>" in sdf_text

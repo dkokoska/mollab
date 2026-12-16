@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Eraser, Link2, Redo2, Sparkles, Undo2 } from "lucide-react";
+import { Check, Eraser, Link2, Plus, Redo2, RotateCcw, Sparkles, Undo2 } from "lucide-react";
 import { mollabApi } from "../api";
-import type { SketchGraphResponse } from "../types";
+import type { DomainProfileId, SketchGraphResponse } from "../types";
 
 interface Props {
   smiles: string;
   onApply: (newSmiles: string) => void;
+  domainProfile?: DomainProfileId;
+  parentName?: string;
+  onPinToWorkingSet?: (smiles: string, name: string) => void;
 }
 
 type ToolMode = "attach" | "element" | "bond" | "delete";
@@ -49,7 +52,14 @@ const ATOM_COLOR: Record<string, string> = {
   I: "#c084fc",
 };
 
-export const MoleculeSketcher: React.FC<Props> = ({ smiles, onApply }) => {
+export const MoleculeSketcher: React.FC<Props> = ({
+  smiles,
+  onApply,
+  domainProfile = "agro_herbicide",
+  parentName,
+  onPinToWorkingSet,
+}) => {
+  const [parentGraph, setParentGraph] = useState<SketchGraphResponse | null>(null);
   const [graph, setGraph] = useState<SketchGraphResponse | null>(null);
   const [history, setHistory] = useState<string[]>([smiles]);
   const [histIdx, setHistIdx] = useState(0);
@@ -61,7 +71,7 @@ export const MoleculeSketcher: React.FC<Props> = ({ smiles, onApply }) => {
   const [err, setErr] = useState<string | null>(null);
   const reqSeqRef = useRef(0);
 
-  const loadGraph = useCallback(async (targetSmiles: string) => {
+  const loadGraph = useCallback(async (targetSmiles: string, isInitialParent = false) => {
     const seq = ++reqSeqRef.current;
     setBusy(true);
     setErr(null);
@@ -69,6 +79,9 @@ export const MoleculeSketcher: React.FC<Props> = ({ smiles, onApply }) => {
       const res = await mollabApi.getSketchGraph(targetSmiles);
       if (seq === reqSeqRef.current) {
         setGraph(res);
+        if (isInitialParent) {
+          setParentGraph(res);
+        }
       }
     } catch (e) {
       if (seq === reqSeqRef.current) {
@@ -85,7 +98,8 @@ export const MoleculeSketcher: React.FC<Props> = ({ smiles, onApply }) => {
     setHistory([smiles]);
     setHistIdx(0);
     setBondFirstAtom(null);
-    void loadGraph(smiles);
+    setParentGraph(null);
+    void loadGraph(smiles, true);
   }, [smiles, loadGraph]);
 
   const currentSmiles = history[histIdx] ?? smiles;
@@ -439,63 +453,179 @@ export const MoleculeSketcher: React.FC<Props> = ({ smiles, onApply }) => {
         </div>
       )}
 
-      {/* Live What-If Readout + Apply CTA */}
-      {graph && (
-        <div className="bg-slate-900/70 border border-slate-800 rounded-lg p-2 space-y-2">
-          {graph.change_summary && (
-            <div className="text-[10px] font-medium text-emerald-300 truncate">
-              {graph.change_summary}
-            </div>
-          )}
+      {/* Live Parent vs. Edit Readout + Apply CTA */}
+      {graph && (() => {
+        const isEdited = Boolean(parentGraph && graph.canonical_smiles !== parentGraph.canonical_smiles);
+        const isAgro = domainProfile.startsWith("agro_");
+        const round2 = (n: number) => Math.round(n * 100) / 100;
+        const round1 = (n: number) => Math.round(n * 10) / 10;
 
-          <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px]">
-            <div className="flex flex-wrap gap-2 text-slate-300 tabular-nums">
-              <span>MW {graph.descriptors.mw}</span>
-              <span>cLogP {graph.descriptors.clogp}</span>
-              <span>TPSA {graph.descriptors.tpsa}</span>
-              <span className="text-emerald-300">QED {graph.descriptors.qed}</span>
-            </div>
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">
-              {graph.boiled_egg.region}
-            </span>
-          </div>
+        const parentDeltas = isEdited && parentGraph
+          ? {
+              mw: round2(graph.descriptors.mw - parentGraph.descriptors.mw),
+              clogp: round2(graph.descriptors.clogp - parentGraph.descriptors.clogp),
+              tpsa: round2(graph.descriptors.tpsa - parentGraph.descriptors.tpsa),
+              qed: Math.round((graph.descriptors.qed - parentGraph.descriptors.qed) * 1000) / 1000,
+              pka:
+                graph.dominant_pka != null && parentGraph.dominant_pka != null
+                  ? round2(graph.dominant_pka - parentGraph.dominant_pka)
+                  : null,
+              agroScore:
+                graph.agro_herbicide_score != null && parentGraph.agro_herbicide_score != null
+                  ? round1(graph.agro_herbicide_score - parentGraph.agro_herbicide_score)
+                  : null,
+              alerts:
+                graph.alerts_count != null && parentGraph.alerts_count != null
+                  ? graph.alerts_count - parentGraph.alerts_count
+                  : null,
+              dt50:
+                graph.soil_dt50_days != null && parentGraph.soil_dt50_days != null
+                  ? round1(graph.soil_dt50_days - parentGraph.soil_dt50_days)
+                  : null,
+            }
+          : null;
 
-          {graph.deltas && (
-            <div className="flex flex-wrap gap-1.5 text-[9.5px] font-mono tabular-nums">
-              {[
-                { label: "ΔMW", v: graph.deltas.mw },
-                { label: "ΔlogP", v: graph.deltas.clogp },
-                { label: "ΔTPSA", v: graph.deltas.tpsa },
-                { label: "ΔQED", v: graph.deltas.qed },
-              ].map((dl) =>
-                dl.v != null && dl.v !== 0 ? (
-                  <span
-                    key={dl.label}
-                    className={`px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 ${
-                      dl.label === "ΔQED"
-                        ? dl.v > 0
-                          ? "text-emerald-300"
-                          : "text-amber-300"
-                        : "text-cyan-300"
-                    }`}
+        const mobilityChanged =
+          isEdited &&
+          parentGraph?.agro_mobility_class &&
+          graph.agro_mobility_class &&
+          parentGraph.agro_mobility_class !== graph.agro_mobility_class;
+
+        return (
+          <div className="bg-slate-900/70 border border-slate-800 rounded-lg p-2 space-y-2">
+            {(graph.change_summary || isEdited) && (
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-[10px] font-medium text-emerald-300 truncate">
+                  {graph.change_summary || "Modified structure vs. parent"}
+                </div>
+                {isEdited && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHistory([smiles]);
+                      setHistIdx(0);
+                      setBondFirstAtom(null);
+                      if (parentGraph) {
+                        setGraph(parentGraph);
+                      } else {
+                        void loadGraph(smiles, true);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[9.5px] text-slate-300 shrink-0"
+                    title="Reset sketch back to parent molecule"
                   >
-                    {dl.label} {dl.v > 0 ? `+${dl.v}` : dl.v}
-                  </span>
-                ) : null
+                    <RotateCcw className="w-2.5 h-2.5" />
+                    Reset
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px]">
+              <div className="flex flex-wrap gap-2 text-slate-300 tabular-nums">
+                <span>MW {graph.descriptors.mw}</span>
+                <span>cLogP {graph.descriptors.clogp}</span>
+                <span>TPSA {graph.descriptors.tpsa}</span>
+                {graph.dominant_pka != null && (
+                  <span className="text-amber-200">pKa {graph.dominant_pka}</span>
+                )}
+                <span className="text-emerald-300">
+                  {isAgro && graph.agro_herbicide_score != null
+                    ? `Agro ${graph.agro_herbicide_score}`
+                    : `QED ${graph.descriptors.qed}`}
+                </span>
+              </div>
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300 truncate max-w-[155px]">
+                {isAgro && graph.agro_mobility_class
+                  ? graph.agro_mobility_class.split(" (")[0]
+                  : graph.boiled_egg.region}
+              </span>
+            </div>
+
+            {parentDeltas && (
+              <div className="bg-slate-950/80 border border-cyan-500/25 rounded p-1.5 space-y-1">
+                <div className="flex items-center justify-between text-[9.5px] uppercase tracking-wider font-semibold text-cyan-300">
+                  <span>Parent vs. Edit Δ</span>
+                  {isAgro && graph.alerts_count != null && (
+                    <span className="text-slate-400 font-mono">
+                      Alerts: {parentGraph?.alerts_count ?? 0} → {graph.alerts_count}
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1 text-[9.5px] font-mono tabular-nums">
+                  {[
+                    { label: "ΔMW", v: parentDeltas.mw, goodWhen: "neutral" as const },
+                    { label: "ΔcLogP", v: parentDeltas.clogp, goodWhen: "neutral" as const },
+                    { label: "ΔTPSA", v: parentDeltas.tpsa, goodWhen: "neutral" as const },
+                    ...(parentDeltas.pka != null ? [{ label: "ΔpKa", v: parentDeltas.pka, goodWhen: "neutral" as const }] : []),
+                    ...(isAgro && parentDeltas.agroScore != null
+                      ? [{ label: "ΔAgro", v: parentDeltas.agroScore, goodWhen: "pos" as const }]
+                      : [{ label: "ΔQED", v: parentDeltas.qed, goodWhen: "pos" as const }]),
+                    ...(parentDeltas.alerts != null
+                      ? [{ label: "ΔAlerts", v: parentDeltas.alerts, goodWhen: "neg" as const }]
+                      : []),
+                    ...(isAgro && parentDeltas.dt50 != null
+                      ? [{ label: "ΔDT50d", v: parentDeltas.dt50, goodWhen: "neg" as const }]
+                      : []),
+                  ].map((dl) =>
+                    dl.v != null && dl.v !== 0 ? (
+                      <span
+                        key={dl.label}
+                        className={`px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 ${
+                          dl.goodWhen === "pos"
+                            ? dl.v > 0
+                              ? "text-emerald-300 border-emerald-500/35"
+                              : "text-amber-300"
+                            : dl.goodWhen === "neg"
+                            ? dl.v < 0
+                              ? "text-emerald-300 border-emerald-500/35"
+                              : "text-rose-300 border-rose-500/35"
+                            : "text-cyan-300"
+                        }`}
+                      >
+                        {dl.label} {dl.v > 0 ? `+${dl.v}` : dl.v}
+                      </span>
+                    ) : null
+                  )}
+                  {mobilityChanged && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-200 font-sans">
+                      {parentGraph?.agro_mobility_class?.split(" (")[0]} →{" "}
+                      {graph.agro_mobility_class?.split(" (")[0]}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onApply(graph.canonical_smiles)}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition"
+              >
+                <Check className="w-3.5 h-3.5" />
+                Apply &amp; Profile
+              </button>
+              {onPinToWorkingSet && isEdited && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onPinToWorkingSet(
+                      graph.canonical_smiles,
+                      `${parentName || "Mol"}-edit`
+                    )
+                  }
+                  title="Pin edited analog directly to Working Set"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-200 font-semibold text-[11px] shrink-0"
+                >
+                  <Plus className="w-3 h-3" />
+                  Working Set
+                </button>
               )}
             </div>
-          )}
-
-          <button
-            type="button"
-            onClick={() => onApply(graph.canonical_smiles)}
-            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition"
-          >
-            <Check className="w-3.5 h-3.5" />
-            Apply Edit &amp; Run GPU ADMET Profile
-          </button>
-        </div>
-      )}
+          </div>
+        );
+      })()}
     </div>
   );
 };

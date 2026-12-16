@@ -54,6 +54,12 @@ interface FateMetabolismLensProps {
   onRunMetabolites: (force: boolean) => void;
   onRunProfile: (smiles: string, name?: string, forceAdmet?: boolean) => void;
   onAddToCompare: (smiles: string, name: string) => void;
+  onOpenInLeadLab?: (
+    smiles: string,
+    name: string,
+    objectiveOverride?: string,
+    sourceLabel?: string
+  ) => void;
 }
 
 export const FateMetabolismLens: React.FC<FateMetabolismLensProps> = ({
@@ -89,6 +95,7 @@ export const FateMetabolismLens: React.FC<FateMetabolismLensProps> = ({
   onRunMetabolites,
   onRunProfile,
   onAddToCompare,
+  onOpenInLeadLab,
 }) => {
   const showFate = fateSubTab === "fate" || fateSubTab === "all";
   const showMetab = fateSubTab === "metabolism" || fateSubTab === "all";
@@ -359,6 +366,25 @@ export const FateMetabolismLens: React.FC<FateMetabolismLensProps> = ({
                   <span className="font-semibold text-cyan-200 uppercase text-[10.5px] tracking-wider">
                     Tier-1 Exposure &amp; Risk Quotient (TER / RQ / Operator % AOEL) Simulator
                   </span>
+                  {onOpenInLeadLab &&
+                    (envFateData.pmt_status !== "Pass" ||
+                      envFateData.degradate_trap_count > 0 ||
+                      envFateData.soil_dt50_days > 120) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenInLeadLab(
+                            profile.canonical_smiles,
+                            profile.name,
+                            `Reduce Soil DT50 below 60 days, clear CLP PMT/vPvM (${envFateData.pmt_status}) and persistent/toxic degradate traps (${envFateData.degradate_trap_count} flagged) while retaining plant mobility.`,
+                            "Environmental Fate / PMT Trap"
+                          )
+                        }
+                        className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 text-[10px] font-semibold"
+                      >
+                        Design around Fate Trap &rarr;
+                      </button>
+                    )}
                   <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
                     {[10, 50, 100, 500, 1000].map((rPreset) => (
                       <button

@@ -22,6 +22,14 @@ import type { LabActionSpec } from "../learnData";
 import type { CompareRow, DomainProfileId } from "../types";
 
 const LEARN_PROGRESS_KEY = "mollab_learn_progress_v1";
+const DIFFICULTY_RANK: Record<string, number> = {
+  Beginner: 0,
+  Intermediate: 1,
+  Advanced: 2,
+};
+const ORDERED_GUIDED_LABS = [...GUIDED_LABS].sort(
+  (a, b) => (DIFFICULTY_RANK[a.level] ?? 99) - (DIFFICULTY_RANK[b.level] ?? 99)
+);
 
 interface Props {
   initialSubTab?: "labs" | "playground" | "atlas";
@@ -71,7 +79,7 @@ export const LearnPage: React.FC<Props> = ({
   }, [initialSubTab]);
 
   // ── Tab 1: Guided Labs state ───────────────────────────────────────────────
-  const [activeLabId, setActiveLabId] = useState<string>(GUIDED_LABS[0].id);
+  const [activeLabId, setActiveLabId] = useState<string>(ORDERED_GUIDED_LABS[0].id);
   const [completedSteps, setCompletedSteps] = useState<Record<string, boolean>>(() => {
     try {
       const raw = window.localStorage.getItem(LEARN_PROGRESS_KEY);
@@ -93,7 +101,7 @@ export const LearnPage: React.FC<Props> = ({
   }, [completedSteps]);
 
   const activeLab = useMemo(
-    () => GUIDED_LABS.find((l) => l.id === activeLabId) ?? GUIDED_LABS[0],
+    () => ORDERED_GUIDED_LABS.find((l) => l.id === activeLabId) ?? ORDERED_GUIDED_LABS[0],
     [activeLabId]
   );
 
@@ -371,7 +379,7 @@ export const LearnPage: React.FC<Props> = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
             {/* Lab Selector List */}
             <div className="lg:col-span-4 space-y-2">
-              {GUIDED_LABS.map((lab) => {
+              {ORDERED_GUIDED_LABS.map((lab) => {
                 const doneCount = lab.steps.filter((s) => completedSteps[s.id]).length;
                 const isSel = lab.id === activeLab.id;
                 return (

@@ -11,6 +11,7 @@ import {
   RefreshCw,
   ShieldAlert,
   Sparkles,
+  X,
 } from "lucide-react";
 import {
   CartesianGrid,
@@ -37,6 +38,13 @@ interface Props {
   activeSmiles: string;
   activeName: string;
   domainProfile?: DomainProfileId;
+  incomingHandoff?: {
+    smiles: string;
+    name: string;
+    objective: string;
+    sourceLabel: string;
+  } | null;
+  onClearIncomingHandoff?: () => void;
   onChangeActive: (smiles: string, name: string) => void;
   onOpenProfiler: (smiles: string, name: string) => void;
   onAddToCompare: (smiles: string, name: string) => void;
@@ -66,6 +74,8 @@ export const LeadLabPage: React.FC<Props> = ({
   activeSmiles,
   activeName,
   domainProfile = "agro_herbicide",
+  incomingHandoff,
+  onClearIncomingHandoff,
   onChangeActive,
   onOpenProfiler,
   onAddToCompare,
@@ -74,6 +84,7 @@ export const LeadLabPage: React.FC<Props> = ({
   const [tab, setTab] = useState<"optimizer" | "retro">("optimizer");
   const [smilesInput, setSmilesInput] = useState(activeSmiles);
   const [nameInput, setNameInput] = useState(activeName);
+  const [handoffBanner, setHandoffBanner] = useState<string | null>(null);
 
   // Lead Optimization Loop state
   const [objective, setObjective] = useState(
@@ -166,6 +177,16 @@ export const LeadLabPage: React.FC<Props> = ({
         // non-fatal
       });
   }, []);
+
+  useEffect(() => {
+    if (!incomingHandoff) return;
+    setTab("optimizer");
+    if (incomingHandoff.smiles) setSmilesInput(incomingHandoff.smiles);
+    if (incomingHandoff.name) setNameInput(incomingHandoff.name);
+    if (incomingHandoff.objective) setObjective(incomingHandoff.objective);
+    setHandoffBanner(incomingHandoff.sourceLabel || "Profiler Liability Remediation");
+    onClearIncomingHandoff?.();
+  }, [incomingHandoff, onClearIncomingHandoff]);
 
   useEffect(() => {
     const match = DOMAIN_PROFILES.find((d) => d.id === domainProfile);
@@ -336,6 +357,22 @@ export const LeadLabPage: React.FC<Props> = ({
 
         {tab === "optimizer" ? (
           <div className="space-y-3 pt-1">
+            {handoffBanner && (
+              <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-cyan-500/10 border border-cyan-500/40 text-[11px] text-cyan-200">
+                <span>
+                  <strong>Targeted Liability Handoff:</strong> Objective pre-loaded from{" "}
+                  <span className="font-semibold text-white">{handoffBanner}</span> — review constraints and run optimization.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setHandoffBanner(null)}
+                  className="p-0.5 rounded text-slate-400 hover:text-white"
+                  aria-label="Dismiss handoff banner"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
             <div className="flex flex-wrap items-start gap-2">
               <textarea
                 rows={2}

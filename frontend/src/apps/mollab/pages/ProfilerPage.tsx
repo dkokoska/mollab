@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bot, ChevronDown, ChevronUp, Lightbulb } from "lucide-react";
 import { DOMAIN_PROFILES, IS_STANDALONE, mollabApi } from "../api";
+import { WorkbenchDecisionStrip } from "../components/WorkbenchDecisionStrip";
 import { openPrintableDossier } from "../dossierPrint";
 import { useElapsedSeconds } from "../useElapsedSeconds";
 import type {
@@ -50,7 +51,12 @@ interface Props {
   onChangeActive: (smiles: string, name: string) => void;
   onOpenInPbpk: (smiles: string, name: string) => void;
   onOpenInDocking: (smiles: string, name: string) => void;
-  onOpenInLeadLab: (smiles: string, name: string) => void;
+  onOpenInLeadLab: (
+    smiles: string,
+    name: string,
+    objectiveOverride?: string,
+    sourceLabel?: string
+  ) => void;
   onOpenInAgent: (smiles: string, name: string) => void;
   onExplainInAgent?: (prompt: string, smiles?: string, name?: string) => void;
   onAddToCompare: (smiles: string, name: string) => void;
@@ -968,6 +974,7 @@ export const ProfilerPage: React.FC<Props> = ({
             }
             onRunProfile={(s, n, force) => void runProfile(s, n, force)}
             onOpenInDocking={onOpenInDocking}
+            onAddToCompare={onAddToCompare}
             onJumpToLens={jumpToLens}
             railCollapsed={railCollapsed}
             setRailCollapsed={setRailCollapsed}
@@ -1071,6 +1078,98 @@ export const ProfilerPage: React.FC<Props> = ({
                 )}
               </div>
             )}
+
+            {/* Consistent Decision & Provenance Strip */}
+            {(() => {
+              const v = triageSummary?.overallVerdict;
+              const verdict =
+                v === "High Concern" ? "stop" : v === "Caution" ? "caution" : "go";
+              const verdictLabel = v || "Clean Profile";
+              const hasExp =
+                Boolean(envFateData?.measured_anchored) ||
+                Boolean(hazardDs?.epa_ecotox?.exact_match) ||
+                Boolean(hazardDs?.bee_toxicity?.exact_match);
+              const scoreLabel =
+                isAgroMode && profile.agro
+                  ? `${profile.agro.herbicide_score}/100`
+                  : `${d.qed}`;
+              const dt50Val = envFateData?.soil_dt50_days ?? profile.agro?.soil_dt50_days;
+              return (
+                <WorkbenchDecisionStrip
+                  verdict={verdict}
+                  verdictLabel={verdictLabel}
+                  summary={`${profile.name} (${d.mw} Da · cLogP ${d.clogp} · ${
+                    isAgroMode && profile.agro
+                      ? profile.agro.mobility_class.split(" (")[0]
+                      : profile.boiled_egg.region
+                  })`}
+                  metrics={[
+                    {
+                      label: isAgroMode ? "Agro Fit" : "QED",
+                      value: scoreLabel,
+                      tone: isAgroMode && profile.agro && profile.agro.herbicide_score >= 60 ? "emerald" : "cyan",
+                    },
+                    {
+                      label: "Alerts",
+                      value: `${profile.alerts.length}`,
+                      tone: profile.alerts.some((a) => a.severity === "high")
+                        ? "rose"
+                        : profile.alerts.length > 0
+                        ? "amber"
+                        : "emerald",
+                    },
+                    ...(isAgroMode && dt50Val != null
+                      ? [
+                          {
+                            label: "Soil DT50",
+                            value: `${dt50Val}d`,
+                            tone: (dt50Val > 120 ? "rose" : dt50Val > 60 ? "amber" : "emerald") as "rose" | "amber" | "emerald",
+                          },
+                        ]
+                      : [{ label: "LogD7.4", value: `${d.logd_74}`, tone: "cyan" as const }]),
+                    {
+                      label: isAgroMode ? "MoA" : "Lipinski",
+                      value: isAgroMode
+                        ? hazardDs?.moa_prediction?.predicted_code || "Unassigned"
+                        : `${4 - profile.rules.lipinski_violations}/4`,
+                      tone: "slate",
+                    },
+                  ]}
+                  provenance={
+                    hasExp
+                      ? {
+                          kind: "mixed",
+                          label: "MEASURED + IN SILICO",
+                          detail: "Anchored with IUCLID / OECD / Wet-Lab experimental measurements where available",
+                        }
+                      : {
+                          kind: "insilico",
+                          label: "IN SILICO · RDKIT / ADMET",
+                          detail: "RDKit descriptors + GPU ADMET-AI + mechanistic environmental fate",
+                        }
+                  }
+                  action={
+                    v === "High Concern" || v === "Caution"
+                      ? {
+                          label: "Design around liability →",
+                          tone: v === "High Concern" ? "amber" : "cyan",
+                          onClick: () =>
+                            onOpenInLeadLab(
+                              profile.canonical_smiles,
+                              profile.name,
+                              `Address ${profile.name} key liabilities (${
+                                profile.alerts.map((a) => a.catalog).slice(0, 2).join(", ") ||
+                                envFateData?.pmt_status ||
+                                "safety/fate flags"
+                              }) while retaining target activity and plant uptake.`,
+                              "Profiler Decision Strip"
+                            ),
+                        }
+                      : undefined
+                  }
+                />
+              );
+            })()}
 
             {/* Sticky 5-Lens Story-Arc Tabs */}
             <div
@@ -1184,6 +1283,7 @@ export const ProfilerPage: React.FC<Props> = ({
                 setShowAllDescriptors={setShowAllDescriptors}
                 showPermeationPanel={showPermeationPanel}
                 setShowPermeationPanel={setShowPermeationPanel}
+                onOpenInLeadLab={onOpenInLeadLab}
               />
             )}
 
@@ -1293,6 +1393,7 @@ export const ProfilerPage: React.FC<Props> = ({
                 onRunMetabolites={(force) => void handleRunMetabolites(force)}
                 onRunProfile={(s, n, force) => void runProfile(s, n, force)}
                 onAddToCompare={onAddToCompare}
+                onOpenInLeadLab={onOpenInLeadLab}
               />
             )}
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import html
+import re
 import sqlite3
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -718,6 +719,33 @@ def _render_pareto_svg(profiles: List[Dict[str, Any]]) -> str:
     )
 
 
+def _parse_dmta_from_notes_and_tags(
+    notes: str,
+    tags: List[str],
+) -> Tuple[Optional[str], str]:
+    status_map = {
+        "lead": "lead",
+        "follow-up": "followup",
+        "followup": "followup",
+        "synthesize": "synthesize",
+        "dropped": "dropped",
+    }
+    clean_notes = (notes or "").strip()
+    detected: Optional[str] = None
+    m = re.match(r"^\s*\[DMTA:\s*([A-Za-z-]+)\]\s*(.*)$", clean_notes, flags=re.IGNORECASE)
+    if m:
+        detected = status_map.get(m.group(1).strip().lower())
+        clean_notes = (m.group(2) or "").strip()
+    if not detected:
+        for tg in tags or []:
+            t_low = str(tg or "").strip().lower()
+            if t_low.startswith("dmta:"):
+                detected = status_map.get(t_low.split(":", 1)[1].strip())
+                if detected:
+                    break
+    return detected, clean_notes
+
+
 def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
     """Render a publication-grade light-mode HTML/PDF executive dossier from a portable pack."""
     esc = html.escape
@@ -733,6 +761,12 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
     exp_ev_map: Dict[str, Dict[str, Any]] = pack.get("experimental_evidence") or {}
     plant_bk_map: Dict[str, Dict[str, Any]] = pack.get("plant_biokinetics") or {}
     mmps_list: List[Dict[str, Any]] = pack.get("mmps") or []
+    seed_compounds: List[Dict[str, Any]] = (pack.get("seed") or {}).get("compounds") or []
+    seed_meta_by_smiles: Dict[str, Dict[str, Any]] = {}
+    for sc in seed_compounds:
+        s_key = str(sc.get("canonical_smiles") or sc.get("smiles") or "").strip()
+        if s_key and s_key not in seed_meta_by_smiles:
+            seed_meta_by_smiles[s_key] = sc
     discovery_runs: List[Dict[str, Any]] = (pack.get("seed") or {}).get("discovery_runs") or []
 
     gen_at = str(meta.get("generated_at") or datetime.now(timezone.utc).isoformat())[:19].replace("T", " ") + " UTC"
@@ -976,13 +1010,35 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
                 + "</div>"
             )
 
+        seed_meta = seed_meta_by_smiles.get(canon) or {}
+        dmta_key, dmta_note = _parse_dmta_from_notes_and_tags(
+            str(seed_meta.get("notes") or ""),
+            list(seed_meta.get("tags") or []),
+        )
+        dmta_badge_html = ""
+        if dmta_key:
+            dmta_styles = {
+                "lead": ("pass", "DMTA: LEAD"),
+                "followup": ("oecd", "DMTA: FOLLOW-UP"),
+                "synthesize": ("exp-wetlab", "DMTA: SYNTHESIZE"),
+                "dropped": ("warn", "DMTA: DROPPED"),
+            }
+            cls, lbl = dmta_styles.get(dmta_key, ("pred", f"DMTA: {dmta_key.upper()}"))
+            dmta_badge_html = f' <span class="badge {cls}">{lbl}</span>'
+        dmta_note_html = (
+            f'<div class="small" style="margin-top:3px;color:#0f172a;"><strong>DMTA Rationale:</strong> {esc(dmta_note)}</div>'
+            if dmta_note
+            else ""
+        )
+
         dossier_cards.append(
             f"""
             <div class="card break-inside">
               <div class="card-head">
                 <div>
-                  <h3>{esc(prof["name"])} {basis_badge}</h3>
+                  <h3>{esc(prof["name"])} {basis_badge}{dmta_badge_html}</h3>
                   <div class="muted small">{esc(prof["formula"])} · InChIKey: <code>{esc(prof["inchikey"])}</code> · pH 7.4: <strong>{esc((prof.get("ionization") or {}).get("ionization_type", "neutral"))}</strong></div>
+                  {dmta_note_html}
                 </div>
                 <div class="mono smiles-pill">{esc(canon)}</div>
               </div>

@@ -54,7 +54,12 @@ interface SafetyEcotoxLensProps {
   filteredEndpoints: AdmetEndpointItem[];
   loading: boolean;
   onRunProfile: (smiles: string, name?: string, forceAdmet?: boolean) => void;
-  onOpenInLeadLab: (smiles: string, name: string) => void;
+  onOpenInLeadLab: (
+    smiles: string,
+    name: string,
+    objectiveOverride?: string,
+    sourceLabel?: string
+  ) => void;
   gpuStatus: GpuEnginesStatusResponse | null;
   onUnloadGpuModels: () => void;
   txData: TxGemmaConsensusResponse | null;
@@ -258,11 +263,17 @@ export const SafetyEcotoxLens: React.FC<SafetyEcotoxLensProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              onOpenInLeadLab(profile.canonical_smiles, profile.name);
+                              const remText = al.remediation ? ` — ${al.remediation}` : "";
+                              onOpenInLeadLab(
+                                profile.canonical_smiles,
+                                profile.name,
+                                `Eliminate or mitigate ${al.catalog} alert (${al.description})${remText} while preserving core potency and permeability.`,
+                                `Alert: ${al.catalog}`
+                              );
                             }}
                             className="shrink-0 text-[10px] px-2 py-0.5 rounded bg-slate-950/75 hover:bg-slate-900 border border-slate-700 text-emerald-300 font-semibold"
                           >
-                            Fix in Lead Lab
+                            Design Around &rarr;
                           </button>
                         )}
                       </div>
@@ -286,6 +297,27 @@ export const SafetyEcotoxLens: React.FC<SafetyEcotoxLensProps> = ({
                 <h3 className="text-sm font-semibold text-slate-100">
                   EU 1107/2009 Cut-Offs, Endocrine (Tox21) &amp; PubChem GHS
                 </h3>
+                {!IS_STANDALONE &&
+                  profile.agro &&
+                  ((profile.agro.cutoff_flags?.length ?? 0) > 0 ||
+                    profile.agro.endocrine_risk_level === "High") && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenInLeadLab(
+                          profile.canonical_smiles,
+                          profile.name,
+                          `Design analogs clearing EU 1107/2009 cut-off flags (${
+                            (profile.agro?.cutoff_flags ?? []).join("; ") || "Endocrine/PBT risk"
+                          }) while keeping agrochemical efficacy and plant uptake.`,
+                          "EU Cut-Off / Endocrine Liability"
+                        )
+                      }
+                      className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 font-semibold"
+                    >
+                      Design around Cut-Off &rarr;
+                    </button>
+                  )}
               </div>
               {ghsData?.source_url && (
                 <a

@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, Box, Cpu, Download, FileUp, Layers, Lightbulb, Play, RefreshCw, ShieldAlert, Sparkles } from "lucide-react";
+import { AlertTriangle, Box, Cpu, Download, FileUp, Layers, Lightbulb, Play, RefreshCw, ShieldAlert, SlidersHorizontal, Sparkles } from "lucide-react";
 import { mollabApi } from "../api";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { PmiTriangleChart } from "../components/PmiTriangleChart";
 import { Viewer3D } from "../components/Viewer3D";
+import { WorkbenchDecisionStrip } from "../components/WorkbenchDecisionStrip";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   CofoldingJobResponse,
@@ -82,6 +83,7 @@ export const DockingPage: React.FC<Props> = ({
   const [customPdb, setCustomPdb] = useState("");
   const [boxSize, setBoxSize] = useState(22);
   const [conformerCount, setConformerCount] = useState(12);
+  const [showAdvDockParams, setShowAdvDockParams] = useState(false);
 
   // Co-Folding State (Boltz-2 / AlphaFold 3)
   const [gpuStatus, setGpuStatus] = useState<GpuEnginesStatusResponse | null>(null);
@@ -601,28 +603,40 @@ export const DockingPage: React.FC<Props> = ({
                 )}
               </div>
               <div className="flex items-center gap-3">
-                <label className="inline-flex items-center gap-1.5">
-                  <span>Conformers:</span>
-                  <input
-                    type="number"
-                    min={2}
-                    max={24}
-                    value={conformerCount}
-                    onChange={(e) => setConformerCount(Number(e.target.value))}
-                    className="w-14 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200"
-                  />
-                </label>
-                <label className="inline-flex items-center gap-1.5">
-                  <span>Box (Å):</span>
-                  <input
-                    type="number"
-                    min={14}
-                    max={32}
-                    value={boxSize}
-                    onChange={(e) => setBoxSize(Number(e.target.value))}
-                    className="w-14 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200"
-                  />
-                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowAdvDockParams((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-slate-300"
+                >
+                  <SlidersHorizontal className="w-3 h-3" />
+                  {showAdvDockParams ? "Hide Method Params" : `Params (${conformerCount} conf · ${boxSize} Å)`}
+                </button>
+                {showAdvDockParams && (
+                  <>
+                    <label className="inline-flex items-center gap-1.5">
+                      <span>Conformers:</span>
+                      <input
+                        type="number"
+                        min={2}
+                        max={24}
+                        value={conformerCount}
+                        onChange={(e) => setConformerCount(Number(e.target.value))}
+                        className="w-14 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200"
+                      />
+                    </label>
+                    <label className="inline-flex items-center gap-1.5">
+                      <span>Box (Å):</span>
+                      <input
+                        type="number"
+                        min={14}
+                        max={32}
+                        value={boxSize}
+                        onChange={(e) => setBoxSize(Number(e.target.value))}
+                        className="w-14 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200"
+                      />
+                    </label>
+                  </>
+                )}
               </div>
             </div>
 
@@ -1003,6 +1017,44 @@ export const DockingPage: React.FC<Props> = ({
           )}
         </div>
       )}
+
+      {/* Decision & Provenance Strip */}
+      {mode === "docking" && dockRes && activePose && (() => {
+        const aff = activePose.affinity_kcal_mol;
+        const verdict = aff <= -8.5 ? "go" : aff <= -6.5 ? "caution" : "stop";
+        const verdictLabel =
+          aff <= -8.5 ? "Strong Binding Pose" : aff <= -6.5 ? "Moderate Affinity" : "Weak Pocket Fit";
+        return (
+          <WorkbenchDecisionStrip
+            verdict={verdict}
+            verdictLabel={verdictLabel}
+            summary={`${dockRes.pdb_id} · ${dockRes.target_name} pose #${activePose.pose_rank} (${dockRes.device})`}
+            metrics={[
+              {
+                label: "Best Affinity",
+                value: `${aff.toFixed(2)} kcal/mol`,
+                tone: aff <= -8.5 ? "emerald" : aff <= -6.5 ? "amber" : "rose",
+              },
+              { label: "Target PDB", value: dockRes.pdb_id, tone: "cyan" },
+              { label: "Poses", value: `${dockRes.poses.length}`, tone: "slate" },
+              ...(tsrRes
+                ? [
+                    {
+                      label: "TSR Max Shift",
+                      value: `${Math.max(...tsrRes.mutants.map((m) => m.delta_delta_g), 0).toFixed(2)} kcal`,
+                      tone: "amber" as const,
+                    },
+                  ]
+                : []),
+            ]}
+            provenance={{
+              kind: "insilico",
+              label: "IN SILICO · 3D DOCK",
+              detail: `ETKDGv3 + AutoDock Vina / GPU scoring on ${dockRes.device}`,
+            }}
+          />
+        );
+      })()}
 
       {/* Split 3D Pocket Workbench (Sticky Left 3D Pocket + Right 4-Lens Rail) */}
       {mode === "docking" && (dockRes || selectRes || tsrRes || confRes) && (

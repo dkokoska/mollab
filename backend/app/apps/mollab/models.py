@@ -606,6 +606,12 @@ class SketchGraphResponse(BaseModel):
     descriptors: DescriptorsBlock
     boiled_egg: BoiledEggBlock
     solubility: SolubilityBlock
+    alerts_count: int = 0
+    high_alerts_count: int = 0
+    dominant_pka: Optional[float] = None
+    agro_herbicide_score: Optional[float] = None
+    agro_mobility_class: Optional[str] = None
+    soil_dt50_days: Optional[float] = None
     deltas: Optional[Dict[str, float]] = None
     change_summary: Optional[str] = None
 

@@ -14,14 +14,17 @@ import { DOMAIN_PROFILES, mollabApi } from "../api";
 import { BoiledEggChart } from "../components/BoiledEggChart";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
+import { WorkbenchDecisionStrip } from "../components/WorkbenchDecisionStrip";
 import type {
   CalibratedTriageResponse,
   CompareResponse,
   CompareRow,
+  DmtaStatus,
   DomainProfileId,
   EnumerationPresetsResponse,
   ProjectRecord,
   QsarModelSummary,
+  WorkingSetItem,
 } from "../types";
 
 type MetricKey =
@@ -87,6 +90,11 @@ function getRowMetric(r: CompareRow, key: MetricKey, domainProfile: DomainProfil
 
 interface Props {
   initialCompounds: { name: string; smiles: string }[];
+  workingSet?: WorkingSetItem[];
+  onUpdateWorkingSetMeta?: (
+    smiles: string,
+    patch: { dmtaStatus?: DmtaStatus | ""; dmtaNote?: string }
+  ) => void;
   domainProfile?: DomainProfileId;
   projects: ProjectRecord[];
   activeProjectId?: number | "";
@@ -97,6 +105,8 @@ interface Props {
 
 export const ComparePage: React.FC<Props> = ({
   initialCompounds,
+  workingSet = [],
+  onUpdateWorkingSetMeta,
   domainProfile = "agro_herbicide",
   projects,
   activeProjectId = "",
@@ -870,6 +880,37 @@ export const ComparePage: React.FC<Props> = ({
         )}
       </div>
 
+      {/* Series Decision & Provenance Strip */}
+      {data && data.rows.length > 0 && (() => {
+        const cleanCount = data.rows.filter(
+          (r) =>
+            (r.high_alerts_count ?? 0) === 0 &&
+            (r.pains_count ?? 0) === 0 &&
+            (r.brenk_count ?? 0) === 0
+        ).length;
+        const dmtaLeads = workingSet.filter((w) => w.dmtaStatus === "lead").length;
+        const paretoCount = paretoPoints.filter((p) => p.isPareto).length;
+        const bestRow = [...data.rows].sort((a, b) => (b.qed ?? 0) - (a.qed ?? 0))[0];
+        return (
+          <WorkbenchDecisionStrip
+            verdict={cleanCount > 0 ? "go" : "caution"}
+            verdictLabel={`${cleanCount}/${data.rows.length} Alert-Clean`}
+            summary={`Series triage anchored to ${data.reference_name}${bestRow ? ` · Highest QED: ${bestRow.name}` : ""}`}
+            metrics={[
+              { label: "Compounds", value: `${data.rows.length}`, tone: "cyan" },
+              { label: "Pareto Frontier", value: `${paretoCount}`, tone: "emerald" },
+              { label: "MMP Pairs", value: `${data.mmps?.length ?? 0}`, tone: "slate" },
+              { label: "DMTA Leads", value: `${dmtaLeads}`, tone: dmtaLeads > 0 ? "emerald" : "slate" },
+            ]}
+            provenance={{
+              kind: "insilico",
+              label: "IN SILICO · SAR MATRIX",
+              detail: "RDKit descriptors + ADMET-AI + 1-cut MMP transforms",
+            }}
+          />
+        );
+      })()}
+
       {/* Series Lens Switcher */}
       {data && data.rows.length > 0 && (
         <div className="sticky top-9 z-20 bg-[#080d1a]/95 backdrop-blur-md border border-slate-800 rounded-xl px-2.5 py-2 shadow-lg flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1024,6 +1065,9 @@ export const ComparePage: React.FC<Props> = ({
                 <tbody className="divide-y divide-slate-800 tabular-nums">
                   {data.rows.map((r: CompareRow) => {
                     const isRef = r.index === referenceIdx;
+                    const wsEntry = workingSet.find((w) => w.smiles === r.canonical_smiles);
+                    const dmtaStatus = wsEntry?.dmtaStatus;
+                    const dmtaNote = wsEntry?.dmtaNote || "";
                     return (
                       <tr
                         key={`${r.index}-${r.canonical_smiles}`}
@@ -1044,7 +1088,7 @@ export const ComparePage: React.FC<Props> = ({
                           />
                         </td>
                         <td
-                          className={`px-2 py-1.5 max-w-[140px] sticky left-0 z-10 border-r border-slate-800 ${
+                          className={`px-2 py-1.5 max-w-[175px] sticky left-0 z-10 border-r border-slate-800 ${
                             isRef ? "bg-[#0e1b29]" : "bg-[#0d1424]"
                           }`}
                         >
@@ -1052,6 +1096,47 @@ export const ComparePage: React.FC<Props> = ({
                           <div className="text-[10px] text-slate-500 font-mono truncate">
                             {r.canonical_smiles}
                           </div>
+                          {onUpdateWorkingSetMeta && (
+                            <div className="mt-1 space-y-1">
+                              <select
+                                aria-label={`DMTA status for ${r.name}`}
+                                value={dmtaStatus || ""}
+                                onChange={(e) =>
+                                  onUpdateWorkingSetMeta(r.canonical_smiles, {
+                                    dmtaStatus: e.target.value as DmtaStatus | "",
+                                  })
+                                }
+                                className={`w-full px-1 py-0.5 rounded border text-[9.5px] font-semibold ${
+                                  dmtaStatus === "lead"
+                                    ? "bg-emerald-500/15 border-emerald-500/45 text-emerald-200"
+                                    : dmtaStatus === "followup"
+                                    ? "bg-cyan-500/15 border-cyan-500/45 text-cyan-200"
+                                    : dmtaStatus === "synthesize"
+                                    ? "bg-violet-500/15 border-violet-500/45 text-violet-200"
+                                    : dmtaStatus === "dropped"
+                                    ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                                    : "bg-slate-950 border-slate-700 text-slate-400"
+                                }`}
+                              >
+                                <option value="">DMTA Tag...</option>
+                                <option value="lead">Lead</option>
+                                <option value="followup">Follow-up</option>
+                                <option value="synthesize">Synthesize</option>
+                                <option value="dropped">Dropped</option>
+                              </select>
+                              <input
+                                type="text"
+                                value={dmtaNote}
+                                onChange={(e) =>
+                                  onUpdateWorkingSetMeta(r.canonical_smiles, {
+                                    dmtaNote: e.target.value,
+                                  })
+                                }
+                                placeholder="DMTA note..."
+                                className="w-full px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-[9.5px] text-slate-200 placeholder:text-slate-600"
+                              />
+                            </div>
+                          )}
                           {isRef ? (
                             <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-[9px] font-bold text-emerald-200 uppercase">
                               Parent Ref

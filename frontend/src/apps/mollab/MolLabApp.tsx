@@ -15,11 +15,13 @@ import {
   startCleanPortableWorkspace,
 } from "./api";
 import type {
+  DmtaStatus,
   Doc2MolExtractResponse,
   DomainProfileId,
   EngineStatusResponse,
   LiteratureDossierResponse,
   ProjectRecord,
+  WorkingSetItem,
 } from "./types";
 import { LiveWalkthroughPlayer, type WalkthroughStepSpec } from "./components/LiveWalkthroughPlayer";
 import type { FateSubTab, SafetySubTab, StoryLensId } from "./pages/profiler/shared";
@@ -55,7 +57,7 @@ interface PersistedWorkspaceState {
   domainProfileExplicit?: boolean;
   activeProjectId?: number | "";
   recentCompounds?: { name: string; smiles: string }[];
-  workingSet?: { name: string; smiles: string }[];
+  workingSet?: WorkingSetItem[];
 }
 
 function loadWorkspaceState(): PersistedWorkspaceState {
@@ -105,7 +107,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   const [recentCompounds, setRecentCompounds] = useState<{ name: string; smiles: string }[]>(() =>
     Array.isArray(initialWorkspace.recentCompounds) ? initialWorkspace.recentCompounds.slice(0, 8) : []
   );
-  const [workingSet, setWorkingSet] = useState<{ name: string; smiles: string }[]>(() =>
+  const [workingSet, setWorkingSet] = useState<WorkingSetItem[]>(() =>
     Array.isArray(initialWorkspace.workingSet) ? initialWorkspace.workingSet.slice(0, 30) : []
   );
   const [litExtractRes, setLitExtractRes] = useState<Doc2MolExtractResponse | null>(null);
@@ -114,6 +116,12 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   const [pendingDiscoveryHandOff, setPendingDiscoveryHandOff] = useState<{
     qsarExtractionId?: number;
     excludeExtractionId?: number;
+  } | null>(null);
+  const [pendingLeadLabHandoff, setPendingLeadLabHandoff] = useState<{
+    smiles: string;
+    name: string;
+    objective: string;
+    sourceLabel: string;
   } | null>(null);
   const [pendingLibrarySubView, setPendingLibrarySubView] = useState<
     "library" | "alerts" | "datasets" | "assays" | "iuclid" | "qsar" | null
@@ -368,18 +376,52 @@ export const MolLabApp: React.FC<AppShellProps> = ({
     addToWorkingSet([{ name, smiles }]);
   };
 
+  const updateWorkingSetMeta = useCallback(
+    (smiles: string, patch: { dmtaStatus?: DmtaStatus | ""; dmtaNote?: string }) => {
+      setWorkingSet((prev) =>
+        prev.map((item) => {
+          if (item.smiles !== smiles) return item;
+          const next: WorkingSetItem = { ...item };
+          if (patch.dmtaStatus !== undefined) {
+            if (patch.dmtaStatus) {
+              next.dmtaStatus = patch.dmtaStatus;
+            } else {
+              delete next.dmtaStatus;
+            }
+          }
+          if (patch.dmtaNote !== undefined) {
+            next.dmtaNote = patch.dmtaNote;
+          }
+          return next;
+        })
+      );
+    },
+    []
+  );
+
   const handleSaveWorkingSetToProject = async () => {
     if (workingSet.length === 0) return;
     setWorkingBusy("save");
     setWorkingNotice(null);
     let savedCount = 0;
+    const dmtaLabelMap: Record<DmtaStatus, string> = {
+      lead: "Lead",
+      followup: "Follow-up",
+      synthesize: "Synthesize",
+      dropped: "Dropped",
+    };
     try {
       for (const item of workingSet) {
         try {
+          const statusTag = item.dmtaStatus ? `DMTA:${item.dmtaStatus}` : null;
+          const statusPrefix = item.dmtaStatus ? `[DMTA: ${dmtaLabelMap[item.dmtaStatus]}] ` : "";
+          const formattedNotes = `${statusPrefix}${(item.dmtaNote || "").trim()}`.trim();
           await mollabApi.saveCompound({
             project_id: activeProjectId === "" ? null : Number(activeProjectId),
             name: item.name,
             smiles: item.smiles,
+            notes: formattedNotes || undefined,
+            tags: statusTag ? [statusTag] : undefined,
             include_admet: false,
           });
           savedCount += 1;
@@ -388,7 +430,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
         }
       }
       await refreshProjects();
-      setWorkingNotice(`Saved ${savedCount}/${workingSet.length} compounds to project.`);
+      setWorkingNotice(`Saved ${savedCount}/${workingSet.length} compounds (with DMTA rationale) to project.`);
     } finally {
       setWorkingBusy(null);
     }
@@ -822,34 +864,71 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                     Pin active compounds or click <strong>+ Compare</strong> / <strong>Send Hits</strong> anywhere in MolLab to assemble a working cohort.
                   </div>
                 ) : (
-                  <div className="max-h-44 overflow-y-auto space-y-1 pr-0.5">
+                  <div className="max-h-60 overflow-y-auto space-y-1.5 pr-0.5">
                     {workingSet.map((item) => (
                       <div
                         key={item.smiles}
-                        className="flex items-center justify-between gap-1.5 px-2 py-1 rounded bg-slate-900/80 border border-slate-800"
+                        className="px-2 py-1.5 rounded bg-slate-900/80 border border-slate-800 space-y-1"
                       >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            handleSelectCompound(item.smiles, item.name, "profiler");
-                            setWorkingMenuOpen(false);
-                          }}
-                          className="text-left min-w-0 flex-1 hover:text-cyan-200 truncate"
-                          title={item.smiles}
-                        >
-                          <span className="font-semibold text-slate-200">{item.name}</span>{" "}
-                          <span className="font-mono text-[10px] text-slate-500">{item.smiles.slice(0, 22)}</span>
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Remove ${item.name}`}
-                          onClick={() =>
-                            setWorkingSet((prev) => prev.filter((x) => x.smiles !== item.smiles))
+                        <div className="flex items-center justify-between gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleSelectCompound(item.smiles, item.name, "profiler");
+                              setWorkingMenuOpen(false);
+                            }}
+                            className="text-left min-w-0 flex-1 hover:text-cyan-200 truncate"
+                            title={item.smiles}
+                          >
+                            <span className="font-semibold text-slate-200">{item.name}</span>{" "}
+                            <span className="font-mono text-[10px] text-slate-500">{item.smiles.slice(0, 18)}</span>
+                          </button>
+                          <select
+                            aria-label={`DMTA status for ${item.name}`}
+                            value={item.dmtaStatus || ""}
+                            onChange={(e) =>
+                              updateWorkingSetMeta(item.smiles, {
+                                dmtaStatus: e.target.value as DmtaStatus | "",
+                              })
+                            }
+                            className={`px-1.5 py-0.5 rounded border text-[9.5px] font-semibold ${
+                              item.dmtaStatus === "lead"
+                                ? "bg-emerald-500/15 border-emerald-500/45 text-emerald-200"
+                                : item.dmtaStatus === "followup"
+                                ? "bg-cyan-500/15 border-cyan-500/45 text-cyan-200"
+                                : item.dmtaStatus === "synthesize"
+                                ? "bg-violet-500/15 border-violet-500/45 text-violet-200"
+                                : item.dmtaStatus === "dropped"
+                                ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                                : "bg-slate-950 border-slate-700 text-slate-400"
+                            }`}
+                          >
+                            <option value="">Tag...</option>
+                            <option value="lead">Lead</option>
+                            <option value="followup">Follow-up</option>
+                            <option value="synthesize">Synthesize</option>
+                            <option value="dropped">Dropped</option>
+                          </select>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${item.name}`}
+                            onClick={() =>
+                              setWorkingSet((prev) => prev.filter((x) => x.smiles !== item.smiles))
+                            }
+                            className="p-0.5 rounded text-slate-500 hover:text-rose-300"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          value={item.dmtaNote || ""}
+                          onChange={(e) =>
+                            updateWorkingSetMeta(item.smiles, { dmtaNote: e.target.value })
                           }
-                          className="p-0.5 rounded text-slate-500 hover:text-rose-300"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
+                          placeholder="DMTA rationale (e.g. Swap -Cl to lower DT50)..."
+                          className="w-full px-1.5 py-0.5 rounded bg-slate-950/90 border border-slate-800 text-[10px] text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-cyan-500/50"
+                        />
                       </div>
                     ))}
                   </div>
@@ -1081,7 +1160,17 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           onChangeActive={(s, n) => updateActiveCompound(s, n)}
           onOpenInPbpk={(s, n) => handleSelectCompound(s, n, "pbpk")}
           onOpenInDocking={(s, n) => handleSelectCompound(s, n, "docking")}
-          onOpenInLeadLab={(s, n) => handleSelectCompound(s, n, "leadlab")}
+          onOpenInLeadLab={(s, n, objectiveOverride, sourceLabel) => {
+            if (objectiveOverride) {
+              setPendingLeadLabHandoff({
+                smiles: s,
+                name: n,
+                objective: objectiveOverride,
+                sourceLabel: sourceLabel || "Profiler Liability Remediation",
+              });
+            }
+            handleSelectCompound(s, n, "leadlab");
+          }}
           onOpenInAgent={(s, n) => handleSelectCompound(s, n, "agent")}
           onExplainInAgent={handleOpenAgentPrompt}
           onAddToCompare={handleAddToCompare}
@@ -1116,6 +1205,8 @@ export const MolLabApp: React.FC<AppShellProps> = ({
       {activeTab === "mollab_compare" && (
         <ComparePage
           initialCompounds={compareSeeds}
+          workingSet={workingSet}
+          onUpdateWorkingSetMeta={updateWorkingSetMeta}
           domainProfile={domainProfile}
           projects={projects}
           activeProjectId={activeProjectId}
@@ -1131,6 +1222,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           activeName={activeName}
           domainProfile={domainProfile}
           learningMode={learningMode}
+          workingSet={workingSet}
           onChangeDomainProfile={handleSelectDomainProfile}
           projects={projects}
           activeProjectId={activeProjectId}
@@ -1156,6 +1248,8 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           activeSmiles={activeSmiles}
           activeName={activeName}
           domainProfile={domainProfile}
+          incomingHandoff={pendingLeadLabHandoff}
+          onClearIncomingHandoff={() => setPendingLeadLabHandoff(null)}
           onChangeActive={(s, n) => updateActiveCompound(s, n)}
           onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onAddToCompare={handleAddToCompare}

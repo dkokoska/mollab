@@ -6,6 +6,7 @@ import {
   Layers,
   Leaf,
   Play,
+  SlidersHorizontal,
   Sprout,
 } from "lucide-react";
 import {
@@ -19,6 +20,7 @@ import {
   YAxis,
 } from "recharts";
 import { IS_STANDALONE, mollabApi } from "../../api";
+import { WorkbenchDecisionStrip } from "../../components/WorkbenchDecisionStrip";
 import type {
   PlantBiokineticsOverlayResponse,
   PlantBiokineticsResponse,
@@ -86,6 +88,7 @@ export const PlantBiokineticsPanel: React.FC<Props> = ({
   const [rainAtHr, setRainAtHr] = useState<string>("6");
   const [simHours, setSimHours] = useState(72);
   const [overlayCompartment, setOverlayCompartment] = useState<"phloem" | "xylem">("phloem");
+  const [showAdvPlantParams, setShowAdvPlantParams] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -288,6 +291,41 @@ export const PlantBiokineticsPanel: React.FC<Props> = ({
           />
         )}
 
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-slate-400 font-semibold uppercase tracking-wider text-[10px]">
+              Field Presets:
+            </span>
+            {[
+              { label: "Post-Emerge Foliar", app: "foliar_spray" as const, rate: 100, adj: "nonionic_surfactant" as const, rain: "6" },
+              { label: "Soil Pre-Emerge", app: "soil_drench" as const, rate: 250, adj: "none" as const, rain: "" },
+              { label: "2h Storm Wash-Off", app: "foliar_spray" as const, rate: 100, adj: "crop_oil" as const, rain: "2" },
+            ].map((pr) => (
+              <button
+                key={pr.label}
+                type="button"
+                onClick={() => {
+                  setApplicationMode(pr.app);
+                  setRateGHa(pr.rate);
+                  setAdjuvant(pr.adj);
+                  setRainAtHr(pr.rain);
+                }}
+                className="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300"
+              >
+                {pr.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowAdvPlantParams((v) => !v)}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300"
+          >
+            <SlidersHorizontal className="w-3 h-3" />
+            {showAdvPlantParams ? "Hide Formulation & Rain" : "Formulation & Horizon"}
+          </button>
+        </div>
+
         <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
           <div>
             <label className="block text-[10px] text-slate-400 mb-1">Application Mode</label>
@@ -314,44 +352,48 @@ export const PlantBiokineticsPanel: React.FC<Props> = ({
             />
           </div>
 
-          <div>
-            <label className="block text-[10px] text-slate-400 mb-1">Tank Adjuvant</label>
-            <select
-              value={adjuvant}
-              onChange={(e) => setAdjuvant(e.target.value as any)}
-              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200"
-            >
-              <option value="none">None (Neat)</option>
-              <option value="nonionic_surfactant">Non-Ionic Surfactant</option>
-              <option value="crop_oil">Crop Oil Concentrate</option>
-            </select>
-          </div>
+          {showAdvPlantParams && (
+            <>
+              <div>
+                <label className="block text-[10px] text-slate-400 mb-1">Tank Adjuvant</label>
+                <select
+                  value={adjuvant}
+                  onChange={(e) => setAdjuvant(e.target.value as any)}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200"
+                >
+                  <option value="none">None (Neat)</option>
+                  <option value="nonionic_surfactant">Non-Ionic Surfactant</option>
+                  <option value="crop_oil">Crop Oil Concentrate</option>
+                </select>
+              </div>
 
-          <div>
-            <label className="block text-[10px] text-slate-400 mb-1 inline-flex items-center gap-1">
-              <CloudRain className="w-3 h-3 text-sky-300" />
-              Rain Wash-off (hr)
-            </label>
-            <input
-              type="text"
-              value={rainAtHr}
-              onChange={(e) => setRainAtHr(e.target.value)}
-              placeholder="None (blank)"
-              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
-            />
-          </div>
+              <div>
+                <label className="block text-[10px] text-slate-400 mb-1 inline-flex items-center gap-1">
+                  <CloudRain className="w-3 h-3 text-sky-300" />
+                  Rain Wash-off (hr)
+                </label>
+                <input
+                  type="text"
+                  value={rainAtHr}
+                  onChange={(e) => setRainAtHr(e.target.value)}
+                  placeholder="None (blank)"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
+                />
+              </div>
 
-          <div>
-            <label className="block text-[10px] text-slate-400 mb-1">Horizon (hr)</label>
-            <input
-              type="number"
-              min={12}
-              max={168}
-              value={simHours}
-              onChange={(e) => setSimHours(Number(e.target.value) || 72)}
-              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
-            />
-          </div>
+              <div>
+                <label className="block text-[10px] text-slate-400 mb-1">Horizon (hr)</label>
+                <input
+                  type="number"
+                  min={12}
+                  max={168}
+                  value={simHours}
+                  onChange={(e) => setSimHours(Number(e.target.value) || 72)}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
+                />
+              </div>
+            </>
+          )}
 
           <div className="flex items-end">
             <button
@@ -370,6 +412,26 @@ export const PlantBiokineticsPanel: React.FC<Props> = ({
       {/* Single Mode Results */}
       {mode === "single" && singleRes && (
         <div className="space-y-4">
+          <WorkbenchDecisionStrip
+            verdict={
+              singleRes.kpis.systemicity_class.toLowerCase().includes("low")
+                ? "caution"
+                : "go"
+            }
+            verdictLabel={singleRes.kpis.systemicity_class}
+            summary={`${nameInput || singleRes.name} · Phloem:Xylem ${singleRes.kpis.phloem_to_xylem_ratio.toFixed(2)}x (${applicationMode.replace("_", " ")})`}
+            metrics={[
+              { label: "Kleier Phloem", value: singleRes.kpis.kleier_phloem_index.toFixed(3), tone: "cyan" },
+              { label: "Briggs TSCF", value: singleRes.kpis.tscf.toFixed(3), tone: "emerald" },
+              { label: "24h Uptake", value: `${singleRes.kpis.foliar_uptake_24h_pct.toFixed(1)}%`, tone: "amber" },
+              { label: "Rainfastness", value: `${singleRes.kpis.rainfastness_pct.toFixed(1)}%`, tone: "slate" },
+            ]}
+            provenance={{
+              kind: "insilico",
+              label: "IN SILICO · MECHANISTIC ODE",
+              detail: "Briggs TSCF xylem + Kleier weak-acid phloem trapping & foliar penetration ODE",
+            }}
+          />
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
             <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-3">
               <div className="text-[10px] text-slate-400 uppercase">Systemicity Class</div>

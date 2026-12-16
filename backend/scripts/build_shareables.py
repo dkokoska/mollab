@@ -21,6 +21,11 @@ from app.apps.mollab.dossier_pack import (  # noqa: E402
     build_portable_pack_data,
     render_dossier_pack_html,
 )
+from app.apps.mollab.office_exports import (  # noqa: E402
+    render_series_excel_bytes,
+    render_series_pptx_bytes,
+    render_series_sdf_bytes,
+)
 
 STANDALONE_DIR = (
     ROOT_DIR / "frontend" / "src" / "apps" / "mollab" / "standalone"
@@ -75,6 +80,8 @@ def main() -> int:
     parser.add_argument("--max-compounds", type=int, default=30, help="Maximum unique compounds to embed.")
     parser.add_argument("--fetch-ghs", action="store_true", help="Allow live PubChem GHS lookups when not cached.")
     parser.add_argument("--skip-pdf", action="store_true", help="Skip headless PDF conversion.")
+    parser.add_argument("--skip-office", action="store_true", help="Skip PowerPoint (.pptx), Excel (.xlsx), and SDF (.sdf) exports.")
+    parser.add_argument("--skip-html", action="store_true", help="Omit HTML files from exports/ (uses temporary HTML for PDF conversion).")
     parser.add_argument("--pdf-only", action="store_true", help="Only convert existing exports/mollab-dossier.html to PDF.")
     args = parser.parse_args()
 
@@ -143,12 +150,32 @@ def main() -> int:
         return 0
 
     html_text = render_dossier_pack_html(pack)
-    dossier_html_path.write_text(html_text, encoding="utf-8")
-    print(f"Wrote {dossier_html_path} ({dossier_html_path.stat().st_size} bytes)")
+    if args.skip_html:
+        if not args.skip_pdf:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_html = Path(tmpdir) / "mollab-dossier.html"
+                tmp_html.write_text(html_text, encoding="utf-8")
+                convert_html_to_pdf(tmp_html, dossier_pdf_path)
+                print(f"Wrote {dossier_pdf_path} ({dossier_pdf_path.stat().st_size} bytes)")
+    else:
+        dossier_html_path.write_text(html_text, encoding="utf-8")
+        print(f"Wrote {dossier_html_path} ({dossier_html_path.stat().st_size} bytes)")
+        if not args.skip_pdf:
+            convert_html_to_pdf(dossier_html_path, dossier_pdf_path)
+            print(f"Wrote {dossier_pdf_path} ({dossier_pdf_path.stat().st_size} bytes)")
 
-    if not args.skip_pdf:
-        convert_html_to_pdf(dossier_html_path, dossier_pdf_path)
-        print(f"Wrote {dossier_pdf_path} ({dossier_pdf_path.stat().st_size} bytes)")
+    if not args.skip_office:
+        xlsx_path = EXPORTS_DIR / "mollab-series.xlsx"
+        xlsx_path.write_bytes(render_series_excel_bytes(pack))
+        print(f"Wrote {xlsx_path} ({xlsx_path.stat().st_size} bytes)")
+
+        pptx_path = EXPORTS_DIR / "mollab-series-review.pptx"
+        pptx_path.write_bytes(render_series_pptx_bytes(pack))
+        print(f"Wrote {pptx_path} ({pptx_path.stat().st_size} bytes)")
+
+        sdf_path = EXPORTS_DIR / "mollab-series.sdf"
+        sdf_path.write_bytes(render_series_sdf_bytes(pack))
+        print(f"Wrote {sdf_path} ({sdf_path.stat().st_size} bytes)")
 
     return 0
 

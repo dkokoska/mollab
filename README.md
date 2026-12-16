@@ -5,9 +5,9 @@
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](backend/requirements.txt)
 [![React 18 + Vite](https://img.shields.io/badge/React-18-61DAFB.svg)](frontend/package.json)
 
-> **Personal Open-Source Educational Project (Apache 2.0):** MolLab (`v2.3.0`) is a self-hosted **Molecule Learning Center** for exploring computational chemistry, crop-protection Mode-of-Action (MoA) discovery, ADMET, PBPK / plant biokinetics, and regulatory toxicology concepts. It is **not a commercial application**, and its *in silico* predictions are strictly for learning and exploratory hypothesis generation — never for clinical, medical, or regulatory decisions.
+> **Personal Open-Source Educational Project (Apache 2.0):** MolLab (`v2.4.0`) is a self-hosted **Molecule Learning Center** for exploring computational chemistry, crop-protection Mode-of-Action (MoA) discovery, ADMET, PBPK / plant biokinetics, and regulatory toxicology concepts. It is **not a commercial application**, and its *in silico* predictions are strictly for learning and exploratory hypothesis generation — never for clinical, medical, or regulatory decisions.
 
-**MolLab (`v2.3.0`)** runs local-first on **FastAPI + RDKit + scikit-learn** and **React + TypeScript + Vite**. Core cheminformatics, 5-lens molecular profiling, **IUCLID 6 (`.i6z`)** XML dossier ingestion, **OECD QSAR Toolbox 4.9** integration, Murcko scaffold-CV **QSAR Studio**, PBPK & foliar **Plant Biokinetics**, **3D Vina Docking**, and custom **SMARTS** screening work offline out of the box — with optional local GPU acceleration (**ADMET-AI**, **PyTorch Docking**, **Boltz-2** co-folding, **TxGemma / CellGemma**) and local (**llama-server / Ollama**) or cloud (**Gemini**) AI tooling.
+**MolLab (`v2.4.0`)** runs local-first on **FastAPI + RDKit + scikit-learn** and **React + TypeScript + Vite**. Core cheminformatics, 5-lens molecular profiling, **IUCLID 6 (`.i6z`)** XML dossier ingestion, **OECD QSAR Toolbox 4.9** integration, Murcko scaffold-CV **QSAR Studio**, PBPK & foliar **Plant Biokinetics**, **3D Vina Docking**, and custom **SMARTS** screening work offline out of the box — with optional local GPU acceleration (**ADMET-AI**, **PyTorch Docking**, **Boltz-2** co-folding, **TxGemma / CellGemma**) and local (**llama-server / Ollama**) or cloud (**Gemini**) AI tooling.
 
 ---
 
@@ -19,7 +19,7 @@
 | **Learning Center** (`Learning Center`) | Interactive Chem Curriculum | 9 progressive **Guided Labs** (Phloem vs. Xylem trapping, SMARTS alerts, environmental fate traps, TSR docking, IUCLID & QSAR Studio), **Mutate & Learn Playground**, 100-entry **Concept Atlas**, and interactive 11-stop **Live Walkthrough** | **Gemini 3.8 Studio Voice** narration with local WAV disk cache, browser `.webm` capture & contextual **Learning Mode** takeaways |
 | **Literature & Research** (`Literature`) | Scholarly & Target Triage | PubMed / Europe PMC & OpenAlex paper search, compound-linked abstracts, target/assay dossier linking, and cached knowledge lookup | Optional Gemini Deep Research / local LLM synthesis |
 | **Patents & Doc2Mol** (`Doc2Mol`) | Patent & Paper SAR Extraction | RDKit validation, Markush `[*:1]` core enumeration, LLE & activity-cliff SAR plots, inline SMILES repair (**Table** or **Card Grid**), and direct handoffs to Discovery & QSAR Studio | PDF, patent ID, URL & table extraction via Local LLM (`llama-server`/`Ollama`) or Gemini |
-| **Hit Discovery** (`Hit Discovery`) | Wide-Net & BRICS Funnel | Built-in/local agro pools, custom/Zenodo datasets (e.g. `SMPI-nog`), **BRICS scaffold hops**, 38-class **HRAC/FRAC/IRAC MoA ML** + **OOD Novel-MoA Score**, `PMT/vPvM`/`-CF3`/EU gates & inline **Local QSAR Scoring** | ChEMBL target harvest, Tier-2 GPU ADMET-AI rescoring & R-group MMP activity-cliff guidance |
+| **Hit Discovery** (`Hit Discovery`) | Wide-Net & BRICS Funnel | 1-click **Mission Presets**, 3-stage funnel (**Chemical Space → Elimination Gates → Scoring & Diversity**), built-in/local & `SMPI-nog` pools, **BRICS scaffold hops**, 38-class **MoA ML** + **OOD Score**, & **Local QSAR Scoring** | ChEMBL target harvest (with PubChem fallback & cache), Tier-2 GPU ADMET-AI rescoring & R-group MMP cliff guidance |
 
 ---
 
@@ -42,7 +42,7 @@
 - **QSAR Studio (`Library → QSAR Studio`):** Single-source dataset builder (**Experimental IUCLID/OECD**, CSV/TSV/SDF, Library Project, Doc2Mol patents, Custom Datasets, or SMILES paste) with automated **Murcko Scaffold CV featurizer benchmarking**, split-conformal **90% prediction intervals**, Applicability Domain checks, and Wet-Lab residual retraining (`Library → Wet-Lab Assay Loop`).
 - **Custom SMARTS Rules (`Library → Custom SMARTS`):** Pre-seeded and custom RDKit SMARTS toxicophore/regulatory rules with **Quick-Try Templates** and live highlighted 2D substructure verification — active across Profiler, Hit Discovery, and the Agent.
 - **Discovery Agent (`Discovery Agent`):** Autonomous tool-calling MedChem/Agro Agent wired with RDKit profiling, experimental evidence lookup, OECD Toolbox profiling, plant biokinetics, docking, and memory search.
-- **Executive Dossier PDF & Portable Exports:** In-app **Project Executive Dossier & Series Pack** print/PDF modal (with Experimental Evidence tables, OECD headlines, MMP summaries, and Provenance Legend), **Working Set** downstream ZIP bundles (**CRO/Synthesis**, **CADD/Boltz-2/OpenFE RBFE**, **FOCUS/EPA Regulatory**), and a self-contained single-file offline HTML app (`.\build-shareables.ps1`).
+- **Executive Dossier PDF, Office Packs & GitHub Pages Demo:** In-app **Project Executive Dossier** modal plus security-friendly local exports (`mollab-series-review.pptx`, `mollab-series.xlsx` with embedded 2D structures, `mollab-series.sdf`, `mollab-dossier.pdf` via `.\build-shareables.ps1 -SkipHtml`), **Working Set** downstream ZIP bundles, a self-contained single-file HTML bundle, and a hosted `-DemoOnly` **GitHub Pages** deployment workflow (`deploy-pages.yml`).
 - **Modular Tabbed Settings (`Settings`):** Dedicated **AI & Local LLM** (with live `llama-server` / Ollama probe & lifecycle control), **Compute & GPU**, **Data & Cache**, and **Server** (`PID` / logs / rebuild / restart) tabs.
 
 ---
@@ -164,9 +164,10 @@ mollab/
 │   │   ├── core/                        # LLM router (Gemini 3.8 TTS caching), local llama-server control, system/runtime API
 │   │   └── apps/mollab/                 # Modular routers/ (5 domain sub-routers) + qsar.py, admet, alerts, agent,
 │   │                                    # cofolding, discovery, docking, dossier_pack, downstream_exports, env_fate,
-│   │                                    # featurizers, iuclid (.i6z), moa_ml, oecd_toolbox, pbpk, plant_biokinetics, etc.
+│   │                                    # featurizers, iuclid (.i6z), moa_ml, oecd_toolbox, office_exports (.pptx/.xlsx/.sdf),
+│   │                                    # pbpk, plant_biokinetics, etc.
 │   ├── scripts/                         # sync_all_datasets.py & build_shareables.py
-│   ├── tests/                           # 47 FastAPI + cheminformatics integration tests
+│   ├── tests/                           # 50 FastAPI + cheminformatics integration tests
 │   ├── requirements.txt
 │   └── requirements-gpu.txt
 ├── frontend/
@@ -179,8 +180,8 @@ mollab/
 │   ├── screenshots/                     # README UI showcase & walkthrough figures
 │   ├── walkthrough-24d.md               # End-to-end 2,4-D scientific case study
 │   └── presentation.html
-├── .github/workflows/ci.yml             # GitHub Actions CI (pytest + tsc + vite build)
-├── build-shareables.ps1                 # Single-file portable HTML & dossier bundle builder
+├── .github/workflows/ci.yml             # GitHub Actions CI (pytest + tsc + vite build) + deploy-pages.yml
+├── build-shareables.ps1                 # Office (.pptx/.xlsx/.sdf), PDF dossier & portable bundle builder
 ├── manage.ps1 / start.ps1 / start.sh    # Cross-platform launch & server management scripts
 └── README.md
 ```
@@ -188,7 +189,7 @@ mollab/
 Run the backend test suite, TypeScript check, standard build, and offline portable build:
 
 ```bash
-# Backend integration & unit tests (47 tests)
+# Backend integration & unit tests (50 tests)
 cd backend
 pytest -v
 

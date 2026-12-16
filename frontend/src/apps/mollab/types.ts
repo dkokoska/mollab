@@ -1,3 +1,12 @@
+export type DmtaStatus = "lead" | "followup" | "synthesize" | "dropped";
+
+export interface WorkingSetItem {
+  name: string;
+  smiles: string;
+  dmtaStatus?: DmtaStatus;
+  dmtaNote?: string;
+}
+
 export interface EngineStatusResponse {
   rdkit_available: boolean;
   scipy_available: boolean;
@@ -480,6 +489,12 @@ export interface SketchGraphResponse {
   descriptors: DescriptorsBlock;
   boiled_egg: BoiledEggBlock;
   solubility: SolubilityBlock;
+  alerts_count?: number;
+  high_alerts_count?: number;
+  dominant_pka?: number | null;
+  agro_herbicide_score?: number | null;
+  agro_mobility_class?: string | null;
+  soil_dt50_days?: number | null;
   deltas?: Record<string, number> | null;
   change_summary?: string | null;
 }

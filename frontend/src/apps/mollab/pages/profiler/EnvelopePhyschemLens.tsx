@@ -12,6 +12,12 @@ interface EnvelopePhyschemLensProps {
   setShowAllDescriptors: React.Dispatch<React.SetStateAction<boolean>>;
   showPermeationPanel: boolean;
   setShowPermeationPanel: React.Dispatch<React.SetStateAction<boolean>>;
+  onOpenInLeadLab?: (
+    smiles: string,
+    name: string,
+    objectiveOverride?: string,
+    sourceLabel?: string
+  ) => void;
 }
 
 export const EnvelopePhyschemLens: React.FC<EnvelopePhyschemLensProps> = ({
@@ -21,6 +27,7 @@ export const EnvelopePhyschemLens: React.FC<EnvelopePhyschemLensProps> = ({
   setShowAllDescriptors,
   showPermeationPanel,
   setShowPermeationPanel,
+  onOpenInLeadLab,
 }) => {
   const d = profile.descriptors;
 
@@ -35,9 +42,29 @@ export const EnvelopePhyschemLens: React.FC<EnvelopePhyschemLensProps> = ({
               <span className="font-semibold text-emerald-300 uppercase text-[11px] tracking-wider">
                 Crop Protection / Agrochemical Envelope
               </span>
-              <span className="px-2 py-0.5 rounded bg-slate-950/70 border border-emerald-500/30 text-[10.5px] text-cyan-200 font-semibold">
-                {profile.agro.mobility_class}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 rounded bg-slate-950/70 border border-emerald-500/30 text-[10.5px] text-cyan-200 font-semibold">
+                  {profile.agro.mobility_class}
+                </span>
+                {onOpenInLeadLab &&
+                  (!profile.agro.tice_herbicide_pass ||
+                    profile.agro.mobility_class.includes("Low")) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenInLeadLab(
+                          profile.canonical_smiles,
+                          profile.name,
+                          `Optimize cLogP (0–3.5), TPSA (<=120 A^2), and ionizable acid pKa (3–5) to satisfy Tice Herbicide rules and improve systemic plant translocation (currently ${profile.agro?.mobility_class}).`,
+                          "Agro Envelope / Mobility"
+                        )
+                      }
+                      className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 text-[10px] font-semibold"
+                    >
+                      Optimize Envelope &rarr;
+                    </button>
+                  )}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">

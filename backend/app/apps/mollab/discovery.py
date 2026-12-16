@@ -7,6 +7,7 @@ import math
 import sqlite3
 import time
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import quote
 
 import requests
 from rdkit import Chem, DataStructs
@@ -33,6 +34,7 @@ from .custom_datasets import (
     load_labeled_pairs_from_custom_dataset,
     retrieve_custom_dataset_candidates,
 )
+from .db import load_cache, save_cache
 from .doc2mol import get_doc2mol_extraction, parse_pchembl_from_assay
 from .env_fate import (
     build_jurisdiction_scorecard,
@@ -184,24 +186,62 @@ def parse_uploaded_library(
     return items, parse_failures
 
 
-def harvest_public_candidates(query: str, limit: int = 80) -> Tuple[List[Dict[str, str]], List[str]]:
-    """Query ChEMBL molecule search + PubChem fallback for broad discovery candidates."""
+def _http_get_with_retry(
+    url: str,
+    *,
+    params: Optional[Dict[str, Any]] = None,
+    timeout: Tuple[int, int] | int = (6, 22),
+    retries: int = 1,
+    backoff_sec: float = 0.8,
+) -> requests.Response:
+    last_exc: Optional[Exception] = None
+    for attempt in range(max(1, int(retries) + 1)):
+        try:
+            resp = requests.get(url, params=params, headers=_HEADERS, timeout=timeout)
+            if resp.status_code in (429, 502, 503, 504) and attempt < retries:
+                time.sleep(backoff_sec * (attempt + 1))
+                continue
+            return resp
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            last_exc = exc
+            if attempt < retries:
+                time.sleep(backoff_sec * (attempt + 1))
+                continue
+            raise
+    if last_exc is not None:
+        raise last_exc
+    raise RuntimeError("HTTP GET failed unexpectedly")
+
+
+def harvest_public_candidates(
+    query: str,
+    limit: int = 80,
+    conn: Optional[sqlite3.Connection] = None,
+) -> Tuple[List[Dict[str, str]], List[str]]:
+    """Query ChEMBL molecule search + PubChem fallback with retry & SQLite cache."""
     clean_q = (query or "").strip()
     if not clean_q:
         return [], []
 
     cap = max(5, min(150, int(limit)))
+    cache_key = f"public_harvest::{clean_q.lower()}|{cap}"
+    if conn is not None:
+        cached = load_cache(conn, cache_key)
+        if isinstance(cached, dict) and isinstance(cached.get("candidates"), list) and cached["candidates"]:
+            return list(cached["candidates"])[:cap], []
+
     collected: List[Dict[str, str]] = []
     warnings: List[str] = []
     seen: set[str] = set()
+    chembl_err: Optional[str] = None
 
-    # 1. ChEMBL molecule search
+    # 1. ChEMBL molecule search (tolerant read timeout + single retry on transient failure)
     try:
-        r = requests.get(
+        r = _http_get_with_retry(
             "https://www.ebi.ac.uk/chembl/api/data/molecule/search.json",
             params={"q": clean_q, "limit": min(cap, 60)},
-            headers=_HEADERS,
-            timeout=10,
+            timeout=(6, 22),
+            retries=1,
         )
         if r.status_code == 200:
             mols = (r.json() or {}).get("molecules") or []
@@ -212,20 +252,24 @@ def harvest_public_candidates(query: str, limit: int = 80) -> Tuple[List[Dict[st
                     continue
                 seen.add(smi)
                 nm = str(m.get("pref_name") or m.get("molecule_chembl_id") or "").strip()
-                collected.append({"name": nm or m.get("molecule_chembl_id", "ChEMBL Hit"), "smiles": smi, "source": "ChEMBL"})
+                collected.append(
+                    {"name": nm or m.get("molecule_chembl_id", "ChEMBL Hit"), "smiles": smi, "source": "ChEMBL"}
+                )
         else:
-            warnings.append(f"ChEMBL search HTTP {r.status_code}")
+            chembl_err = f"returned HTTP {r.status_code}"
+    except requests.Timeout:
+        chembl_err = "timed out"
     except Exception as exc:
-        warnings.append(f"ChEMBL search skipped: {exc}")
+        chembl_err = f"unavailable ({exc.__class__.__name__})"
 
-    # 2. ChEMBL target bioactivity sweep when molecule text returns sparse results
-    if len(collected) < cap // 2:
+    # 2. ChEMBL target bioactivity sweep when molecule search succeeded cleanly with sparse results
+    if len(collected) < cap // 2 and chembl_err is None:
         try:
-            rt = requests.get(
+            rt = _http_get_with_retry(
                 "https://www.ebi.ac.uk/chembl/api/data/target/search.json",
                 params={"q": clean_q, "limit": 2},
-                headers=_HEADERS,
-                timeout=10,
+                timeout=(6, 18),
+                retries=0,
             )
             if rt.status_code == 200:
                 targets = (rt.json() or {}).get("targets") or []
@@ -233,11 +277,11 @@ def harvest_public_candidates(query: str, limit: int = 80) -> Tuple[List[Dict[st
                     tid = t.get("target_chembl_id")
                     if not tid:
                         continue
-                    ra = requests.get(
+                    ra = _http_get_with_retry(
                         "https://www.ebi.ac.uk/chembl/api/data/activity.json",
                         params={"target_chembl_id": tid, "pchembl_value__gte": 5.0, "limit": min(40, cap)},
-                        headers=_HEADERS,
-                        timeout=10,
+                        timeout=(6, 18),
+                        retries=0,
                     )
                     if ra.status_code == 200:
                         for act in (ra.json() or {}).get("activities") or []:
@@ -250,7 +294,63 @@ def harvest_public_candidates(query: str, limit: int = 80) -> Tuple[List[Dict[st
         except Exception:
             pass
 
-    return collected[:cap], warnings
+    # 3. PubChem PUG-REST fallback when ChEMBL returned few/no hits or timed out
+    pubchem_added = 0
+    if len(collected) < max(5, cap // 4):
+        fallback_started = time.monotonic()
+        candidate_names: List[str] = [clean_q]
+        seen_names: set[str] = {clean_q.lower()}
+        try:
+            ac_resp = requests.get(
+                f"https://pubchem.ncbi.nlm.nih.gov/rest/autocomplete/compound/{quote(clean_q)}/json",
+                params={"limit": 20},
+                headers=_HEADERS,
+                timeout=(5, 8),
+            )
+            if ac_resp.status_code == 200:
+                terms = ((ac_resp.json() or {}).get("dictionary_terms") or {}).get("compound") or []
+                for term in terms:
+                    nm = str(term or "").strip()
+                    if nm and nm.lower() not in seen_names:
+                        seen_names.add(nm.lower())
+                        candidate_names.append(nm)
+        except Exception:
+            pass
+
+        for nm in candidate_names[: min(12, cap)]:
+            if len(collected) >= cap or (time.monotonic() - fallback_started) > 12.0:
+                break
+            try:
+                pr = requests.get(
+                    f"https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/{quote(nm)}/property/CanonicalSMILES,ConnectivitySMILES/JSON",
+                    headers=_HEADERS,
+                    timeout=(4, 6),
+                )
+                if pr.status_code != 200:
+                    continue
+                props = ((pr.json() or {}).get("PropertyTable") or {}).get("Properties") or []
+                for p in props[:1]:
+                    smi = str(
+                        p.get("CanonicalSMILES") or p.get("ConnectivitySMILES") or p.get("SMILES") or ""
+                    ).strip()
+                    if smi and smi not in seen:
+                        seen.add(smi)
+                        collected.append({"name": nm, "smiles": smi, "source": "PubChem"})
+                        pubchem_added += 1
+            except Exception:
+                continue
+
+    if chembl_err:
+        if pubchem_added > 0:
+            warnings.append(f"ChEMBL {chembl_err}; used PubChem fallback ({pubchem_added} candidates).")
+        else:
+            warnings.append(f"ChEMBL {chembl_err}; continuing with local & BRICS pools.")
+
+    final_list = collected[:cap]
+    if conn is not None and final_list:
+        save_cache(conn, cache_key, {"candidates": final_list})
+
+    return final_list, warnings
 
 
 def generate_brics_scaffold_hops(
@@ -522,7 +622,7 @@ def run_wide_net_screen(
         eff_public_query = hint[0] if hint else ""
 
     if eff_public_query:
-        pub_hits, pub_warns = harvest_public_candidates(eff_public_query, limit=public_limit)
+        pub_hits, pub_warns = harvest_public_candidates(eff_public_query, limit=public_limit, conn=conn)
         pool.extend(pub_hits)
         warnings.extend(pub_warns)
 

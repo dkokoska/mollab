@@ -14,6 +14,7 @@ import {
 } from "recharts";
 import { EXAMPLE_AGRO_ACTIVES, EXAMPLE_DRUGS, mollabApi } from "../api";
 import { InfoTooltip } from "../components/InfoTooltip";
+import { WorkbenchDecisionStrip } from "../components/WorkbenchDecisionStrip";
 import { PlantBiokineticsPanel } from "./pbpk/PlantBiokineticsPanel";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type { DomainProfileId, PbpkOverlayResponse, PbpkResponse } from "../types";
@@ -800,6 +801,38 @@ export const PbpkPage: React.FC<Props> = ({
             </div>
           )}
         </div>
+      )}
+
+      {/* Decision & Provenance Strip (Single Human PBPK Mode) */}
+      {mode === "single" && result && (
+        <WorkbenchDecisionStrip
+          verdict={
+            result.nca.bioavailability_pct >= 50 && result.nca.extraction_ratio < 0.6
+              ? "go"
+              : result.nca.bioavailability_pct >= 20
+              ? "caution"
+              : "stop"
+          }
+          verdictLabel={
+            result.nca.bioavailability_pct >= 50
+              ? "Good Oral Exposure"
+              : result.nca.bioavailability_pct >= 20
+              ? "Moderate Exposure"
+              : "Low Exposure / High ER"
+          }
+          summary={`${nameInput || activeName} (${result.route.toUpperCase()} ${result.dose_mg} mg) — First-pass hepatic ER ${(result.nca.extraction_ratio * 100).toFixed(1)}%`}
+          metrics={[
+            { label: "F%", value: `${result.nca.bioavailability_pct}%`, tone: result.nca.bioavailability_pct >= 50 ? "emerald" : "amber" },
+            { label: "Cmax", value: `${result.nca.cmax_ng_ml} ng/mL`, tone: "cyan" },
+            { label: "t½", value: `${result.nca.half_life_hr ?? "—"} h`, tone: "slate" },
+            { label: "Vss", value: `${result.nca.vss_l_kg} L/kg`, tone: "slate" },
+          ]}
+          provenance={{
+            kind: "insilico",
+            label: "IN SILICO · PBPK ODE",
+            detail: "Rodgers & Rowland 8-compartment human PBPK seeded by ADMET-AI priors",
+          }}
+        />
       )}
 
       {/* NCA Metrics Strip (Single Mode) */}

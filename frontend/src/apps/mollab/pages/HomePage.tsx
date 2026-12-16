@@ -19,7 +19,6 @@ import {
 import { coreApi } from "../../../core/api";
 import type { SystemSettingsResponse } from "../../../core/types";
 import { IS_STANDALONE, EXAMPLE_AGRO_ACTIVES, EXAMPLE_DRUGS, getPortablePackInfo, mollabApi } from "../api";
-import { GUIDED_LABS } from "../learnData";
 import type {
   CompoundRecord,
   DiscoveryRunSummary,
@@ -274,7 +273,7 @@ export const HomePage: React.FC<Props> = ({
             onClick={() => onNavigateHash("#/mollab/learn?tab=labs")}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 font-semibold transition"
           >
-            <span>Guided Labs ({GUIDED_LABS.length})</span>
+            <span>Guided Labs</span>
             <ArrowRight className="w-3 h-3" />
           </button>
           <button

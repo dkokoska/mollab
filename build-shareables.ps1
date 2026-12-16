@@ -1,5 +1,7 @@
 param(
     [switch]$SkipPdf,
+    [switch]$SkipOffice,
+    [switch]$SkipHtml,
     [switch]$DemoOnly,
     [int]$ProjectId = 0,
     [int]$MaxCompounds = 30
@@ -28,20 +30,30 @@ if ($ProjectId -gt 0) {
 if ($SkipPdf) {
     $pyArgs += "--skip-pdf"
 }
+if ($SkipOffice) {
+    $pyArgs += "--skip-office"
+}
+if ($SkipHtml) {
+    $pyArgs += "--skip-html"
+}
 
-Write-Host "1/3 Generating embeddedData JSON, Dossier HTML, and Dossier PDF..." -ForegroundColor Cyan
+Write-Host "1/3 Generating embeddedData JSON, Dossier PDF, and Office Series Packs (.pptx, .xlsx, .sdf)..." -ForegroundColor Cyan
 & $PythonExe @pyArgs
 if ($LASTEXITCODE -ne 0) {
     throw "build_shareables.py failed with exit code $LASTEXITCODE."
 }
 
-Write-Host "2/3 Building single-file offline HTML (exports/mollab-portable.html)..." -ForegroundColor Cyan
 $env:MOLLAB_PORTABLE_DEMO = if ($DemoOnly) { "1" } else { "0" }
 Push-Location $FrontendDir
 try {
-    & npm.cmd run build:portable
-    if ($LASTEXITCODE -ne 0) {
-        throw "Portable build failed with exit code $LASTEXITCODE."
+    if (-not $SkipHtml) {
+        Write-Host "2/3 Building single-file offline HTML (exports/mollab-portable.html)..." -ForegroundColor Cyan
+        & npm.cmd run build:portable
+        if ($LASTEXITCODE -ne 0) {
+            throw "Portable build failed with exit code $LASTEXITCODE."
+        }
+    } else {
+        Write-Host "2/3 Skipping HTML exports (-SkipHtml set)." -ForegroundColor Yellow
     }
 
     Write-Host "3/3 Rebuilding unified server bundle (frontend/dist)..." -ForegroundColor Cyan

@@ -63,6 +63,7 @@ interface MoleculeInspectorRailProps {
   onUpdateProfileAlerts: (updated: CompoundProfileResponse) => void;
   onRunProfile: (smiles: string, name?: string, forceAdmet?: boolean) => void;
   onOpenInDocking: (smiles: string, name: string) => void;
+  onAddToCompare?: (smiles: string, name: string) => void;
   onJumpToLens: (lens: StoryLensId, sub?: SafetySubTab | FateSubTab) => void;
   railCollapsed: boolean;
   setRailCollapsed: (v: boolean) => void;
@@ -105,6 +106,7 @@ export const MoleculeInspectorRail: React.FC<MoleculeInspectorRailProps> = ({
   onUpdateProfileAlerts,
   onRunProfile,
   onOpenInDocking,
+  onAddToCompare,
   onJumpToLens,
   railCollapsed,
   setRailCollapsed,
@@ -583,6 +585,9 @@ export const MoleculeInspectorRail: React.FC<MoleculeInspectorRailProps> = ({
       {structureView === "sketch" && (
         <MoleculeSketcher
           smiles={profile.canonical_smiles}
+          domainProfile={domainProfile}
+          parentName={profile.name}
+          onPinToWorkingSet={onAddToCompare}
           onApply={(newSmi) => {
             onRunProfile(newSmi, `${profile.name}-edit`, false);
           }}
