@@ -405,9 +405,9 @@ export const MoleculeInspectorRail: React.FC<MoleculeInspectorRailProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-[10px]">
           {[
+            { id: "sketch", label: "2D Sketch" },
             { id: "2d", label: "2D" },
             { id: "explain", label: "Explain" },
-            { id: "sketch", label: "2D Sketch" },
             { id: "3d", label: "3D" },
           ].map((tab) => (
             <button
@@ -584,7 +584,6 @@ export const MoleculeInspectorRail: React.FC<MoleculeInspectorRailProps> = ({
         <MoleculeSketcher
           smiles={profile.canonical_smiles}
           onApply={(newSmi) => {
-            setStructureView("2d");
             onRunProfile(newSmi, `${profile.name}-edit`, false);
           }}
         />

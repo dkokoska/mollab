@@ -10,6 +10,7 @@ import {
   GitCompare,
   GraduationCap,
   Lightbulb,
+  PlayCircle,
   RotateCcw,
   Search,
   Sparkles,
@@ -33,6 +34,8 @@ interface Props {
   ) => void;
   onSendToCompare: (items: { name: string; smiles: string }[]) => void;
   onOpenAgentPrompt: (prompt: string, smiles?: string, name?: string) => void;
+  onOpenLibraryTab?: (subView: "library" | "alerts" | "datasets" | "assays" | "iuclid" | "qsar") => void;
+  onStartWalkthrough?: () => void;
   onNavigateHash: (hash: string) => void;
 }
 
@@ -56,6 +59,8 @@ export const LearnPage: React.FC<Props> = ({
   onOpenMolecule,
   onSendToCompare,
   onOpenAgentPrompt,
+  onOpenLibraryTab,
+  onStartWalkthrough,
   onNavigateHash,
 }) => {
   const [subTab, setSubTab] = useState<"labs" | "playground" | "atlas">(initialSubTab);
@@ -205,6 +210,14 @@ export const LearnPage: React.FC<Props> = ({
       onNavigateHash("#/mollab/discovery");
       return;
     }
+    if (action.type === "library") {
+      if (onOpenLibraryTab) {
+        onOpenLibraryTab(action.librarySubView ?? "library");
+      } else {
+        onNavigateHash("#/mollab/library");
+      }
+      return;
+    }
     if (action.type === "agent") {
       if (action.agentPrompt) {
         onOpenAgentPrompt(action.agentPrompt, action.smiles, action.name);
@@ -261,20 +274,20 @@ export const LearnPage: React.FC<Props> = ({
     <div className="space-y-4 text-xs">
       {/* Learning Center Hero & Sub-Navigation */}
       <div className="bg-gradient-to-br from-[#0d1424] via-[#10192b] to-[#0d1e24] border border-amber-500/25 rounded-2xl p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1">
-            <h1 className="text-lg font-bold text-slate-100 flex flex-wrap items-center gap-2">
-              <GraduationCap className="w-5 h-5 text-amber-300" />
-              <span>Molecule Learning Center</span>
-              <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-200 text-[10px] font-semibold">
-                {Object.keys(MOLLAB_GLOSSARY).length} Concepts · {GUIDED_LABS.length} Guided Labs
-              </span>
-            </h1>
-            <p className="text-[11.5px] text-slate-400 max-w-3xl">
-              Hands-on chemistry intuition built on top of MolLab’s real descriptors, PBPK curves, 3D docking, and regulatory fate rules. Complete guided missions, mutate functional groups live, or browse the visual Concept Atlas.
-            </p>
-          </div>
+        <div className="space-y-1">
+          <h1 className="text-lg font-bold text-slate-100 flex flex-wrap items-center gap-2.5">
+            <GraduationCap className="w-5 h-5 text-amber-300 shrink-0" />
+            <span>Molecule Learning Center</span>
+            <span className="inline-flex items-center px-2.5 py-1 rounded-full leading-none bg-amber-500/15 border border-amber-500/35 text-amber-200 text-[10.5px] font-semibold">
+              {Object.keys(MOLLAB_GLOSSARY).length} Concepts &middot; {GUIDED_LABS.length} Guided Labs
+            </span>
+          </h1>
+          <p className="text-[11.5px] text-slate-400 max-w-3xl">
+            Hands-on chemistry intuition built on top of MolLab’s real descriptors, PBPK curves, 3D docking, and regulatory fate rules. Complete guided missions, mutate functional groups live, or browse the visual Concept Atlas.
+          </p>
+        </div>
 
+        <div className="pt-2.5 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2.5">
           <div className="inline-flex rounded-xl border border-slate-800 bg-slate-900/90 p-1 gap-1">
             <button
               type="button"
@@ -313,6 +326,17 @@ export const LearnPage: React.FC<Props> = ({
               Concept Atlas
             </button>
           </div>
+
+          {onStartWalkthrough && (
+            <button
+              type="button"
+              onClick={onStartWalkthrough}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/55 text-cyan-100 font-semibold transition shadow-sm shadow-cyan-950/40"
+            >
+              <PlayCircle className="w-4 h-4 text-cyan-300" />
+              <span>Live Walkthrough</span>
+            </button>
+          )}
         </div>
       </div>
 

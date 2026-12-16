@@ -56,6 +56,12 @@ interface Props {
   onAddToCompare: (smiles: string, name: string) => void;
   onOpenPbpkOverlay: (compounds: { name: string; smiles: string }[]) => void;
   onLibraryChanged: () => void;
+  requestedLens?: {
+    lens: StoryLensId;
+    safetySubTab?: SafetySubTab;
+    fateSubTab?: FateSubTab;
+    seq: number;
+  } | null;
 }
 
 const BRIEF_COLLAPSED_STORAGE_KEY = "mollab_profiler_brief_collapsed_v1";
@@ -84,6 +90,7 @@ export const ProfilerPage: React.FC<Props> = ({
   onAddToCompare,
   onOpenPbpkOverlay,
   onLibraryChanged,
+  requestedLens,
 }) => {
   const [omniboxInput, setOmniboxInput] = useState(activeSmiles);
   const [highlightAlerts, setHighlightAlerts] = useState(true);
@@ -97,6 +104,17 @@ export const ProfilerPage: React.FC<Props> = ({
   const [storyLens, setStoryLens] = useState<StoryLensId>("envelope");
   const [safetySubTab, setSafetySubTab] = useState<SafetySubTab>("alerts");
   const [fateSubTab, setFateSubTab] = useState<FateSubTab>("fate");
+
+  useEffect(() => {
+    if (!requestedLens) return;
+    setStoryLens(requestedLens.lens);
+    if (requestedLens.safetySubTab) {
+      setSafetySubTab(requestedLens.safetySubTab);
+    }
+    if (requestedLens.fateSubTab) {
+      setFateSubTab(requestedLens.fateSubTab);
+    }
+  }, [requestedLens]);
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [briefCollapsed, setBriefCollapsed] = useState<boolean>(() => loadBriefCollapsed());
 
@@ -141,7 +159,9 @@ export const ProfilerPage: React.FC<Props> = ({
   const [cellLoading, setCellLoading] = useState(false);
   const [cellErr, setCellErr] = useState<string | null>(null);
 
-  const [structureView, setStructureView] = useState<"2d" | "explain" | "sketch" | "3d">("2d");
+  const [structureView, setStructureView] = useState<"2d" | "explain" | "sketch" | "3d">(
+    IS_STANDALONE ? "2d" : "sketch"
+  );
   const [explainMode, setExplainMode] = useState<"clogp" | "tpsa" | "alerts" | "admet">("clogp");
   const [explainEndpoint, setExplainEndpoint] = useState("hERG");
   const [explainData, setExplainData] = useState<ExplainResponse | null>(null);
@@ -954,6 +974,7 @@ export const ProfilerPage: React.FC<Props> = ({
           />
 
           <section
+            data-tour="profiler-main"
             className={`${railCollapsed ? "lg:col-span-12" : "lg:col-span-8"} space-y-3.5 min-w-0`}
           >
             {/* Collapsible Learning Mode Plain-English Takeaway */}

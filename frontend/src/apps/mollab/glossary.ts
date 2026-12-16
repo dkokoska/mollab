@@ -491,4 +491,69 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
     title: "PubMed & OpenAlex Literature Dossier",
     summary: "Queries NCBI PubMed and OpenAlex in real time for peer-reviewed papers, citations, and open-access PDFs, then cross-references published class liabilities against your compound's ADMET profile.",
   },
+  // ── Experimental Provenance, QSAR & Plant Biokinetics ─────────────────────
+  iuclid_oht: {
+    title: "IUCLID 6 & OECD Harmonised Templates (OHT XML)",
+    summary:
+      "Structured XML regulatory study archives (.i6z) carrying Phys-Chem, Environmental Fate, Ecotox, and Mammalian Tox endpoint records with GLP and reliability metadata.",
+    why: "Directly separates verified regulatory lab studies from computational estimates so downstream models and dossiers cite exact evidence provenance.",
+  },
+  klimisch_score: {
+    title: "Klimisch Reliability Score (K1–K4)",
+    summary:
+      "Standard regulatory reliability scale: K1 (reliable without restriction), K2 (reliable with restrictions), K3 (not reliable), K4 (not assignable).",
+    ideal: "K1–K2 for QSAR training & fate anchoring",
+    why: "MolLab restricts experimental QSAR extraction and environmental fate anchoring to Klimisch 1–2 studies by default.",
+  },
+  oecd_toolbox: {
+    title: "OECD QSAR Toolbox 4.9 (Profilers & Experimental DB)",
+    summary:
+      "Regulatory hazard assessment engine supplying 70+ mechanistic profilers (Cramer class, DNA/protein binding, sensitization), metabolic simulators, and curated experimental toxicology records.",
+    why: "Combines mechanistic alert trees with experimental read-across from real ECHA/EFSA/ECOTOX databases.",
+  },
+  measured_anchoring: {
+    title: "Measured-Anchored Modeling (EXPERIMENTAL vs. IN SILICO)",
+    summary:
+      "Anchoring downstream fate and risk simulators (Soil DT50, log Koc, Aquatic EC50, Honeybee LD50) to verified Klimisch 1–2 IUCLID/OECD lab measurements instead of pure in silico defaults.",
+    why: "Prevents generic QSAR regressions from overriding known lab measurements while keeping explicit provenance badges everywhere.",
+  },
+  scaffold_cv: {
+    title: "Murcko Scaffold CV vs. Random CV",
+    summary:
+      "Cross-validation split grouped by Bemis-Murcko core scaffold so structurally similar analogs cannot leak between training and validation folds.",
+    ideal: "High Scaffold R² / ROC-AUC indicates series generalization",
+    why: "Random splits often look overly optimistic on congeneric series; Scaffold CV tests whether your QSAR truly predicts novel chemical cores.",
+  },
+  featurizer_benchmark: {
+    title: "Auto-Featurizer Benchmarking",
+    summary:
+      "Compares multiple molecular representations (Morgan + Physchem, MACCS, RDKit 2D Rich, Pharm2D, 3D USRCAT) under identical Murcko Scaffold CV splits.",
+    why: "Different endpoints respond to different descriptors (e.g., whole-molecule polarity for Log Kow vs. 2D/3D pharmacophores for receptor binding).",
+  },
+  briggs_tscf: {
+    title: "Briggs Transpiration Stream Concentration Factor (TSCF)",
+    summary:
+      "Dimensionless ratio (0–1) describing passive root uptake from soil water into plant xylem transpiration sap.",
+    ideal: "Peaks around neutral LogP ≈ 1.8 (~0.75)",
+    why: "Very polar molecules cross root lipid membranes poorly, whereas overly lipophilic ones stick to root cortex and organic matter.",
+  },
+  kleier_phloem: {
+    title: "Kleier Phloem Mobility Model (Acid Trapping)",
+    summary:
+      "Predicts downward systemic transport in alkaline phloem sap (pH ~8) from pKa and LogP.",
+    ideal: "Weak acids (pKa 3–5) with moderate lipophilicity (LogP 0–3)",
+    why: "Weak acids cross membranes out of the acidic apoplast (pH 5.5), then ionize in alkaline phloem sap and become ion-trapped toward growing roots.",
+  },
+  rainfastness: {
+    title: "Foliar Uptake, Cuticular Wax Pool & Rainfastness",
+    summary:
+      "Kinetics of leaf-surface spray penetration across the waxy cuticle before a rainfall wash-off event, shaped by cLogP, MW, esterification, and tank adjuvants.",
+    why: "Poorly penetrating actives wash off leaves during early rain unless formulated as lipophilic esters or paired with penetrating surfactants.",
+  },
+  custom_smarts: {
+    title: "Custom SMARTS Substructure Rules",
+    summary:
+      "User-defined RDKit SMARTS patterns (such as sulfonylurea carryover motifs, -OCF2- PFAS ethers, or acylhydrazones) screened live across Profiler, Hit Discovery, and the Agent.",
+    why: "Captures project-specific regulatory, patent, or chemotype liabilities right alongside built-in PAINS, Brenk, and ICH M7 filters.",
+  },
 };

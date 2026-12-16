@@ -1564,6 +1564,37 @@ export const serverMolLabApi = {
       `/api/mollab/qsar/experimental-extract?${qs.toString()}`
     );
   },
+
+  speakTts: async (payload: {
+    text: string;
+    voice?: string;
+    style?: string;
+    model?: string;
+  }): Promise<Blob> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45_000);
+    try {
+      const resp = await fetch("/api/mollab/tts/speak", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      if (!resp.ok) {
+        let detail = `TTS synthesis failed (${resp.status})`;
+        try {
+          const j = await resp.json();
+          if (j?.detail) detail = String(j.detail);
+        } catch {
+          // ignore
+        }
+        throw new Error(detail);
+      }
+      return await resp.blob();
+    } finally {
+      clearTimeout(timer);
+    }
+  },
 };
 
 async function downloadBinaryUrl(

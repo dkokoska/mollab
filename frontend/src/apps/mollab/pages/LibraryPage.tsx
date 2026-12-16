@@ -715,7 +715,7 @@ export const LibraryPage: React.FC<Props> = ({
       : `/api/mollab/compounds/export.csv?project_id=${selectedProjectId}`;
 
   return (
-    <div className="space-y-5">
+    <div data-tour="library-panel" className="space-y-5">
       {/* Sub-view Switcher: Saved Compounds vs Custom SMARTS Alerts */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0d1424] border border-slate-800 rounded-xl px-4 py-2.5 text-xs">
         <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5">

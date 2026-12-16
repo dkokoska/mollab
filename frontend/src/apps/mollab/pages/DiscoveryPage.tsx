@@ -489,7 +489,7 @@ export const DiscoveryPage: React.FC<Props> = ({
       {/* MAIN WIDE-NET DISCOVERY FUNNEL (NEW SCREEN DRAFT) */}
       <section className="space-y-4">
         {(showFunnelConfig || !screenRes) && (
-        <div className="bg-[#0d1424] border border-cyan-500/25 rounded-xl p-4 space-y-3.5">
+        <div data-tour="discovery-funnel" className="bg-[#0d1424] border border-cyan-500/25 rounded-xl p-4 space-y-3.5">
           <div className="-mx-4 -mt-4 px-4 py-3 rounded-t-xl bg-gradient-to-r from-cyan-500/15 via-slate-900/80 to-emerald-500/10 border-b border-cyan-500/25 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="p-1.5 rounded-lg bg-cyan-500/15 border border-cyan-400/40 shrink-0">

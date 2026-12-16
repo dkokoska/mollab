@@ -2918,6 +2918,16 @@ class ExperimentalQsarExtractResponse(BaseModel):
     rows: List[ExperimentalQsarRow] = Field(default_factory=list)
 
 
+class TtsSpeakRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=2500)
+    voice: str = Field(default="Sadaltager", max_length=40)
+    style: str = Field(
+        default="Clear, warm, natural scientific narration at a steady pace.",
+        max_length=240,
+    )
+    model: str = Field(default="gemini-3.8-flash-tts", max_length=60)
+
+
 CompareResponse.model_rebuild()
 CachedPanelsResponse.model_rebuild()
 

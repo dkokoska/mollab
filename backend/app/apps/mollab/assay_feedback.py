@@ -7,7 +7,7 @@ import sqlite3
 from typing import Any, Dict, List, Optional
 
 from .chem import compute_full_rdkit_profile, morgan_fp_bytes, standardize_smiles
-from .discovery import predict_with_qsar, train_local_qsar
+from .qsar import predict_with_qsar, train_local_qsar
 
 
 def _parse_float(raw: Any) -> Optional[float]:

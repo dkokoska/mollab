@@ -17,7 +17,7 @@ from .admet import predict_admet, predict_admet_batch
 from .agro import compute_agro_profile, compute_endocrine_disruption, normalize_domain_profile
 from .chem import compute_full_rdkit_profile
 from .db import load_cache, save_cache
-from .discovery import get_qsar_model_detail, predict_with_qsar
+from .qsar import get_qsar_model_detail, predict_with_qsar
 from .docking import dock_ligand_cached
 from .env_fate import (
     build_jurisdiction_scorecard,

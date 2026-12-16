@@ -21,6 +21,8 @@ import type {
   LiteratureDossierResponse,
   ProjectRecord,
 } from "./types";
+import { LiveWalkthroughPlayer, type WalkthroughStepSpec } from "./components/LiveWalkthroughPlayer";
+import type { FateSubTab, SafetySubTab, StoryLensId } from "./pages/profiler/shared";
 
 const ComparePage = lazy(() => import("./pages/ComparePage").then((m) => ({ default: m.ComparePage })));
 const DiscoveryPage = lazy(() => import("./pages/DiscoveryPage").then((m) => ({ default: m.DiscoveryPage })));
@@ -117,6 +119,13 @@ export const MolLabApp: React.FC<AppShellProps> = ({
     "library" | "alerts" | "datasets" | "assays" | "iuclid" | "qsar" | null
   >(null);
   const [pendingQsarDoc2MolId, setPendingQsarDoc2MolId] = useState<number | null>(null);
+  const [walkthroughOpen, setWalkthroughOpen] = useState(false);
+  const [requestedProfilerLens, setRequestedProfilerLens] = useState<{
+    lens: StoryLensId;
+    safetySubTab?: SafetySubTab;
+    fateSubTab?: FateSubTab;
+    seq: number;
+  } | null>(null);
   const litDossierSeqRef = useRef(0);
   const activeNameRef = useRef(activeName);
   activeNameRef.current = activeName;
@@ -433,10 +442,39 @@ export const MolLabApp: React.FC<AppShellProps> = ({
 
   const isDoc2MolTab = activeTab === "mollab_doc2mol";
 
+  const handleWalkthroughStep = useCallback(
+    (step: WalkthroughStepSpec) => {
+      if (step.ensureSeed) {
+        const seed = EXAMPLE_AGRO_ACTIVES[1] ?? EXAMPLE_AGRO_ACTIVES[0];
+        if (seed) {
+          updateActiveCompound(seed.smiles, seed.name);
+        }
+        setDomainProfile("agro_herbicide");
+        setDomainProfileExplicit(true);
+      }
+      if (step.librarySubView) {
+        setPendingLibrarySubView(step.librarySubView);
+      }
+      if (step.profilerLens) {
+        setRequestedProfilerLens({
+          lens: step.profilerLens.lens,
+          safetySubTab: step.profilerLens.safetySubTab,
+          fateSubTab: step.profilerLens.fateSubTab,
+          seq: Date.now() + Math.random(),
+        });
+      }
+      onNavigateHash(step.hash);
+    },
+    [onNavigateHash, updateActiveCompound]
+  );
+
   return (
     <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto space-y-5">
       {/* Single-Line Workspace Bar: Active Molecule + Seeds/Trail on Left, Campaign Controls on Right */}
-      <div className="bg-gradient-to-r from-emerald-950/60 via-[#101c33] to-cyan-950/50 border border-emerald-500/40 shadow-lg shadow-emerald-950/30 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+      <div
+        data-tour="global-header"
+        className="bg-gradient-to-r from-emerald-950/60 via-[#101c33] to-cyan-950/50 border border-emerald-500/40 shadow-lg shadow-emerald-950/30 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs"
+      >
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
               {editingActiveName ? (
@@ -910,6 +948,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           </div>
           <button
             type="button"
+            data-tour="dossier-btn"
             disabled={dossierBusy}
             onClick={() => void handleOpenDossierPack()}
             title={`Open printable Executive Dossier PDF for ${activeName} (HTML / Save PDF)`}
@@ -1004,6 +1043,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           projects={projects}
           recentCompounds={recentCompounds}
           onOpenMolecule={handleSelectCompound}
+          onStartWalkthrough={() => setWalkthroughOpen(true)}
           onNavigateHash={onNavigateHash}
         />
       )}
@@ -1020,6 +1060,11 @@ export const MolLabApp: React.FC<AppShellProps> = ({
             onNavigateHash("#/mollab/compare");
           }}
           onOpenAgentPrompt={handleOpenAgentPrompt}
+          onOpenLibraryTab={(subView) => {
+            setPendingLibrarySubView(subView);
+            onNavigateHash("#/mollab/library");
+          }}
+          onStartWalkthrough={() => setWalkthroughOpen(true)}
           onNavigateHash={onNavigateHash}
         />
       )}
@@ -1042,6 +1087,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           onAddToCompare={handleAddToCompare}
           onOpenPbpkOverlay={handleOpenPbpkOverlay}
           onLibraryChanged={refreshProjects}
+          requestedLens={requestedProfilerLens}
         />
       )}
 
@@ -1201,6 +1247,12 @@ export const MolLabApp: React.FC<AppShellProps> = ({
         />
       )}
       </Suspense>
+
+      <LiveWalkthroughPlayer
+        open={walkthroughOpen}
+        onClose={() => setWalkthroughOpen(false)}
+        onNavigateStep={handleWalkthroughStep}
+      />
     </main>
   );
 };

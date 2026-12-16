@@ -4813,6 +4813,13 @@ def test_iuclid_i6z_ingestion_experimental_evidence_and_upgraded_dossier_pdf(mol
     assert r_del.status_code == 200
     assert r_del.json()["deleted"] is True
 
+    # 7. Reloading the built-in sample is idempotent (replaces prior sample instead of duplicating)
+    r_reimp = client.post("/api/mollab/iuclid/import-sample")
+    assert r_reimp.status_code == 200, r_reimp.text
+    r_after = client.get("/api/mollab/iuclid/dossiers")
+    assert r_after.status_code == 200
+    assert sum(1 for d in r_after.json() if d["is_sample"]) == 1
+
 
 def test_env_fate_measured_anchoring_agent_tools_and_experimental_qsar_extract(mollab_client):
     from app.apps.mollab import agent
@@ -4900,3 +4907,67 @@ def test_env_fate_measured_anchoring_agent_tools_and_experimental_qsar_extract(m
         assert "Plant Biokinetics" in pbk_sum
     finally:
         conn.close()
+
+
+def test_gemini_tts_synthesis_and_disk_cache(mollab_client, monkeypatch):
+    import base64
+
+    _core_db, _mol_db, client, _fake_model = mollab_client
+    raw_pcm = b"\x01\x00\x02\x00" * 120
+    b64_pcm = base64.b64encode(raw_pcm).decode("ascii")
+    captured_requests = []
+
+    class FakeResp:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {
+                "id": "int_tts_mock",
+                "status": "completed",
+                "steps": [
+                    {
+                        "type": "model_output",
+                        "content": [
+                            {
+                                "type": "audio",
+                                "mime_type": "audio/L16;rate=24000",
+                                "data": b64_pcm,
+                            }
+                        ],
+                    }
+                ],
+            }
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        captured_requests.append({"url": url, "headers": headers, "json": json})
+        return FakeResp()
+
+    monkeypatch.setattr(llm, "require_gemini_key", lambda conn: "test-gemini-key")
+    monkeypatch.setattr(llm.requests, "post", fake_post)
+
+    payload = {
+        "text": "2,4-D passes Lipinski and shows clean systemic phloem mobility.",
+        "voice": "Sadaltager",
+    }
+
+    r1 = client.post("/api/mollab/tts/speak", json=payload)
+    assert r1.status_code == 200
+    assert r1.headers["content-type"].startswith("audio/wav")
+    assert r1.headers.get("x-tts-cache") == "miss"
+    assert r1.headers.get("x-tts-voice") == "Sadaltager"
+    assert r1.content[:4] == b"RIFF"
+    assert len(captured_requests) == 1
+    sent_json = captured_requests[0]["json"]
+    assert sent_json["model"] == llm.DEFAULT_GEMINI_TTS_MODEL
+    assert sent_json["response_format"] == {"type": "audio"}
+    assert sent_json["generation_config"]["speech_config"][0]["voice"] == "Sadaltager"
+
+    # Second identical request must be served from disk cache without hitting upstream API
+    r2 = client.post("/api/mollab/tts/speak", json=payload)
+    assert r2.status_code == 200
+    assert r2.headers.get("x-tts-cache") == "hit"
+    assert r2.content == r1.content
+    assert len(captured_requests) == 1
+    wav_files = list((mollab_db.MOLLAB_DATA_DIR / "tts_cache").glob("*.wav"))
+    assert len(wav_files) == 1

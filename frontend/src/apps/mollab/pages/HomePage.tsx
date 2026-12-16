@@ -10,6 +10,7 @@ import {
   FileUp,
   FlaskConical,
   GitCompare,
+  PlayCircle,
   Radar,
   Search,
   Sparkles,
@@ -17,14 +18,8 @@ import {
 } from "lucide-react";
 import { coreApi } from "../../../core/api";
 import type { SystemSettingsResponse } from "../../../core/types";
-import {
-  DOMAIN_PROFILES,
-  EXAMPLE_AGRO_ACTIVES,
-  EXAMPLE_DRUGS,
-  IS_STANDALONE,
-  getPortablePackInfo,
-  mollabApi,
-} from "../api";
+import { IS_STANDALONE, EXAMPLE_AGRO_ACTIVES, EXAMPLE_DRUGS, getPortablePackInfo, mollabApi } from "../api";
+import { GUIDED_LABS } from "../learnData";
 import type {
   CompoundRecord,
   DiscoveryRunSummary,
@@ -47,6 +42,7 @@ interface Props {
     name: string,
     targetTab: "profiler" | "docking" | "pbpk" | "leadlab" | "agent"
   ) => void;
+  onStartWalkthrough?: () => void;
   onNavigateHash: (hash: string) => void;
 }
 
@@ -71,10 +67,11 @@ export const HomePage: React.FC<Props> = ({
   activeSmiles,
   activeName,
   domainProfile,
-  onChangeDomainProfile,
+  onChangeDomainProfile: _onChangeDomainProfile,
   projects,
   recentCompounds,
   onOpenMolecule,
+  onStartWalkthrough,
   onNavigateHash,
 }) => {
   const [queryInput, setQueryInput] = useState(activeSmiles);
@@ -171,10 +168,10 @@ export const HomePage: React.FC<Props> = ({
       <div className="bg-gradient-to-br from-[#0d1424] via-[#0e1729] to-[#0d1f26] border border-emerald-500/25 rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-xl font-bold text-slate-100 flex flex-wrap items-center gap-2">
-              <FlaskConical className="w-5 h-5 text-emerald-400" />
+            <h1 className="text-xl font-bold text-slate-100 flex flex-wrap items-center gap-2.5">
+              <FlaskConical className="w-5 h-5 text-emerald-400 shrink-0" />
               <span>MolLab · Molecule Learning Center</span>
-              <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-200 text-[10px] font-semibold">
+              <span className="inline-flex items-center px-2.5 py-1 rounded-full leading-none bg-amber-500/15 border border-amber-500/35 text-amber-200 text-[10.5px] font-semibold">
                 Educational Sandbox
               </span>
             </h1>
@@ -182,22 +179,16 @@ export const HomePage: React.FC<Props> = ({
               Explore how crop-protection and therapeutic molecules work — inspect Modes of Action (HRAC / FRAC / IRAC), target-site resistance mutations, ADMET, PBPK, and regulatory safety concepts in a local sandbox.
             </p>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {DOMAIN_PROFILES.map((dp) => (
-              <button
-                key={dp.id}
-                type="button"
-                onClick={() => onChangeDomainProfile(dp.id)}
-                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
-                  domainProfile === dp.id
-                    ? "bg-emerald-500/20 border-emerald-400/60 text-emerald-200"
-                    : "bg-slate-900/80 border-slate-800 text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                {dp.shortLabel}
-              </button>
-            ))}
-          </div>
+          {onStartWalkthrough && (
+            <button
+              type="button"
+              onClick={onStartWalkthrough}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/55 text-cyan-100 text-xs font-semibold transition shadow-sm shadow-cyan-950/40 shrink-0"
+            >
+              <PlayCircle className="w-4 h-4 text-cyan-300" />
+              <span>Live Walkthrough</span>
+            </button>
+          )}
         </div>
 
         {/* Quick Molecule Input & Jump Buttons */}
@@ -283,7 +274,7 @@ export const HomePage: React.FC<Props> = ({
             onClick={() => onNavigateHash("#/mollab/learn?tab=labs")}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 font-semibold transition"
           >
-            <span>Guided Labs (6)</span>
+            <span>Guided Labs ({GUIDED_LABS.length})</span>
             <ArrowRight className="w-3 h-3" />
           </button>
           <button

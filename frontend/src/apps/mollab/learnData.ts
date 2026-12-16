@@ -2,10 +2,11 @@ import type { DomainProfileId } from "./types";
 
 export interface LabActionSpec {
   label: string;
-  type: "profiler" | "pbpk" | "docking" | "compare" | "discovery" | "playground" | "agent";
+  type: "profiler" | "pbpk" | "docking" | "compare" | "discovery" | "playground" | "agent" | "library";
   smiles?: string;
   name?: string;
   domain?: DomainProfileId;
+  librarySubView?: "library" | "alerts" | "datasets" | "assays" | "iuclid" | "qsar";
   compareItems?: { name: string; smiles: string }[];
   playgroundSeedId?: string;
   playgroundMutId?: string;
@@ -80,7 +81,7 @@ export const GUIDED_LABS: GuidedLab[] = [
         id: "acid_1",
         title: "Profile 2,4-D in Profiler & Safety",
         instruction:
-          "Open 2,4-D and check its top Crop Protection Envelope badge ('Phloem-Mobile Acid') and pH-dependent LogD drop from stomach/apoplast pH to alkaline phloem sap.",
+          "Open 2,4-D in Profiler → 1 · Envelope and check its top Crop Protection Envelope badge ('Ambimobile / Phloem-Mobile Acid') and pH-dependent LogD drop from apoplast pH to alkaline phloem sap.",
         takeaway:
           "Weak acids (pKa ~3–5) stay neutral enough to cross membranes out of the acidic apoplast (pH 5.5), then ionize inside alkaline phloem sap (pH 8) and become 'ion-trapped' so they move downward to growing roots.",
         action: {
@@ -139,7 +140,7 @@ export const GUIDED_LABS: GuidedLab[] = [
         id: "fix_1",
         title: "Inspect Structural Alerts & High Concern Badges",
         instruction:
-          "Profile Mesotrione and inspect the highlighted atoms in the 2D card plus the Alerts tab to see which functional groups drive genotoxicity / reactive flags.",
+          "Profile Mesotrione in Profiler → 3 · Safety & ADMET and inspect the highlighted atoms in the 2D card plus the Alerts panel to see which functional groups drive genotoxicity / reactive flags.",
         takeaway:
           "Aromatic nitro (-NO2) groups can undergo nitroreduction to mutagenic nitroso/hydroxylamine species, making them prime candidates for medicinal/agro bioisosteric replacement.",
         action: {
@@ -180,6 +181,19 @@ export const GUIDED_LABS: GuidedLab[] = [
             "Diagnose why Mesotrione flags Alerts and DILI/genotox signals, pinpoint the atoms driving risk, and propose 2 cleaner ortho-substituted HPPD triketone replacements to compare.",
         },
       },
+      {
+        id: "fix_4",
+        title: "Test a Custom SMARTS Structural Rule Live",
+        instruction:
+          "Open Library → Custom Structural Alerts (SMARTS), click a Quick-Try Template (Sulfonylurea, PFAS -OCF2-, or Acylhydrazone), and inspect the highlighted atoms in Live SMARTS Substructure Preview.",
+        takeaway:
+          "Custom SMARTS rules execute automatically across Profiler, Hit Discovery, and the Agent—letting chemists encode team-specific chemotype or regulatory red lines in seconds.",
+        action: {
+          label: "Open Custom SMARTS Alerts",
+          type: "library",
+          librarySubView: "alerts",
+        },
+      },
     ],
   },
   {
@@ -197,7 +211,7 @@ export const GUIDED_LABS: GuidedLab[] = [
         id: "fate_1",
         title: "Check 2,4-D vs. Mesotrione Soil Mobility & GUS",
         instruction:
-          "Open Mesotrione in Profiler → Fate & Regulatory tab and move the Application Rate (g/ha) and Buffer Zone (m) sliders in the Tier-1 RQ simulator.",
+          "Open Mesotrione in Profiler → 4 · Fate & Reg and move the Application Rate (g/ha) and Buffer Zone (m) sliders in the Tier-1 RQ simulator.",
         takeaway:
           "Gustafson GUS combines soil half-life (DT50) and sorption (log Koc): soluble or persistent molecules with GUS > 2.8 leach into groundwater unless mitigated by lower rates or buffer zones.",
         action: {
@@ -380,6 +394,171 @@ export const GUIDED_LABS: GuidedLab[] = [
             { name: "Azoxystrobin", smiles: "COC=C(C(=O)OC)c1ccccc1Oc1cc(Oc2ccccc2C#N)ncn1" },
             { name: "Fluxapyroxad", smiles: "Cn1cc(C(=O)Nc2ccccc2-c2cc(F)c(F)c(F)c2)c(C(F)F)n1" },
           ],
+        },
+      },
+    ],
+  },
+  {
+    id: "lab_experimental_provenance",
+    title: "Experimental Evidence vs. In Silico Models (IUCLID + OECD)",
+    level: "Intermediate",
+    domainTag: "Regulatory Provenance",
+    duration: "6 min",
+    summary:
+      "Distinguish verified Klimisch 1–2 IUCLID (.i6z) and OECD Toolbox lab records from QSAR predictions, and anchor Environmental Fate simulators to measured data.",
+    seedName: "2,4-D",
+    seedSmiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+    steps: [
+      {
+        id: "prov_1",
+        title: "Inspect IUCLID 6 (.i6z) OHT Endpoint Records",
+        instruction:
+          "Open Library → IUCLID Dossiers (.i6z), review the built-in Sample 2,4-D archive (9 OHT studies), and compare EXPERIMENTAL · IUCLID rows against CALC / QSAR rows.",
+        takeaway:
+          "Not everything inside a regulatory dossier is a wet-lab experiment—tagging OHT studyResultType and Klimisch reliability (K1–K4) prevents QSAR models from masquerading as measured truth.",
+        action: {
+          label: "Open IUCLID Dossiers",
+          type: "library",
+          librarySubView: "iuclid",
+        },
+      },
+      {
+        id: "prov_2",
+        title: "Compare Predicted vs. Measured in Profiler Safety & ADMET",
+        instruction:
+          "Open 2,4-D in Profiler → 3 · Safety & ADMET and inspect Experimental & IUCLID Provenance alongside the OECD QSAR Toolbox 4.9 profilers.",
+        takeaway:
+          "Comparing Predicted vs. Measured Log Kow, Soil DT50, and Daphnia EC50 side-by-side exposes exactly where generic in silico assumptions diverge from real regulatory studies.",
+        action: {
+          label: "Inspect 2,4-D Provenance",
+          type: "profiler",
+          smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+          name: "2,4-D",
+          domain: "agro_herbicide",
+        },
+      },
+      {
+        id: "prov_3",
+        title: "Toggle Measured Anchors in Environmental Fate",
+        instruction:
+          "Switch to Profiler → 4 · Fate & Reg on 2,4-D and toggle 'Measured Anchors' ON vs. OFF to watch Soil DT50 (10.0 d measured vs. 19.1 d in silico) and GUS leaching recalculate live.",
+        takeaway:
+          "Measured-Anchored Mode preserves full Risk Quotient and FOCUS/EPA buffer simulation while grounding critical fate constants in Klimisch 1–2 experimental measurements.",
+        action: {
+          label: "Test Measured Anchors on 2,4-D",
+          type: "profiler",
+          smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+          name: "2,4-D",
+          domain: "agro_herbicide",
+        },
+      },
+    ],
+  },
+  {
+    id: "lab_experimental_qsar",
+    title: "Build & Stress-Test an Experimental QSAR Model (Scaffold CV)",
+    level: "Advanced",
+    domainTag: "QSAR & Machine Learning",
+    duration: "7 min",
+    summary:
+      "Pull Klimisch 1–2 experimental rows from IUCLID and OECD Toolbox, benchmark multiple molecular featurizers under Murcko Scaffold CV, and deploy the model in Hit Discovery.",
+    seedName: "2,4-D",
+    seedSmiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+    steps: [
+      {
+        id: "qsar_1",
+        title: "Load Experimental Rows & Run Auto-Featurizer Benchmark",
+        instruction:
+          "Open Library → QSAR Studio, verify the auto-loaded Experimental (IUCLID / OECD) Log Kow rows, and run Benchmark & Train Best QSAR under Murcko Scaffold CV.",
+        takeaway:
+          "Random cross-validation often inflates accuracy when near-identical analogs sit in both train and test folds; Murcko Scaffold CV measures whether your model generalizes to unseen cores.",
+        action: {
+          label: "Open QSAR Studio",
+          type: "library",
+          librarySubView: "qsar",
+        },
+      },
+      {
+        id: "qsar_2",
+        title: "Check Conformal 90% Intervals & Top Feature Drivers",
+        instruction:
+          "In QSAR Studio's Saved QSAR Models card, inspect Random vs. Scaffold CV R², Top Feature Drivers, and test both In-Domain and Out-of-Domain queries.",
+        takeaway:
+          "Applicability Domain Tanimoto similarity and split-conformal 90% prediction intervals tell you when to trust a QSAR score—and when a molecule is too unfamiliar.",
+        action: {
+          label: "Inspect Saved QSAR Model",
+          type: "library",
+          librarySubView: "qsar",
+        },
+      },
+      {
+        id: "qsar_3",
+        title: "Deploy the Model inside Hit Discovery → Local QSAR Scoring",
+        instruction:
+          "Open Hit Discovery, select your saved model under Column 3 (Local QSAR Scoring), click MMP Cliffs for R-group potency shifts, and run a Wide-Net screen.",
+        takeaway:
+          "Closing the loop between curated Klimisch 1–2 experimental data, scaffold-validated QSAR models, and wide-net screening keeps virtual hit triage anchored in reality.",
+        action: {
+          label: "Score Hits with QSAR",
+          type: "discovery",
+          domain: "agro_herbicide",
+        },
+      },
+    ],
+  },
+  {
+    id: "lab_plant_biokinetics",
+    title: "Foliar Spray, Rainfastness & Plant Biokinetics",
+    level: "Beginner",
+    domainTag: "Agro Plant Biokinetics",
+    duration: "5 min",
+    summary:
+      "Simulate Briggs xylem translocation, Kleier phloem acid trapping, cuticular wax penetration, and rain wash-off sensitivity for foliar vs. soil agrochemicals.",
+    seedName: "2,4-D",
+    seedSmiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+    steps: [
+      {
+        id: "plant_1",
+        title: "Simulate Foliar Spray & 6h Rain Wash-off on 2,4-D",
+        instruction:
+          "Open 2,4-D in PBPK & Biokinetics → Plant Biokinetics and click Simulate Plant PK to inspect Briggs TSCF, Kleier Phloem Index, and the 6h rainfall wash-off drop.",
+        takeaway:
+          "Weak acids like 2,4-D achieve strong systemic phloem translocation (Kleier trapping), while rainfall timing before full cuticular penetration directly limits foliar bioavailability.",
+        action: {
+          label: "Simulate 2,4-D Plant PK",
+          type: "pbpk",
+          smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+          name: "2,4-D",
+          domain: "agro_herbicide",
+        },
+      },
+      {
+        id: "plant_2",
+        title: "Contrast Phloem-Mobile Acid vs. Xylem-Only Azoxystrobin",
+        instruction:
+          "Run Azoxystrobin in Plant Biokinetics (and try switching Tank Adjuvant to MSO / Surfactant) to compare phloem sink vs. xylem sap partitioning.",
+        takeaway:
+          "Neutral lipophilic fungicides travel mostly upward with water in the xylem transpiration stream and rarely redistribute downward to roots—making leaf coverage critical.",
+        action: {
+          label: "Simulate Azoxystrobin Plant PK",
+          type: "pbpk",
+          smiles: "COC=C(C(=O)OC)c1ccccc1Oc1cc(Oc2ccccc2C#N)ncn1",
+          name: "Azoxystrobin",
+          domain: "agro_fungicide",
+        },
+      },
+      {
+        id: "plant_3",
+        title: "See Why Pro-Herbicide Esters Boost Leaf Entry",
+        instruction:
+          "Open Mutate & Learn on 2,4-D (-COOH → -COOCH3) to inspect how esterification raises cLogP across waxy leaf cuticles before cellular esterases release the active acid.",
+        takeaway:
+          "Pro-herbicide esters solve the foliar penetration vs. phloem mobility paradox: lipophilic outside the cuticle for rainfast uptake, anionic inside the plant for systemic transport.",
+        action: {
+          label: "Test Pro-Herbicide Ester Swap",
+          type: "playground",
+          playgroundSeedId: "seed_24d",
+          playgroundMutId: "24d_ester",
         },
       },
     ],
@@ -755,6 +934,29 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
     ],
     example: {
       label: "Explore 2,4-D Profile",
+      smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+      name: "2,4-D",
+      target: "profiler",
+    },
+  },
+  {
+    id: "regulatory_provenance",
+    label: "Experimental Provenance, QSAR & Plant PK",
+    description: "IUCLID 6 OHT records, Klimisch scores, OECD Toolbox 4.9, Scaffold-CV QSAR, Custom SMARTS, and Plant Biokinetics.",
+    keys: [
+      "iuclid_oht",
+      "klimisch_score",
+      "oecd_toolbox",
+      "measured_anchoring",
+      "scaffold_cv",
+      "featurizer_benchmark",
+      "briggs_tscf",
+      "kleier_phloem",
+      "rainfastness",
+      "custom_smarts",
+    ],
+    example: {
+      label: "Inspect 2,4-D Provenance",
       smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
       name: "2,4-D",
       target: "profiler",

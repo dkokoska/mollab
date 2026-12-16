@@ -499,6 +499,22 @@ def import_iuclid_i6z(
         "in_silico_count": sum(1 for s in studies if s["data_origin"] != "experimental_iuclid"),
     }
 
+    if is_sample:
+        existing_sample_ids = [
+            int(r["id"])
+            for r in conn.execute("SELECT id FROM mollab_iuclid_dossiers WHERE is_sample = 1").fetchall()
+        ]
+        if existing_sample_ids:
+            placeholders = ",".join("?" for _ in existing_sample_ids)
+            conn.execute(
+                f"DELETE FROM mollab_iuclid_studies WHERE dossier_id IN ({placeholders})",
+                existing_sample_ids,
+            )
+            conn.execute(
+                f"DELETE FROM mollab_iuclid_dossiers WHERE id IN ({placeholders})",
+                existing_sample_ids,
+            )
+
     cur = conn.execute(
         """
         INSERT INTO mollab_iuclid_dossiers (

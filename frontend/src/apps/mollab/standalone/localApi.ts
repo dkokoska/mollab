@@ -1509,4 +1509,7 @@ export const localMolLabApi = {
     labeled_text: "",
     rows: [],
   }),
+
+  speakTts: async (): Promise<Blob> =>
+    requireLiveServer("Gemini Studio Voice Narration"),
 };

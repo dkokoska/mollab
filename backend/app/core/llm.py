@@ -1,10 +1,12 @@
 import base64
+import io
 import ipaddress
 import json
 import os
 import re
 import sqlite3
 import time
+import wave
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
@@ -20,6 +22,19 @@ EMBEDDING_GEMINI_MODEL = "gemini-embedding-2"
 DEEP_RESEARCH_AGENT = "deep-research-preview-04-2026"
 DEEP_RESEARCH_MAX_AGENT = "deep-research-max-preview-04-2026"
 INTERACTIONS_API_REVISION = "2026-05-20"
+DEFAULT_GEMINI_TTS_MODEL = "gemini-3.8-flash-tts"
+FAST_GEMINI_TTS_MODEL = "gemini-3.8-flash-lite-tts"
+VALID_GEMINI_TTS_MODELS = {DEFAULT_GEMINI_TTS_MODEL, FAST_GEMINI_TTS_MODEL}
+GEMINI_TTS_VOICES: List[str] = [
+    "Sadaltager",
+    "Sulafat",
+    "Charon",
+    "Kore",
+    "Zephyr",
+    "Aoede",
+    "Puck",
+    "Erinome",
+]
 
 AVAILABLE_GEMINI_MODELS: List[Dict[str, str]] = [
     {
@@ -1199,3 +1214,125 @@ def extract_interaction_report(raw: Dict[str, Any]) -> Dict[str, Any]:
         "citations": citations[:30],
         "error": err_str,
     }
+
+
+def _parse_sample_rate_from_mime(mime_type: str, default: int = 24000) -> int:
+    m = re.search(r"rate\s*=\s*(\d+)", mime_type or "", flags=re.IGNORECASE)
+    if m:
+        rate = int(m.group(1))
+        if 8000 <= rate <= 96000:
+            return rate
+    return default
+
+
+def _wrap_pcm_as_wav(pcm_bytes: bytes, sample_rate: int = 24000) -> bytes:
+    """Wrap raw 16-bit signed mono PCM audio bytes into a standard RIFF WAV container."""
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(pcm_bytes)
+    return buf.getvalue()
+
+
+def synthesize_gemini_tts(
+    api_key: str,
+    text: str,
+    voice: str = "Sadaltager",
+    style: str = "Clear, warm, natural scientific narration at a steady pace.",
+    model: str = DEFAULT_GEMINI_TTS_MODEL,
+    timeout: int = 45,
+) -> tuple[bytes, str]:
+    """Synthesize speech audio via Gemini 3.8 TTS Interactions API, returning (audio_bytes, mime_type)."""
+    clean_text = (text or "").strip()
+    if not clean_text:
+        raise ValueError("TTS text cannot be empty.")
+
+    eff_model = model if model in VALID_GEMINI_TTS_MODELS else DEFAULT_GEMINI_TTS_MODEL
+    eff_voice = voice if voice in GEMINI_TTS_VOICES else GEMINI_TTS_VOICES[0]
+    clean_style = (style or "").strip()
+
+    url = "https://generativelanguage.googleapis.com/v1beta/interactions"
+    headers = {
+        "Content-Type": "application/json",
+        "x-goog-api-key": api_key,
+        "Api-Revision": INTERACTIONS_API_REVISION,
+    }
+    content_item: Dict[str, Any] = {"type": "text", "text": clean_text}
+    if clean_style:
+        content_item["annotations"] = [{"type": "speech_metadata", "style": clean_style}]
+
+    payload: Dict[str, Any] = {
+        "model": eff_model,
+        "input": [{"type": "user_input", "content": [content_item]}],
+        "response_format": {"type": "audio"},
+        "generation_config": {
+            "speech_config": [{"voice": eff_voice}],
+        },
+    }
+
+    try:
+        resp = requests.post(url, headers=headers, json=payload, timeout=timeout)
+    except requests.RequestException as exc:
+        raise ValueError(f"Gemini TTS network error: {exc}") from exc
+
+    if resp.status_code != 200:
+        raise ValueError(_extract_http_error(resp, "Gemini TTS API error"))
+
+    try:
+        body = resp.json()
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Gemini TTS API returned invalid JSON: {exc}") from exc
+
+    audio_b64: Optional[str] = None
+    mime_type = ""
+
+    def _pick_audio_item(items: Any) -> Optional[tuple[str, str]]:
+        if not isinstance(items, list):
+            return None
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            if str(item.get("type") or "").lower() == "audio" and isinstance(item.get("data"), str):
+                return item["data"], str(item.get("mime_type") or "")
+        return None
+
+    if isinstance(body, dict):
+        steps = body.get("steps")
+        if isinstance(steps, list):
+            for st in steps:
+                if not isinstance(st, dict):
+                    continue
+                if str(st.get("type") or "").lower() == "model_output":
+                    found = _pick_audio_item(st.get("content"))
+                    if found:
+                        audio_b64, mime_type = found
+                        break
+        if not audio_b64:
+            found = _pick_audio_item(body.get("outputs"))
+            if found:
+                audio_b64, mime_type = found
+        if not audio_b64 and isinstance(body.get("output_audio"), dict):
+            oa = body["output_audio"]
+            if isinstance(oa.get("data"), str):
+                audio_b64 = oa["data"]
+                mime_type = str(oa.get("mime_type") or "")
+
+    if not audio_b64:
+        raise ValueError("Gemini TTS API returned no audio data.")
+
+    try:
+        raw_bytes = base64.b64decode(audio_b64)
+    except Exception as exc:
+        raise ValueError(f"Gemini TTS audio base64 decode failed: {exc}") from exc
+
+    if raw_bytes[:4] == b"RIFF":
+        return raw_bytes, "audio/wav"
+
+    lower_mime = mime_type.lower().split(";")[0].strip()
+    if lower_mime in ("audio/mpeg", "audio/mp3", "audio/ogg"):
+        return raw_bytes, lower_mime
+
+    sample_rate = _parse_sample_rate_from_mime(mime_type, default=24000)
+    return _wrap_pcm_as_wav(raw_bytes, sample_rate=sample_rate), "audio/wav"
