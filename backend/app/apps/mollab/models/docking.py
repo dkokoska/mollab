@@ -84,6 +84,14 @@ class DockingPose(BaseModel):
     hbond_count: int
     molblock: str
     interactions: List[DockingInteraction] = Field(default_factory=list)
+    cnn_pose_score: Optional[float] = None
+    cnn_affinity_pkd: Optional[float] = None
+    cnn_affinity_kcal: Optional[float] = None
+    cnn_verdict: str = ""
+    cnn_rank: Optional[int] = None
+    consensus_score: Optional[float] = None
+    consensus_rank: Optional[int] = None
+    cnn_channels: Dict[str, float] = Field(default_factory=dict)
 
 
 class Ligand2DAtom(BaseModel):
@@ -126,6 +134,9 @@ class DockingResponse(BaseModel):
     chemist_summary: str = ""
     ligand_smiles: str
     ligand_2d: Optional[Ligand2DGraph] = None
+    cnn_engine: str = ""
+    vina_cnn_agreement: str = ""
+    consensus_top_pose_rank: Optional[int] = None
     cached: bool = False
     poses: List[DockingPose] = Field(default_factory=list)
 
@@ -162,6 +173,10 @@ class DockingBatchRow(BaseModel):
     top_contacts: List[str] = Field(default_factory=list)
     delta_vs_reference_kcal_mol: Optional[float] = None
     delta_vs_best_kcal_mol: Optional[float] = None
+    cnn_pose_score: Optional[float] = None
+    cnn_affinity_pkd: Optional[float] = None
+    consensus_score: Optional[float] = None
+    cnn_verdict: Optional[str] = None
     cached: bool = False
     error: Optional[str] = None
 

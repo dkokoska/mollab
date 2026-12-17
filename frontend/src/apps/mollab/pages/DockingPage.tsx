@@ -225,6 +225,7 @@ export const DockingPage: React.FC<Props> = ({
 
   const [dockRes, setDockRes] = useState<DockingResponse | null>(null);
   const [selectedPoseIdx, setSelectedPoseIdx] = useState(0);
+  const [poseSort, setPoseSort] = useState<"consensus" | "vina" | "cnn">("consensus");
   const [dockLoading, setDockLoading] = useState(false);
   const [dockErr, setDockErr] = useState<string | null>(null);
 
@@ -384,7 +385,8 @@ export const DockingPage: React.FC<Props> = ({
       });
       if (seq !== dockSeqRef.current) return;
       setDockRes(res);
-      setSelectedPoseIdx(0);
+      const topConsIdx = res.poses.findIndex((p) => p.consensus_rank === 1);
+      setSelectedPoseIdx(topConsIdx >= 0 ? topConsIdx : 0);
       setDockLens("plif");
       setSetupExpanded(false);
       syncedSmiRef.current = res.ligand_smiles;
@@ -1492,11 +1494,24 @@ export const DockingPage: React.FC<Props> = ({
                         tone: (activePose.native_contact_overlap_pct ?? 0) >= 50 ? "emerald" : "slate",
                       },
                   { label: "H-Bonds / LE", value: `${activePose.hbond_count} HB · LE ${activePose.ligand_efficiency}`, tone: "cyan" },
+                  ...(activePose.cnn_pose_score != null
+                    ? [
+                        {
+                          label: "3D-CNN Pose",
+                          value: `${Math.round(activePose.cnn_pose_score * 100)}% · pKd ${activePose.cnn_affinity_pkd ?? "—"}`,
+                          tone: (activePose.cnn_pose_score >= 0.72
+                            ? "emerald"
+                            : activePose.cnn_pose_score >= 0.48
+                            ? "amber"
+                            : "rose") as "emerald" | "amber" | "rose",
+                        },
+                      ]
+                    : []),
                 ]}
                 provenance={{
                   kind: "insilico",
-                  label: "IN SILICO · 3D DOCK",
-                  detail: `ETKDGv3 + PyTorch Vina + MMFF94 Strain + Ref Benchmark (${dockRes.device})`,
+                  label: "IN SILICO · 3D DOCK + CNN",
+                  detail: `ETKDGv3 + PyTorch Vina + ${dockRes.cnn_engine || "Gnina-3D-CNN"} (${dockRes.device})`,
                 }}
               />
             </div>
@@ -1507,7 +1522,7 @@ export const DockingPage: React.FC<Props> = ({
                   type="button"
                   onClick={() =>
                     onExplainInAgent(
-                      `Explain the 3D docking result for ${nameInput || dockRes.ligand_smiles} (${dockRes.ligand_smiles}) in ${dockRes.target_name} (${dockRes.pdb_id}): affinity ${aff} kcal/mol (est. Ki ~${kiLabel}), strain +${activePose.strain_kcal_mol} kcal/mol, metal anchor ${activePose.metal_anchor_status || "n/a"}, and top contacts ${activePose.interactions.slice(0, 5).map((i) => `${i.residue} ${i.interaction_type} (${i.distance_angstrom} Å)`).join(", ")}.`,
+                      `Explain the 3D docking result for ${nameInput || dockRes.ligand_smiles} (${dockRes.ligand_smiles}) in ${dockRes.target_name} (${dockRes.pdb_id}): affinity ${aff} kcal/mol (est. Ki ~${kiLabel}), 3D-CNN pose confidence ${activePose.cnn_pose_score != null ? `${Math.round(activePose.cnn_pose_score * 100)}%` : "n/a"} (pKd ${activePose.cnn_affinity_pkd ?? "n/a"}, consensus ${activePose.consensus_score ?? "n/a"}/100), strain +${activePose.strain_kcal_mol} kcal/mol, metal anchor ${activePose.metal_anchor_status || "n/a"}, and top contacts ${activePose.interactions.slice(0, 5).map((i) => `${i.residue} ${i.interaction_type} (${i.distance_angstrom} Å)`).join(", ")}.`,
                       dockRes.ligand_smiles,
                       nameInput || dockRes.pdb_id
                     )
@@ -1541,11 +1556,14 @@ export const DockingPage: React.FC<Props> = ({
                     { label: "Affinity / Est. Ki", value: `${aff.toFixed(2)} kcal (~${kiLabel})`, tone: aff <= -8.5 ? "emerald" : "amber" },
                     { label: "MMFF Strain", value: `+${activePose.strain_kcal_mol} kcal`, tone: activePose.strain_kcal_mol > 5 ? "rose" : "emerald" },
                     { label: "H-Bonds / LE", value: `${activePose.hbond_count} HB · LE ${activePose.ligand_efficiency}`, tone: "cyan" },
+                    ...(activePose.cnn_pose_score != null
+                      ? [{ label: "3D-CNN / Consensus", value: `${Math.round(activePose.cnn_pose_score * 100)}% · ${activePose.consensus_score ?? "—"}/100`, tone: activePose.cnn_pose_score >= 0.72 ? ("emerald" as const) : ("amber" as const) }]
+                      : []),
                     ...(activePose.metal_anchor_distance_a != null
                       ? [{ label: "Metal Anchor", value: `${activePose.metal_anchor_distance_a} Å`, tone: activePose.metal_anchor_distance_a <= 2.8 ? "emerald" : "amber" }]
                       : []),
                   ],
-                  content: `## 3D Docking Pose Summary — ${dockRes.target_name} (${dockRes.pdb_id})\n\n- **Affinity:** ${aff} kcal/mol (est. Ki ~${kiLabel}) | **LE:** ${activePose.ligand_efficiency} | **Strain:** +${activePose.strain_kcal_mol} kcal/mol\n- **Reference Benchmark:** ${dockRes.reference_benchmark_kcal_mol ?? "n/a"} kcal/mol\n- **Plain English:** ${dockRes.layperson_summary}\n- **Chemist Readout:** \`${dockRes.chemist_summary}\``,
+                  content: `## 3D Docking Pose Summary — ${dockRes.target_name} (${dockRes.pdb_id})\n\n- **Affinity:** ${aff} kcal/mol (est. Ki ~${kiLabel}) | **LE:** ${activePose.ligand_efficiency} | **Strain:** +${activePose.strain_kcal_mol} kcal/mol\n- **3D-CNN Rescore:** Pose Confidence ${activePose.cnn_pose_score != null ? `${Math.round(activePose.cnn_pose_score * 100)}%` : "n/a"} (${activePose.cnn_verdict || "n/a"}) · pKd ${activePose.cnn_affinity_pkd ?? "n/a"} · Consensus ${activePose.consensus_score ?? "n/a"}/100\n- **Reference Benchmark:** ${dockRes.reference_benchmark_kcal_mol ?? "n/a"} kcal/mol\n- **Plain English:** ${dockRes.layperson_summary}\n- **Chemist Readout:** \`${dockRes.chemist_summary}\``,
                 })}
               />
               <button
@@ -1675,27 +1693,83 @@ export const DockingPage: React.FC<Props> = ({
                   showHbonds={showHbonds}
                 />
 
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-0.5">
+                  <div className="inline-flex items-center gap-1 bg-slate-950 border border-slate-800 rounded-lg p-0.5">
+                    <span className="px-2 text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                      Sort Poses:
+                    </span>
+                    {(
+                      [
+                        { id: "consensus", label: "Consensus" },
+                        { id: "vina", label: "Vina ΔG" },
+                        { id: "cnn", label: "3D-CNN" },
+                      ] as const
+                    ).map((sOpt) => (
+                      <button
+                        key={sOpt.id}
+                        type="button"
+                        onClick={() => setPoseSort(sOpt.id)}
+                        className={`px-2 py-0.5 rounded text-[10px] font-semibold transition ${
+                          poseSort === sOpt.id
+                            ? "bg-emerald-500/20 border border-emerald-500/45 text-emerald-200"
+                            : "border border-transparent text-slate-400 hover:text-slate-200"
+                        }`}
+                      >
+                        {sOpt.label}
+                      </button>
+                    ))}
+                  </div>
+                  {dockRes.vina_cnn_agreement && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-slate-900 border border-cyan-500/35 text-[10.5px] text-cyan-200 font-medium">
+                      {dockRes.vina_cnn_agreement}
+                    </span>
+                  )}
+                </div>
+
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
-                  {dockRes.poses.map((p, idx) => (
-                    <button
-                      key={p.pose_rank}
-                      type="button"
-                      onClick={() => setSelectedPoseIdx(idx)}
-                      className={`text-left rounded-lg border p-2.5 transition ${
-                        selectedPoseIdx === idx
-                          ? "bg-emerald-500/15 border-emerald-500/50"
-                          : "bg-slate-900/70 border-slate-800 hover:border-slate-700"
-                      }`}
-                    >
-                      <div className="text-[10px] text-slate-400">Pose #{p.pose_rank}</div>
-                      <div className="text-sm font-bold text-emerald-300 tabular-nums">
-                        {p.affinity_kcal_mol} kcal
-                      </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">
-                        LE {p.ligand_efficiency} · {p.hbond_count} H-bonds
-                      </div>
-                    </button>
-                  ))}
+                  {dockRes.poses
+                    .map((p, idx) => ({ p, origIdx: idx }))
+                    .sort((a, b) => {
+                      if (poseSort === "consensus") {
+                        return (b.p.consensus_score ?? -1) - (a.p.consensus_score ?? -1);
+                      }
+                      if (poseSort === "cnn") {
+                        return (b.p.cnn_pose_score ?? -1) - (a.p.cnn_pose_score ?? -1);
+                      }
+                      return a.origIdx - b.origIdx;
+                    })
+                    .map(({ p, origIdx }) => (
+                      <button
+                        key={p.pose_rank}
+                        type="button"
+                        onClick={() => setSelectedPoseIdx(origIdx)}
+                        className={`text-left rounded-lg border p-2.5 transition ${
+                          selectedPoseIdx === origIdx
+                            ? "bg-emerald-500/15 border-emerald-500/50"
+                            : "bg-slate-900/70 border-slate-800 hover:border-slate-700"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[10px] text-slate-400">Pose #{p.pose_rank}</span>
+                          {p.consensus_rank === 1 && (
+                            <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 border border-emerald-500/40 text-[9px] font-bold text-emerald-200">
+                              ★ Cons #1
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-sm font-bold text-emerald-300 tabular-nums mt-0.5">
+                          {p.affinity_kcal_mol} kcal
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">
+                          LE {p.ligand_efficiency} · {p.hbond_count} HB
+                        </div>
+                        {p.cnn_pose_score != null && (
+                          <div className="text-[10px] font-mono text-cyan-300 mt-0.5">
+                            CNN {Math.round(p.cnn_pose_score * 100)}% · pKd {p.cnn_affinity_pkd ?? "—"}
+                          </div>
+                        )}
+                      </button>
+                    ))}
                 </div>
               </>
             ) : (
@@ -1786,6 +1860,113 @@ export const DockingPage: React.FC<Props> = ({
                         <div className="text-[10px] text-slate-500">kcal/mol vs min</div>
                       </div>
                     </div>
+
+                    {activePose.cnn_pose_score != null && (
+                      <div className="bg-slate-900/75 border border-cyan-500/30 rounded-lg p-3 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <div className="flex items-center gap-1.5">
+                            <Cpu className="w-3.5 h-3.5 text-cyan-400" />
+                            <InfoTooltip term="cnn_pose_score" showIcon>
+                              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-200">
+                                3D-CNN Neural Rescore
+                              </span>
+                            </InfoTooltip>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${
+                              activePose.cnn_pose_score >= 0.72
+                                ? "bg-emerald-500/15 border-emerald-500/45 text-emerald-200"
+                                : activePose.cnn_pose_score >= 0.48
+                                ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                                : "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                            }`}
+                          >
+                            {activePose.cnn_verdict}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 text-xs">
+                          <div className="bg-slate-950/70 border border-slate-800 rounded p-2">
+                            <div className="text-[9.5px] text-slate-400">Pose Confidence</div>
+                            <div className="text-sm font-bold text-cyan-300 tabular-nums">
+                              {Math.round(activePose.cnn_pose_score * 100)}%
+                            </div>
+                          </div>
+                          <div className="bg-slate-950/70 border border-slate-800 rounded p-2">
+                            <div className="text-[9.5px] text-slate-400">
+                              <InfoTooltip term="cnn_affinity">CNN Affinity</InfoTooltip>
+                            </div>
+                            <div className="text-sm font-bold text-emerald-300 tabular-nums">
+                              pKd {activePose.cnn_affinity_pkd ?? "—"}
+                            </div>
+                            <div className="text-[9px] text-slate-500">
+                              {activePose.cnn_affinity_kcal != null ? `${activePose.cnn_affinity_kcal} kcal` : ""}
+                            </div>
+                          </div>
+                          <div className="bg-slate-950/70 border border-slate-800 rounded p-2">
+                            <div className="text-[9.5px] text-slate-400">
+                              <InfoTooltip term="consensus_docking">Consensus Rank</InfoTooltip>
+                            </div>
+                            <div className="text-sm font-bold text-amber-200 tabular-nums">
+                              {activePose.consensus_score ?? "—"}/100
+                            </div>
+                            <div className="text-[9px] text-slate-500">
+                              #{activePose.consensus_rank ?? "—"} of {dockRes.poses.length}
+                            </div>
+                          </div>
+                        </div>
+
+                        {activePose.cnn_channels && (
+                          <div className="space-y-1 pt-0.5">
+                            {(
+                              [
+                                { key: "pocket_burial", label: "Pocket Burial", bar: "bg-cyan-400" },
+                                { key: "hbond", label: "H-Bond Density", bar: "bg-amber-400" },
+                                { key: "hydrophobic", label: "Hydrophobic Pack", bar: "bg-emerald-400" },
+                                { key: "pi_stacking", label: "π-Stacking", bar: "bg-violet-400" },
+                                { key: "halogen_bond", label: "Halogen Bond", bar: "bg-sky-400" },
+                                { key: "metal_chelation", label: "Metal Chelation", bar: "bg-yellow-400" },
+                                ...((activePose.cnn_channels.steric_clash ?? 0) > 0.1
+                                  ? [{ key: "steric_clash", label: "Steric Clash Penalty", bar: "bg-rose-500" }]
+                                  : []),
+                              ] as const
+                            ).map((ch) => {
+                              const rawVal = Number(activePose.cnn_channels?.[ch.key] ?? 0);
+                              const pct = Math.max(0, Math.min(100, rawVal));
+                              return (
+                                <div key={ch.key} className="grid grid-cols-12 items-center gap-2 text-[10px]">
+                                  <span className="col-span-4 text-slate-300 truncate">{ch.label}</span>
+                                  <div className="col-span-6 h-1.5 rounded-full bg-slate-950 overflow-hidden border border-slate-800">
+                                    <div className={`h-full rounded-full ${ch.bar}`} style={{ width: `${pct}%` }} />
+                                  </div>
+                                  <span className="col-span-2 text-right font-mono text-slate-300 tabular-nums">
+                                    {Math.round(pct)}%
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        <div className="text-[10.5px] text-slate-400 leading-relaxed border-t border-slate-800/80 pt-1.5">
+                          {(audience === "dual" || audience === "plain") && (
+                            <div>
+                              <strong className="text-slate-200">Neural Check:</strong>{" "}
+                              {activePose.cnn_pose_score >= 0.72
+                                ? "The 3D neural network confirms dense, clash-free pocket packing consistent with real co-crystal binding."
+                                : activePose.cnn_pose_score >= 0.48
+                                ? "Moderate 3D spatial complementarity; verify key anchor H-bonds or metal chelation in 3D view."
+                                : "Low neural pose confidence warns this Vina score may come from superficial contact or steric strain."}
+                            </div>
+                          )}
+                          {(audience === "dual" || audience === "chemist") && dockRes.cnn_engine && (
+                            <div className="font-mono text-[10px] text-cyan-300/90 mt-0.5">
+                              {dockRes.cnn_engine} · {dockRes.vina_cnn_agreement}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
 
                     {learningMode && (
                       <div className="rounded-lg bg-slate-950/75 border border-amber-500/30 border-l-2 border-l-amber-400 px-3 py-2 text-[11px] text-slate-300 leading-relaxed flex items-start gap-2">

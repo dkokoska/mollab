@@ -627,6 +627,14 @@ export interface DockingPose {
   hbond_count: number;
   molblock: string;
   interactions: DockingInteraction[];
+  cnn_pose_score?: number | null;
+  cnn_affinity_pkd?: number | null;
+  cnn_affinity_kcal?: number | null;
+  cnn_verdict?: string;
+  cnn_rank?: number | null;
+  consensus_score?: number | null;
+  consensus_rank?: number | null;
+  cnn_channels?: Record<string, number>;
 }
 
 export interface Ligand2DAtom {
@@ -669,6 +677,9 @@ export interface DockingResponse {
   chemist_summary?: string;
   ligand_smiles: string;
   ligand_2d?: Ligand2DGraph | null;
+  cnn_engine?: string;
+  vina_cnn_agreement?: string;
+  consensus_top_pose_rank?: number | null;
   cached?: boolean;
   poses: DockingPose[];
 }
@@ -697,6 +708,10 @@ export interface DockingBatchRow {
   top_contacts: string[];
   delta_vs_reference_kcal_mol?: number | null;
   delta_vs_best_kcal_mol?: number | null;
+  cnn_pose_score?: number | null;
+  cnn_affinity_pkd?: number | null;
+  consensus_score?: number | null;
+  cnn_verdict?: string | null;
   cached: boolean;
   error?: string | null;
 }

@@ -716,3 +716,166 @@ def test_openmm_pose_stability_md(mollab_client):
     )
     assert azo_resp.status_code == 200, azo_resp.text
     assert len(azo_resp.json()["trajectory_molblocks"]) == 8
+
+
+def test_gnina_3d_cnn_pose_rescoring_and_decoy_discrimination(mollab_client, monkeypatch):
+    import numpy as np
+    from app.apps.mollab import docking as docking_mod
+    from app.apps.mollab.cnn_rescorer import rescore_poses_3d_cnn
+
+    _, _, client, _ = mollab_client
+
+    synthetic_pdb = "\n".join(
+        [
+            "ATOM      1  N   HIS A 226       0.000   0.000   3.800  1.00 20.00           N",
+            "ATOM      2  CA  HIS A 226       1.400   0.000   3.800  1.00 20.00           C",
+            "ATOM      3  NE2 HIS A 226       2.000   1.200   3.200  1.00 20.00           N",
+            "ATOM      4  O   SER A 267      -3.500   0.500   1.400  1.00 20.00           O",
+            "ATOM      5  OG  SER A 267      -4.100   1.700   1.600  1.00 20.00           O",
+            "ATOM      6  CZ  PHE A 381       0.500   4.100  -2.000  1.00 20.00           C",
+            "ATOM      7  NH1 ARG A 391       4.400  -2.100  -1.700  1.00 20.00           N",
+            "HETATM    8 FE   FE  A 401       0.200   0.400   1.200  1.00 20.00          FE",
+            "HETATM    9  C1  NTD A 500       0.100   0.100   0.800  1.00 20.00           C",
+            "HETATM   10  O1  NTD A 500       0.300   0.500   1.500  1.00 20.00           O",
+            "END",
+        ]
+    )
+    monkeypatch.setattr(docking_mod, "fetch_pdb_text", lambda _pdb_id: synthetic_pdb)
+
+    # 1. Single-ligand docking endpoint includes full 3D-CNN pose rescoring + consensus metadata
+    dock_resp = client.post(
+        "/api/mollab/docking/run",
+        json={
+            "smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+            "pdb_id": "6J63",
+            "num_poses": 3,
+            "conformer_count": 4,
+            "force": True,
+        },
+    )
+    assert dock_resp.status_code == 200, dock_resp.text
+    dk = dock_resp.json()
+    assert dk["cnn_engine"].startswith("Gnina-3D-CNN")
+    assert dk["vina_cnn_agreement"]
+    assert dk["consensus_top_pose_rank"] is not None
+    assert len(dk["poses"]) >= 1
+    for p in dk["poses"]:
+        assert 0.0 <= p["cnn_pose_score"] <= 1.0
+        assert 2.5 <= p["cnn_affinity_pkd"] <= 11.4
+        assert 0.0 <= p["consensus_score"] <= 100.0
+        assert p["cnn_rank"] >= 1
+        assert p["consensus_rank"] >= 1
+        assert "pocket_burial" in p["cnn_channels"]
+        assert "steric_clash" in p["cnn_channels"]
+
+    # 2. Synthetic decoy & clash discrimination on both PyTorch and NumPy/SciPy fallback paths
+    pocket_atoms = []
+    # Enclosed aromatic/polar/hydrophobic cavity around origin (distance ~3.5-5.0 A)
+    cage_defs = [
+        ("HIS226", "NE2", "N", (3.1, 0.0, 0.0), False, True, True, True, False),
+        ("SER267", "OG", "O", (0.0, 3.0, 0.0), False, True, True, False, False),
+        ("GLN307", "OE1", "O", (-2.9, 1.0, 0.4), False, False, True, False, False),
+        ("PHE381", "CZ", "C", (-3.6, -0.3, 0.0), True, False, False, False, False),
+        ("PHE381", "CE1", "C", (-3.8, -1.2, 0.8), True, False, False, False, False),
+        ("PHE381", "CE2", "C", (-3.8, 0.6, -0.8), True, False, False, False, False),
+        ("TRP275", "CH2", "C", (0.2, -3.7, 0.2), True, False, False, False, False),
+        ("TRP275", "CZ2", "C", (1.2, -3.8, -0.5), True, False, False, False, False),
+        ("VAL269", "CG1", "C", (0.0, 0.2, 3.8), True, False, False, False, False),
+        ("VAL269", "CG2", "C", (-1.1, -0.8, 4.0), True, False, False, False, False),
+        ("LEU265", "CD1", "C", (0.2, -0.2, -3.8), True, False, False, False, False),
+        ("LEU265", "CD2", "C", (1.4, 0.6, -4.1), True, False, False, False, False),
+        ("ILE272", "CD1", "C", (3.4, 2.2, 2.1), True, False, False, False, False),
+        ("ILE272", "CG2", "C", (3.1, -2.3, 2.2), True, False, False, False, False),
+        ("TYR276", "OH", "O", (-2.6, 2.4, -2.1), False, True, True, False, False),
+        ("MET282", "CE", "C", (2.5, 2.6, -2.4), True, False, False, False, False),
+        ("ALA270", "CB", "C", (-2.5, -2.5, -2.2), True, False, False, False, False),
+        ("PRO280", "CG", "C", (-2.4, -2.6, 2.2), True, False, False, False, False),
+    ]
+    for res, aname, elem, coord, hyd, don, acc, pos, neg in cage_defs:
+        pocket_atoms.append(
+            {
+                "coord": coord,
+                "residue": res,
+                "atom_name": aname,
+                "element": elem,
+                "vdw": 1.75 if elem == "C" else 1.62,
+                "hydrophobic": hyd,
+                "donor": don,
+                "acceptor": acc,
+                "pos": pos,
+                "neg": neg,
+            }
+        )
+    metal_atoms = [{"coord": (2.2, -1.7, 0.0), "element": "FE", "residue": "FE401"}]
+    lig_props = [
+        {"symbol": "O", "vdw": 1.6, "aromatic": False, "halogen": False, "hydrophobic": False, "donor": False, "acceptor": True, "pos": False, "neg": True},
+        {"symbol": "O", "vdw": 1.6, "aromatic": False, "halogen": False, "hydrophobic": False, "donor": True, "acceptor": True, "pos": False, "neg": False},
+        {"symbol": "C", "vdw": 1.75, "aromatic": True, "halogen": False, "hydrophobic": True, "donor": False, "acceptor": False, "pos": False, "neg": False},
+        {"symbol": "C", "vdw": 1.75, "aromatic": True, "halogen": False, "hydrophobic": True, "donor": False, "acceptor": False, "pos": False, "neg": False},
+        {"symbol": "C", "vdw": 1.80, "aromatic": False, "halogen": False, "hydrophobic": True, "donor": False, "acceptor": False, "pos": False, "neg": False},
+        {"symbol": "CL", "vdw": 1.85, "aromatic": False, "halogen": True, "hydrophobic": True, "donor": False, "acceptor": False, "pos": False, "neg": False},
+    ]
+
+    good_coords = np.array([[0.3, -1.2, 0.0], [0.4, 0.4, 0.0], [-0.4, 0.4, 0.2], [-0.4, 1.4, 0.4], [0.0, -0.2, 0.0], [0.5, 0.3, -1.0]])
+    clash_coords = np.array([[3.1, 0.0, 0.0], [-3.6, -0.3, 0.0], [0.0, 3.0, 0.0], [0.0, 0.2, 3.8], [0.2, -0.2, -3.8], [2.2, -1.7, 0.0]])
+    decoy_coords = good_coords + np.array([15.0, 15.0, 15.0])
+
+    # NumPy/SciPy path (torch_mod=None)
+    np_poses = [
+        {"pose_rank": 1, "affinity_kcal_mol": -9.0, "strain_kcal_mol": 1.0},
+        {"pose_rank": 2, "affinity_kcal_mol": -8.5, "strain_kcal_mol": 1.0},
+        {"pose_rank": 3, "affinity_kcal_mol": -6.0, "strain_kcal_mol": 1.0},
+    ]
+    np_meta = rescore_poses_3d_cnn(
+        [good_coords, clash_coords, decoy_coords],
+        lig_props,
+        pocket_atoms,
+        metal_atoms,
+        np_poses,
+        torch_mod=None,
+    )
+    assert "NumPy" in np_meta["cnn_engine"]
+    assert np_poses[0]["cnn_pose_score"] > 0.65
+    assert np_poses[0]["cnn_pose_score"] > np_poses[1]["cnn_pose_score"] + 0.25
+    assert np_poses[0]["cnn_pose_score"] > np_poses[2]["cnn_pose_score"] + 0.25
+    assert np_poses[1]["cnn_channels"]["steric_clash"] > 20.0
+
+    # PyTorch path (if available) agrees with NumPy/SciPy fallback
+    try:
+        import torch as torch_mod
+    except Exception:
+        torch_mod = None
+    if torch_mod is not None:
+        th_poses = [
+            {"pose_rank": 1, "affinity_kcal_mol": -9.0, "strain_kcal_mol": 1.0},
+            {"pose_rank": 2, "affinity_kcal_mol": -8.5, "strain_kcal_mol": 1.0},
+            {"pose_rank": 3, "affinity_kcal_mol": -6.0, "strain_kcal_mol": 1.0},
+        ]
+        rescore_poses_3d_cnn(
+            [good_coords, clash_coords, decoy_coords],
+            lig_props,
+            pocket_atoms,
+            metal_atoms,
+            th_poses,
+            torch_mod=torch_mod,
+        )
+        assert abs(th_poses[0]["cnn_pose_score"] - np_poses[0]["cnn_pose_score"]) <= 0.02
+        assert abs(th_poses[1]["cnn_pose_score"] - np_poses[1]["cnn_pose_score"]) <= 0.02
+
+    # 3. Batch docking endpoint surfaces 3D-CNN pose & consensus columns
+    batch_resp = client.post(
+        "/api/mollab/docking/batch",
+        json={
+            "pdb_id": "6J63",
+            "conformer_count": 3,
+            "items": [
+                {"name": "Mesotrione", "smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1"},
+                {"name": "Sulcotrione", "smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c(Cl)c1"},
+            ],
+        },
+    )
+    assert batch_resp.status_code == 200, batch_resp.text
+    for row in batch_resp.json()["rows"]:
+        assert row["cnn_pose_score"] is not None
+        assert row["cnn_affinity_pkd"] is not None
+        assert row["consensus_score"] is not None

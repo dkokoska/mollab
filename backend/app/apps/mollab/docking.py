@@ -10,6 +10,7 @@ from rdkit import Chem
 from rdkit.Chem import AllChem, Lipinski
 
 from .chem import render_svg, standardize_smiles
+from .cnn_rescorer import rescore_poses_3d_cnn
 from .db import load_cache, save_cache
 from .docking_plif import (
     _build_ligand_2d_graph,
@@ -690,6 +691,22 @@ def dock_ligand_to_pdb(
             }
         )
 
+    if poses:
+        cnn_meta = rescore_poses_3d_cnn(
+            poses_coords=kept_coords,
+            lig_props=lig_props,
+            pocket_atoms=pocket_atoms,
+            metal_atoms=pocket.get("metal_atoms"),
+            poses=poses,
+            torch_mod=torch,
+        )
+    else:
+        cnn_meta = {
+            "cnn_engine": "Gnina-3D-CNN (none)",
+            "vina_cnn_agreement": "N/A",
+            "consensus_top_pose_rank": None,
+        }
+
     runtime_ms = round((time.perf_counter() - t0) * 1000.0, 1)
     ref_kcal = REFERENCE_BENCHMARKS_KCAL.get(clean_pdb)
     top_pose = poses[0] if poses else None
@@ -731,8 +748,15 @@ def dock_ligand_to_pdb(
                 else ""
             )
         )
+        cnn_pct = int(round(float(top_pose.get("cnn_pose_score") or 0.0) * 100))
+        cnn_pkd = top_pose.get("cnn_affinity_pkd")
+        cnn_sentence = (
+            f" 3D-CNN neural rescore rates this pose at {cnn_pct}% confidence ({top_pose.get('cnn_verdict')}, pKd {cnn_pkd}); {cnn_meta['vina_cnn_agreement']}."
+            if cnn_pkd is not None
+            else ""
+        )
         layperson_summary = (
-            f"This molecule fits {fit_word} into the {tgt_name} enzyme pocket (estimated potency Ki ~ {ki_str}, {top_pose['hbond_count']} anchoring H-bonds).{ref_sentence}{metal_sentence}{strain_sentence}"
+            f"This molecule fits {fit_word} into the {tgt_name} enzyme pocket (estimated potency Ki ~ {ki_str}, {top_pose['hbond_count']} anchoring H-bonds).{ref_sentence}{metal_sentence}{strain_sentence}{cnn_sentence}"
         )
         overlap_txt = (
             f"{top_pose['native_contact_overlap_pct']}%"
@@ -747,6 +771,7 @@ def dock_ligand_to_pdb(
         ref_txt = f"{delta_ref:+.2f}" if delta_ref is not None else "n/a"
         chemist_summary = (
             f"PDB={clean_pdb} | dG={aff:.2f} kcal/mol (est. Ki~{ki_str}) | LE={top_pose['ligand_efficiency']} | "
+            f"3D-CNN Pose={top_pose.get('cnn_pose_score')} (pKd={cnn_pkd}, Consensus={top_pose.get('consensus_score')}/100) | "
             f"RefBench={ref_kcal if ref_kcal is not None else 'n/a'} (dRef={ref_txt}) | "
             f"MMFF_Strain={top_pose['strain_kcal_mol']} kcal/mol [{top_pose['strain_status']}] | "
             f"NativeOverlap={overlap_txt} | Metal={metal_label or 'None'}{metal_txt} | HB={top_pose['hbond_count']}."
@@ -775,6 +800,9 @@ def dock_ligand_to_pdb(
         "chemist_summary": chemist_summary,
         "ligand_smiles": canonical,
         "ligand_2d": ligand_2d,
+        "cnn_engine": cnn_meta["cnn_engine"],
+        "vina_cnn_agreement": cnn_meta["vina_cnn_agreement"],
+        "consensus_top_pose_rank": cnn_meta["consensus_top_pose_rank"],
         "cached": False,
         "poses": poses,
     }
@@ -794,7 +822,7 @@ def dock_ligand_cached(
     _, canonical, _, _ = standardize_smiles(smiles)
     target_meta = _TARGET_BY_ID.get(clean_pdb)
 
-    cache_key = f"dock:v2:{clean_pdb}:{round(float(box_size), 1)}:{int(conformer_count)}:{int(num_poses)}:{canonical}"
+    cache_key = f"dock:v3:{clean_pdb}:{round(float(box_size), 1)}:{int(conformer_count)}:{int(num_poses)}:{canonical}"
     if center_override is None and not force:
         cached_val = load_cache(conn, cache_key, ttl_seconds=0)
         if isinstance(cached_val, dict) and cached_val.get("poses"):
@@ -1488,6 +1516,10 @@ def dock_batch_to_pdb(
                         "top_contacts": [],
                         "delta_vs_reference_kcal_mol": None,
                         "delta_vs_best_kcal_mol": None,
+                        "cnn_pose_score": None,
+                        "cnn_affinity_pkd": None,
+                        "consensus_score": None,
+                        "cnn_verdict": None,
                         "cached": bool(res.get("cached")),
                         "error": "No valid non-clashing pose found in pocket box.",
                     }
@@ -1523,6 +1555,10 @@ def dock_batch_to_pdb(
                     "top_contacts": top_contacts,
                     "delta_vs_reference_kcal_mol": delta_ref,
                     "delta_vs_best_kcal_mol": None,
+                    "cnn_pose_score": top_pose.get("cnn_pose_score"),
+                    "cnn_affinity_pkd": top_pose.get("cnn_affinity_pkd"),
+                    "consensus_score": top_pose.get("consensus_score"),
+                    "cnn_verdict": top_pose.get("cnn_verdict"),
                     "cached": bool(res.get("cached")),
                     "error": None,
                 }
@@ -1548,6 +1584,10 @@ def dock_batch_to_pdb(
                     "top_contacts": [],
                     "delta_vs_reference_kcal_mol": None,
                     "delta_vs_best_kcal_mol": None,
+                    "cnn_pose_score": None,
+                    "cnn_affinity_pkd": None,
+                    "consensus_score": None,
+                    "cnn_verdict": None,
                     "cached": False,
                     "error": str(exc),
                 }

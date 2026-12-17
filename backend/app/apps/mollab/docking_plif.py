@@ -79,6 +79,8 @@ def _extract_ligand_atom_props(mol_heavy: Chem.Mol) -> List[Dict[str, Any]]:
                 "idx": atom.GetIdx(),
                 "symbol": sym,
                 "vdw": vdw,
+                "aromatic": bool(atom.GetIsAromatic()),
+                "halogen": sym in ("F", "CL", "BR", "I"),
                 "hydrophobic": is_hydrophobic,
                 "donor": is_donor,
                 "acceptor": is_acceptor,

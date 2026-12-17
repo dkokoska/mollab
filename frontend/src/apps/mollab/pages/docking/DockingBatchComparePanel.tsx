@@ -178,6 +178,7 @@ export const DockingBatchComparePanel: React.FC<Props> = ({
   });
 
   const [batchRes, setBatchRes] = useState<DockingBatchResponse | null>(null);
+  const [batchSort, setBatchSort] = useState<"consensus" | "vina" | "cnn">("consensus");
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [savingNote, setSavingNote] = useState(false);
@@ -235,9 +236,25 @@ export const DockingBatchComparePanel: React.FC<Props> = ({
     }
   };
 
+  const sortedRows = useMemo(() => {
+    const raw = batchRes?.rows || [];
+    return [...raw].sort((a, b) => {
+      const aErr = a.affinity_kcal_mol == null || Boolean(a.error);
+      const bErr = b.affinity_kcal_mol == null || Boolean(b.error);
+      if (aErr !== bErr) return aErr ? 1 : -1;
+      if (batchSort === "consensus") {
+        return (b.consensus_score ?? -1) - (a.consensus_score ?? -1);
+      }
+      if (batchSort === "cnn") {
+        return (b.cnn_pose_score ?? -1) - (a.cnn_pose_score ?? -1);
+      }
+      return a.rank - b.rank;
+    });
+  }, [batchRes, batchSort]);
+
   const validRows = useMemo(
-    () => (batchRes?.rows || []).filter((r) => r.affinity_kcal_mol != null && !r.error),
-    [batchRes]
+    () => sortedRows.filter((r) => r.affinity_kcal_mol != null && !r.error),
+    [sortedRows]
   );
 
   const chartData = useMemo(
@@ -449,11 +466,11 @@ export const DockingBatchComparePanel: React.FC<Props> = ({
                       setSavingNote(true);
                       try {
                         const tableLines = [
-                          "| Rank | Analog | ΔG (kcal/mol) | ΔBest | Est. Ki (nM) | Strain (+kcal) | HB | Top Contacts |",
-                          "|---:|---|---:|---:|---:|---:|---:|---|",
-                          ...batchRes.rows.map(
+                          "| Rank | Analog | ΔG (kcal/mol) | ΔBest | Est. Ki (nM) | CNN Pose | Consensus | Strain (+kcal) | HB | Top Contacts |",
+                          "|---:|---|---:|---:|---:|---:|---:|---:|---:|---|",
+                          ...sortedRows.map(
                             (r) =>
-                              `| ${r.rank} | ${r.name} | ${r.affinity_kcal_mol ?? "err"} | ${r.delta_vs_best_kcal_mol ?? "—"} | ${r.estimated_ki_nm ?? "—"} | ${r.strain_kcal_mol ?? "—"} | ${r.hbond_count} | ${r.top_contacts.slice(0, 2).join(", ") || r.error || "—"} |`
+                              `| ${r.rank} | ${r.name} | ${r.affinity_kcal_mol ?? "err"} | ${r.delta_vs_best_kcal_mol ?? "—"} | ${r.estimated_ki_nm ?? "—"} | ${r.cnn_pose_score != null ? `${Math.round(r.cnn_pose_score * 100)}% (pKd ${r.cnn_affinity_pkd ?? "—"})` : "—"} | ${r.consensus_score ?? "—"} | ${r.strain_kcal_mol ?? "—"} | ${r.hbond_count} | ${r.top_contacts.slice(0, 2).join(", ") || r.error || "—"} |`
                           ),
                         ].join("\n");
                         await mollabApi.createNotebookEntry({
@@ -567,6 +584,36 @@ export const DockingBatchComparePanel: React.FC<Props> = ({
 
           {/* Dark-Canvas Comparison Table */}
           <div className="bg-[#0d1424] border border-slate-800 rounded-xl overflow-hidden">
+            <div className="px-3.5 py-2.5 bg-slate-900/70 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+                Ranked Analog Comparison ({validRows.length} docked)
+              </span>
+              <div className="inline-flex items-center gap-1 bg-slate-950 border border-slate-800 rounded-lg p-0.5">
+                <span className="px-2 text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                  Sort:
+                </span>
+                {(
+                  [
+                    { id: "consensus", label: "Consensus" },
+                    { id: "vina", label: "Vina ΔG" },
+                    { id: "cnn", label: "3D-CNN" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setBatchSort(opt.id)}
+                    className={`px-2 py-0.5 rounded text-[10px] font-semibold transition ${
+                      batchSort === opt.id
+                        ? "bg-emerald-500/20 border border-emerald-500/45 text-emerald-200"
+                        : "border border-transparent text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-900 text-slate-400 uppercase text-[10px] border-b border-slate-800">
@@ -575,6 +622,7 @@ export const DockingBatchComparePanel: React.FC<Props> = ({
                     <th className="px-3 py-2.5">2D Structure</th>
                     <th className="px-3 py-2.5">Analog</th>
                     <th className="px-3 py-2.5">Affinity / ΔBest</th>
+                    <th className="px-3 py-2.5">3D-CNN / Consensus</th>
                     <th className="px-3 py-2.5">Est. Ki &amp; LE</th>
                     <th className="px-3 py-2.5">MMFF Strain</th>
                     <th className="px-3 py-2.5">Metal / Overlap</th>
@@ -583,8 +631,8 @@ export const DockingBatchComparePanel: React.FC<Props> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/80 tabular-nums">
-                  {batchRes.rows.map((r) => {
-                    const isWinner = r.rank === 1 && !r.error;
+                  {sortedRows.map((r, dispIdx) => {
+                    const isWinner = dispIdx === 0 && !r.error;
                     const highStrain = (r.strain_kcal_mol ?? 0) > 5.0;
                     const kiStr =
                       r.estimated_ki_nm != null
@@ -606,7 +654,7 @@ export const DockingBatchComparePanel: React.FC<Props> = ({
                                 : "bg-slate-900 border-slate-700 text-slate-300"
                             }`}
                           >
-                            {r.rank}
+                            {dispIdx + 1}
                           </span>
                         </td>
                         <td className="px-3 py-2">
@@ -653,6 +701,35 @@ export const DockingBatchComparePanel: React.FC<Props> = ({
                                 )}
                               </div>
                             </div>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          {r.cnn_pose_score != null ? (
+                            <div className="space-y-0.5">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${
+                                    r.cnn_pose_score >= 0.72
+                                      ? "bg-emerald-500/15 border-emerald-500/45 text-emerald-200"
+                                      : r.cnn_pose_score >= 0.48
+                                      ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                                      : "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                                  }`}
+                                >
+                                  CNN {Math.round(r.cnn_pose_score * 100)}%
+                                </span>
+                                {r.consensus_score != null && (
+                                  <span className="text-[10.5px] font-mono text-amber-200">
+                                    {r.consensus_score}/100
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] font-mono text-slate-400">
+                                pKd {r.cnn_affinity_pkd ?? "—"}
+                              </div>
+                            </div>
+                          ) : (
+                            "—"
                           )}
                         </td>
                         <td className="px-3 py-2.5">

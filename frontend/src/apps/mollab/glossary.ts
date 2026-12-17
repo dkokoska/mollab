@@ -808,4 +808,25 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
     ideal: "High 3D pharmacophore overlap alongside low 2D Tanimoto similarity (novel IP / scaffold-hop score)",
     why: "Preserves the 3D chemical 'business end' recognized by the protein pocket while swapping the underlying core scaffold to escape competitor patents or fix ADMET liabilities.",
   },
+  cnn_pose_score: {
+    title: "3D-CNN Pose Confidence (Gnina-Style)",
+    summary:
+      "A 3D convolutional neural network (`Conv3d`) operating on 1.0 Å receptor-ligand pharmacophore grids that scores whether a docked geometry looks like a native crystal pose versus a pocket artifact.",
+    ideal: "≥ 72% (High-Confidence Crystal-Like fit with zero steric clash)",
+    why: "Classical docking energy can reward ligands that wedge into crevices awkwardly or cheat with high-molecular-weight contacts; the 3D-CNN inspects true spatial density complementarity.",
+  },
+  cnn_affinity: {
+    title: "3D-CNN Affinity (pKd)",
+    summary:
+      "Neural 3D density prediction of binding potency on the pKd (−log10 Kd) scale across H-bonds, π-stacking, halogen bonds, metal chelation, hydrophobic packing, and pocket burial.",
+    ideal: "pKd ≥ 7.0 (~100 nM or tighter); > 8.5 (~3 nM) potent lead",
+    why: "Provides an orthogonal machine-learned potency signal independent of Vina's empirical pair-potential weights.",
+  },
+  consensus_docking: {
+    title: "Consensus Docking Rank (Vina + 3D-CNN)",
+    summary:
+      "Combined 0–100 pose rank blending 3D-CNN Pose Confidence (40%), Vina ΔG binding energy (35%), and 3D-CNN Affinity pKd (25%) minus MMFF94 conformational strain penalties.",
+    ideal: "Vina #1 and 3D-CNN #1 agree (Strong Consensus) with Consensus ≥ 75/100",
+    why: "When physics scoring and 3D convolutional rescoring agree on the same pose, false-positive docking artifacts drop sharply.",
+  },
 };
