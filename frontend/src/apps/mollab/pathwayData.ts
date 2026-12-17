@@ -6,6 +6,10 @@ export interface PathwayMoaEntry {
   id: string;
   moaCode: string;
   category: PathwayCategory;
+  fieldRank?: number;
+  globalUsageBadge?: string;
+  fieldUseNote?: string;
+  wideNetSweetSpot?: boolean;
   targetName: string;
   proteinType: "Enzyme" | "Receptor" | "Ion Channel";
   pdbId: string | null;
@@ -27,6 +31,11 @@ export const PATHWAY_MOA_MAP: PathwayMoaEntry[] = [
     id: "moa_hrac_27_hppd",
     moaCode: "HRAC 27",
     category: "herbicide",
+    fieldRank: 6,
+    globalUsageBadge: "Corn Bleacher Workhorse",
+    fieldUseNote:
+      "Core corn & cereal herbicide (mesotrione, tembotrione, isoxaflutole); prized for safener-enabled crop selectivity and rich triketone/pyrazolone SAR.",
+    wideNetSweetSpot: true,
     targetName: "HPPD (4-Hydroxyphenylpyruvate Dioxygenase)",
     proteinType: "Enzyme",
     pdbId: "6J63",
@@ -52,6 +61,11 @@ export const PATHWAY_MOA_MAP: PathwayMoaEntry[] = [
     id: "moa_hrac_2_als",
     moaCode: "HRAC 2",
     category: "herbicide",
+    fieldRank: 2,
+    globalUsageBadge: "#1 Resistance Crisis (~170+ spp.)",
+    fieldUseNote:
+      "Ultra-low-dose cereal, corn & soy workhorse with the highest global resistant-weed count (~170+ species)—a top Wide-Net target for TSR-breaking scaffolds.",
+    wideNetSweetSpot: true,
     targetName: "ALS / AHAS (Acetolactate Synthase)",
     proteinType: "Enzyme",
     pdbId: "1YHY",
@@ -77,6 +91,10 @@ export const PATHWAY_MOA_MAP: PathwayMoaEntry[] = [
     id: "moa_hrac_4_tir1",
     moaCode: "HRAC 4",
     category: "herbicide",
+    fieldRank: 3,
+    globalUsageBadge: "80-Yr Broadleaf Workhorse",
+    fieldUseNote:
+      "2,4-D, dicamba & halauxifen remain cornerstone broadleaf herbicides, expanded via Enlist/Xtend trait crops despite drift and volatility scrutiny.",
     targetName: "TIR1 Auxin Receptor Complex",
     proteinType: "Receptor",
     pdbId: "2P1N",
@@ -102,6 +120,11 @@ export const PATHWAY_MOA_MAP: PathwayMoaEntry[] = [
     id: "moa_hrac_14_ppo",
     moaCode: "HRAC 14",
     category: "herbicide",
+    fieldRank: 5,
+    globalUsageBadge: "Fast Burndown & Residual",
+    fieldUseNote:
+      "Essential pre-emergent residual & burndown partner in soy/corn; drug-like heterocycles make it a prime Wide-Net scaffold-hopping target against ΔG210 pigweed.",
+    wideNetSweetSpot: true,
     targetName: "PPO (Protoporphyrinogen IX Oxidase)",
     proteinType: "Enzyme",
     pdbId: "1SEZ",
@@ -127,6 +150,10 @@ export const PATHWAY_MOA_MAP: PathwayMoaEntry[] = [
     id: "moa_hrac_9_epsps",
     moaCode: "HRAC 9",
     category: "herbicide",
+    fieldRank: 1,
+    globalUsageBadge: "#1 Global Acreage",
+    fieldUseNote:
+      "Highest-tonnage herbicide worldwide (Roundup Ready crops & burndown), though 50+ weed species now carry Pro106/TIPS mutations or EPSPS gene amplification.",
     targetName: "EPSP Synthase (Shikimate Pathway)",
     proteinType: "Enzyme",
     pdbId: "1G6S",
@@ -152,6 +179,10 @@ export const PATHWAY_MOA_MAP: PathwayMoaEntry[] = [
     id: "moa_hrac_1_accase",
     moaCode: "HRAC 1",
     category: "herbicide",
+    fieldRank: 4,
+    globalUsageBadge: "Top Grass-Only Workhorse",
+    fieldUseNote:
+      "Dominant post-emergent grass control in wheat, soy & canola (FOPs/DIMs/DENs); heavy grass TSR pressure at Ile1781 and Asp2078.",
     targetName: "ACCase CT Domain (Plastidic Lipid Synthesis)",
     proteinType: "Enzyme",
     pdbId: "1UYR",
@@ -177,6 +208,10 @@ export const PATHWAY_MOA_MAP: PathwayMoaEntry[] = [
     id: "moa_hrac_5_psii",
     moaCode: "HRAC 5",
     category: "herbicide",
+    fieldRank: 7,
+    globalUsageBadge: "Legacy Corn Residual",
+    fieldUseNote:
+      "Decades-long corn & sugarcane soil-residual standard (atrazine, metribuzin); restricted or phased out in the EU due to groundwater persistence.",
     targetName: "Photosystem II D1 Protein (QB Site)",
     proteinType: "Enzyme",
     pdbId: null,
@@ -202,6 +237,10 @@ export const PATHWAY_MOA_MAP: PathwayMoaEntry[] = [
     id: "moa_hrac_10_gs",
     moaCode: "HRAC 10",
     category: "herbicide",
+    fieldRank: 8,
+    globalUsageBadge: "Burndown & LibertyLink",
+    fieldUseNote:
+      "Growing non-selective alternative to glyphosate for resistant weeds; low target-site resistance so far, though high polarity limits phloem movement.",
     targetName: "Glutamine Synthetase (GS)",
     proteinType: "Enzyme",
     pdbId: null,
@@ -227,6 +266,11 @@ export const PATHWAY_MOA_MAP: PathwayMoaEntry[] = [
     id: "moa_frac_7_sdhi",
     moaCode: "FRAC 7",
     category: "fungicide",
+    fieldRank: 2,
+    globalUsageBadge: "Big-3 Fungicide · Broad Spectrum",
+    fieldUseNote:
+      "Fastest-expanding modern foliar fungicide class (fluxapyroxad, pydiflumetofen); amide/heterocycle chemotypes screen strongly in Wide-Net for SdhB/C breakers.",
+    wideNetSweetSpot: true,
     targetName: "SDHI / Complex II (Succinate Dehydrogenase)",
     proteinType: "Enzyme",
     pdbId: "2FBW",
@@ -252,6 +296,10 @@ export const PATHWAY_MOA_MAP: PathwayMoaEntry[] = [
     id: "moa_frac_11_qoi",
     moaCode: "FRAC 11",
     category: "fungicide",
+    fieldRank: 3,
+    globalUsageBadge: "Big-3 Fungicide · Preventive",
+    fieldUseNote:
+      "Massive global preventive footprint (azoxystrobin, pyraclostrobin), though single-step G143A mutations have wiped out efficacy in many crop pathogens.",
     targetName: "Cytochrome bc1 Complex (Qo Site)",
     proteinType: "Enzyme",
     pdbId: "1SQB",
@@ -277,6 +325,11 @@ export const PATHWAY_MOA_MAP: PathwayMoaEntry[] = [
     id: "moa_frac_3_cyp51",
     moaCode: "FRAC 3",
     category: "fungicide",
+    fieldRank: 1,
+    globalUsageBadge: "Big-3 Fungicide · Curative",
+    fieldUseNote:
+      "Global backbone of cereal, soy & orchard disease control (prothioconazole, tebuconazole); faces gradual Cyp51 shift and EU endocrine/TFA scrutiny.",
+    wideNetSweetSpot: true,
     targetName: "CYP51 Sterol 14α-Demethylase",
     proteinType: "Enzyme",
     pdbId: "4WMZ",
@@ -302,6 +355,10 @@ export const PATHWAY_MOA_MAP: PathwayMoaEntry[] = [
     id: "moa_irac_4a_nachr",
     moaCode: "IRAC 4A",
     category: "insecticide",
+    fieldRank: 1,
+    globalUsageBadge: "#1 Seed-Treatment Class",
+    fieldUseNote:
+      "Dominant systemic sucking-pest & seed-treatment class worldwide (imidacloprid, thiamethoxam), heavily restricted in the EU over pollinator/bee toxicity.",
     targetName: "Nicotinic Acetylcholine Receptor (nAChR)",
     proteinType: "Ion Channel",
     pdbId: "3C79",
@@ -327,6 +384,10 @@ export const PATHWAY_MOA_MAP: PathwayMoaEntry[] = [
     id: "moa_irac_1_ache",
     moaCode: "IRAC 1A/1B",
     category: "insecticide",
+    fieldRank: 4,
+    globalUsageBadge: "Legacy Broad-Spectrum",
+    fieldUseNote:
+      "Historically massive insecticide workhorses (chlorpyrifos, carbaryl, methomyl), steadily phased down worldwide due to vertebrate neurotoxicity and worker-safety margins.",
     targetName: "Insect Acetylcholinesterase (AChE)",
     proteinType: "Enzyme",
     pdbId: "1QON",
@@ -352,6 +413,10 @@ export const PATHWAY_MOA_MAP: PathwayMoaEntry[] = [
     id: "moa_irac_28_ryr",
     moaCode: "IRAC 28",
     category: "insecticide",
+    fieldRank: 2,
+    globalUsageBadge: "Fastest-Growing Modern Class",
+    fieldUseNote:
+      "Gold-standard caterpillar (lepidopteran) control with wide vertebrate safety margins; high-level TSR emerging in diamondback moth.",
     targetName: "Ryanodine Receptor (RyR Calcium Channel)",
     proteinType: "Ion Channel",
     pdbId: null,
@@ -371,6 +436,35 @@ export const PATHWAY_MOA_MAP: PathwayMoaEntry[] = [
     resistanceTone: "rose",
     exampleName: "Chlorantraniliprole",
     exampleSmiles: "CNC(=O)c1cc(C)cc(Cl)c1NC(=O)c1cc(Br)nn1-c1ncccc1Cl",
+    exampleDomain: "agro_insecticide",
+  },
+  {
+    id: "moa_irac_3a_vgsc",
+    moaCode: "IRAC 3A",
+    category: "insecticide",
+    fieldRank: 3,
+    globalUsageBadge: "Broad-Spectrum Contact Staple",
+    fieldUseNote:
+      "Low-cost, broad-spectrum foliar staple (lambda-cyhalothrin, bifenthrin, permethrin) sprayed on vast global acreage despite widespread kdr resistance and aquatic toxicity watches.",
+    targetName: "Voltage-Gated Sodium Channel (VGSC)",
+    proteinType: "Ion Channel",
+    pdbId: null,
+    organelleOrSite: "Insect axonal nerve membrane",
+    speedOfAction: "Fast (hours–2d)",
+    symptomBadge: "Instant Knockdown & Tremors",
+    cascadeSteps: [
+      "Binds open/inactivated VGSC transmembrane lipid-facing pocket",
+      "Holds Na⁺ channels open, delaying inactivation and triggering repetitive firing",
+      "Rapid hyperactivity, knockdown ('kdr'), paralysis, and death within minutes–hours",
+    ],
+    plainSummary:
+      "Jams the insect's nerve-impulse gate open so signals fire nonstop, knocking pests off foliage almost on contact.",
+    chemistDetail:
+      "Lipophilic cyclopropanecarboxylate/cyano-phenoxybenzyl esters stabilize open Nav states (high logP > 5); widespread field knockdown resistance maps to kdr (L1014F) and super-kdr (M918T). High aquatic/fish toxicity demands strict buffer stewardship.",
+    resistanceWatch: "High TSR (kdr L1014F)",
+    resistanceTone: "rose",
+    exampleName: "Permethrin",
+    exampleSmiles: "CC1(C)C(C=C(Cl)Cl)C1C(=O)OCc1cccc(Oc2ccccc2)c1",
     exampleDomain: "agro_insecticide",
   },
   {

@@ -3,12 +3,16 @@ import {
   Activity,
   ArrowRight,
   Box,
+  ChevronDown,
+  ChevronUp,
+  Compass,
   FlaskConical,
   GitBranch,
   RotateCcw,
   Search,
   ShieldAlert,
   Sparkles,
+  TrendingUp,
 } from "lucide-react";
 import { PATHWAY_MOA_MAP } from "../../pathwayData";
 import type { PathwayCategory, PathwayMoaEntry } from "../../pathwayData";
@@ -23,6 +27,14 @@ interface Props {
 }
 
 type CategoryFilter = "all" | PathwayCategory;
+type SortMode = "field_use" | "moa_code";
+
+const CATEGORY_ORDER: Record<PathwayCategory, number> = {
+  herbicide: 0,
+  fungicide: 1,
+  insecticide: 2,
+  pharma: 3,
+};
 
 const CATEGORY_BADGES: Record<PathwayCategory, { label: string; badgeClass: string }> = {
   herbicide: {
@@ -56,6 +68,8 @@ export const PathwayMapTab: React.FC<Props> = ({
 }) => {
   const [category, setCategory] = useState<CategoryFilter>("all");
   const [search, setSearch] = useState("");
+  const [sortMode, setSortMode] = useState<SortMode>("field_use");
+  const [showCommonStrip, setShowCommonStrip] = useState(true);
 
   const counts = useMemo(() => {
     const map: Record<CategoryFilter, number> = {
@@ -71,9 +85,39 @@ export const PathwayMapTab: React.FC<Props> = ({
     return map;
   }, []);
 
+  const commonGroups = useMemo(() => {
+    const byCat = (cat: "herbicide" | "fungicide" | "insecticide") =>
+      PATHWAY_MOA_MAP.filter((e) => e.category === cat && e.fieldRank != null).sort(
+        (a, b) => (a.fieldRank ?? 99) - (b.fieldRank ?? 99)
+      );
+    return [
+      {
+        category: "herbicide" as const,
+        title: "Herbicides · HRAC",
+        dotClass: "bg-emerald-400",
+        chipActiveClass: "bg-emerald-500/20 border-emerald-400/60 text-emerald-100",
+        items: byCat("herbicide"),
+      },
+      {
+        category: "fungicide" as const,
+        title: "Fungicides · FRAC (\"Big Three\")",
+        dotClass: "bg-amber-400",
+        chipActiveClass: "bg-amber-500/20 border-amber-400/60 text-amber-100",
+        items: byCat("fungicide"),
+      },
+      {
+        category: "insecticide" as const,
+        title: "Insecticides · IRAC",
+        dotClass: "bg-rose-400",
+        chipActiveClass: "bg-rose-500/20 border-rose-400/60 text-rose-100",
+        items: byCat("insecticide"),
+      },
+    ];
+  }, []);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return PATHWAY_MOA_MAP.filter((entry) => {
+    const matched = PATHWAY_MOA_MAP.filter((entry) => {
       if (category !== "all" && entry.category !== category) return false;
       if (!q) return true;
       const hay = [
@@ -83,6 +127,8 @@ export const PathwayMapTab: React.FC<Props> = ({
         entry.pdbId ?? "",
         entry.organelleOrSite,
         entry.symptomBadge,
+        entry.globalUsageBadge ?? "",
+        entry.fieldUseNote ?? "",
         ...entry.cascadeSteps,
         entry.plainSummary,
         entry.chemistDetail,
@@ -93,7 +139,15 @@ export const PathwayMapTab: React.FC<Props> = ({
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [category, search]);
+    return [...matched].sort((a, b) => {
+      const catDiff = CATEGORY_ORDER[a.category] - CATEGORY_ORDER[b.category];
+      if (catDiff !== 0) return catDiff;
+      if (sortMode === "field_use") {
+        return (a.fieldRank ?? 99) - (b.fieldRank ?? 99);
+      }
+      return a.moaCode.localeCompare(b.moaCode, undefined, { numeric: true });
+    });
+  }, [category, search, sortMode]);
 
   const activeLensHint =
     domainProfile === "pharma"
@@ -158,14 +212,40 @@ export const PathwayMapTab: React.FC<Props> = ({
             })}
           </div>
 
-          <div className="flex items-center gap-2 flex-1 min-w-[220px] max-w-md justify-end">
-            <div className="relative flex-1">
+          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px] justify-end">
+            <div className="inline-flex items-center rounded-lg bg-[#0a101e] border border-slate-800 p-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setSortMode("field_use")}
+                className={`px-2 py-1 rounded-md text-[10.5px] font-semibold transition ${
+                  sortMode === "field_use"
+                    ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/35"
+                    : "text-slate-400 hover:text-slate-200 border border-transparent"
+                }`}
+                title="Order by real-world global farm usage & resistance priority"
+              >
+                Field Use
+              </button>
+              <button
+                type="button"
+                onClick={() => setSortMode("moa_code")}
+                className={`px-2 py-1 rounded-md text-[10.5px] font-semibold transition ${
+                  sortMode === "moa_code"
+                    ? "bg-cyan-500/20 text-cyan-200 border border-cyan-500/35"
+                    : "text-slate-400 hover:text-slate-200 border border-transparent"
+                }`}
+                title="Order numerically by HRAC / FRAC / IRAC code"
+              >
+                MoA Code
+              </button>
+            </div>
+            <div className="relative flex-1 min-w-[190px] max-w-sm">
               <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search HRAC 27, bleaching, HPPD, 6J63, Pro197, paralysis..."
+                placeholder="Search HRAC 27, bleaching, HPPD, 6J63, kdr..."
                 className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#0a101e] border border-slate-800 focus:border-emerald-500/50 focus:outline-none text-[11.5px] text-slate-100 placeholder:text-slate-500"
               />
             </div>
@@ -174,6 +254,113 @@ export const PathwayMapTab: React.FC<Props> = ({
             </span>
           </div>
         </div>
+      </div>
+
+      {/* Collapsible Most Common Field MoAs Strip */}
+      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="space-y-0.5">
+            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-100">
+              <TrendingUp className="w-3.5 h-3.5 text-amber-300" />
+              Most Common Field MoAs (Global Acreage &amp; Resistance)
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Ranked by real-world global farm usage — click any chip to jump straight to its pathway card.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowCommonStrip((prev) => !prev)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0a101e] hover:bg-slate-900 border border-slate-800 text-[10.5px] font-semibold text-slate-300 transition shrink-0"
+          >
+            {showCommonStrip ? (
+              <>
+                Hide
+                <ChevronUp className="w-3.5 h-3.5" />
+              </>
+            ) : (
+              <>
+                Show Top MoAs
+                <ChevronDown className="w-3.5 h-3.5" />
+              </>
+            )}
+          </button>
+        </div>
+
+        {showCommonStrip && (
+          <>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5">
+              {commonGroups.map((group) => (
+                <div
+                  key={group.category}
+                  className="rounded-lg bg-[#0a101e] border border-slate-800/90 p-2.5 space-y-2"
+                >
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-200">
+                    <span className={`w-2 h-2 rounded-full ${group.dotClass}`} />
+                    {group.title}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {group.items.map((item) => {
+                      const selected =
+                        search.trim().toLowerCase() === item.moaCode.toLowerCase();
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            if (selected) {
+                              setSearch("");
+                              setCategory("all");
+                            } else {
+                              setCategory(item.category);
+                              setSearch(item.moaCode);
+                            }
+                          }}
+                          title={`${item.moaCode} · ${item.targetName} — ${item.globalUsageBadge ?? ""}`}
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10.5px] transition ${
+                            selected
+                              ? group.chipActiveClass
+                              : "bg-[#0d1424] border-slate-800 text-slate-300 hover:border-slate-700 hover:text-slate-100"
+                          }`}
+                        >
+                          <span className="font-mono font-bold text-slate-400">
+                            #{item.fieldRank}
+                          </span>
+                          <span className="font-mono font-semibold">{item.moaCode}</span>
+                          <span className="text-slate-400">· {item.exampleName}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-cyan-950/15 border border-cyan-500/20 px-3 py-2">
+              <div className="text-[11px] text-slate-300">
+                <span className="font-bold text-cyan-200">Best 33k Wide-Net Screening Targets:</span>{" "}
+                <span className="font-mono text-slate-200">HRAC 2, HRAC 14, HRAC 27, FRAC 7, FRAC 3</span>{" "}
+                <span className="text-slate-400">
+                  — drug-like heterocycles &amp; amides with strong commercial scaffold diversity.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onLaunchAction({
+                    label: "Open Wide-Net Screening",
+                    type: "discovery",
+                    domain: "agro_herbicide",
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 text-[10.5px] font-semibold transition shrink-0"
+              >
+                <Compass className="w-3 h-3" />
+                Open Wide-Net Screening
+              </button>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Empty State or Cards Grid */}
@@ -217,6 +404,16 @@ export const PathwayMapTab: React.FC<Props> = ({
                         >
                           {entry.moaCode}
                         </span>
+                        {entry.fieldRank != null && entry.globalUsageBadge && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500/12 border border-amber-500/35 text-[10px] font-semibold text-amber-200">
+                            #{entry.fieldRank} · {entry.globalUsageBadge}
+                          </span>
+                        )}
+                        {entry.wideNetSweetSpot && (
+                          <span className="px-1.5 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/30 text-[10px] font-semibold text-cyan-200">
+                            Wide-Net Target
+                          </span>
+                        )}
                         <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700/80 text-[10px] font-semibold text-slate-300">
                           {entry.proteinType}
                         </span>
@@ -277,6 +474,19 @@ export const PathwayMapTab: React.FC<Props> = ({
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-200 leading-relaxed">{entry.plainSummary}</p>
+                      {entry.fieldUseNote && (
+                        <p className="text-[10.5px] text-slate-300 leading-relaxed pt-1 border-t border-slate-800/70">
+                          <span className="font-semibold text-amber-200">Field use:</span>{" "}
+                          {entry.fieldUseNote}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {audience === "chemist" && entry.fieldUseNote && (
+                    <div className="rounded-lg bg-slate-900/50 border border-slate-800/80 px-3 py-1.5 text-[10.5px] text-slate-300 leading-relaxed">
+                      <span className="font-semibold text-amber-200">Field use:</span>{" "}
+                      {entry.fieldUseNote}
                     </div>
                   )}
 
@@ -357,6 +567,22 @@ export const PathwayMapTab: React.FC<Props> = ({
                       >
                         <Activity className="w-3 h-3" />
                         In Planta PK
+                      </button>
+                    )}
+                    {entry.category !== "pharma" && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onLaunchAction({
+                            label: `Screen in Wide-Net`,
+                            type: "discovery",
+                            domain: entry.exampleDomain,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-cyan-500/30 text-cyan-200 text-[10.5px] font-semibold transition"
+                      >
+                        <Compass className="w-3 h-3" />
+                        Wide-Net
                       </button>
                     )}
                   </div>
