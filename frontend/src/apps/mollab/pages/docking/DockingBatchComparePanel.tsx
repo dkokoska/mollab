@@ -3,8 +3,6 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Beaker,
-  Bookmark,
-  BookmarkCheck,
   CheckCircle2,
   Layers,
   Play,
@@ -22,6 +20,7 @@ import {
   YAxis,
 } from "recharts";
 import { mollabApi } from "../../api";
+import { SaveToNotebookButton } from "../../components/SaveToNotebookButton";
 import { WorkbenchDecisionStrip } from "../../components/WorkbenchDecisionStrip";
 import { formatElapsed, useElapsedSeconds } from "../../useElapsedSeconds";
 import type { DockingBatchResponse, DockingTargetItem } from "../../types";
@@ -181,8 +180,6 @@ export const DockingBatchComparePanel: React.FC<Props> = ({
   const [batchSort, setBatchSort] = useState<"consensus" | "vina" | "cnn">("consensus");
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [savingNote, setSavingNote] = useState(false);
-  const [savedKey, setSavedKey] = useState<string | null>(null);
 
   const elapsedSec = useElapsedSeconds(loading);
   const parsedCount = useMemo(() => parseLines(batchText).length, [batchText]);
@@ -219,7 +216,6 @@ export const DockingBatchComparePanel: React.FC<Props> = ({
     }
     setLoading(true);
     setErr(null);
-    setSavedKey(null);
     try {
       const res = await mollabApi.runDockingBatch({
         items,
@@ -459,51 +455,56 @@ export const DockingBatchComparePanel: React.FC<Props> = ({
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     In Plain English · Series Winner
                   </div>
-                  <button
-                    type="button"
-                    disabled={savingNote || savedKey === batchResultKey}
-                    onClick={async () => {
-                      setSavingNote(true);
-                      try {
-                        const tableLines = [
-                          "| Rank | Analog | ΔG (kcal/mol) | ΔBest | Est. Ki (nM) | CNN Pose | Consensus | Strain (+kcal) | HB | Top Contacts |",
-                          "|---:|---|---:|---:|---:|---:|---:|---:|---:|---|",
-                          ...sortedRows.map(
-                            (r) =>
-                              `| ${r.rank} | ${r.name} | ${r.affinity_kcal_mol ?? "err"} | ${r.delta_vs_best_kcal_mol ?? "—"} | ${r.estimated_ki_nm ?? "—"} | ${r.cnn_pose_score != null ? `${Math.round(r.cnn_pose_score * 100)}% (pKd ${r.cnn_affinity_pkd ?? "—"})` : "—"} | ${r.consensus_score ?? "—"} | ${r.strain_kcal_mol ?? "—"} | ${r.hbond_count} | ${r.top_contacts.slice(0, 2).join(", ") || r.error || "—"} |`
-                          ),
-                        ].join("\n");
-                        await mollabApi.createNotebookEntry({
-                          title: `Batch Pocket SAR in ${batchRes.pdb_id}: ${topWinner?.name || batchRes.rows[0]?.name || "Series"}`,
-                          category: "lab_note",
-                          active_smiles: topWinner?.smiles || activeSmiles,
-                          active_name: topWinner?.name || activeName,
-                          tags: ["docking-batch", batchRes.pdb_id],
-                          content: `## Batch Pocket Comparison — ${batchRes.target_name} (${batchRes.pdb_id})\n\n**Plain English:** ${batchRes.layperson_summary}\n\n**Chemist Readout:** \`${batchRes.chemist_summary}\`\n\n${tableLines}`,
-                        });
-                        setSavedKey(batchResultKey);
-                      } finally {
-                        setSavingNote(false);
-                      }
+                  <SaveToNotebookButton
+                    entryKey={batchResultKey}
+                    label="Save Batch to Notebook"
+                    savedLabel="Saved Batch Note"
+                    buildPayload={() => {
+                      const tableLines = [
+                        "| Rank | Analog | ΔG (kcal/mol) | ΔBest | Est. Ki (nM) | CNN Pose | Consensus | Strain (+kcal) | HB | Top Contacts |",
+                        "|---:|---|---:|---:|---:|---:|---:|---:|---:|---|",
+                        ...sortedRows.map(
+                          (r) =>
+                            `| ${r.rank} | ${r.name} | ${r.affinity_kcal_mol ?? "err"} | ${r.delta_vs_best_kcal_mol ?? "—"} | ${r.estimated_ki_nm ?? "—"} | ${r.cnn_pose_score != null ? `${Math.round(r.cnn_pose_score * 100)}% (pKd ${r.cnn_affinity_pkd ?? "—"})` : "—"} | ${r.consensus_score ?? "—"} | ${r.strain_kcal_mol ?? "—"} | ${r.hbond_count} | ${r.top_contacts.slice(0, 2).join(", ") || r.error || "—"} |`
+                        ),
+                      ].join("\n");
+                      return {
+                        title: `Batch Pocket SAR in ${batchRes.pdb_id}: ${topWinner?.name || batchRes.rows[0]?.name || "Series"}`,
+                        category: "lab_note",
+                        status: (topWinner?.affinity_kcal_mol ?? 0) <= -8.5 ? "validated" : "active_hypothesis",
+                        active_smiles: topWinner?.smiles || activeSmiles,
+                        active_name: topWinner?.name || activeName,
+                        tags: ["docking-batch", batchRes.pdb_id, "3d-cnn"],
+                        molecules: validRows.slice(0, 4).map((r, idx) => ({
+                          smiles: r.smiles,
+                          name: r.name,
+                          role: idx === 0 ? "Lead" : "Analog",
+                        })),
+                        metrics: [
+                          {
+                            label: "Top Affinity",
+                            value: topWinner?.affinity_kcal_mol != null ? `${topWinner.affinity_kcal_mol.toFixed(2)} kcal` : "—",
+                            tone: (topWinner?.affinity_kcal_mol ?? 0) <= -8.5 ? "emerald" : "amber",
+                          },
+                          ...(topWinner?.cnn_pose_score != null
+                            ? [
+                                {
+                                  label: "3D-CNN / Consensus",
+                                  value: `${Math.round(topWinner.cnn_pose_score * 100)}% · ${topWinner.consensus_score ?? "—"}/100`,
+                                  tone: topWinner.cnn_pose_score >= 0.72 ? ("emerald" as const) : ("amber" as const),
+                                },
+                              ]
+                            : []),
+                          {
+                            label: "Relaxed Poses",
+                            value: `${relaxedCount}/${validRows.length}`,
+                            tone: relaxedCount === validRows.length ? "emerald" : "amber",
+                          },
+                        ],
+                        content: `## Batch Pocket Comparison — ${batchRes.target_name} (${batchRes.pdb_id})\n\n**Plain English:** ${batchRes.layperson_summary}\n\n**Chemist Readout:** \`${batchRes.chemist_summary}\`\n\n${tableLines}`,
+                      };
                     }}
-                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded border text-[10.5px] font-semibold ${
-                      savedKey === batchResultKey
-                        ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
-                        : "bg-slate-900 hover:bg-amber-500/15 border-slate-700 text-slate-200 hover:text-amber-200"
-                    }`}
-                  >
-                    {savedKey === batchResultKey ? (
-                      <>
-                        <BookmarkCheck className="w-3 h-3" />
-                        Saved Batch Note
-                      </>
-                    ) : (
-                      <>
-                        <Bookmark className="w-3 h-3" />
-                        {savingNote ? "Saving..." : "Save Batch to Notebook"}
-                      </>
-                    )}
-                  </button>
+                  />
                 </div>
                 <p className="text-xs text-slate-200 leading-relaxed">{batchRes.layperson_summary}</p>
               </div>

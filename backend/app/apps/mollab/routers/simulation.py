@@ -1,4 +1,5 @@
 import json
+import logging
 import sqlite3
 from datetime import (
     datetime,
@@ -497,6 +498,9 @@ async def detect_pockets_endpoint(payload: PocketDetectRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logging.getLogger(__name__).exception("Pocket detection failed")
+        raise HTTPException(status_code=500, detail=f"Pocket detection failed: {exc}") from exc
 
 
 @router.post("/pharmacophore/extract", response_model=PharmacophoreExtractResponse)
@@ -510,6 +514,9 @@ async def extract_pharmacophore_endpoint(payload: PharmacophoreExtractRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logging.getLogger(__name__).exception("Pharmacophore extraction failed")
+        raise HTTPException(status_code=500, detail=f"Pharmacophore extraction failed: {exc}") from exc
 
 
 @router.post("/pharmacophore/screen", response_model=PharmacophoreScreenResponse)
@@ -538,6 +545,9 @@ async def screen_pharmacophore_endpoint(payload: PharmacophoreScreenRequest):
         return await run_in_threadpool(_worker)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logging.getLogger(__name__).exception("Pharmacophore screening failed")
+        raise HTTPException(status_code=500, detail=f"Pharmacophore screening failed: {exc}") from exc
 
 
 @router.get("/docking/md-status", response_model=MdEngineStatusResponse)

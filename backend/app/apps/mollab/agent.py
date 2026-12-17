@@ -27,6 +27,7 @@ from .field_agronomy import (
 )
 from .iuclid import get_compound_experimental_evidence
 from .literature import build_literature_dossier, start_mollab_deep_research
+from .md_stability import run_pose_stability_md
 from .memory import search_lab_memory
 from .metabolism import predict_metabolites
 from .mmp import discover_mmps
@@ -35,6 +36,8 @@ from .pbpk import simulate_pbpk
 from .plant_biokinetics import simulate_plant_biokinetics
 from .plant_selectivity import simulate_crop_weed_selectivity
 from .plant_translation import diagnose_in_vitro_to_plant
+from .pocket_finder import detect_protein_pockets
+from .quantum import compute_quantum_profile
 from .retrosynthesis import plan_retrosynthesis
 from .triage import triage_analogs_calibrated
 
@@ -375,6 +378,45 @@ AGENT_TOOL_DECLARATIONS: List[Dict[str, Any]] = [
                 },
             },
         },
+        {
+            "name": "analyze_quantum_reactivity",
+            "description": "Run semi-empirical GFN2-xTB quantum mechanics (with EHT-QM fallback) to compute HOMO/LUMO gap, photostability, dipole moment, ALPB water solvation energy, ESP partial charges, and Fukui reactivity hotspots (CYP oxidative f- vs. hydrolysis f+ sites).",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "smiles": {"type": "STRING", "description": "Molecule SMILES."},
+                    "name": {"type": "STRING", "description": "Optional compound name."},
+                    "solvent": {"type": "STRING", "description": "'water' (ALPB implicit solvation, default) or 'gas'."},
+                },
+                "required": ["smiles"],
+            },
+        },
+        {
+            "name": "run_pose_stability_md",
+            "description": "Run GPU OpenMM molecular dynamics pose-stability simulation (default 10 ps) on a ligand docked into a target PDB pocket (wild-type or mutant) to verify whether the pose stays locked in or washes out under thermal motion.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "smiles": {"type": "STRING", "description": "Ligand SMILES."},
+                    "pdb_id": {"type": "STRING", "description": "4-letter target PDB ID (e.g. '6J63', '2P1Q', '1YBH', '1SQB', '3LN1')."},
+                    "mutation": {"type": "STRING", "description": "Optional field resistance mutation (e.g. 'G143A', 'Pro197Ser')."},
+                    "duration_ps": {"type": "NUMBER", "description": "Production MD duration in picoseconds (5-20, default 10)."},
+                },
+                "required": ["smiles", "pdb_id"],
+            },
+        },
+        {
+            "name": "detect_binding_pockets",
+            "description": "Run Voronoi alpha-sphere blind pocket detection on a target PDB protein to locate primary active sites (with metal/native ligand overlap) and unmutated allosteric/cryptic pockets that avoid TSR resistance mutations.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "pdb_id": {"type": "STRING", "description": "4-letter RCSB PDB ID (e.g. '6J63', '1YBH', '1SQB')."},
+                    "max_pockets": {"type": "INTEGER", "description": "Maximum pockets to return (1-6, default 5)."},
+                },
+                "required": ["pdb_id"],
+            },
+        },
 ]
 
 
@@ -640,6 +682,7 @@ def _execute_agent_tool(
         res = dock_ligand_cached(conn, smiles=smi, pdb_id=pdb_id, num_poses=n_poses, conformer_count=8)
         top = (res.get("poses") or [None])[0]
         aff = float(top["affinity_kcal_mol"]) if top else None
+        cnn_pct = int(round(float(top.get("cnn_pose_score") or 0.0) * 100)) if top and top.get("cnn_pose_score") is not None else None
         prof = compute_full_rdkit_profile(res["ligand_smiles"])
         prof.pop("mol", None)
         _upsert_card(cards, _card_from_profile(prof, badge=f"Dock {res['pdb_id']}", dock_aff=aff))
@@ -647,15 +690,26 @@ def _execute_agent_tool(
             "pdb_id": res["pdb_id"],
             "target_name": res["target_name"],
             "ligand_smiles": res["ligand_smiles"],
+            "cnn_engine": res.get("cnn_engine"),
+            "vina_cnn_agreement": res.get("vina_cnn_agreement"),
+            "consensus_top_pose_rank": res.get("consensus_top_pose_rank"),
             "best_affinity_kcal": aff,
             "best_pose": {
                 "affinity_kcal_mol": top["affinity_kcal_mol"],
                 "ligand_efficiency": top["ligand_efficiency"],
                 "strain_kcal_mol": top["strain_kcal_mol"],
                 "hbond_count": top["hbond_count"],
+                "cnn_pose_score": top.get("cnn_pose_score"),
+                "cnn_affinity_pkd": top.get("cnn_affinity_pkd"),
+                "cnn_verdict": top.get("cnn_verdict"),
+                "consensus_score": top.get("consensus_score"),
+                "cnn_channels": top.get("cnn_channels"),
                 "interactions": top["interactions"][:8],
             } if top else None,
-        }, f"Docked into {res['pdb_id']} ({res['target_name']}): best {aff} kcal/mol"
+        }, (
+            f"Docked into {res['pdb_id']} ({res['target_name']}): best {aff} kcal/mol"
+            + (f" · 3D-CNN {cnn_pct}% (pKd {top.get('cnn_affinity_pkd')}, Cons {top.get('consensus_score')}/100)" if cnn_pct is not None and top else "")
+        )
 
     if tool_name == "run_selectivity_sweep":
         smi = str(args.get("smiles") or "").strip()
@@ -1172,6 +1226,91 @@ def _execute_agent_tool(
                 }
             )
         return {"count": len(hits), "entries": hits}, f"Found {len(hits)} Lab Notebook entry/entries"
+
+    if tool_name == "analyze_quantum_reactivity":
+        smi = str(args.get("smiles") or "").strip()
+        nm = str(args.get("name") or "").strip() or None
+        solv = str(args.get("solvent") or "water").strip().lower()
+        res = compute_quantum_profile(conn, smiles=smi, name=nm, solvent=solv, force=False)
+        prof = compute_full_rdkit_profile(res["canonical_smiles"], name=nm or res.get("name"))
+        prof.pop("mol", None)
+        _upsert_card(cards, _card_from_profile(prof, badge=f"{res['engine']} ΔE {res['gap_ev']} eV"))
+        heavy_atoms = [a for a in (res.get("atoms") or []) if a.get("is_heavy")]
+        top_cyp = sorted(heavy_atoms, key=lambda a: float(a.get("f_minus") or 0.0), reverse=True)[:3]
+        top_nuc = sorted(heavy_atoms, key=lambda a: float(a.get("f_plus") or 0.0), reverse=True)[:3]
+        return {
+            "canonical_smiles": res["canonical_smiles"],
+            "engine": res["engine_label"],
+            "solvent": res["solvent"],
+            "homo_ev": res["homo_ev"],
+            "lumo_ev": res["lumo_ev"],
+            "gap_ev": res["gap_ev"],
+            "dipole_debye": res["dipole_debye"],
+            "solvation_kcal_mol": res.get("solvation_kcal_mol"),
+            "min_charge_e": res["min_charge_e"],
+            "max_charge_e": res["max_charge_e"],
+            "photostability_band": res["photostability_band"],
+            "photostability_note": res["photostability_note"],
+            "top_cyp_f_minus_atoms": [{"atom": f"#{a['idx']+1}{a['symbol']}", "f_minus": a["f_minus"], "charge": a["partial_charge"]} for a in top_cyp],
+            "top_hydrolysis_f_plus_atoms": [{"atom": f"#{a['idx']+1}{a['symbol']}", "f_plus": a["f_plus"], "charge": a["partial_charge"]} for a in top_nuc],
+            "plain_summary": res["plain_summary"],
+            "chemist_summary": res["chemist_summary"],
+        }, f"Quantum {res['engine']}: ΔE={res['gap_ev']} eV ({res['photostability_band']}), μ={res['dipole_debye']} D"
+
+    if tool_name == "run_pose_stability_md":
+        smi = str(args.get("smiles") or "").strip()
+        pdb_id = str(args.get("pdb_id") or "6J63").strip().upper()
+        mut = str(args.get("mutation") or "").strip() or None
+        dur = max(5.0, min(20.0, float(args.get("duration_ps") or 10.0)))
+        res = run_pose_stability_md(
+            conn,
+            smiles=smi,
+            pdb_id=pdb_id,
+            mutation=mut,
+            duration_ps=dur,
+            n_frames=10,
+        )
+        return {
+            "pdb_id": res["pdb_id"],
+            "target_name": res["target_name"],
+            "mutation": res.get("mutation"),
+            "platform": res["platform"],
+            "verdict": res["verdict"],
+            "stability_score": res["stability_score"],
+            "mean_rmsd_a": res["mean_rmsd_a"],
+            "max_rmsd_a": res["max_rmsd_a"],
+            "settle_shift_a": res["settle_shift_a"],
+            "thermal_fluctuation_a": res["thermal_fluctuation_a"],
+            "hbond_persistence_pct": res["hbond_persistence_pct"],
+            "top_contacts": res.get("contact_occupancy", [])[:6],
+            "layperson_summary": res.get("layperson_summary"),
+            "chemist_summary": res.get("chemist_summary"),
+        }, f"MD Stability ({res['pdb_id']}{f' {mut}' if mut else ''}): {res['verdict']} ({res['stability_score']}/100, RMSD {res['mean_rmsd_a']} Å)"
+
+    if tool_name == "detect_binding_pockets":
+        pdb_id = str(args.get("pdb_id") or "6J63").strip().upper()
+        max_pk = max(1, min(6, int(args.get("max_pockets") or 5)))
+        res = detect_protein_pockets(pdb_id=pdb_id, max_pockets=max_pk)
+        compact_pockets = [
+            {
+                "pocket_id": p["pocket_id"],
+                "site_type": p["site_type"],
+                "druggability_score": p["druggability_score"],
+                "volume_a3": p["volume_a3"],
+                "enclosure_ratio": p["enclosure_ratio"],
+                "center": p["center"],
+                "avoids_tsr_mutations": p["avoids_tsr_mutations"],
+                "lining_residues": p.get("lining_residues", [])[:8],
+            }
+            for p in (res.get("pockets") or [])
+        ]
+        return {
+            "pdb_id": res["pdb_id"],
+            "target_name": res.get("target_name"),
+            "pockets": compact_pockets,
+            "layperson_summary": res.get("layperson_summary"),
+            "chemist_summary": res.get("chemist_summary"),
+        }, f"Pocket Finder ({res['pdb_id']}): found {len(compact_pockets)} pockets (top {compact_pockets[0]['site_type']} score {compact_pockets[0]['druggability_score']}/100)" if compact_pockets else f"Pocket Finder ({res['pdb_id']}): 0 pockets detected"
 
     raise ValueError(f"Unknown agent tool '{tool_name}'.")
 

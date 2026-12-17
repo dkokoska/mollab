@@ -26,6 +26,7 @@ from fastapi.responses import Response
 
 
 from ..admet import predict_admet
+from ..quantum import find_xtb_executable
 from ..alerts import (
     ALERT_SUITES_META,
     create_custom_alert,
@@ -187,6 +188,14 @@ def get_cached_panels(smiles: str = Query("")):
         if isinstance(moa_deep_cached, dict) and "ood_novel_moa_score" in moa_deep_cached:
             moa_deep_payload = {**moa_deep_cached, "cached": True}
 
+        qm_ver = "xtb68" if find_xtb_executable() is not None else "eht1"
+        qm_payload: Optional[Dict[str, Any]] = None
+        for solv_opt in ("water", "gas"):
+            qm_cached = load_cache(conn, f"qm:v1:{qm_ver}:{solv_opt}:{canon}", ttl_seconds=0)
+            if isinstance(qm_cached, dict) and qm_cached.get("atoms"):
+                qm_payload = qm_cached
+                break
+
         return {
             "canonical_smiles": canon,
             "read_across": ra_payload,
@@ -196,6 +205,7 @@ def get_cached_panels(smiles: str = Query("")):
             "cellgemma": cg_payload,
             "env_fate": env_payload,
             "moa_deep": moa_deep_payload,
+            "quantum": qm_payload,
         }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

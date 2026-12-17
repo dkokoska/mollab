@@ -1129,3 +1129,57 @@ def test_agent_new_agro_notebook_tools_and_thread_rename(mollab_client, monkeypa
     )
     assert r_ren.status_code == 200, r_ren.text
     assert r_ren.json()["title"] == "2,4-D Field & Translation Review"
+
+
+def test_agent_osmm_physics_tools_registration_and_execution(mollab_client, monkeypatch):
+    import app.apps.mollab.agent as mollab_agent
+    from app.apps.mollab import docking as docking_mod
+
+    declared_names = {d["name"] for d in mollab_agent.AGENT_TOOL_DECLARATIONS}
+    for req_tool in ("analyze_quantum_reactivity", "run_pose_stability_md", "detect_binding_pockets", "dock_molecule_3d"):
+        assert req_tool in declared_names
+
+    _core_db, mol_db, _client, _fake_model = mollab_client
+    synthetic_pdb = "\n".join(
+        [
+            "ATOM      1  N   HIS A 226       0.000   0.000   3.800  1.00 20.00           N",
+            "ATOM      2  CA  HIS A 226       1.400   0.000   3.800  1.00 20.00           C",
+            "ATOM      3  NE2 HIS A 226       2.000   1.200   3.200  1.00 20.00           N",
+            "ATOM      4  O   SER A 267      -3.500   0.500   1.400  1.00 20.00           O",
+            "ATOM      5  OG  SER A 267      -4.100   1.700   1.600  1.00 20.00           O",
+            "ATOM      6  CZ  PHE A 381       0.500   4.100  -2.000  1.00 20.00           C",
+            "ATOM      7  NH1 ARG A 391       4.400  -2.100  -1.700  1.00 20.00           N",
+            "HETATM    8 FE   FE  A 401       0.200   0.400   1.200  1.00 20.00          FE",
+            "HETATM    9  C1  NTD A 500       0.100   0.100   0.800  1.00 20.00           C",
+            "HETATM   10  O1  NTD A 500       0.300   0.500   1.500  1.00 20.00           O",
+            "END",
+        ]
+    )
+    monkeypatch.setattr(docking_mod, "fetch_pdb_text", lambda _pdb_id: synthetic_pdb)
+
+    conn = mollab_db.get_mollab_connection(mol_db)
+    cards = {}
+    smiles_24d = "O=C(O)COc1ccc(Cl)cc1Cl"
+    try:
+        q_out, q_sum = mollab_agent._execute_agent_tool(
+            conn,
+            "analyze_quantum_reactivity",
+            {"smiles": smiles_24d, "name": "2,4-D", "solvent": "water"},
+            cards,
+        )
+        assert q_out["gap_ev"] > 0.5
+        assert len(q_out["top_cyp_f_minus_atoms"]) >= 1
+        assert "Quantum" in q_sum
+
+        d_out, d_sum = mollab_agent._execute_agent_tool(
+            conn,
+            "dock_molecule_3d",
+            {"smiles": smiles_24d, "pdb_id": "6J63", "num_poses": 2},
+            cards,
+        )
+        assert d_out["best_pose"] is not None
+        assert d_out["best_pose"]["cnn_pose_score"] is not None
+        assert d_out["best_pose"]["consensus_score"] is not None
+        assert "3D-CNN" in d_sum
+    finally:
+        conn.close()

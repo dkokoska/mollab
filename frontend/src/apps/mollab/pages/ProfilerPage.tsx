@@ -457,6 +457,10 @@ export const ProfilerPage: React.FC<Props> = ({
             if (cached.moa_deep) {
               setMoaDeepData((prev) => prev ?? cached.moa_deep ?? null);
             }
+            if (cached.quantum) {
+              setQuantumData((prev) => prev ?? cached.quantum ?? null);
+              setQuantumSolvent(cached.quantum.solvent === "gas" ? "gas" : "water");
+            }
           })
           .catch(() => {
             // non-fatal

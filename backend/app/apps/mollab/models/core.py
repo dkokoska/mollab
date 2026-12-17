@@ -561,6 +561,7 @@ class CachedPanelsResponse(BaseModel):
     cellgemma: Optional["CellGemmaPerturbationResponse"] = None
     env_fate: Optional["EnvFateAssessmentResponse"] = None
     moa_deep: Optional["MoaDeepResponse"] = None
+    quantum: Optional["QuantumProfileResponse"] = None
 
 
 class CalibratedTriageRequest(BaseModel):

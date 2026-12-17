@@ -1491,3 +1491,11 @@ def test_quantum_electronics_24d_and_none_stdout_guard(mollab_client):
     assert len(qm["atoms"]) >= 14
     assert max(a["f_minus"] for a in qm["atoms"]) > 0.0
     assert max(a["f_plus"] for a in qm["atoms"]) > 0.0
+
+    # Cached panels must auto-restore the Quantum & ESP payload for revisited compounds
+    cp_resp = client.get("/api/mollab/cached-panels?smiles=O%3DC%28O%29COc1ccc%28Cl%29cc1Cl")
+    assert cp_resp.status_code == 200, cp_resp.text
+    cp = cp_resp.json()
+    assert cp["quantum"] is not None
+    assert cp["quantum"]["canonical_smiles"] == qm["canonical_smiles"]
+    assert cp["quantum"]["gap_ev"] == qm["gap_ev"]

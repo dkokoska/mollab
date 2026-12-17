@@ -558,6 +558,7 @@ export interface CachedPanelsResponse {
   cellgemma?: CellGemmaPerturbationResponse | null;
   env_fate?: EnvFateAssessmentResponse | null;
   moa_deep?: MoaDeepResponse | null;
+  quantum?: QuantumProfileResponse | null;
 }
 
 export interface ConformerEntry {
