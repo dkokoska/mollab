@@ -759,4 +759,53 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
     ideal: "Toggle Dual View when collaborating across synthetic chemistry, biology, and regulatory stakeholders",
     why: "Bridges communication between computational specialists and non-chemist project leads without sacrificing technical precision.",
   },
+  molecule_protein_enzyme_chain: {
+    title: "Molecule → Target Protein / Enzyme",
+    summary:
+      "A small-molecule ligand (herbicide, fungicide, insecticide, or drug) exerts biology by physically fitting into a folded 3D target protein inside the cell. Enzymes are proteins that catalyze chemical reactions (like HPPD or ALS), while other targets include receptors (TIR1) or ion channels.",
+    ideal: "High target-pocket shape + chemical complementarity after surviving foliar/systemic delivery",
+    why: "Separating the small key (molecule) from the 3D machine (protein/enzyme) clarifies why enzyme potency alone doesn't guarantee whole-plant or in vivo efficacy.",
+  },
+  binding_pocket_active_vs_allosteric: {
+    title: "Binding Pocket: Active Site (P1) vs. Allosteric Site (P2–P6)",
+    summary:
+      "The specific 3D cavity on a protein where a molecule docks. Active sites (P1) host the native chemical reaction and catalytic metals, whereas allosteric/cryptic cavities (P2–P6) sit elsewhere on the fold and can alter enzyme shape from a distance.",
+    ideal: "Tight P1 chelation/contacts for wild-type potency, or unmutated allosteric cavities to sidestep TSR",
+    why: "Field resistance mutations (TSR) cluster inside the main active site; unmutated allosteric pockets offer an escape route if binding there shifts protein function.",
+  },
+  mode_of_action_moa: {
+    title: "Mode of Action (MoA · HRAC / FRAC / IRAC)",
+    summary:
+      "The official classification describing both the molecular target protein and the biochemical process disrupted by a chemical class (e.g., HRAC Group 27 HPPD Inhibition). Structurally distinct molecules hitting the same target share the same MoA.",
+    ideal: "High 38-class ML + 3D USRCAT agreement, or intentional OOD Novel-MoA signal when hunting new mechanisms",
+    why: "Rotating true MoA classes prevents cross-resistance in weeds, fungi, and pests, whereas tweaking an old scaffold within the same pocket often inherits existing resistance.",
+  },
+  target_vs_phenotypic_discovery: {
+    title: "Target-Based (MoA → Molecule) vs. Phenotypic (Molecule → MoA) Discovery",
+    summary:
+      "Discovery runs in two directions: Target-Based starts with a known enzyme or allosteric pocket and designs keys to fit it (Pocket Finder → Docking → Lead Lab), while Phenotypic starts with an active or structurally novel (OOD) molecule and plays detective to uncover its protein and MoA (Hit Discovery → Profiler → 8-Target Docking).",
+    ideal: "Use Target-Based to optimize selectivity/TSR resistance quickly; use Phenotypic/OOD to hunt novel MoAs",
+    why: "Target-based hits work fast in silico/in vitro but still face the In Vitro → In Planta barrier; phenotypic hits work in living organisms first and need target deconvolution afterward.",
+  },
+  pathway_phenotype_frontier: {
+    title: "Pathway Disruption → Whole-Plant Phenotype (Wet-Lab Frontier)",
+    summary:
+      "The downstream biological cascade triggered after target engagement—for example, HPPD blockade depletes plastoquinone and carotenoids, causing chlorophyll photo-oxidation and leaf bleaching. MolLab classifies the HRAC/FRAC/IRAC MoA and models crop-vs-weed kill curves, while intracellular metabolic flux and visible symptomology remain a wet-lab frontier.",
+    ideal: "Confirm predicted MoA and In Planta selectivity predictions in growth-chamber / greenhouse bioassays",
+    why: "Pinpointing what MolLab computes vs. what requires greenhouse testing prevents false confidence from test-tube potency or single-target scores alone.",
+  },
+  pocket_finder_voronoi: {
+    title: "Blind Pocket Finder (Voronoi α-Spheres)",
+    summary:
+      "Geometry-first cavity detection using packed Voronoi alpha spheres and directional burial filtering to discover both catalytic active sites (with native ligand/metal overlap) and unmutated allosteric/cryptic pockets across any PDB, AlphaFold, or Boltz-2 protein.",
+    ideal: "High druggability score (≥75/100) + 1.0 enclosure + Avoids Known TSR Mutations for allosteric programs",
+    why: "Finds bindable crevices even on apo proteins without co-crystallized ligands and hands exact cavity coordinates straight into AutoDock/Vina docking.",
+  },
+  pharmacophore_3d_hop: {
+    title: "3D Pharmacophore & Scaffold Hopper",
+    summary:
+      "Extracts spatial 3D interaction features (H-bond donor/acceptor, aromatic, hydrophobe, ionizable, metal binder) from an active conformer or docked pose, then rigidly aligns candidate pools via Kabsch superposition to discover low-Tanimoto scaffold hops.",
+    ideal: "High 3D pharmacophore overlap alongside low 2D Tanimoto similarity (novel IP / scaffold-hop score)",
+    why: "Preserves the 3D chemical 'business end' recognized by the protein pocket while swapping the underlying core scaffold to escape competitor patents or fix ADMET liabilities.",
+  },
 };

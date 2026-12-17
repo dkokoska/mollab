@@ -1,6 +1,10 @@
 import React, { useMemo, useState } from "react";
 import {
+  AlertTriangle,
   ArrowRight,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Compass,
   FlaskConical,
   LayoutGrid,
@@ -8,6 +12,7 @@ import {
   RotateCcw,
   Search,
   Sparkles,
+  Target,
 } from "lucide-react";
 import { PLATFORM_CAPABILITY_STAGES } from "../../learnData";
 import type { LabActionSpec, PlatformCapabilityStage } from "../../learnData";
@@ -81,6 +86,7 @@ export const PlatformMapTab: React.FC<Props> = ({
 }) => {
   const [filter, setFilter] = useState<MapFilter>("all");
   const [search, setSearch] = useState("");
+  const [showMentalModel, setShowMentalModel] = useState(true);
 
   const totalCount = useMemo(
     () => PLATFORM_CAPABILITY_STAGES.reduce((acc, s) => acc + s.items.length, 0),
@@ -243,6 +249,228 @@ export const PlatformMapTab: React.FC<Props> = ({
           </div>
         )}
       </div>
+
+      {/* Big-Picture Mental Model: Molecule → Protein → MoA + Two Discovery Directions */}
+      <section className="bg-[#0d1424] border border-slate-800/90 rounded-xl p-4 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="space-y-0.5 max-w-3xl">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-100">
+                <Target className="w-3.5 h-3.5 text-emerald-300" />
+                How Discovery Connects: Molecule → Protein → MoA
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-semibold text-emerald-200">
+                5/6 Steps Modeled · 1 Wet-Lab Frontier
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Follow the physical chain from sprayed chemical to biological Mode of Action—and see which direction (Target-First vs. Molecule-First) fits your question.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowMentalModel((v) => !v)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#09101f] hover:bg-slate-900 border border-slate-700/80 text-[10.5px] font-semibold text-slate-300 transition shrink-0"
+          >
+            {showMentalModel ? (
+              <>
+                <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                Hide Mental Model
+              </>
+            ) : (
+              <>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                Show Mental Model
+              </>
+            )}
+          </button>
+        </div>
+
+        {showMentalModel && (
+          <div className="space-y-3 pt-1">
+            {/* 6-Step Causal Chain */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2">
+              {(
+                [
+                  {
+                    step: "1 · Molecule",
+                    plain: "The small chemical key you spray or dose.",
+                    chemist: "SMILES / ADMET / Alerts",
+                    status: "In MolLab",
+                    stageId: "stage_profile",
+                    partial: false,
+                  },
+                  {
+                    step: "2 · Delivery & Survival",
+                    plain: "Crosses leaf cuticle & survives CYP/GST detox.",
+                    chemist: "Foliar ODE + NTSR + Safener",
+                    status: "In MolLab",
+                    stageId: "stage_biokinetics",
+                    partial: false,
+                  },
+                  {
+                    step: "3 · Target Protein / Enzyme",
+                    plain: "3D biological machine (enzyme, receptor, or channel).",
+                    chemist: "Crystal PDB / Boltz-2",
+                    status: "In MolLab",
+                    stageId: "stage_binding",
+                    partial: false,
+                  },
+                  {
+                    step: "4 · Binding Pocket",
+                    plain: "Active keyhole (P1) or unmutated side pocket (P2–P6).",
+                    chemist: "Voronoi α-spheres + Vina",
+                    status: "In MolLab",
+                    stageId: "stage_binding",
+                    partial: false,
+                  },
+                  {
+                    step: "5 · Pathway → Phenotype",
+                    plain: "Downstream biochemical cascade & visible weed death.",
+                    chemist: "MoA + Kill % modeled; pathway flux is wet-lab",
+                    status: "Partial · Wet-Lab",
+                    stageId: "stage_biokinetics",
+                    partial: true,
+                  },
+                  {
+                    step: "6 · Mode of Action",
+                    plain: "Official target + mechanism label (HRAC / FRAC / IRAC).",
+                    chemist: "38-class ML + USRCAT OOD",
+                    status: "In MolLab",
+                    stageId: "stage_discover",
+                    partial: false,
+                  },
+                ] as const
+              ).map((node) => (
+                <button
+                  key={node.step}
+                  type="button"
+                  onClick={() => scrollToStage(node.stageId)}
+                  className={`text-left rounded-xl border p-2.5 flex flex-col justify-between gap-2 transition hover:brightness-110 ${
+                    node.partial
+                      ? "bg-amber-950/15 border-amber-500/35 hover:border-amber-400/60"
+                      : "bg-[#09101f] border-slate-800 hover:border-cyan-500/45"
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-bold text-slate-100 leading-tight">
+                        {node.step}
+                      </span>
+                    </div>
+                    {(audience === "dual" || audience === "plain") && (
+                      <p className="text-[10.5px] text-slate-300 leading-snug">{node.plain}</p>
+                    )}
+                    {(audience === "dual" || audience === "chemist") && (
+                      <div className="text-[9.5px] font-mono text-cyan-300/90 leading-snug">
+                        {node.chemist}
+                      </div>
+                    )}
+                  </div>
+                  <div className="pt-1 border-t border-slate-800/70 flex items-center justify-between gap-1">
+                    <span
+                      className={`inline-flex items-center gap-1 text-[9.5px] font-semibold ${
+                        node.partial ? "text-amber-300" : "text-emerald-300"
+                      }`}
+                    >
+                      {node.partial ? (
+                        <AlertTriangle className="w-3 h-3 shrink-0" />
+                      ) : (
+                        <CheckCircle2 className="w-3 h-3 shrink-0" />
+                      )}
+                      {node.status}
+                    </span>
+                    <ArrowRight className="w-3 h-3 text-slate-500" />
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            {/* Two Discovery Directions */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              <div className="rounded-xl bg-[#09101f] border border-slate-800/90 p-3 flex flex-col justify-between gap-2">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11.5px] font-bold text-amber-200">
+                      MoA → Molecule (“Target-Based Discovery”)
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-[9.5px] font-semibold text-amber-200">
+                      Pocket First
+                    </span>
+                  </div>
+                  {(audience === "dual" || audience === "plain") && (
+                    <p className="text-[11px] text-slate-300 leading-relaxed">
+                      Start with a known target enzyme (or an unmutated allosteric pocket in Pocket Finder), then design molecules that fit that 3D lock.
+                    </p>
+                  )}
+                  {(audience === "dual" || audience === "chemist") && (
+                    <p className="text-[10px] font-mono text-slate-400">
+                      Pocket Finder → 3D Docking / Pharmacophore → Lead Lab · Fast rational optimization, but in vitro hits still face the In Planta delivery barrier.
+                    </p>
+                  )}
+                </div>
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onLaunchAction({
+                        label: "Start in 3D Docking",
+                        type: "docking",
+                        smiles: "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+                        name: "Mesotrione",
+                        domain: "agro_herbicide",
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/12 hover:bg-amber-500/22 border border-amber-500/35 text-amber-200 text-[10.5px] font-semibold transition"
+                  >
+                    Try Target-First in Docking
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-[#09101f] border border-slate-800/90 p-3 flex flex-col justify-between gap-2">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11.5px] font-bold text-emerald-200">
+                      Molecule → MoA (“Phenotypic / Novel-MoA Discovery”)
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-[9.5px] font-semibold text-emerald-200">
+                      Molecule First
+                    </span>
+                  </div>
+                  {(audience === "dual" || audience === "plain") && (
+                    <p className="text-[11px] text-slate-300 leading-relaxed">
+                      Start with an active molecule (or unfamiliar chemical scaffold), then play detective to uncover which target protein and Mode of Action it hits.
+                    </p>
+                  )}
+                  {(audience === "dual" || audience === "chemist") && (
+                    <p className="text-[10px] font-mono text-slate-400">
+                      Hit Discovery (OOD Novel-MoA) → 38-class ML / USRCAT → 8-Target Docking · How resistance-breaking new MoAs are discovered; target ID is detective work.
+                    </p>
+                  )}
+                </div>
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onLaunchAction({
+                        label: "Start in Hit Discovery",
+                        type: "discovery",
+                        domain: "agro_herbicide",
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/12 hover:bg-emerald-500/22 border border-emerald-500/35 text-emerald-200 text-[10.5px] font-semibold transition"
+                  >
+                    Try Molecule-First in Hit Discovery
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* Filtered Empty State */}
       {filteredStages.length === 0 ? (

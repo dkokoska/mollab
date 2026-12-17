@@ -304,6 +304,42 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
         relatedLabId: "lab_docking_poseview_batch",
       },
       {
+        id: "cap_pocket_finder",
+        title: "Pocket Finder (Voronoi α-Spheres)",
+        badge: "New",
+        domains: ["agro", "pharma"],
+        plainQuestion: "Where else on a target protein can a molecule bind—especially away from known field resistance mutations?",
+        plainOutcome: "Scans the 3D protein surface to reveal both the main active site and unmutated side/allosteric pockets, then hands coordinates straight to Docking.",
+        chemistEngine: "Voronoi α-sphere clustering + directional burial filter + catalytic metal & TSR-residue overlap + 1-click Vina grid handoff.",
+        highlights: ["Allosteric Sites", "Avoids TSR Flag", "1-Click Dock"],
+        openAction: {
+          label: "Open Pocket Finder",
+          type: "docking",
+          smiles: "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+          name: "Mesotrione",
+          domain: "agro_herbicide",
+        },
+        relatedLabId: "lab_tsr_resistance",
+      },
+      {
+        id: "cap_pharmacophore_3d",
+        title: "3D Pharmacophore & Scaffold Hopper",
+        badge: "New",
+        domains: ["agro", "pharma"],
+        plainQuestion: "Can I find a totally different core scaffold that keeps the same 3D key geometry my target protein recognizes?",
+        plainOutcome: "Extracts 3D H-bond/aromatic/metal interaction spheres and overlays library candidates to spotlight clean scaffold hops.",
+        chemistEngine: "RDKit 3D feature extraction + Kabsch rigid-body superposition + 2D Tanimoto scaffold-hop novelty scoring.",
+        highlights: ["3D Spheres", "Kabsch Alignment", "Scaffold Hopping"],
+        openAction: {
+          label: "Open 3D Pharmacophore",
+          type: "docking",
+          smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+          name: "2,4-D",
+          domain: "agro_herbicide",
+        },
+        relatedLabId: "lab_docking_poseview_batch",
+      },
+      {
         id: "cap_tsr_cofolding",
         title: "TSR Mutant ΔΔG & Boltz-2 Co-Folding",
         domains: ["agro", "pharma"],
@@ -1421,6 +1457,25 @@ export const PLAYGROUND_SEEDS: PlaygroundSeed[] = [
 
 export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
   {
+    id: "molecule_to_moa",
+    label: "Big Picture: Molecule, Protein & MoA",
+    description:
+      "How a small molecule becomes a Mode of Action—from leaf entry and binding pockets to Target-First vs. Molecule-First discovery.",
+    keys: [
+      "molecule_protein_enzyme_chain",
+      "binding_pocket_active_vs_allosteric",
+      "mode_of_action_moa",
+      "target_vs_phenotypic_discovery",
+      "pathway_phenotype_frontier",
+    ],
+    example: {
+      label: "Explore Mesotrione in 3D",
+      smiles: "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+      name: "Mesotrione",
+      target: "docking",
+    },
+  },
+  {
     id: "physchem",
     label: "Physicochemical & Permeability",
     description: "Core RDKit descriptors, ionization, drug-likeness rules, and BOILED-Egg permeation envelopes.",
@@ -1543,6 +1598,8 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       "bound_pose_strain",
       "metal_chelation_anchor",
       "batch_pocket_sar",
+      "pocket_finder_voronoi",
+      "pharmacophore_3d_hop",
     ],
     example: {
       label: "Dock Fluxapyroxad",
