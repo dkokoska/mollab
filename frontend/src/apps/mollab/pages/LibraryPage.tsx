@@ -48,6 +48,7 @@ interface Props {
   initialSubView?: "library" | "harvest" | "alerts" | "datasets" | "iuclid" | null;
   onClearIncomingTab?: () => void;
   onProjectsChanged: () => void;
+  onSelectProjectId?: (projectId: number) => void;
   onOpenProfiler: (smiles: string, name: string) => void;
   onOpenPbpk: (smiles: string, name: string) => void;
   onOpenDocking: (smiles: string, name: string) => void;
@@ -133,6 +134,7 @@ export const LibraryPage: React.FC<Props> = ({
   initialSubView,
   onClearIncomingTab,
   onProjectsChanged,
+  onSelectProjectId,
   onOpenProfiler,
   onOpenPbpk,
   onOpenDocking,
@@ -141,6 +143,11 @@ export const LibraryPage: React.FC<Props> = ({
   const [selectedProjectId, setSelectedProjectId] = useState<number | "all">(
     typeof activeProjectId === "number" ? activeProjectId : "all"
   );
+  useEffect(() => {
+    if (typeof activeProjectId === "number") {
+      setSelectedProjectId(activeProjectId);
+    }
+  }, [activeProjectId]);
   const [query, setQuery] = useState("");
   const [compounds, setCompounds] = useState<CompoundRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -759,9 +766,19 @@ export const LibraryPage: React.FC<Props> = ({
           onOpenPbpk={onOpenPbpk}
           onOpenDocking={onOpenDocking}
           onSendToCompare={onSendProjectToCompare}
-          onImported={({ savedProject, savedDataset }) => {
+          onOpenLibraryProject={(pid) => {
+            setSelectedProjectId(pid);
+            onSelectProjectId?.(pid);
+            setSubView("library");
+          }}
+          onOpenDatasetsTab={() => setSubView("datasets")}
+          onImported={({ savedProject, projectId, savedDataset }) => {
             if (savedProject) {
               onProjectsChanged();
+              if (typeof projectId === "number") {
+                setSelectedProjectId(projectId);
+                onSelectProjectId?.(projectId);
+              }
               void loadCompounds();
             }
             if (savedDataset) {

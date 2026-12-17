@@ -1038,6 +1038,7 @@ export const serverMolLabApi = {
     domainProfile?: DomainProfileId;
     includeStarterLibrary?: boolean;
     includeLocalAgroPool?: boolean;
+    sourceProjectId?: number | null;
     customDatasetIds?: number[];
     customDatasetLimit?: number;
     moaGroupCode?: string;
@@ -1071,6 +1072,9 @@ export const serverMolLabApi = {
     fd.append("domain_profile", payload.domainProfile || "agro_herbicide");
     fd.append("include_starter_library", payload.includeStarterLibrary === false ? "false" : "true");
     fd.append("include_local_agro_pool", payload.includeLocalAgroPool ? "true" : "false");
+    if (payload.sourceProjectId != null) {
+      fd.append("source_project_id", String(payload.sourceProjectId));
+    }
     if (payload.customDatasetIds && payload.customDatasetIds.length > 0) {
       fd.append("custom_dataset_ids", payload.customDatasetIds.join(","));
     }

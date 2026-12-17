@@ -1848,6 +1848,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
             setPendingLibrarySubView(null);
           }}
           onProjectsChanged={refreshProjects}
+          onSelectProjectId={(pid) => setActiveProjectId(pid)}
           onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onOpenPbpk={(s, n) => handleSelectCompound(s, n, "pbpk")}
           onOpenDocking={(s, n) => handleSelectCompound(s, n, "docking")}

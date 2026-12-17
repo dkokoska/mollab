@@ -560,6 +560,7 @@ def run_wide_net_screen(
     domain_profile: str = "agro_herbicide",
     include_starter_library: bool = True,
     include_local_agro_pool: bool = False,
+    source_project_id: Optional[int] = None,
     custom_dataset_ids: Optional[List[int]] = None,
     custom_dataset_limit: int = 150,
     moa_group_code: str = "",
@@ -610,6 +611,28 @@ def run_wide_net_screen(
             pool.extend(local_pool)
         else:
             warnings.append("Local Agro pool is empty; sync MoA / ApisTox / EFSA in Settings to expand local hits.")
+
+    if source_project_id is not None:
+        proj_row = conn.execute(
+            "SELECT name FROM mollab_projects WHERE id = ?",
+            (int(source_project_id),),
+        ).fetchone()
+        proj_label = str(proj_row["name"]) if proj_row else f"Project #{source_project_id}"
+        proj_rows = conn.execute(
+            "SELECT name, canonical_smiles FROM mollab_compounds WHERE project_id = ? AND canonical_smiles != '' ORDER BY id DESC LIMIT 500",
+            (int(source_project_id),),
+        ).fetchall()
+        if proj_rows:
+            for r in proj_rows:
+                pool.append(
+                    {
+                        "name": str(r["name"] or "Saved Compound"),
+                        "smiles": str(r["canonical_smiles"]),
+                        "source": f"Project: {proj_label}",
+                    }
+                )
+        else:
+            warnings.append(f"Project '{proj_label}' has no saved compounds yet.")
 
     if custom_dataset_ids:
         ds_cands, ds_warns = retrieve_custom_dataset_candidates(

@@ -29,7 +29,15 @@ interface Props {
   onOpenPbpk: (smiles: string, name: string) => void;
   onOpenDocking: (smiles: string, name: string) => void;
   onSendToCompare: (items: { name: string; smiles: string }[]) => void;
-  onImported: (opts: { savedProject?: boolean; savedDataset?: boolean }) => void;
+  onOpenLibraryProject?: (projectId: number) => void;
+  onOpenDatasetsTab?: () => void;
+  onImported: (opts: {
+    savedProject?: boolean;
+    projectId?: number | null;
+    projectName?: string | null;
+    savedDataset?: boolean;
+    datasetName?: string | null;
+  }) => void;
 }
 
 const CATEGORY_TABS: { id: "all" | "agro" | "pharma" | "diversity"; label: string }[] = [
@@ -52,6 +60,8 @@ export const PublicHarvestPanel: React.FC<Props> = ({
   onOpenPbpk,
   onOpenDocking,
   onSendToCompare,
+  onOpenLibraryProject,
+  onOpenDatasetsTab,
   onImported,
 }) => {
   const [presets, setPresets] = useState<PublicHarvestPresetItem[]>([]);
@@ -77,6 +87,12 @@ export const PublicHarvestPanel: React.FC<Props> = ({
   const [datasetName, setDatasetName] = useState("");
   const [importBusy, setImportBusy] = useState(false);
   const [importNotice, setImportNotice] = useState<string | null>(null);
+  const [lastImportResult, setLastImportResult] = useState<{
+    projectId?: number | null;
+    projectName?: string | null;
+    datasetId?: number | null;
+    datasetName?: string | null;
+  } | null>(null);
 
   useEffect(() => {
     if (typeof activeProjectId === "number") {
@@ -186,6 +202,7 @@ export const PublicHarvestPanel: React.FC<Props> = ({
     setImportBusy(true);
     setHarvestErr(null);
     setImportNotice(null);
+    setLastImportResult(null);
     try {
       const presetObj = harvestRes?.preset_id
         ? presets.find((p) => p.id === harvestRes.preset_id)
@@ -228,10 +245,19 @@ export const PublicHarvestPanel: React.FC<Props> = ({
         parts.push(`${res.compounds_skipped} skipped`);
       }
       setImportNotice(parts.join(" · ") || "Import completed.");
+      setLastImportResult({
+        projectId: res.project_id,
+        projectName: res.project_name,
+        datasetId: res.dataset_id,
+        datasetName: res.dataset_name,
+      });
       setNewProjectName("");
       onImported({
         savedProject: res.compounds_saved > 0,
+        projectId: res.project_id,
+        projectName: res.project_name,
         savedDataset: Boolean(res.dataset_id),
+        datasetName: res.dataset_name,
       });
     } catch (err) {
       setHarvestErr(err instanceof Error ? err.message : "Failed to import selected molecules.");
@@ -395,8 +421,28 @@ export const PublicHarvestPanel: React.FC<Props> = ({
         </div>
       )}
       {importNotice && (
-        <div className="bg-emerald-950/40 border border-emerald-500/40 text-emerald-200 rounded-xl px-4 py-2.5">
-          {importNotice}
+        <div className="bg-emerald-950/40 border border-emerald-500/40 text-emerald-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <span>{importNotice}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            {lastImportResult?.projectId != null && onOpenLibraryProject && (
+              <button
+                type="button"
+                onClick={() => onOpenLibraryProject(lastImportResult.projectId!)}
+                className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-100 text-[11px] font-semibold transition"
+              >
+                Open &ldquo;{lastImportResult.projectName || "Project"}&rdquo; in Library &rarr;
+              </button>
+            )}
+            {lastImportResult?.datasetId != null && onOpenDatasetsTab && (
+              <button
+                type="button"
+                onClick={onOpenDatasetsTab}
+                className="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-100 text-[11px] font-semibold transition"
+              >
+                View in Datasets &rarr;
+              </button>
+            )}
+          </div>
         </div>
       )}
 

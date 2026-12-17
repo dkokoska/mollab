@@ -171,6 +171,7 @@ export const DiscoveryPage: React.FC<Props> = ({
   const [runName, setRunName] = useState("");
   const [includeStarter, setIncludeStarter] = useState(true);
   const [includeLocalAgroPool, setIncludeLocalAgroPool] = useState(false);
+  const [includeActiveProject, setIncludeActiveProject] = useState(false);
   const [customDatasets, setCustomDatasets] = useState<CustomDatasetRecord[]>([]);
   const [selectedCustomDatasetIds, setSelectedCustomDatasetIds] = useState<number[]>([]);
   const [customDatasetLimit, setCustomDatasetLimit] = useState(150);
@@ -351,6 +352,7 @@ export const DiscoveryPage: React.FC<Props> = ({
         domainProfile,
         includeStarterLibrary: includeStarter,
         includeLocalAgroPool,
+        sourceProjectId: includeActiveProject && activeProject ? activeProject.id : null,
         customDatasetIds: selectedCustomDatasetIds,
         customDatasetLimit,
         moaGroupCode,
@@ -672,6 +674,7 @@ export const DiscoveryPage: React.FC<Props> = ({
     setActiveMissionPreset(null);
     setIncludeStarter(true);
     setIncludeLocalAgroPool(false);
+    setIncludeActiveProject(false);
     setSelectedCustomDatasetIds([]);
     setBricsSeedsText("");
     setPublicQuery("");
@@ -704,6 +707,7 @@ export const DiscoveryPage: React.FC<Props> = ({
   const estimatedCandidates =
     (includeStarter ? 30 : 0) +
     (includeLocalAgroPool ? 250 : 0) +
+    (includeActiveProject && activeProject ? activeProject.compound_count : 0) +
     selectedCustomDatasetIds.length * customDatasetLimit +
     bricsCount +
     rawCount +
@@ -1094,6 +1098,19 @@ export const DiscoveryPage: React.FC<Props> = ({
                   </button>
                 </div>
               </div>
+              {activeProject && activeProject.compound_count > 0 && (
+                <label className="flex items-center gap-2 text-[11px] text-amber-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeActiveProject}
+                    onChange={(e) => setIncludeActiveProject(e.target.checked)}
+                    className="rounded border-slate-700 bg-slate-950"
+                  />
+                  <span>
+                    Include Active Project: &ldquo;{activeProject.name}&rdquo; ({activeProject.compound_count} saved)
+                  </span>
+                </label>
+              )}
               {customDatasets.length > 0 && (
                 <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-2 space-y-1.5">
                   <div className="flex items-center justify-between gap-2 text-[10px] text-cyan-300 font-semibold uppercase tracking-wider">
