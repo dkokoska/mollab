@@ -2088,6 +2088,7 @@ export const DockingPage: React.FC<Props> = ({
                 {[
                   { pdbId: "6J63", label: "6J63 · HPPD" },
                   { pdbId: "1YHY", label: "1YHY · ALS" },
+                  { pdbId: "2P1N", label: "2P1N · TIR1" },
                   { pdbId: "1SEZ", label: "1SEZ · PPO" },
                   { pdbId: "1G6S", label: "1G6S · EPSPS" },
                   { pdbId: "1UYR", label: "1UYR · ACCase" },
@@ -2152,17 +2153,43 @@ export const DockingPage: React.FC<Props> = ({
               {tsrErr}
             </div>
           )}
-          {tsrRes && tsrRes.pdb_id === effectivePdb ? (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/70 border border-slate-800 rounded-lg px-3.5 py-2.5">
-                <span className="font-semibold text-amber-200">
-                  Wild-Type Affinity: {tsrRes.wt_affinity_kcal_mol} kcal/mol
-                </span>
-                <span className="text-slate-300">{tsrRes.summary_verdict}</span>
-                <span className="px-2.5 py-0.5 rounded bg-slate-950 border border-slate-700 font-mono text-emerald-200 font-semibold">
-                  TSR Resilience: {tsrRes.tsr_resilience_score}/100
-                </span>
-              </div>
+          {tsrRes && tsrRes.pdb_id === effectivePdb ? (() => {
+            const weakWtBaseline = tsrRes.wt_affinity_kcal_mol > -6.0;
+            return (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/70 border border-slate-800 rounded-lg px-3.5 py-2.5">
+                  <span className="font-semibold text-amber-200">
+                    Wild-Type Affinity: {tsrRes.wt_affinity_kcal_mol} kcal/mol
+                  </span>
+                  <span className="text-slate-300">{tsrRes.summary_verdict}</span>
+                  <span
+                    className={`px-2.5 py-0.5 rounded bg-slate-950 border font-mono font-semibold ${
+                      weakWtBaseline
+                        ? "border-amber-500/40 text-amber-200"
+                        : "border-slate-700 text-emerald-200"
+                    }`}
+                  >
+                    TSR Resilience: {tsrRes.tsr_resilience_score}/100{weakWtBaseline ? " · Weak WT" : ""}
+                  </span>
+                </div>
+                {weakWtBaseline && (
+                  <div className="rounded-lg bg-amber-500/10 border border-amber-500/35 px-3.5 py-2.5 text-[11px] text-amber-100 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      {audience !== "chemist" && (
+                        <p className="leading-snug">
+                          <strong>Weak Wild-Type fit ({tsrRes.wt_affinity_kcal_mol} kcal/mol):</strong>{" "}
+                          {nameInput || "This molecule"} barely binds {activeTarget?.name || tsrRes.pdb_id} in the first place, so a small mutant shift does not prove resistance-breaking activity—check that your molecule matches this target&apos;s MoA (strong binders typically score ≤ −7.5 kcal/mol).
+                        </p>
+                      )}
+                      {audience !== "plain" && (
+                        <p className="font-mono text-[10.5px] text-amber-200/90 leading-snug">
+                          Weak WT baseline ({tsrRes.wt_affinity_kcal_mol} kcal/mol &gt; −6.0 kcal/mol threshold): ΔΔG shifts on low-affinity non-cognate complexes are uninformative; confirm cognate target match (typical active ≤ −7.5 kcal/mol).
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
               <div className="overflow-x-auto border border-slate-800 rounded-lg">
                 <table className="w-full text-xs text-left">
                   <thead className="bg-slate-950 text-slate-400 uppercase text-[10px]">
@@ -2202,7 +2229,8 @@ export const DockingPage: React.FC<Props> = ({
                 </table>
               </div>
             </div>
-          ) : (
+            );
+          })() : (
             <div className="py-8 text-center text-slate-400 border border-dashed border-slate-800 rounded-xl">
               {(activeTarget?.resistance_sites?.length ?? 0) > 0
                 ? "Click Run TSR Scan to measure binding stability against annotated field resistance mutants."
