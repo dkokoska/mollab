@@ -24,7 +24,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
-import { EXAMPLE_AGRO_ACTIVES, mollabApi } from "../api";
+import { EXAMPLE_AGRO_ACTIVES, IS_STANDALONE, mollabApi } from "../api";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { QsarInspectorPanel } from "../components/QsarInspectorPanel";
 import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
@@ -703,7 +703,7 @@ export const DiscoveryPage: React.FC<Props> = ({
     : 0;
   const estimatedCandidates =
     (includeStarter ? 30 : 0) +
-    (includeLocalAgroPool ? 120 : 0) +
+    (includeLocalAgroPool ? 250 : 0) +
     selectedCustomDatasetIds.length * customDatasetLimit +
     bricsCount +
     rawCount +
@@ -1042,24 +1042,58 @@ export const DiscoveryPage: React.FC<Props> = ({
                   </p>
                 )}
               </div>
-              <label className="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={includeStarter}
-                  onChange={(e) => setIncludeStarter(e.target.checked)}
-                  className="rounded border-slate-700 bg-slate-950"
-                />
-                <span>Include Built-in Agro &amp; Natural-Product Pool (30 scaffolds)</span>
-              </label>
-              <label className="flex items-center gap-2 text-[11px] text-cyan-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={includeLocalAgroPool}
-                  onChange={(e) => setIncludeLocalAgroPool(e.target.checked)}
-                  className="rounded border-slate-700 bg-slate-950"
-                />
-                <span>Include Curated Agro &amp; Safety Pool (MoA / ApisTox / EFSA)</span>
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <label className="flex items-center gap-2 text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeStarter || includeLocalAgroPool}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setIncludeStarter(true);
+                      } else {
+                        setIncludeStarter(false);
+                        setIncludeLocalAgroPool(false);
+                      }
+                    }}
+                    className="rounded border-slate-700 bg-slate-950"
+                  />
+                  <span>Built-in &amp; Local Agro Pool</span>
+                </label>
+                <div
+                  title="30 built-in Agro & NP scaffolds + up to 250 balanced MoA / ApisTox / EFSA actives"
+                  className="inline-flex items-center rounded-md border border-slate-700 bg-slate-950 p-0.5 text-[10px]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIncludeStarter(true);
+                      setIncludeLocalAgroPool(false);
+                    }}
+                    className={`px-2 py-0.5 rounded font-semibold transition ${
+                      includeStarter && !includeLocalAgroPool
+                        ? "bg-emerald-500/20 text-emerald-200"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    30 Quick
+                  </button>
+                  <button
+                    type="button"
+                    disabled={IS_STANDALONE}
+                    onClick={() => {
+                      setIncludeStarter(true);
+                      setIncludeLocalAgroPool(true);
+                    }}
+                    className={`px-2 py-0.5 rounded font-semibold transition disabled:opacity-40 ${
+                      includeLocalAgroPool
+                        ? "bg-cyan-500/20 text-cyan-200"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    280 Full (MoA + ApisTox + NP)
+                  </button>
+                </div>
+              </div>
               {customDatasets.length > 0 && (
                 <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-2 space-y-1.5">
                   <div className="flex items-center justify-between gap-2 text-[10px] text-cyan-300 font-semibold uppercase tracking-wider">

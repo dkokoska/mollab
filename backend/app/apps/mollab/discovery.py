@@ -494,51 +494,50 @@ def _load_patent_exclusion_fps(
 
 
 def _collect_local_agro_pool(conn: sqlite3.Connection, dom: str, limit: int = 250) -> List[Dict[str, str]]:
-    """Sample diverse SMILES from synced local HRAC/FRAC/IRAC MoA, ApisTox, and EFSA/EU hazard tables."""
+    """Sample balanced SMILES across synced local HRAC/FRAC/IRAC MoA, ApisTox, and EFSA/EU tables."""
     pool: List[Dict[str, str]] = []
     seen: set[str] = set()
 
     preferred_sys = (
         "HRAC" if dom == "agro_herbicide" else "FRAC" if dom == "agro_fungicide" else "IRAC" if dom == "agro_insecticide" else ""
     )
-    moa_sql = (
-        "SELECT active_name, system, group_code, canonical_smiles FROM mollab_agro_moa WHERE canonical_smiles != '' "
-        + (f"ORDER BY CASE WHEN system = '{preferred_sys}' THEN 0 ELSE 1 END, id ASC LIMIT ?" if preferred_sys else "LIMIT ?")
-    )
-    for r in conn.execute(moa_sql, (limit,)).fetchall():
-        smi = r["canonical_smiles"]
-        if smi in seen:
-            continue
-        seen.add(smi)
-        pool.append(
-            {
-                "name": r["active_name"],
-                "smiles": smi,
-                "source": f"{r['system']} {r['group_code']}",
-            }
-        )
+    moa_order = f"ORDER BY CASE WHEN system = '{preferred_sys}' THEN 0 ELSE 1 END, id ASC" if preferred_sys else "ORDER BY id ASC"
+    moa_sql = f"SELECT active_name, system, group_code, canonical_smiles FROM mollab_agro_moa WHERE canonical_smiles != '' {moa_order} LIMIT ?"
+    apis_sql = "SELECT name, agro_class, canonical_smiles FROM mollab_apistox WHERE canonical_smiles != '' ORDER BY id ASC LIMIT ?"
+    efsa_sql = "SELECT substance_name, canonical_smiles FROM mollab_efsa_hazards WHERE canonical_smiles != '' ORDER BY id ASC LIMIT ?"
 
-    if len(pool) < limit:
-        for r in conn.execute(
-            "SELECT name, agro_class, canonical_smiles FROM mollab_apistox WHERE canonical_smiles != '' LIMIT ?",
-            (limit - len(pool),),
-        ).fetchall():
+    moa_quota = max(1, int(limit * 0.64))
+    apis_quota = max(1, int(limit * 0.26))
+    efsa_quota = max(1, limit - moa_quota - apis_quota)
+
+    def _extend_from_rows(rows: List[sqlite3.Row], builder: Any, cap: int) -> None:
+        added = 0
+        for r in rows:
+            if len(pool) >= limit or added >= cap:
+                break
             smi = r["canonical_smiles"]
-            if smi in seen:
+            if not smi or smi in seen:
                 continue
             seen.add(smi)
-            pool.append({"name": r["name"] or "ApisTox-Cmpd", "smiles": smi, "source": f"ApisTox ({r['agro_class'] or 'Agro'})"})
+            pool.append(builder(r, smi))
+            added += 1
 
+    moa_builder = lambda r, smi: {"name": r["active_name"], "smiles": smi, "source": f"{r['system']} {r['group_code']}"}
+    apis_builder = lambda r, smi: {"name": r["name"] or "ApisTox-Cmpd", "smiles": smi, "source": f"ApisTox ({r['agro_class'] or 'Agro'})"}
+    efsa_builder = lambda r, smi: {"name": r["substance_name"] or "EFSA-Cmpd", "smiles": smi, "source": "EFSA OpenFoodTox"}
+
+    # Pass 1: Draw balanced quotas from each synced dataset
+    _extend_from_rows(conn.execute(moa_sql, (moa_quota,)).fetchall(), moa_builder, moa_quota)
+    _extend_from_rows(conn.execute(apis_sql, (apis_quota,)).fetchall(), apis_builder, apis_quota)
+    _extend_from_rows(conn.execute(efsa_sql, (efsa_quota,)).fetchall(), efsa_builder, efsa_quota)
+
+    # Pass 2: Top up from remaining rows if any table had fewer entries than its quota
     if len(pool) < limit:
-        for r in conn.execute(
-            "SELECT substance_name, canonical_smiles FROM mollab_efsa_hazards WHERE canonical_smiles != '' LIMIT ?",
-            (limit - len(pool),),
-        ).fetchall():
-            smi = r["canonical_smiles"]
-            if smi in seen:
-                continue
-            seen.add(smi)
-            pool.append({"name": r["substance_name"] or "EFSA-Cmpd", "smiles": smi, "source": "EFSA OpenFoodTox"})
+        _extend_from_rows(conn.execute(moa_sql, (limit,)).fetchall(), moa_builder, limit - len(pool))
+    if len(pool) < limit:
+        _extend_from_rows(conn.execute(apis_sql, (limit,)).fetchall(), apis_builder, limit - len(pool))
+    if len(pool) < limit:
+        _extend_from_rows(conn.execute(efsa_sql, (limit,)).fetchall(), efsa_builder, limit - len(pool))
 
     return pool[:limit]
 
