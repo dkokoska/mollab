@@ -26,6 +26,7 @@ interface Props {
   domainProfile: DomainProfileId;
   onLaunchAction: (action: LabActionSpec) => void;
   onOpenLab: (labId: string) => void;
+  onOpenPathways?: () => void;
   onStartWalkthrough?: () => void;
 }
 
@@ -82,6 +83,7 @@ export const PlatformMapTab: React.FC<Props> = ({
   domainProfile,
   onLaunchAction,
   onOpenLab,
+  onOpenPathways,
   onStartWalkthrough,
 }) => {
   const [filter, setFilter] = useState<MapFilter>("all");
@@ -328,7 +330,7 @@ export const PlatformMapTab: React.FC<Props> = ({
                     step: "5 · Pathway → Phenotype",
                     plain: "Downstream biochemical cascade & visible weed death.",
                     chemist: "MoA + Kill % modeled; pathway flux is wet-lab",
-                    status: "Partial · Wet-Lab",
+                    status: "Map · Wet-Lab",
                     stageId: "stage_biokinetics",
                     partial: true,
                   },
@@ -345,7 +347,9 @@ export const PlatformMapTab: React.FC<Props> = ({
                 <button
                   key={node.step}
                   type="button"
-                  onClick={() => scrollToStage(node.stageId)}
+                  onClick={() =>
+                    node.partial && onOpenPathways ? onOpenPathways() : scrollToStage(node.stageId)
+                  }
                   className={`text-left rounded-xl border p-2.5 flex flex-col justify-between gap-2 transition hover:brightness-110 ${
                     node.partial
                       ? "bg-amber-950/15 border-amber-500/35 hover:border-amber-400/60"

@@ -520,12 +520,12 @@ export const MolLabApp: React.FC<AppShellProps> = ({
     setMiniAgentOpen(true);
   };
 
-  const learnSubTab: "overview" | "labs" | "playground" | "atlas" = (() => {
+  const learnSubTab: "overview" | "pathways" | "labs" | "playground" | "atlas" = (() => {
     const qIdx = (hash || "").indexOf("?");
     if (qIdx >= 0) {
       const params = new URLSearchParams(hash.slice(qIdx + 1));
       const t = params.get("tab");
-      if (t === "overview" || t === "playground" || t === "atlas" || t === "labs") return t;
+      if (t === "overview" || t === "pathways" || t === "playground" || t === "atlas" || t === "labs") return t;
     }
     return "overview";
   })();

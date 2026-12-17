@@ -7,6 +7,7 @@ import {
   Circle,
   Compass,
   FlaskConical,
+  GitBranch,
   GitCompare,
   GraduationCap,
   LayoutGrid,
@@ -21,6 +22,8 @@ import { IS_STANDALONE, mollabApi } from "../api";
 import { MOLLAB_GLOSSARY } from "../glossary";
 import { ATLAS_CATEGORIES, GUIDED_LABS, PLATFORM_CAPABILITY_STAGES, PLAYGROUND_SEEDS } from "../learnData";
 import type { LabActionSpec } from "../learnData";
+import { PATHWAY_MOA_MAP } from "../pathwayData";
+import { PathwayMapTab } from "./learn/PathwayMapTab";
 import { PlatformMapTab } from "./learn/PlatformMapTab";
 import type { LearnAudience } from "./learn/PlatformMapTab";
 import type { CompareRow, DomainProfileId } from "../types";
@@ -48,7 +51,7 @@ const ORDERED_GUIDED_LABS = [...GUIDED_LABS].sort(
 );
 
 interface Props {
-  initialSubTab?: "overview" | "labs" | "playground" | "atlas";
+  initialSubTab?: "overview" | "pathways" | "labs" | "playground" | "atlas";
   domainProfile: DomainProfileId;
   onChangeDomainProfile: (profile: DomainProfileId) => void;
   onOpenMolecule: (
@@ -87,7 +90,7 @@ export const LearnPage: React.FC<Props> = ({
   onStartWalkthrough,
   onNavigateHash,
 }) => {
-  const [subTab, setSubTab] = useState<"overview" | "labs" | "playground" | "atlas">(initialSubTab);
+  const [subTab, setSubTab] = useState<"overview" | "pathways" | "labs" | "playground" | "atlas">(initialSubTab);
   const [audience, setAudience] = useState<LearnAudience>(() => loadLearnAudience());
 
   // Sync sub-tab when navigated via URL query (?tab=overview|labs|playground|atlas)
@@ -349,6 +352,13 @@ export const LearnPage: React.FC<Props> = ({
               dot: "cyan",
             },
             {
+              id: "pathways",
+              label: "Pathways & Symptoms",
+              icon: <GitBranch className="w-3.5 h-3.5" />,
+              badge: PATHWAY_MOA_MAP.length,
+              dot: "emerald",
+            },
+            {
               id: "labs",
               label: "Guided Labs",
               icon: <Compass className="w-3.5 h-3.5" />,
@@ -369,7 +379,7 @@ export const LearnPage: React.FC<Props> = ({
             },
           ]}
           rightSlot={
-            subTab === "overview" ? (
+            subTab === "overview" || subTab === "pathways" ? (
               <div className="inline-flex items-center gap-0.5 rounded-lg bg-[#0d1424] border border-slate-800 p-0.5 text-[11px] mb-1">
                 {(
                   [
@@ -414,7 +424,17 @@ export const LearnPage: React.FC<Props> = ({
             setActiveLabId(labId);
             setSubTab("labs");
           }}
+          onOpenPathways={() => setSubTab("pathways")}
           onStartWalkthrough={onStartWalkthrough}
+        />
+      )}
+
+      {/* ── TAB 0B: PATHWAY & SYMPTOM REFERENCE MAP ─────────────────────── */}
+      {subTab === "pathways" && (
+        <PathwayMapTab
+          audience={audience}
+          domainProfile={domainProfile}
+          onLaunchAction={(action) => handleLaunchAction(action)}
         />
       )}
 
