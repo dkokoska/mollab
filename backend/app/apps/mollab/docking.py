@@ -1,539 +1,36 @@
+from functools import lru_cache
 import math
-import os
 import re
 import sqlite3
-import tempfile
 import time
-import urllib.error
-import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 from rdkit import Chem
 from rdkit.Chem import AllChem, Lipinski
 
-from . import db as mollab_db
 from .chem import render_svg, standardize_smiles
 from .db import load_cache, save_cache
+from .docking_plif import (
+    _build_ligand_2d_graph,
+    _compute_plif,
+    _extract_ligand_atom_props,
+    _match_resistance_residues,
+)
+from .docking_targets import (
+    _HYDROPHOBIC_RES,
+    _NEG_RES,
+    _NON_LIGAND_HET,
+    _POS_RES,
+    _TARGET_BY_ID,
+    _VDW_RADII,
+    DOCKING_TARGETS,
+    OFF_TARGET_PDBS,
+    REFERENCE_BENCHMARKS_KCAL,
+    fetch_pdb_text,
+    get_docking_targets,
+)
 from .structure3d import embed_conformer_ensemble
-
-OFF_TARGET_PDBS = {"5VA2", "1TQN"}
-
-REFERENCE_BENCHMARKS_KCAL: Dict[str, float] = {
-    "6J63": -9.1,
-    "1YBH": -8.9,
-    "2P1Q": -7.8,
-    "1G6S": -7.5,
-    "3K8X": -8.8,
-    "5N56": -8.6,
-    "1EA1": -8.4,
-    "2C9G": -8.1,
-    "1D0I": -8.0,
-    "3LN1": -9.3,
-    "1M17": -8.7,
-    "1UDT": -9.0,
-    "2RH1": -8.4,
-    "1TQN": -7.9,
-    "5VA2": -7.6,
-    "1DWC": -8.5,
-    "6LU7": -8.2,
-}
-
-DOCKING_TARGETS: List[Dict[str, Any]] = [
-    {
-        "pdb_id": "3LN1",
-        "name": "COX-2 (Cyclooxygenase-2)",
-        "family": "Oxidoreductase / NSAID Target",
-        "domain": "pharma",
-        "description": "Co-crystallized with celecoxib; classic benchmark pocket for NSAIDs & coxibs.",
-        "ligand_resname": "CEL",
-        "default_center": [30.5, -22.2, -16.8],
-    },
-    {
-        "pdb_id": "1M17",
-        "name": "EGFR Tyrosine Kinase",
-        "family": "Kinase / Oncology Target",
-        "domain": "pharma",
-        "description": "Epidermal growth factor receptor kinase domain bound to erlotinib.",
-        "ligand_resname": "AQ4",
-        "default_center": [22.0, 0.3, 52.8],
-    },
-    {
-        "pdb_id": "1UDT",
-        "name": "PDE5A (Phosphodiesterase-5)",
-        "family": "Hydrolase / Cardiovascular",
-        "domain": "pharma",
-        "description": "Catalytic pocket of PDE5 co-crystallized with sildenafil.",
-        "ligand_resname": "VIA",
-        "default_center": [10.4, 21.8, 39.2],
-    },
-    {
-        "pdb_id": "2RH1",
-        "name": "β2-Adrenergic Receptor",
-        "family": "GPCR / Autonomic",
-        "domain": "pharma",
-        "description": "Class A GPCR transmembrane orthosteric binding site with carazolol.",
-        "ligand_resname": "CAU",
-        "default_center": [-35.2, 6.2, 7.8],
-    },
-    {
-        "pdb_id": "1TQN",
-        "name": "CYP3A4 Cytochrome P450",
-        "family": "Metabolic Enzyme",
-        "domain": "pharma",
-        "description": "Human liver CYP3A4 heme active site driving Phase I clearance & DDI.",
-        "ligand_resname": "HEM",
-        "default_center": [-18.5, -23.0, -12.0],
-    },
-    {
-        "pdb_id": "5VA2",
-        "name": "hERG K+ Channel (Kv11.1)",
-        "family": "Ion Channel / Cardiotoxicity Off-Target",
-        "domain": "pharma",
-        "description": "Central inner cavity behind Y652/F656 mediating drug-induced QT prolongation.",
-        "ligand_resname": None,
-        "default_center": [74.0, 74.0, 71.0],
-    },
-    {
-        "pdb_id": "1DWC",
-        "name": "Human α-Thrombin",
-        "family": "Serine Protease / Coagulation",
-        "domain": "pharma",
-        "description": "S1 specificity pocket with Asp189 salt-bridge site (MIT inhibitor).",
-        "ligand_resname": "MIT",
-        "default_center": [27.0, 12.0, 18.0],
-    },
-    {
-        "pdb_id": "6LU7",
-        "name": "SARS-CoV-2 Main Protease (Mpro)",
-        "family": "Viral Cysteine Protease",
-        "domain": "pharma",
-        "description": "Cys145-His41 catalytic cleft co-crystallized with peptidomimetic N3.",
-        "ligand_resname": "N3",
-        "default_center": [-10.7, 12.5, 68.8],
-    },
-    {
-        "pdb_id": "6J63",
-        "name": "HPPD (4-Hydroxyphenylpyruvate Dioxygenase · HRAC 27)",
-        "family": "Herbicide Target / Bleacher (Arabidopsis)",
-        "domain": "agro",
-        "moa_code": "HRAC 27",
-        "moa_group": "4-Hydroxyphenylpyruvate dioxygenase inhibitors (triketones, pyrazolones, isoxazoles)",
-        "resistance_sites": [
-            {
-                "residue": "HIS226",
-                "mutation": "His226 / His308 / Glu394 triad",
-                "risk": "Catalytic",
-                "note": "Fe(II)-coordinating catalytic triad essential for bidentate chelator binding.",
-            },
-            {
-                "residue": "PHE381",
-                "mutation": "Phe381 / Phe424 pi-clamp",
-                "risk": "Moderate",
-                "note": "Aromatic sandwich stabilizing benzoyl/triketone ring; field resistance is predominantly metabolic CYP.",
-            },
-            {
-                "residue": "GLN307",
-                "mutation": "Gln307 / Asn423 entrance",
-                "risk": "Low",
-                "note": "Pocket-mouth polar cap controlling foliar-analog steric tolerance.",
-            },
-        ],
-        "description": "Plant HPPD non-heme iron active site co-crystallized with NTBC (mesotrione class).",
-        "ligand_resname": "NTD",
-        "default_center": [22.9, 1.7, 24.5],
-    },
-    {
-        "pdb_id": "1YHY",
-        "name": "ALS / AHAS (Acetohydroxyacid Synthase · HRAC 2)",
-        "family": "Herbicide Target / Branched-Chain AA (Arabidopsis)",
-        "domain": "agro",
-        "moa_code": "HRAC 2",
-        "moa_group": "Acetolactate synthase inhibitors (sulfonylureas, imidazolinones, triazolopyrimidines)",
-        "resistance_sites": [
-            {
-                "residue": "PRO197",
-                "mutation": "Pro197Ser/Thr/Ala/Leu",
-                "risk": "High",
-                "note": "Most frequent global field TSR mutation (~40+ weed species); confers strong sulfonylurea resistance.",
-            },
-            {
-                "residue": "TRP574",
-                "mutation": "Trp574Leu",
-                "risk": "High",
-                "note": "Broad cross-resistance across sulfonylureas, imidazolinones, and triazolopyrimidines.",
-            },
-            {
-                "residue": "ALA122",
-                "mutation": "Ala122Thr/Tyr",
-                "risk": "Moderate",
-                "note": "Imidazolinone-selective resistance pocket substitution.",
-            },
-            {
-                "residue": "ASP376",
-                "mutation": "Asp376Glu",
-                "risk": "High",
-                "note": "Cross-resistance anchor in the substrate access funnel.",
-            },
-            {
-                "residue": "SER653",
-                "mutation": "Ser653Asn/Thr",
-                "risk": "Moderate",
-                "note": "Tail-end resistance site affecting imidazolinones and pyrimidinyl-thiobenzoates.",
-            },
-        ],
-        "description": "Plant acetohydroxyacid synthase herbicide pocket bound to sulfonylurea inhibitor.",
-        "ligand_resname": "1MM",
-        "default_center": [54.1, 55.1, 46.5],
-    },
-    {
-        "pdb_id": "1SEZ",
-        "name": "PPO (Protoporphyrinogen IX Oxidase · HRAC 14)",
-        "family": "Herbicide Target / Chlorophyll Biosynthesis (Tobacco)",
-        "domain": "agro",
-        "moa_code": "HRAC 14",
-        "moa_group": "Protoporphyrinogen oxidase inhibitors (diphenylethers, N-phenylphthalimides, pyrimidindiones)",
-        "resistance_sites": [
-            {
-                "residue": "ARG98",
-                "mutation": "Arg98Leu/Gly (Amaranthus Arg128)",
-                "risk": "High",
-                "note": "Key propionate salt-bridge residue; Arg128 substitution drives broad Amaranthus PPO resistance.",
-            },
-            {
-                "residue": "GLY210",
-                "mutation": "Delta-Gly210 codon deletion",
-                "risk": "High",
-                "note": "Signature waterhemp/Palmer amaranth deletion enlarging PPO2 helix turn and dropping affinity.",
-            },
-            {
-                "residue": "GLY399",
-                "mutation": "Gly399Ala",
-                "risk": "High",
-                "note": "Introduces methyl steric clash against fomesafen & flumioxazin rings.",
-            },
-            {
-                "residue": "PHE392",
-                "mutation": "Phe392 aromatic gate",
-                "risk": "Moderate",
-                "note": "FAD-adjacent pi-stacking gatekeeper stabilizing planar heterocyclic cores.",
-            },
-        ],
-        "description": "Plant mitochondrial/plastid PPO FAD-binding site with diphenylether/phenylpyrazole pocket.",
-        "ligand_resname": "OMN",
-        "default_center": [-43.2, 14.4, 46.9],
-    },
-    {
-        "pdb_id": "1G6S",
-        "name": "EPSP Synthase (HRAC 9 · Shikimate Pathway)",
-        "family": "Herbicide Target / Amino Acid Synthesis",
-        "domain": "agro",
-        "moa_code": "HRAC 9",
-        "moa_group": "5-enolpyruvylshikimate-3-phosphate synthase inhibitors (glycine / phosphonate mimics)",
-        "resistance_sites": [
-            {
-                "residue": "PRO101",
-                "mutation": "Pro106Ser/Thr/Ala (plant) / E. coli Pro101",
-                "risk": "High",
-                "note": "Shifts active-site loop, reducing glyphosate affinity (TIPS allele component).",
-            },
-            {
-                "residue": "THR97",
-                "mutation": "Thr102Ile (plant) / E. coli Thr97",
-                "risk": "High",
-                "note": "Paired with P106S in double-mutant TIPS high-level glyphosate resistance.",
-            },
-            {
-                "residue": "GLY96",
-                "mutation": "Gly96Ala / CP4 insensitivity",
-                "risk": "High",
-                "note": "Blocks phosphonate coordination without preventing PEP catalysis.",
-            },
-        ],
-        "description": "5-enolpyruvylshikimate-3-phosphate synthase ternary complex with glyphosate & S3P.",
-        "ligand_resname": "GPJ",
-        "default_center": [60.4, 8.8, 29.2],
-    },
-    {
-        "pdb_id": "2FBW",
-        "name": "SDHI / Complex II (Succinate Dehydrogenase · FRAC 7)",
-        "family": "Fungicide Target / Mitochondrial Respiration",
-        "domain": "agro",
-        "moa_code": "FRAC 7",
-        "moa_group": "Succinate dehydrogenase inhibitors (carboxamides, pyrazole-4-carboxamides, pyridinyl-ethyl-benzamides)",
-        "resistance_sites": [
-            {
-                "residue": "HIS207",
-                "mutation": "SdhB His272Tyr/Arg/Leu",
-                "risk": "High",
-                "note": "Primary field SDHI target-site resistance mutation in Botrytis and Zymoseptoria.",
-            },
-            {
-                "residue": "PRO220",
-                "mutation": "SdhB Pro225Phe/Leu",
-                "risk": "High",
-                "note": "Broad cross-resistance mutation across boscalid and fluxapyroxad carboxamides.",
-            },
-            {
-                "residue": "TRP164",
-                "mutation": "SdhB Trp / SdhC Thr79Asn wall",
-                "risk": "Moderate",
-                "note": "Ubiquinone Q-site hydrophobic entrance modulating amide linker angle.",
-            },
-        ],
-        "description": "Ubiquinone-binding Q-site of Complex II co-crystallized with carboxin.",
-        "ligand_resname": "CBE",
-        "default_center": [29.6, 0.1, 7.1],
-    },
-    {
-        "pdb_id": "2P1N",
-        "name": "TIR1 Auxin Receptor (HRAC 4 · Synthetic Auxins)",
-        "family": "Herbicide Target / Auxin Mimic (Arabidopsis)",
-        "domain": "agro",
-        "moa_code": "HRAC 4",
-        "moa_group": "Auxin mimics (phenoxy-carboxylates, benzoates, pyridines, picolinates)",
-        "resistance_sites": [
-            {
-                "residue": "PHE82",
-                "mutation": "Phe82Ala",
-                "risk": "High",
-                "note": "Aromatic wall stabilizing the 2,4-D/picloram aryl ring and Aux/IAA degron stacking.",
-            },
-            {
-                "residue": "ARG403",
-                "mutation": "Arg403Lys",
-                "risk": "Catalytic",
-                "note": "Primary carboxylate salt-bridge anchor in the TIR1-IP6 binding funnel.",
-            },
-            {
-                "residue": "SER438",
-                "mutation": "Ser438Gly",
-                "risk": "Moderate",
-                "note": "Auxin pocket floor residue tuning H-bonding around heterocyclic acid cores.",
-            },
-        ],
-        "description": "TIR1-ASK1-Aux/IAA auxin receptor pocket co-crystallized with 2,4-D.",
-        "ligand_resname": "CFA",
-        "default_center": [6.5, 48.2, 22.8],
-    },
-    {
-        "pdb_id": "1UYR",
-        "name": "ACCase CT Domain (HRAC 1 · FOP/DIM Graminicides)",
-        "family": "Herbicide Target / Lipid Biosynthesis",
-        "domain": "agro",
-        "moa_code": "HRAC 1",
-        "moa_group": "Acetyl-CoA carboxylase inhibitors (aryloxyphenoxypropionates, cyclohexanediones, phenylpyrazolines)",
-        "resistance_sites": [
-            {
-                "residue": "LEU1705",
-                "mutation": "Leu1705Ile",
-                "risk": "High",
-                "note": "Yeast CT equivalent of grass-weed Ile1781Leu (#1 global field ACCase TSR allele).",
-            },
-            {
-                "residue": "TRP1924",
-                "mutation": "Trp1924Cys",
-                "risk": "High",
-                "note": "Conserved aromatic gate equivalent to grass-weed Trp2027Cys conferring FOP resistance.",
-            },
-            {
-                "residue": "GLY1998",
-                "mutation": "Gly1998Ala",
-                "risk": "High",
-                "note": "Equivalent to Gly2096Ala; methyl substitution clashes with haloxyfop/diclofop ether linkage.",
-            },
-        ],
-        "description": "ACCase carboxyltransferase dimer active site co-crystallized with diclofop.",
-        "ligand_resname": "D1L",
-        "default_center": [42.0, 20.5, 11.2],
-    },
-    {
-        "pdb_id": "1SQB",
-        "name": "Cytochrome bc1 Qo Site (FRAC 11 · QoI Strobilurins)",
-        "family": "Fungicide Target / Mitochondrial Complex III",
-        "domain": "agro",
-        "moa_code": "FRAC 11",
-        "moa_group": "Quinone outside inhibitors (strobilurins, oxazolidinediones, dihydro-dioxazines)",
-        "resistance_sites": [
-            {
-                "residue": "GLY142",
-                "mutation": "Gly142Ala",
-                "risk": "High",
-                "note": "Canonical QoI field resistance site (fungal Gly143Ala) introducing complete methoxyacrylate steric clash.",
-            },
-            {
-                "residue": "PHE128",
-                "mutation": "Phe128Leu",
-                "risk": "High",
-                "note": "Hydrophobic Qo pocket gatekeeper (fungal Phe129Leu) conferring moderate-to-high QoI shift.",
-            },
-            {
-                "residue": "GLY136",
-                "mutation": "Gly136Arg",
-                "risk": "Moderate",
-                "note": "Qo cleft wall substitution (fungal Gly137Arg) perturbing beta-methoxyacrylate fit.",
-            },
-        ],
-        "description": "Cytochrome bc1 Qo ubiquinol oxidation site co-crystallized with azoxystrobin.",
-        "ligand_resname": "AZO",
-        "default_center": [12.8, 36.4, 21.5],
-    },
-    {
-        "pdb_id": "4WMZ",
-        "name": "CYP51 Sterol 14α-Demethylase (FRAC 3 · DMI Azoles)",
-        "family": "Fungicide Target / Ergosterol Biosynthesis",
-        "domain": "agro",
-        "moa_code": "FRAC 3",
-        "moa_group": "Sterol demethylation inhibitors (triazoles, imidazoles, triazolinthiones)",
-        "resistance_sites": [
-            {
-                "residue": "TYR140",
-                "mutation": "Tyr140Phe",
-                "risk": "High",
-                "note": "Heme-cavity hydroxyl donor (Zymoseptoria Tyr137Phe) whose loss reduces triazole H-bonding.",
-            },
-            {
-                "residue": "ILE381",
-                "mutation": "Ile381Val",
-                "risk": "Moderate",
-                "note": "Hydrophobic pocket residue (Zymoseptoria Ile381Val) driving multi-azole EC50 shifts.",
-            },
-            {
-                "residue": "GLY464",
-                "mutation": "Gly464Ser",
-                "risk": "High",
-                "note": "Heme-loop glycine substitution (CYP51 Gly464Ser) altering azole nitrogen Fe coordination.",
-            },
-        ],
-        "description": "Fungal CYP51 heme active site co-crystallized with fluconazole.",
-        "ligand_resname": "TPF",
-        "default_center": [24.2, -11.5, 16.4],
-    },
-    {
-        "pdb_id": "3C79",
-        "name": "AChBP / nAChR Surrogate (IRAC 4A · Neonicotinoids)",
-        "family": "Insecticide Target / Nicotinic Acetylcholine Receptor",
-        "domain": "agro",
-        "moa_code": "IRAC 4A",
-        "moa_group": "Nicotinic acetylcholine receptor competitive modulators (neonicotinoids, butenolides, sulfoximines)",
-        "resistance_sites": [
-            {
-                "residue": "TYR188",
-                "mutation": "Tyr188Ser",
-                "risk": "High",
-                "note": "Loop-C aromatic cage residue (insect Tyr151Ser); mutation disrupts nitroguanidine affinity.",
-            },
-            {
-                "residue": "ARG55",
-                "mutation": "Arg55Thr",
-                "risk": "High",
-                "note": "Loop-D basic anchor (peach aphid Arg81Thr) mediating high field neonicotinoid resistance.",
-            },
-            {
-                "residue": "TRP147",
-                "mutation": "Trp147Ala",
-                "risk": "Catalytic",
-                "note": "Principal Loop-B cation-pi indole stabilizing protonated/polarized agonist heads.",
-            },
-        ],
-        "description": "Molluscan AChBP agonist pocket co-crystallized with imidacloprid.",
-        "ligand_resname": "IMI",
-        "default_center": [78.4, 27.6, -5.2],
-    },
-    {
-        "pdb_id": "1QON",
-        "name": "Insect AChE (Drosophila Acetylcholinesterase · IRAC 1A/1B)",
-        "family": "Insecticide Target / Cholinergic Synapse",
-        "domain": "agro",
-        "moa_code": "IRAC 1A/1B",
-        "moa_group": "Acetylcholinesterase inhibitors (carbamates & organophosphates)",
-        "resistance_sites": [
-            {
-                "residue": "GLY151",
-                "mutation": "Gly151Ser",
-                "risk": "High",
-                "note": "Oxyanion-hole glycine (mosquito ace-1 Gly119Ser) conferring carbamate & OP resistance.",
-            },
-            {
-                "residue": "PHE330",
-                "mutation": "Phe330Tyr",
-                "risk": "High",
-                "note": "Aromatic gorge choline-site gatekeeper modulating insecticide entrance & carbamylation.",
-            },
-            {
-                "residue": "TYR71",
-                "mutation": "Tyr71Ala",
-                "risk": "Moderate",
-                "note": "Peripheral anionic gorge wall altering reversible inhibitor selectivity.",
-            },
-        ],
-        "description": "Drosophila melanogaster AChE catalytic gorge co-crystallized with tacrine-iodobenzyl inhibitor.",
-        "ligand_resname": "I40",
-        "default_center": [31.5, 68.0, 12.0],
-    },
-]
-
-_TARGET_BY_ID = {t["pdb_id"]: t for t in DOCKING_TARGETS}
-
-_VDW_RADII = {
-    "C": 1.90,
-    "N": 1.75,
-    "O": 1.65,
-    "S": 2.00,
-    "P": 2.10,
-    "F": 1.55,
-    "CL": 1.95,
-    "BR": 2.10,
-    "I": 2.25,
-    "FE": 1.50,
-    "ZN": 1.40,
-}
-
-_HYDROPHOBIC_RES = {"ALA", "VAL", "LEU", "ILE", "PHE", "TRP", "MET", "PRO"}
-_POS_RES = {"ARG", "LYS", "HIS"}
-_NEG_RES = {"ASP", "GLU"}
-_NON_LIGAND_HET = {"HOH", "DOD", "SO4", "PO4", "CL", "NA", "MG", "CA", "ZN", "K", "EDO", "GOL", "DMS", "ACT", "PEG"}
-
-
-def get_docking_targets() -> List[Dict[str, Any]]:
-    return [dict(t) for t in DOCKING_TARGETS]
-
-
-def fetch_pdb_text(pdb_id: str) -> str:
-    clean_id = (pdb_id or "").strip().upper()
-    if len(clean_id) != 4 or not clean_id.isalnum():
-        raise ValueError("PDB ID must be a 4-character alphanumeric code (e.g., 3LN1, 1M17).")
-
-    cache_dir = mollab_db.MOLLAB_DATA_DIR / "pdb_cache"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    cache_file = cache_dir / f"{clean_id}.pdb"
-    if cache_file.exists() and cache_file.stat().st_size > 200:
-        return cache_file.read_text(encoding="utf-8", errors="ignore")
-
-    url = f"https://files.rcsb.org/download/{clean_id}.pdb"
-    req = urllib.request.Request(url, headers={"User-Agent": "MolLab/1.0"})
-    try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            text = resp.read().decode("utf-8", errors="ignore")
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise ValueError(f"Could not download PDB {clean_id} from RCSB ({exc}).") from exc
-
-    if "ATOM" not in text:
-        raise ValueError(f"Downloaded PDB {clean_id} contains no protein ATOM coordinates.")
-
-    tmp_fd, tmp_name = tempfile.mkstemp(dir=str(cache_dir), prefix=f"{clean_id}_", suffix=".tmp")
-    try:
-        with os.fdopen(tmp_fd, "w", encoding="utf-8") as fh:
-            fh.write(text)
-        os.replace(tmp_name, cache_file)
-    except Exception:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
-        raise
-    return text
-
 
 def _determine_element(atom_name: str, elem_col: str) -> str:
     e = elem_col.strip().upper()
@@ -546,14 +43,15 @@ def _determine_element(atom_name: str, elem_col: str) -> str:
     return stripped[:1] if stripped else "C"
 
 
-def parse_pdb_pocket(
+@lru_cache(maxsize=24)
+def _parse_pdb_pocket_cached(
     pdb_text: str,
-    ligand_resname: Optional[str] = None,
-    center_override: Optional[List[float]] = None,
+    ligand_resname: str = "",
+    center_override: Optional[Tuple[float, ...]] = None,
     box_size: float = 22.0,
-    fallback_center: Optional[List[float]] = None,
+    fallback_center: Optional[Tuple[float, ...]] = None,
 ) -> Dict[str, Any]:
-    """Extract primary chain receptor PDB + pocket center + typed receptor pocket atoms + native reference ligand & metals."""
+    """Cached raw PDB pocket extraction (do not mutate returned structures directly)."""
     atom_lines_by_chain: Dict[str, List[str]] = {}
     het_groups: Dict[Tuple[str, str, str], List[Tuple[float, float, float]]] = {}
     het_lines_by_group: Dict[Tuple[str, str, str], List[str]] = {}
@@ -734,159 +232,32 @@ def parse_pdb_pocket(
     }
 
 
-def _build_ligand_2d_graph(mol_heavy: Chem.Mol) -> Dict[str, Any]:
-    """Compute normalized [0, 1] 2D coordinates preserving aspect ratio for PoseView SVG mapping."""
-    m = Chem.Mol(mol_heavy)
-    m.RemoveAllConformers()
-    try:
-        AllChem.Compute2DCoords(m)
-    except Exception:
-        return {"atoms": [], "bonds": []}
-    if m.GetNumConformers() == 0 or m.GetNumAtoms() == 0:
-        return {"atoms": [], "bonds": []}
-
-    conf = m.GetConformer(0)
-    raw_pts = []
-    for atom in m.GetAtoms():
-        p = conf.GetAtomPosition(atom.GetIdx())
-        raw_pts.append((float(p.x), float(p.y)))
-
-    xs = [p[0] for p in raw_pts]
-    ys = [p[1] for p in raw_pts]
-    min_x, max_x = min(xs), max(xs)
-    min_y, max_y = min(ys), max(ys)
-    cx = 0.5 * (min_x + max_x)
-    cy = 0.5 * (min_y + max_y)
-    span = max(max_x - min_x, max_y - min_y, 1e-4)
-
-    atoms: List[Dict[str, Any]] = []
-    for atom in m.GetAtoms():
-        idx = int(atom.GetIdx())
-        px, py = raw_pts[idx]
-        nx = max(0.0, min(1.0, (px - cx) / span + 0.5))
-        ny = max(0.0, min(1.0, (cy - py) / span + 0.5))
-        sym = atom.GetSymbol()
-        atoms.append(
-            {
-                "idx": idx,
-                "label": f"{sym.upper()}{idx + 1}",
-                "symbol": sym,
-                "x": round(nx, 4),
-                "y": round(ny, 4),
-                "formal_charge": int(atom.GetFormalCharge()),
-                "aromatic": bool(atom.GetIsAromatic()),
-            }
-        )
-
-    bonds: List[Dict[str, Any]] = [
-        {
-            "a1": int(bond.GetBeginAtomIdx()),
-            "a2": int(bond.GetEndAtomIdx()),
-            "order": float(bond.GetBondTypeAsDouble()),
-            "aromatic": bool(bond.GetIsAromatic()),
-        }
-        for bond in m.GetBonds()
-    ]
-    return {"atoms": atoms, "bonds": bonds}
-
-
-def _extract_ligand_atom_props(mol_heavy: Chem.Mol) -> List[Dict[str, Any]]:
-    props: List[Dict[str, Any]] = []
-    for atom in mol_heavy.GetAtoms():
-        sym = atom.GetSymbol().upper()
-        vdw = _VDW_RADII.get(sym, 1.85)
-        has_polar_nbr = any(n.GetAtomicNum() in (7, 8, 16) for n in atom.GetNeighbors())
-        is_hydrophobic = (sym == "C" and not has_polar_nbr) or sym in ("F", "CL", "BR", "I")
-        is_donor = atom.GetAtomicNum() in (7, 8, 16) and atom.GetTotalNumHs() > 0
-        is_acceptor = atom.GetAtomicNum() in (7, 8)
-        fc = int(atom.GetFormalCharge())
-        props.append(
-            {
-                "idx": atom.GetIdx(),
-                "symbol": sym,
-                "vdw": vdw,
-                "hydrophobic": is_hydrophobic,
-                "donor": is_donor,
-                "acceptor": is_acceptor,
-                "pos": fc > 0 or (atom.GetAtomicNum() == 7 and not atom.GetIsAromatic() and atom.GetTotalNumHs() > 0),
-                "neg": fc < 0 or (atom.GetAtomicNum() == 8 and any(n.GetAtomicNum() == 6 and n.GetTotalDegree() == 3 for n in atom.GetNeighbors())),
-            }
-        )
-    return props
-
-
-def _compute_plif(
-    lig_coords: List[Tuple[float, float, float]],
-    lig_props: List[Dict[str, Any]],
-    pocket_atoms: List[Dict[str, Any]],
-    metal_atoms: Optional[List[Dict[str, Any]]] = None,
-) -> List[Dict[str, Any]]:
-    interactions: List[Dict[str, Any]] = []
-    seen_res_type: set[Tuple[str, str]] = set()
-
-    if metal_atoms:
-        for li, (lx, ly, lz) in enumerate(lig_coords):
-            lp = lig_props[li]
-            if lp["symbol"] not in ("O", "N", "S", "P"):
-                continue
-            for ma in metal_atoms:
-                mx, my, mz = ma["coord"]
-                mdist = math.sqrt((lx - mx) ** 2 + (ly - my) ** 2 + (lz - mz) ** 2)
-                if mdist <= 3.2:
-                    key = (ma["residue"], "Metal Anchor")
-                    if key not in seen_res_type:
-                        seen_res_type.add(key)
-                        interactions.append(
-                            {
-                                "residue": ma["residue"],
-                                "receptor_atom": ma["element"],
-                                "ligand_atom": f"{lp['symbol']}{li + 1}",
-                                "interaction_type": "Metal Anchor",
-                                "distance_angstrom": round(mdist, 2),
-                                "ligand_coord": [round(lx, 3), round(ly, 3), round(lz, 3)],
-                                "receptor_coord": [round(mx, 3), round(my, 3), round(mz, 3)],
-                            }
-                        )
-
-    for li, (lx, ly, lz) in enumerate(lig_coords):
-        lp = lig_props[li]
-        for ra in pocket_atoms:
-            rx, ry, rz = ra["coord"]
-            dist = math.sqrt((lx - rx) ** 2 + (ly - ry) ** 2 + (lz - rz) ** 2)
-            if dist > 4.5:
-                continue
-
-            res_label = ra["residue"]
-            if dist < 2.0:
-                itype = "Clash"
-            elif (lp["pos"] and ra["neg"]) or (lp["neg"] and ra["pos"]):
-                itype = "Salt Bridge"
-            elif dist <= 3.5 and ((lp["donor"] and ra["acceptor"]) or (lp["acceptor"] and ra["donor"])):
-                itype = "H-Bond"
-            elif dist <= 4.2 and lp["hydrophobic"] and ra["hydrophobic"]:
-                itype = "Hydrophobic"
-            else:
-                continue
-
-            key = (res_label, itype)
-            if key in seen_res_type:
-                continue
-            seen_res_type.add(key)
-            interactions.append(
-                {
-                    "residue": res_label,
-                    "receptor_atom": ra["atom_name"],
-                    "ligand_atom": f"{lp['symbol']}{li + 1}",
-                    "interaction_type": itype,
-                    "distance_angstrom": round(dist, 2),
-                    "ligand_coord": [round(lx, 3), round(ly, 3), round(lz, 3)],
-                    "receptor_coord": [round(rx, 3), round(ry, 3), round(rz, 3)],
-                }
-            )
-
-    order = {"Metal Anchor": 0, "H-Bond": 1, "Salt Bridge": 2, "Hydrophobic": 3, "Clash": 4}
-    interactions.sort(key=lambda x: (order.get(x["interaction_type"], 9), x["distance_angstrom"]))
-    return interactions[:18]
+def parse_pdb_pocket(
+    pdb_text: str,
+    ligand_resname: Optional[str] = None,
+    center_override: Optional[List[float]] = None,
+    box_size: float = 22.0,
+    fallback_center: Optional[List[float]] = None,
+) -> Dict[str, Any]:
+    """Extract primary chain receptor PDB + pocket center + typed receptor pocket atoms + native reference ligand & metals."""
+    center_key = tuple(round(float(c), 4) for c in center_override) if center_override else None
+    fallback_key = tuple(round(float(c), 4) for c in fallback_center) if fallback_center else None
+    cached = _parse_pdb_pocket_cached(
+        pdb_text,
+        (ligand_resname or "").strip().upper(),
+        center_key,
+        round(float(box_size), 4),
+        fallback_key,
+    )
+    return {
+        "center": list(cached["center"]),
+        "pocket_atoms": [dict(a) for a in cached["pocket_atoms"]],
+        "receptor_pdb": cached["receptor_pdb"],
+        "native_ligand_pdb": cached["native_ligand_pdb"],
+        "native_ligand_resname": cached["native_ligand_resname"],
+        "native_contact_residues": list(cached["native_contact_residues"]),
+        "metal_atoms": [dict(m) for m in cached["metal_atoms"]],
+    }
 
 
 def _try_import_torch() -> Optional[Any]:
@@ -2029,31 +1400,6 @@ def run_mutant_resistance_docking(
     }
     save_cache(conn, cache_key, out)
     return out
-
-
-def _match_resistance_residues(
-    interactions: List[Dict[str, Any]],
-    resistance_sites: Optional[List[Dict[str, Any]]],
-) -> List[str]:
-    if not resistance_sites:
-        return []
-    site_keys = []
-    for s in resistance_sites:
-        raw_res = str(s.get("residue") or "")
-        norm_key = re.sub(r"[^A-Z0-9]", "", raw_res.upper())
-        if len(norm_key) >= 4:
-            site_keys.append((norm_key, str(s.get("mutation") or raw_res)))
-
-    hits: List[str] = []
-    seen: set[str] = set()
-    for inter in interactions:
-        res_norm = re.sub(r"[^A-Z0-9]", "", str(inter.get("residue") or "").upper())
-        for key, mut_label in site_keys:
-            if key in res_norm or res_norm in key:
-                if mut_label not in seen:
-                    seen.add(mut_label)
-                    hits.append(mut_label)
-    return hits
 
 
 def dock_batch_to_pdb(

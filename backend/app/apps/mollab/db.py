@@ -518,6 +518,9 @@ def init_mollab_db(db_path: Optional[Path] = None) -> None:
                 conn.execute(
                     "ALTER TABLE mollab_notebook_entries ADD COLUMN metrics_json TEXT NOT NULL DEFAULT '[]'"
                 )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_mollab_notebook_proj_status ON mollab_notebook_entries(project_id, status, pinned DESC, updated_at DESC)"
+            )
 
             # Safe migrations for existing mollab_qsar_models tables
             qsar_cols = {

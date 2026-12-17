@@ -1,0 +1,331 @@
+from typing import Any, Dict, List, Optional
+from pydantic import BaseModel, Field
+
+
+class ConformersRequest(BaseModel):
+    smiles: str
+    num_confs: int = Field(8, ge=1, le=24)
+
+
+class ConformerEntry(BaseModel):
+    conf_id: int
+    rank: int
+    energy_kcal: float
+    rel_energy_kcal: float
+    molblock: str
+
+
+class ConformersResponse(BaseModel):
+    canonical_smiles: str
+    conformer_count: int
+    npr1: float
+    npr2: float
+    shape_class: str
+    radius_of_gyration: float
+    asphericity: float
+    spherocity: float
+    mol_volume_3d: float
+    intramol_hbonds: int
+    fsp3: float
+    rotatable_bonds: int
+    conformers: List[ConformerEntry] = Field(default_factory=list)
+
+
+class ResistanceSiteItem(BaseModel):
+    residue: str
+    mutation: str
+    risk: str = "Moderate"
+    note: str = ""
+
+
+class DockingTargetItem(BaseModel):
+    pdb_id: str
+    name: str
+    family: str
+    domain: str = "pharma"
+    moa_code: Optional[str] = None
+    moa_group: Optional[str] = None
+    resistance_sites: List[ResistanceSiteItem] = Field(default_factory=list)
+    description: str
+    ligand_resname: Optional[str] = None
+    default_center: List[float] = Field(default_factory=list)
+
+
+class DockingRequest(BaseModel):
+    smiles: str
+    pdb_id: str = "3LN1"
+    num_poses: int = Field(5, ge=1, le=10)
+    conformer_count: int = Field(10, ge=2, le=24)
+    box_size: float = Field(22.0, ge=12.0, le=34.0)
+    center: Optional[List[float]] = None
+    force: bool = False
+
+
+class DockingInteraction(BaseModel):
+    residue: str
+    receptor_atom: str
+    ligand_atom: str
+    interaction_type: str
+    distance_angstrom: float
+    ligand_coord: List[float] = Field(default_factory=list)
+    receptor_coord: List[float] = Field(default_factory=list)
+
+
+class DockingPose(BaseModel):
+    pose_rank: int
+    affinity_kcal_mol: float
+    ligand_efficiency: float
+    strain_kcal_mol: float
+    strain_status: str = ""
+    estimated_ki_nm: Optional[float] = None
+    native_contact_overlap_pct: Optional[float] = None
+    metal_anchor_distance_a: Optional[float] = None
+    metal_anchor_status: Optional[str] = None
+    hbond_count: int
+    molblock: str
+    interactions: List[DockingInteraction] = Field(default_factory=list)
+
+
+class Ligand2DAtom(BaseModel):
+    idx: int
+    label: str
+    symbol: str
+    x: float
+    y: float
+    formal_charge: int = 0
+    aromatic: bool = False
+
+
+class Ligand2DBond(BaseModel):
+    a1: int
+    a2: int
+    order: float = 1.0
+    aromatic: bool = False
+
+
+class Ligand2DGraph(BaseModel):
+    atoms: List[Ligand2DAtom] = Field(default_factory=list)
+    bonds: List[Ligand2DBond] = Field(default_factory=list)
+
+
+class DockingResponse(BaseModel):
+    pdb_id: str
+    target_name: str
+    engine: str
+    device: str
+    runtime_ms: float
+    pocket_center: List[float]
+    box_size: float
+    receptor_pdb: str
+    native_ligand_pdb: Optional[str] = None
+    native_ligand_resname: Optional[str] = None
+    reference_benchmark_kcal_mol: Optional[float] = None
+    delta_vs_reference_kcal_mol: Optional[float] = None
+    metal_present: Optional[str] = None
+    layperson_summary: str = ""
+    chemist_summary: str = ""
+    ligand_smiles: str
+    ligand_2d: Optional[Ligand2DGraph] = None
+    cached: bool = False
+    poses: List[DockingPose] = Field(default_factory=list)
+
+
+class DockingBatchItemInput(BaseModel):
+    smiles: str
+    name: Optional[str] = None
+
+
+class DockingBatchRequest(BaseModel):
+    items: List[DockingBatchItemInput]
+    pdb_id: str
+    conformer_count: int = Field(8, ge=2, le=16)
+    box_size: float = Field(22.0, ge=14.0, le=32.0)
+    force: bool = False
+
+
+class DockingBatchRow(BaseModel):
+    rank: int
+    name: str
+    smiles: str
+    svg: str = ""
+    affinity_kcal_mol: Optional[float] = None
+    estimated_ki_nm: Optional[float] = None
+    ligand_efficiency: Optional[float] = None
+    strain_kcal_mol: Optional[float] = None
+    strain_status: Optional[str] = None
+    hbond_count: int = 0
+    native_contact_overlap_pct: Optional[float] = None
+    metal_anchor_distance_a: Optional[float] = None
+    metal_anchor_status: Optional[str] = None
+    clash_count: int = 0
+    tsr_hotspot_contacts: List[str] = Field(default_factory=list)
+    top_contacts: List[str] = Field(default_factory=list)
+    delta_vs_reference_kcal_mol: Optional[float] = None
+    delta_vs_best_kcal_mol: Optional[float] = None
+    cached: bool = False
+    error: Optional[str] = None
+
+
+class DockingBatchResponse(BaseModel):
+    pdb_id: str
+    target_name: str
+    reference_benchmark_kcal_mol: Optional[float] = None
+    metal_present: Optional[str] = None
+    device: str
+    runtime_ms: float
+    layperson_summary: str = ""
+    chemist_summary: str = ""
+    rows: List[DockingBatchRow] = Field(default_factory=list)
+
+
+class SelectivityPanelRequest(BaseModel):
+    smiles: str
+    conformer_count: int = Field(8, ge=2, le=16)
+    box_size: float = Field(22.0, ge=14.0, le=32.0)
+    force: bool = False
+    domain_profile: Optional[str] = None
+
+
+class SelectivityTargetResult(BaseModel):
+    pdb_id: str
+    target_name: str
+    family: str
+    moa_code: Optional[str] = None
+    is_off_target: bool = False
+    best_affinity_kcal_mol: Optional[float] = None
+    ligand_efficiency: Optional[float] = None
+    hbond_count: int = 0
+    top_residues: List[str] = Field(default_factory=list)
+    cached: bool = False
+    error: Optional[str] = None
+
+
+class SelectivityPanelResponse(BaseModel):
+    ligand_smiles: str
+    device: str
+    runtime_ms: float
+    results: List[SelectivityTargetResult] = Field(default_factory=list)
+
+
+class CofoldingPrepareRequest(BaseModel):
+    pdb_id: Optional[str] = None
+    protein_sequence: Optional[str] = None
+    ligand_smiles: str
+    ligand_name: str = ""
+    target_name: str = ""
+
+
+class CofoldingPrepareResponse(BaseModel):
+    pdb_id: str = ""
+    target_name: str
+    protein_sequence: str
+    sequence_length: int
+    ligand_smiles: str
+    ligand_name: str
+    boltz_yaml: str
+    af3_json: str
+    engine_licenses: Dict[str, str] = Field(default_factory=dict)
+
+
+class CofoldingRunRequest(CofoldingPrepareRequest):
+    engine: str = "boltz2"
+
+
+class CofoldingJobResponse(BaseModel):
+    id: int
+    engine: str
+    license_notice: str
+    pdb_id: str = ""
+    target_name: str = ""
+    protein_sequence: str = ""
+    ligand_smiles: str
+    ligand_name: str = ""
+    status: str
+    iptm: Optional[float] = None
+    plddt: Optional[float] = None
+    affinity_pred: Optional[float] = None
+    complex_format: str = "cif"
+    complex_text: str = ""
+    ligand_molblock: str = ""
+    pocket_center: List[float] = Field(default_factory=list)
+    plif: List[DockingInteraction] = Field(default_factory=list)
+    boltz_yaml: str = ""
+    af3_json: str = ""
+    notes: str = ""
+    created_at: str
+
+
+# ── Wide-Net Discovery, Agro Mode, BRICS & Local QSAR Schemas ────────────────
+
+
+class DockingResistanceScanRequest(BaseModel):
+    smiles: str
+    pdb_id: str = "6J63"
+    mutations: Optional[List[str]] = None
+    conformer_count: int = Field(8, ge=2, le=16)
+    box_size: float = Field(22.0, ge=12.0, le=34.0)
+    force: bool = False
+
+
+class MutantDockingResultItem(BaseModel):
+    mutation: str
+    residue: str
+    risk: str = "Moderate"
+    in_pocket: bool = True
+    wt_contact_present: bool = False
+    wt_affinity_kcal_mol: float
+    mutant_affinity_kcal_mol: float
+    delta_delta_g: float
+    estimated_fold_loss: float
+    verdict: str
+    mut_hbonds: int = 0
+    mut_clashes: int = 0
+    note: str = ""
+
+
+class DockingResistanceScanResponse(BaseModel):
+    pdb_id: str
+    target_name: str
+    moa_code: Optional[str] = None
+    ligand_smiles: str
+    engine: str
+    device: str
+    wt_affinity_kcal_mol: float
+    wt_hbond_count: int = 0
+    wt_top_residues: List[str] = Field(default_factory=list)
+    tsr_resilience_score: float
+    summary_verdict: str
+    mutants: List[MutantDockingResultItem] = Field(default_factory=list)
+    runtime_ms: float = 0.0
+    cached: bool = False
+
+
+class CofoldingSelectivityPairPreset(BaseModel):
+    target_pdb_id: str
+    target_label: str
+    offtarget_pdb_id: str
+    offtarget_label: str
+    moa_code: str = ""
+
+
+class CofoldingSelectivityPairRequest(BaseModel):
+    ligand_smiles: str
+    ligand_name: str = ""
+    target_pdb_id: str = "6J63"
+    offtarget_pdb_id: Optional[str] = None
+    engine: str = "boltz2"
+
+
+class CofoldingSelectivityPairResponse(BaseModel):
+    ligand_smiles: str
+    ligand_name: str = ""
+    target_pdb_id: str
+    offtarget_pdb_id: str
+    delta_iptm: Optional[float] = None
+    delta_affinity_pred: Optional[float] = None
+    selectivity_verdict: str
+    target_job: CofoldingJobResponse
+    offtarget_job: CofoldingJobResponse
+
+
+# ---- Custom / External Dataset Registry & Zenodo Connector ----
