@@ -391,9 +391,11 @@ def run_pose_stability_md(
         rx, ry, rz = r_atom["coord"]
         positions_nm.append(openmm.Vec3(float(rx) * 0.1, float(ry) * 0.1, float(rz) * 0.1) * unit.nanometers)
 
-    # 4c. Ligand bonds, X-H constraints, angles, and torsions
+    # 4c. Ligand bonds, X-H constraints, angles, linear-sp angles, and torsions
     bond_force = openmm.HarmonicBondForce()
     angle_force = openmm.HarmonicAngleForce()
+    linear_angle_force = openmm.CustomAngleForce("k_lin * (1.0 + cos(theta))")
+    linear_angle_force.addPerAngleParameter("k_lin")
     torsion_force = openmm.PeriodicTorsionForce()
     intra_nb = openmm.NonbondedForce()
     intra_nb.setNonbondedMethod(openmm.NonbondedForce.CutoffNonPeriodic)
@@ -413,13 +415,16 @@ def run_pose_stability_md(
             system.addConstraint(u, v, r0_nm * unit.nanometers)
         else:
             btype = bond.GetBondTypeAsDouble()
-            k_bond = 4.6e5 if (bond.GetIsAromatic() or btype >= 1.5 or bond.IsInRing()) else 3.0e5
+            k_bond = 3.2e5 if (bond.GetIsAromatic() or btype >= 1.5 or bond.IsInRing()) else 2.2e5
             bond_force.addBond(u, v, r0_nm * unit.nanometers, k_bond * unit.kilojoules_per_mole / (unit.nanometers ** 2))
 
-    # Angles
+    # Angles (use singularity-free cos(theta) linear potential for sp / >=165 deg angles)
     seen_angles: set[Tuple[int, int, int]] = set()
     for j in range(n_lig):
-        nbrs = [nb.GetIdx() for nb in mol_h.GetAtomWithIdx(j).GetNeighbors()]
+        center_atom = mol_h.GetAtomWithIdx(j)
+        is_sp = center_atom.GetHybridization() == Chem.HybridizationType.SP
+        is_ring_angle = center_atom.IsInRing()
+        nbrs = [nb.GetIdx() for nb in center_atom.GetNeighbors()]
         for idx_a in range(len(nbrs)):
             for idx_b in range(idx_a + 1, len(nbrs)):
                 i, k = nbrs[idx_a], nbrs[idx_b]
@@ -428,32 +433,45 @@ def run_pose_stability_md(
                     continue
                 seen_angles.add(key)
                 theta_deg = rdMolTransforms.GetAngleDeg(lig_conf, i, j, k)
-                theta_rad = max(0.55, min(math.pi - 0.02, math.radians(theta_deg)))
-                is_ring_angle = mol_h.GetAtomWithIdx(j).IsInRing()
-                k_ang = 650.0 if is_ring_angle else 480.0
-                angle_force.addAngle(
-                    i,
-                    j,
-                    k,
-                    theta_rad * unit.radians,
-                    k_ang * unit.kilojoules_per_mole / (unit.radians ** 2),
-                )
+                if is_sp or theta_deg >= 165.0:
+                    linear_angle_force.addAngle(i, j, k, [350.0])
+                else:
+                    theta_rad = max(0.55, min(math.radians(164.0), math.radians(theta_deg)))
+                    k_ang = 550.0 if is_ring_angle else 420.0
+                    angle_force.addAngle(
+                        i,
+                        j,
+                        k,
+                        theta_rad * unit.radians,
+                        k_ang * unit.kilojoules_per_mole / (unit.radians ** 2),
+                    )
 
-    # Torsions to preserve aromatic / amide planarity while allowing flexible rotamers
+    # Torsions to preserve aromatic / amide planarity (skip collinear sp / triple bonds)
     for bond in mol_h.GetBonds():
+        if bond.GetBondType() == Chem.BondType.TRIPLE:
+            continue
         j = bond.GetBeginAtomIdx()
         k = bond.GetEndAtomIdx()
-        if mol_h.GetAtomWithIdx(j).GetAtomicNum() == 1 or mol_h.GetAtomWithIdx(k).GetAtomicNum() == 1:
+        atom_j = mol_h.GetAtomWithIdx(j)
+        atom_k = mol_h.GetAtomWithIdx(k)
+        if atom_j.GetAtomicNum() == 1 or atom_k.GetAtomicNum() == 1:
             continue
-        nbrs_j = [a.GetIdx() for a in mol_h.GetAtomWithIdx(j).GetNeighbors() if a.GetIdx() != k]
-        nbrs_k = [a.GetIdx() for a in mol_h.GetAtomWithIdx(k).GetNeighbors() if a.GetIdx() != j]
+        if atom_j.GetHybridization() == Chem.HybridizationType.SP or atom_k.GetHybridization() == Chem.HybridizationType.SP:
+            continue
+        nbrs_j = [a.GetIdx() for a in atom_j.GetNeighbors() if a.GetIdx() != k]
+        nbrs_k = [a.GetIdx() for a in atom_k.GetNeighbors() if a.GetIdx() != j]
         if not nbrs_j or not nbrs_k:
             continue
         i = nbrs_j[0]
         l = nbrs_k[0]
+        if (
+            rdMolTransforms.GetAngleDeg(lig_conf, i, j, k) >= 160.0
+            or rdMolTransforms.GetAngleDeg(lig_conf, j, k, l) >= 160.0
+        ):
+            continue
         rigid = bond.GetIsAromatic() or bond.GetIsConjugated() or bond.GetBondTypeAsDouble() >= 1.5 or bond.IsInRing()
         if rigid:
-            torsion_force.addTorsion(i, j, k, l, 2, math.pi * unit.radians, 36.0 * unit.kilojoules_per_mole)
+            torsion_force.addTorsion(i, j, k, l, 2, math.pi * unit.radians, 24.0 * unit.kilojoules_per_mole)
         else:
             torsion_force.addTorsion(i, j, k, l, 3, 0.0 * unit.radians, 1.8 * unit.kilojoules_per_mole)
 
@@ -531,29 +549,13 @@ def run_pose_stability_md(
     system.addForce(bond_force)
     if angle_force.getNumAngles() > 0:
         system.addForce(angle_force)
+    if linear_angle_force.getNumAngles() > 0:
+        system.addForce(linear_angle_force)
     if torsion_force.getNumTorsions() > 0:
         system.addForce(torsion_force)
     system.addForce(intra_nb)
     system.addForce(restraint)
     system.addForce(inter_force)
-
-    # 5. Select verified OpenMM compute platform & minimize
-    active_platform, _, device_name, _ = _probe_best_platform()
-    plat_obj = openmm.Platform.getPlatformByName(active_platform)
-    integrator = openmm.LangevinMiddleIntegrator(
-        temp_k * unit.kelvin,
-        2.5 / unit.picosecond,
-        0.002 * unit.picosecond,
-    )
-    integrator.setRandomNumberSeed(42)
-    context = openmm.Context(system, integrator, plat_obj)
-    context.setPositions(positions_nm)
-
-    # Minimize cleanly using OpenMM LocalEnergyMinimizer
-    openmm.LocalEnergyMinimizer.minimize(context, 10.0 * unit.kilojoules_per_mole / unit.nanometer, 250)
-    min_state = context.getState(getPositions=True)
-    minimized_heavy_nm = min_state.getPositions(asNumpy=True).value_in_unit(unit.nanometers)[:n_heavy].copy()
-    context.setVelocitiesToTemperature(temp_k * unit.kelvin, 42)
 
     # Prepare contact analysis metadata for receptor shell
     metal_indices_in_shell = [
@@ -572,100 +574,150 @@ def run_pose_stability_md(
             if res_key:
                 tsr_norm_set.add(res_key)
 
-    frame_molblocks: List[str] = []
-    frames_metrics: List[Dict[str, Any]] = []
-    res_hit_frames: Dict[str, List[Tuple[float, str]]] = {}
-    ref_heavy_nm: Optional[np.ndarray] = None
+    # 5. Select verified OpenMM compute platform & integrate with 1.0 fs -> 0.5 fs NaN recovery
+    active_platform, _, device_name, _ = _probe_best_platform()
+    plat_obj = openmm.Platform.getPlatformByName(active_platform)
 
-    # 6 ps gentle thermalization before capturing post-equilibration Frame 0
-    integrator.step(3000)
-
-    total_steps = max(frames_target - 1, 1) * max(1, int(round((dur_ps * 500.0) / max(frames_target - 1, 1))))
-    steps_per_frame = max(1, total_steps // max(frames_target - 1, 1))
-    actual_dur_ps = round((steps_per_frame * (frames_target - 1)) * 0.002, 2)
-
-    def _capture_frame(frame_idx: int, time_ps: float) -> None:
-        nonlocal ref_heavy_nm
-        state = context.getState(getPositions=True, getEnergy=True)
-        pos_nm = state.getPositions(asNumpy=True).value_in_unit(unit.nanometers)
-        lig_heavy_nm = pos_nm[:n_heavy]
-        rec_nm = pos_nm[n_lig:]
-
-        if ref_heavy_nm is None:
-            ref_heavy_nm = lig_heavy_nm.copy()
-
-        # True pocket-frame heavy-atom RMSD (Angstrom) — no alignment, captures translation/ejection
-        diff_a = (lig_heavy_nm - ref_heavy_nm) * 10.0
-        rmsd_a = float(np.sqrt(np.mean(np.sum(diff_a * diff_a, axis=1))))
-
-        pot_kj = float(state.getPotentialEnergy().value_in_unit(unit.kilojoules_per_mole))
-        pot_kcal = round(pot_kj / 4.184, 2)
-
-        # Ligand-receptor heavy-atom distance matrix (n_heavy x n_rec) in Angstrom
-        lig_a = lig_heavy_nm * 10.0
-        rec_a = rec_nm * 10.0
-        dmat = np.linalg.norm(lig_a[:, None, :] - rec_a[None, :, :], axis=2)
-
-        min_metal_a: Optional[float] = None
-        if metal_indices_in_shell and np.any(lig_polar_mask):
-            m_dists = dmat[np.ix_(lig_polar_mask, metal_indices_in_shell)]
-            min_metal_a = round(float(np.min(m_dists)), 2)
-
-        # Per-residue closest contact in this frame
-        per_res_min: Dict[str, Tuple[float, str]] = {}
-        active_contacts = 0
-        for idx_r in range(n_rec):
-            r_dists = dmat[:, idx_r]
-            best_i = int(np.argmin(r_dists))
-            best_d = float(r_dists[best_i])
-            r_atom = shell_atoms[idx_r]
-            elem = str(r_atom.get("element") or "").upper()
-            if elem in _METAL_ELEMS and lig_polar_heavy[best_i] and best_d <= 3.0:
-                ctype = "Metal Anchor"
-                cutoff_d = 3.0
-            elif rec_polar_mask[idx_r] and lig_polar_heavy[best_i] and best_d <= 3.6:
-                ctype = "H-Bond"
-                cutoff_d = 3.6
-            elif best_d <= 4.1:
-                ctype = "Hydrophobic"
-                cutoff_d = 4.1
-            else:
-                continue
-
-            if best_d <= cutoff_d:
-                res_lbl = rec_residues[idx_r]
-                prev = per_res_min.get(res_lbl)
-                if prev is None or best_d < prev[0]:
-                    per_res_min[res_lbl] = (best_d, ctype)
-
-        active_contacts = len(per_res_min)
-        for res_lbl, (bd, ctype) in per_res_min.items():
-            res_hit_frames.setdefault(res_lbl, []).append((bd, ctype))
-
-        # Write crisp heavy-atom SDF frame
-        f_mol = Chem.Mol(heavy_mol)
-        conf = f_mol.GetConformer()
-        for idx_h in range(n_heavy):
-            conf.SetAtomPosition(idx_h, (float(lig_a[idx_h, 0]), float(lig_a[idx_h, 1]), float(lig_a[idx_h, 2])))
-        frame_molblocks.append(Chem.MolToMolBlock(f_mol))
-
-        frames_metrics.append(
-            {
-                "frame": frame_idx,
-                "time_ps": round(time_ps, 2),
-                "ligand_rmsd_a": round(rmsd_a, 2),
-                "potential_kcal_mol": pot_kcal,
-                "active_contacts": active_contacts,
-                "min_metal_dist_a": min_metal_a,
-            }
+    def _run_integration(
+        dt_fs: float, friction_ps: float, min_iters: int
+    ) -> Tuple[List[str], List[Dict[str, Any]], Dict[str, List[Tuple[float, str]]], np.ndarray, Optional[np.ndarray], float]:
+        dt_ps = dt_fs * 0.001
+        integrator = openmm.LangevinMiddleIntegrator(
+            temp_k * unit.kelvin,
+            friction_ps / unit.picosecond,
+            dt_ps * unit.picosecond,
         )
+        integrator.setRandomNumberSeed(42)
+        context = openmm.Context(system, integrator, plat_obj)
+        try:
+            context.setPositions(positions_nm)
+            openmm.LocalEnergyMinimizer.minimize(
+                context,
+                10.0 * unit.kilojoules_per_mole / unit.nanometer,
+                min_iters,
+            )
+            min_state = context.getState(getPositions=True)
+            min_heavy_nm = min_state.getPositions(asNumpy=True).value_in_unit(unit.nanometers)[:n_heavy].copy()
+            context.setVelocitiesToTemperature(temp_k * unit.kelvin, 42)
 
-    _capture_frame(0, 0.0)
-    for fi in range(1, frames_target):
-        integrator.step(steps_per_frame)
-        _capture_frame(fi, fi * steps_per_frame * 0.002)
+            eq_steps = max(1000, int(round(6.0 / dt_ps)))
+            integrator.step(eq_steps)
 
-    del context, integrator, system
+            n_gaps = max(frames_target - 1, 1)
+            steps_per_frame = max(1, int(round((dur_ps / dt_ps) / n_gaps)))
+            act_dur_ps = round((steps_per_frame * n_gaps) * dt_ps, 2)
+
+            f_molblocks: List[str] = []
+            f_metrics: List[Dict[str, Any]] = []
+            hit_map: Dict[str, List[Tuple[float, str]]] = {}
+            ref_h_nm: Optional[np.ndarray] = None
+
+            def _capture(frame_idx: int, time_ps: float) -> None:
+                nonlocal ref_h_nm
+                state = context.getState(getPositions=True, getEnergy=True)
+                pos_nm = state.getPositions(asNumpy=True).value_in_unit(unit.nanometers)
+                if not np.all(np.isfinite(pos_nm)):
+                    raise ValueError("Particle coordinate is NaN during OpenMM capture.")
+                lig_heavy_nm = pos_nm[:n_heavy]
+                rec_nm = pos_nm[n_lig:]
+
+                if ref_h_nm is None:
+                    ref_h_nm = lig_heavy_nm.copy()
+
+                diff_a = (lig_heavy_nm - ref_h_nm) * 10.0
+                rmsd_a = float(np.sqrt(np.mean(np.sum(diff_a * diff_a, axis=1))))
+
+                pot_kj = float(state.getPotentialEnergy().value_in_unit(unit.kilojoules_per_mole))
+                pot_kcal = round(pot_kj / 4.184, 2)
+
+                lig_a = lig_heavy_nm * 10.0
+                rec_a = rec_nm * 10.0
+                dmat = np.linalg.norm(lig_a[:, None, :] - rec_a[None, :, :], axis=2)
+
+                min_metal_a: Optional[float] = None
+                if metal_indices_in_shell and np.any(lig_polar_mask):
+                    m_dists = dmat[np.ix_(lig_polar_mask, metal_indices_in_shell)]
+                    min_metal_a = round(float(np.min(m_dists)), 2)
+
+                per_res_min: Dict[str, Tuple[float, str]] = {}
+                for idx_r in range(n_rec):
+                    r_dists = dmat[:, idx_r]
+                    best_i = int(np.argmin(r_dists))
+                    best_d = float(r_dists[best_i])
+                    r_atom = shell_atoms[idx_r]
+                    elem = str(r_atom.get("element") or "").upper()
+                    if elem in _METAL_ELEMS and lig_polar_heavy[best_i] and best_d <= 3.0:
+                        ctype = "Metal Anchor"
+                        cutoff_d = 3.0
+                    elif rec_polar_mask[idx_r] and lig_polar_heavy[best_i] and best_d <= 3.6:
+                        ctype = "H-Bond"
+                        cutoff_d = 3.6
+                    elif best_d <= 4.1:
+                        ctype = "Hydrophobic"
+                        cutoff_d = 4.1
+                    else:
+                        continue
+
+                    if best_d <= cutoff_d:
+                        res_lbl = rec_residues[idx_r]
+                        prev = per_res_min.get(res_lbl)
+                        if prev is None or best_d < prev[0]:
+                            per_res_min[res_lbl] = (best_d, ctype)
+
+                for res_lbl, (bd, ctype) in per_res_min.items():
+                    hit_map.setdefault(res_lbl, []).append((bd, ctype))
+
+                f_mol = Chem.Mol(heavy_mol)
+                conf = f_mol.GetConformer()
+                for idx_h in range(n_heavy):
+                    conf.SetAtomPosition(idx_h, (float(lig_a[idx_h, 0]), float(lig_a[idx_h, 1]), float(lig_a[idx_h, 2])))
+                f_molblocks.append(Chem.MolToMolBlock(f_mol))
+
+                f_metrics.append(
+                    {
+                        "frame": frame_idx,
+                        "time_ps": round(time_ps, 2),
+                        "ligand_rmsd_a": round(rmsd_a, 2),
+                        "potential_kcal_mol": pot_kcal,
+                        "active_contacts": len(per_res_min),
+                        "min_metal_dist_a": min_metal_a,
+                    }
+                )
+
+            _capture(0, 0.0)
+            for fi in range(1, frames_target):
+                integrator.step(steps_per_frame)
+                _capture(fi, fi * steps_per_frame * dt_ps)
+
+            return f_molblocks, f_metrics, hit_map, min_heavy_nm, ref_h_nm, act_dur_ps
+        finally:
+            try:
+                del context
+            except Exception:
+                pass
+            try:
+                del integrator
+            except Exception:
+                pass
+
+    try:
+        frame_molblocks, frames_metrics, res_hit_frames, minimized_heavy_nm, ref_heavy_nm, actual_dur_ps = _run_integration(
+            1.0, 2.5, 500
+        )
+    except Exception as exc:
+        if "nan" in str(exc).lower():
+            try:
+                frame_molblocks, frames_metrics, res_hit_frames, minimized_heavy_nm, ref_heavy_nm, actual_dur_ps = _run_integration(
+                    0.5, 4.0, 800
+                )
+            except Exception as exc2:
+                raise ValueError(
+                    f"OpenMM dynamics diverged after 0.5 fs relaxation ({exc2}). Try Dock Target first to obtain a clean starting pose."
+                ) from exc2
+        else:
+            raise ValueError(f"OpenMM pose-stability simulation failed: {exc}") from exc
+
+    del system
 
     rmsds = [m["ligand_rmsd_a"] for m in frames_metrics]
     mean_rmsd = round(float(np.mean(rmsds)), 2)

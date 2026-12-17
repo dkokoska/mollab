@@ -695,3 +695,24 @@ def test_openmm_pose_stability_md(mollab_client):
     assert md["verdict"] in ("Locked In", "Settled & Stable", "Breathing", "Unstable / Drifting")
     assert 0.0 <= md["stability_score"] <= 100.0
     assert len(md["contact_occupancy"]) >= 1
+
+    # Regression check for linear sp nitrile group (Azoxystrobin C#N) without NaN divergence
+    azo_smi = "COC=C(C(=O)OC)c1ccccc1Oc1ncnc(Oc2ccccc2C#N)c1"
+    azo_mol = Chem.AddHs(Chem.MolFromSmiles(azo_smi))
+    AllChem.EmbedMolecule(azo_mol, AllChem.ETKDGv3())
+    azo_mb = Chem.MolToMolBlock(Chem.RemoveHs(azo_mol))
+    azo_resp = client.post(
+        "/api/mollab/docking/md-stability",
+        json={
+            "smiles": azo_smi,
+            "pdb_id": "1SQB",
+            "ligand_molblock": azo_mb,
+            "ligand_name": "Azoxystrobin",
+            "duration_ps": 10.0,
+            "n_frames": 8,
+            "center": [0.0, 0.0, 0.0],
+            "pdb_text": pdb_text,
+        },
+    )
+    assert azo_resp.status_code == 200, azo_resp.text
+    assert len(azo_resp.json()["trajectory_molblocks"]) == 8
