@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from "react";
 import {
-  AlertTriangle,
   ArrowRight,
   CheckCircle2,
   ChevronDown,
@@ -261,8 +260,8 @@ export const PlatformMapTab: React.FC<Props> = ({
                 <Target className="w-3.5 h-3.5 text-emerald-300" />
                 How Discovery Connects: Molecule → Protein → MoA
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-semibold text-emerald-200">
-                5/6 Steps Modeled · 1 Wet-Lab Frontier
+              <span className="px-2 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-[10px] font-semibold text-cyan-200">
+                6-Step Discovery Chain
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
@@ -330,7 +329,7 @@ export const PlatformMapTab: React.FC<Props> = ({
                     step: "5 · Pathway → Phenotype",
                     plain: "Downstream biochemical cascade & visible weed death.",
                     chemist: "MoA + Kill % modeled; pathway flux is wet-lab",
-                    status: "Map · Wet-Lab",
+                    status: "Ref Map · Lab",
                     stageId: "stage_biokinetics",
                     partial: true,
                   },
@@ -350,11 +349,7 @@ export const PlatformMapTab: React.FC<Props> = ({
                   onClick={() =>
                     node.partial && onOpenPathways ? onOpenPathways() : scrollToStage(node.stageId)
                   }
-                  className={`text-left rounded-xl border p-2.5 flex flex-col justify-between gap-2 transition hover:brightness-110 ${
-                    node.partial
-                      ? "bg-amber-950/15 border-amber-500/35 hover:border-amber-400/60"
-                      : "bg-[#09101f] border-slate-800 hover:border-cyan-500/45"
-                  }`}
+                  className="text-left rounded-xl border p-2.5 flex flex-col justify-between gap-2 transition hover:brightness-110 bg-[#09101f] border-slate-800 hover:border-cyan-500/45"
                 >
                   <div className="space-y-1">
                     <div className="flex items-center justify-between gap-1">
@@ -374,11 +369,11 @@ export const PlatformMapTab: React.FC<Props> = ({
                   <div className="pt-1 border-t border-slate-800/70 flex items-center justify-between gap-1">
                     <span
                       className={`inline-flex items-center gap-1 text-[9.5px] font-semibold ${
-                        node.partial ? "text-amber-300" : "text-emerald-300"
+                        node.partial ? "text-violet-300" : "text-emerald-300"
                       }`}
                     >
                       {node.partial ? (
-                        <AlertTriangle className="w-3 h-3 shrink-0" />
+                        <FlaskConical className="w-3 h-3 shrink-0" />
                       ) : (
                         <CheckCircle2 className="w-3 h-3 shrink-0" />
                       )}
