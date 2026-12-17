@@ -57,6 +57,7 @@ import type {
   IuclidStudyRecord,
   LeadOptLoopResponse,
   LiteratureDossierResponse,
+  MdEngineStatusResponse,
   MedChemCopilotResponse,
   MemoryReindexResponse,
   MemorySearchResponse,
@@ -85,6 +86,7 @@ import type {
   PlantTranslationDiagnoseResponse,
   PlantTranslationGapResponse,
   PocketDetectResponse,
+  PoseStabilityResponse,
   ProMaskEnumResponse,
   ProjectRecord,
   QsarActivityCliffsResponse,
@@ -1928,4 +1930,16 @@ export const localMolLabApi = {
 
   screenPharmacophore: async (): Promise<PharmacophoreScreenResponse> =>
     requireLiveServer("3D Pharmacophore & Scaffold-Hop Screener"),
+
+  getMdEngineStatus: async (): Promise<MdEngineStatusResponse> => ({
+    available: false,
+    openmm_version: null,
+    active_platform: null,
+    available_platforms: [],
+    device_name: null,
+    note: "OpenMM GPU Pose-Stability MD requires the live local MolLab server.",
+  }),
+
+  runPoseStabilityMd: async (): Promise<PoseStabilityResponse> =>
+    requireLiveServer("OpenMM GPU Pose-Stability MD"),
 };

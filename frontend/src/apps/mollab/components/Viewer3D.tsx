@@ -34,6 +34,9 @@ interface Props {
     label?: string;
     enabled?: boolean;
   }[];
+  trajectoryFrames?: string[] | null;
+  activeFrameIndex?: number;
+  initialPoseGhostMolblock?: string | null;
   interactions?: DockingInteraction[];
   height?: number;
   showCartoon?: boolean;
@@ -55,6 +58,9 @@ export const Viewer3D: React.FC<Props> = ({
   pocketResidues = EMPTY_RESIDUES,
   pocketBubbles = EMPTY_BUBBLES,
   pharmacophoreFeatures = EMPTY_PHARMACOPHORE,
+  trajectoryFrames = null,
+  activeFrameIndex = 0,
+  initialPoseGhostMolblock = null,
   interactions = EMPTY_INTERACTIONS,
   height = 360,
   showCartoon = true,
@@ -68,6 +74,7 @@ export const Viewer3D: React.FC<Props> = ({
   const viewerRef = useRef<any>(null);
   const ligModelIdRef = useRef<number | null>(null);
   const recModelRef = useRef<any>(null);
+  const trajModelRef = useRef<any>(null);
   const [spin, setSpin] = useState(initialSpin);
   const [surfaceOn, setSurfaceOn] = useState(false);
   const [focusMode, setFocusMode] = useState<"pocket" | "protein">(cameraFocus);
@@ -81,7 +88,11 @@ export const Viewer3D: React.FC<Props> = ({
     let cancelled = false;
 
     const initAndRender = async () => {
-      if (!containerRef.current || (!ligandMolblock && !receptorPdb)) return;
+        if (
+          (!ligandMolblock && !(trajectoryFrames && trajectoryFrames.length > 0)) &&
+          !receptorPdb
+        )
+          return;
       try {
         setRenderErr(null);
         const $3DmolMod = await import("3dmol");
@@ -98,6 +109,7 @@ export const Viewer3D: React.FC<Props> = ({
         if (receptorPdb) {
           const recModel = viewer.addModel(receptorPdb, receptorFormat);
           recModelRef.current = recModel;
+          const hasLigandLike = Boolean(ligandMolblock || (trajectoryFrames && trajectoryFrames.length > 0));
           if (showCartoon) {
             recModel.setStyle(
               { hetflag: false },
@@ -110,7 +122,7 @@ export const Viewer3D: React.FC<Props> = ({
             { elem: ["FE", "MG", "MN", "ZN", "CU"] },
             { sphere: { scale: 0.48, color: "#f59e0b" } }
           );
-          if (!ligandMolblock) {
+          if (!hasLigandLike) {
             recModel.setStyle(
               { hetflag: true, not: { resn: ["HOH", "DOD", "WAT"] } },
               {
@@ -159,8 +171,61 @@ export const Viewer3D: React.FC<Props> = ({
           }
         }
 
+        trajModelRef.current = null;
         ligModelIdRef.current = null;
-        if (ligandMolblock) {
+        if (trajectoryFrames && trajectoryFrames.length > 0) {
+          if (initialPoseGhostMolblock) {
+            try {
+              const ghostModel = viewer.addModel(initialPoseGhostMolblock, "sdf");
+              ghostModel.setStyle(
+                {},
+                {
+                  stick: { radius: 0.11, color: "#f59e0b", opacity: 0.45 },
+                }
+              );
+            } catch {
+              // optional t=0 ghost
+            }
+          }
+          const multiSdf = trajectoryFrames.map((m) => m.trimEnd()).join("\n$$$$\n") + "\n$$$$\n";
+          const trajModel = viewer.addModelsAsFrames(multiSdf, "sdf");
+          trajModelRef.current = trajModel;
+          const trajId = typeof trajModel?.getID === "function" ? trajModel.getID() : undefined;
+          if (typeof trajId === "number") {
+            ligModelIdRef.current = trajId;
+          }
+          trajModel.setStyle(
+            {},
+            {
+              stick: { radius: 0.24, colorscheme: "greenCarbon" },
+              sphere: { scale: 0.24, colorscheme: "greenCarbon" },
+            }
+          );
+          if (showPocketSticks && recModelRef.current && typeof trajId === "number") {
+            viewer.setStyle(
+              {
+                model: recModelRef.current,
+                within: { distance: 6.5, sel: { model: trajId } },
+              },
+              {
+                cartoon: showCartoon ? { color: "spectrum", opacity: focusMode === "pocket" ? 0.45 : 0.7 } : {},
+                stick: { radius: 0.14, colorscheme: "Jmol" },
+              }
+            );
+            recModelRef.current.setStyle(
+              { elem: ["FE", "MG", "MN", "ZN", "CU"] },
+              { sphere: { scale: 0.48, color: "#f59e0b" } }
+            );
+          }
+          const clampedFrame = Math.max(0, Math.min(trajectoryFrames.length - 1, activeFrameIndex));
+          await Promise.resolve(viewer.setFrame(clampedFrame));
+          if (focusMode === "pocket" || !receptorPdb) {
+            viewer.zoomTo(typeof trajId === "number" ? { model: trajId } : {}, 280);
+            if (receptorPdb) viewer.zoom(0.88, 180);
+          } else {
+            viewer.zoomTo({}, 280);
+          }
+        } else if (ligandMolblock) {
           const ligModel = viewer.addModel(ligandMolblock, "sdf");
           const ligId = typeof ligModel?.getID === "function" ? ligModel.getID() : undefined;
           if (typeof ligId === "number") {
@@ -249,7 +314,7 @@ export const Viewer3D: React.FC<Props> = ({
           } else {
             viewer.zoomTo({}, 320);
           }
-        } else if (receptorPdb && !ligandMolblock && focusMode === "pocket" && pocketResidues.length > 0) {
+        } else if (receptorPdb && !ligandMolblock && !(trajectoryFrames && trajectoryFrames.length > 0) && focusMode === "pocket" && pocketResidues.length > 0) {
           viewer.zoomTo({ resi: pocketResidues }, 320);
           viewer.zoom(0.85, 220);
         } else {
@@ -321,6 +386,7 @@ export const Viewer3D: React.FC<Props> = ({
       try {
         recModelRef.current = null;
         ligModelIdRef.current = null;
+        trajModelRef.current = null;
         if (viewerRef.current) {
           viewerRef.current.spin(false);
           viewerRef.current.clear();
@@ -333,6 +399,8 @@ export const Viewer3D: React.FC<Props> = ({
   }, [
     ligandMolblock,
     overlayLigandMolblock,
+    trajectoryFrames,
+    initialPoseGhostMolblock,
     receptorPdb,
     receptorFormat,
     nativeLigandPdb,
@@ -350,6 +418,24 @@ export const Viewer3D: React.FC<Props> = ({
   ]);
 
   useEffect(() => {
+    const viewer = viewerRef.current;
+    const traj = trajModelRef.current;
+    if (!viewer || !traj || !trajectoryFrames || trajectoryFrames.length === 0) return;
+    const clamped = Math.max(0, Math.min(trajectoryFrames.length - 1, activeFrameIndex));
+    let cancelled = false;
+    Promise.resolve(traj.setFrame(clamped))
+      .then(() => {
+        if (!cancelled && viewerRef.current) {
+          viewerRef.current.render();
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFrameIndex, trajectoryFrames]);
+
+  useEffect(() => {
     try {
       const viewer = viewerRef.current;
       if (!viewer) return;
@@ -359,12 +445,12 @@ export const Viewer3D: React.FC<Props> = ({
           { cartoon: { color: "spectrum", opacity: focusMode === "pocket" ? 0.48 : 0.85 } }
         );
       }
-      if (focusMode === "pocket" && ligandMolblock && typeof ligModelIdRef.current === "number") {
+      if (focusMode === "pocket" && (ligandMolblock || (trajectoryFrames && trajectoryFrames.length > 0)) && typeof ligModelIdRef.current === "number") {
         viewer.zoomTo({ model: ligModelIdRef.current }, 320);
         if (receptorPdb) {
           viewer.zoom(0.88, 220);
         }
-      } else if (receptorPdb && !ligandMolblock && focusMode === "pocket" && pocketResidues.length > 0) {
+      } else if (receptorPdb && !ligandMolblock && !(trajectoryFrames && trajectoryFrames.length > 0) && focusMode === "pocket" && pocketResidues.length > 0) {
         viewer.zoomTo({ resi: pocketResidues }, 320);
         viewer.zoom(0.85, 220);
       } else {
@@ -395,7 +481,7 @@ export const Viewer3D: React.FC<Props> = ({
       <div ref={containerRef} style={{ height: `${height}px`, width: "100%" }} />
 
       <div className="absolute top-2 right-2 z-10 flex items-center gap-1.5">
-        {receptorPdb && (ligandMolblock || pocketResidues.length > 0) && (
+        {receptorPdb && (ligandMolblock || (trajectoryFrames && trajectoryFrames.length > 0) || pocketResidues.length > 0) && (
           <div className="inline-flex items-center rounded border border-slate-700 bg-slate-900/90 backdrop-blur-sm p-0.5 text-[10px]">
             <button
               type="button"

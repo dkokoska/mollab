@@ -35,6 +35,7 @@ import { WorkbenchDecisionStrip } from "../components/WorkbenchDecisionStrip";
 import { DockingBatchComparePanel } from "./docking/DockingBatchComparePanel";
 import { PharmacophorePanel } from "./docking/PharmacophorePanel";
 import { PocketFinderPanel } from "./docking/PocketFinderPanel";
+import { PoseStabilityPanel } from "./docking/PoseStabilityPanel";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   CofoldingJobResponse,
@@ -52,6 +53,7 @@ import type {
   PharmacophoreHitItem,
   PharmacophoreScreenResponse,
   PocketDetectResponse,
+  PoseStabilityResponse,
   ResistanceSiteItem,
   SelectivityPanelResponse,
 } from "../types";
@@ -89,7 +91,7 @@ interface Props {
   domainProfile?: DomainProfileId;
   learningMode?: boolean;
   workingSet?: { name: string; smiles: string }[];
-  initialMode?: "docking" | "batch" | "pockets" | "pharmacophore" | "tsr" | "selectivity" | "cofolding" | null;
+  initialMode?: "docking" | "batch" | "pockets" | "pharmacophore" | "stability" | "tsr" | "selectivity" | "cofolding" | null;
   onClearInitialMode?: () => void;
   onChangeActive: (smiles: string, name: string) => void;
   onOpenInTranslation?: (smiles: string, name: string) => void;
@@ -168,8 +170,10 @@ export const DockingPage: React.FC<Props> = ({
   onExplainInAgent,
 }) => {
   const [mode, setMode] = useState<
-    "docking" | "batch" | "pockets" | "pharmacophore" | "tsr" | "selectivity" | "cofolding"
+    "docking" | "batch" | "pockets" | "pharmacophore" | "stability" | "tsr" | "selectivity" | "cofolding"
   >(initialMode ?? "docking");
+  const [mdRes, setMdRes] = useState<PoseStabilityResponse | null>(null);
+  const [mdAutoRunSig, setMdAutoRunSig] = useState(0);
   const [customPocketCenter, setCustomPocketCenter] = useState<{
     pdbId: string;
     pocketId: string;
@@ -590,6 +594,17 @@ export const DockingPage: React.FC<Props> = ({
               : null,
           },
           {
+            id: "stability",
+            label: "Pose Stability MD",
+            icon: <Play className="w-3.5 h-3.5" />,
+            badge: mdRes ? `${Math.round(mdRes.stability_score)}/100` : null,
+            dot: mdRes
+              ? mdRes.stability_score >= 70
+                ? "emerald"
+                : "amber"
+              : null,
+          },
+          {
             id: "tsr",
             label: "TSR Resistance ΔΔG",
             icon: <AlertTriangle className="w-3.5 h-3.5" />,
@@ -734,6 +749,26 @@ export const DockingPage: React.FC<Props> = ({
         />
       )}
 
+      {/* Live GPU Pose-Stability MD Mode */}
+      {mode === "stability" && (
+        <PoseStabilityPanel
+          targets={targets}
+          selectedPdb={effectivePdb}
+          onChangePdb={(pdb) => {
+            setSelectedPdb(pdb);
+            setCustomPdb("");
+          }}
+          activeSmiles={smilesInput}
+          activeName={nameInput}
+          dockedPoseMolblock={activePose?.molblock ?? null}
+          dockedPoseLabel={dockRes ? `${dockRes.pdb_id} Pose #${activePose?.pose_rank ?? 1}` : null}
+          audience={audience}
+          res={mdRes}
+          onChangeRes={setMdRes}
+          autoRunSignal={mdAutoRunSig}
+        />
+      )}
+
       {/* Compact Docked Target Bar (auto-collapsed once a pose is loaded) */}
       {mode === "docking" && dockRes && !setupExpanded && (
         <div className="bg-[#0d1424] border border-slate-800 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
@@ -801,6 +836,7 @@ export const DockingPage: React.FC<Props> = ({
       {mode !== "batch" &&
         mode !== "pockets" &&
         mode !== "pharmacophore" &&
+        mode !== "stability" &&
         mode !== "tsr" &&
         mode !== "selectivity" &&
         !(mode === "docking" && dockRes && !setupExpanded) && (
@@ -1509,6 +1545,18 @@ export const DockingPage: React.FC<Props> = ({
                   content: `## 3D Docking Pose Summary — ${dockRes.target_name} (${dockRes.pdb_id})\n\n- **Affinity:** ${aff} kcal/mol (est. Ki ~${kiLabel}) | **LE:** ${activePose.ligand_efficiency} | **Strain:** +${activePose.strain_kcal_mol} kcal/mol\n- **Reference Benchmark:** ${dockRes.reference_benchmark_kcal_mol ?? "n/a"} kcal/mol\n- **Plain English:** ${dockRes.layperson_summary}\n- **Chemist Readout:** \`${dockRes.chemist_summary}\``,
                 })}
               />
+              <button
+                type="button"
+                onClick={() => {
+                  setMdAutoRunSig((s) => s + 1);
+                  setMode("stability");
+                }}
+                title="Simulate thermal pose stability with OpenMM GPU MD"
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-[11px] font-semibold"
+              >
+                <Play className="w-3.5 h-3.5" />
+                MD Movie
+              </button>
               {onOpenInTranslation && (
                 <button
                   type="button"

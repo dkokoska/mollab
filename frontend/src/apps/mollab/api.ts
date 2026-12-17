@@ -88,6 +88,8 @@ import type {
   PharmacophoreExtractResponse,
   PharmacophoreFeatureItem,
   PharmacophoreScreenResponse,
+  MdEngineStatusResponse,
+  PoseStabilityResponse,
   PlantBiokineticsOverlayResponse,
   PlantBiokineticsResponse,
   PlantTranslationBenchmarkItem,
@@ -503,6 +505,28 @@ export const serverMolLabApi = {
       method: "POST",
       body: JSON.stringify(payload),
       timeoutMs: 120_000,
+    }),
+
+  getMdEngineStatus: () =>
+    request<MdEngineStatusResponse>("/api/mollab/docking/md-status"),
+
+  runPoseStabilityMd: (payload: {
+    smiles: string;
+    pdb_id: string;
+    ligand_molblock?: string | null;
+    ligand_name?: string;
+    mutation?: string | null;
+    duration_ps?: number;
+    temperature_k?: number;
+    n_frames?: number;
+    pocket_radius_a?: number;
+    center?: number[] | null;
+    pdb_text?: string | null;
+  }) =>
+    request<PoseStabilityResponse>("/api/mollab/docking/md-stability", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 180_000,
     }),
 
   runSelectivityPanel: (payload: {

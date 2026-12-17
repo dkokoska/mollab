@@ -3046,3 +3046,56 @@ export interface PharmacophoreScreenResponse {
   chemist_summary: string;
   runtime_ms: number;
 }
+
+export interface MdEngineStatusResponse {
+  available: boolean;
+  openmm_version?: string | null;
+  active_platform?: string | null;
+  available_platforms: string[];
+  device_name?: string | null;
+  note: string;
+}
+
+export interface PoseStabilityFrameMetric {
+  frame: number;
+  time_ps: number;
+  ligand_rmsd_a: number;
+  potential_kcal_mol: number;
+  active_contacts: number;
+  min_metal_dist_a?: number | null;
+}
+
+export interface PoseStabilityContactOccupancy {
+  residue: string;
+  contact_type: string;
+  occupancy_pct: number;
+  mean_distance_a: number;
+  is_tsr_site: boolean;
+}
+
+export interface PoseStabilityResponse {
+  pdb_id: string;
+  target_name: string;
+  canonical_smiles: string;
+  ligand_name: string;
+  mutation?: string | null;
+  platform: string;
+  device_name: string;
+  duration_ps: number;
+  temperature_k: number;
+  n_frames: number;
+  pocket_atom_count: number;
+  mean_rmsd_a: number;
+  max_rmsd_a: number;
+  final_rmsd_a: number;
+  stability_score: number;
+  verdict: string;
+  receptor_snapshot_pdb: string;
+  initial_pose_molblock: string;
+  trajectory_molblocks: string[];
+  frames: PoseStabilityFrameMetric[];
+  contact_occupancy: PoseStabilityContactOccupancy[];
+  plain_summary: string;
+  chemist_summary: string;
+  runtime_ms: number;
+}

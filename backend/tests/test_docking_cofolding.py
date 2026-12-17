@@ -635,3 +635,60 @@ def test_pharmacophore_extract_and_kabsch_scaffold_hop_screen(mollab_client):
     assert by_name["Mesotrione"]["rmsd_angstrom"] <= 0.1
     assert "V2000" in by_name["Mesotrione"]["aligned_molblock"]
     assert any(h["tanimoto_2d"] < 0.85 for h in scr["hits"])
+
+
+def test_openmm_pose_stability_md(mollab_client):
+    from rdkit import Chem
+    from rdkit.Chem import AllChem
+
+    _, _, client, _ = mollab_client
+
+    st_resp = client.get("/api/mollab/docking/md-status")
+    assert st_resp.status_code == 200, st_resp.text
+    st = st_resp.json()
+    assert st["available"] is True
+    assert st["active_platform"] in ("CUDA", "OpenCL", "CPU", "Reference")
+
+    pdb_text = "\n".join(
+        [
+            "ATOM      1  N   HIS A 226       4.500   0.000   0.000  1.00 20.00           N",
+            "ATOM      2  CA  HIS A 226       4.800   1.200   0.000  1.00 20.00           C",
+            "ATOM      3  NE2 HIS A 226       3.200   0.800   0.500  1.00 20.00           N",
+            "ATOM      4  N   PHE A 381      -4.500   1.000   1.200  1.00 20.00           N",
+            "ATOM      5  CA  PHE A 381      -4.800   2.200   1.400  1.00 20.00           C",
+            "ATOM      6  CZ  PHE A 381      -3.400   0.600   0.800  1.00 20.00           C",
+            "ATOM      7  CA  GLN A 307       0.500  -4.200   0.400  1.00 20.00           C",
+            "ATOM      8  OE1 GLN A 307       0.200  -3.200   0.300  1.00 20.00           O",
+            "ATOM      9  CA  VAL A 269       1.200   4.200  -1.500  1.00 20.00           C",
+            "ATOM     10  CG1 VAL A 269       0.800   3.500  -0.800  1.00 20.00           C",
+            "HETATM   11 FE    FE A 501       2.200   0.000   0.000  1.00 20.00          FE",
+            "END",
+        ]
+    )
+
+    mol = Chem.AddHs(Chem.MolFromSmiles("O=C(O)COc1ccc(Cl)cc1Cl"))
+    AllChem.EmbedMolecule(mol, AllChem.ETKDGv3())
+    mb = Chem.MolToMolBlock(Chem.RemoveHs(mol))
+
+    md_resp = client.post(
+        "/api/mollab/docking/md-stability",
+        json={
+            "smiles": "O=C(O)COc1ccc(Cl)cc1Cl",
+            "pdb_id": "6J63",
+            "ligand_molblock": mb,
+            "ligand_name": "2,4-D",
+            "duration_ps": 10.0,
+            "n_frames": 10,
+            "center": [0.0, 0.0, 0.0],
+            "pdb_text": pdb_text,
+        },
+    )
+    assert md_resp.status_code == 200, md_resp.text
+    md = md_resp.json()
+    assert md["n_frames"] == 10
+    assert len(md["trajectory_molblocks"]) == 10
+    assert len(md["frames"]) == 10
+    assert "V2000" in md["trajectory_molblocks"][0]
+    assert md["mean_rmsd_a"] >= 0.0
+    assert 0.0 <= md["stability_score"] <= 100.0
+    assert len(md["contact_occupancy"]) >= 1

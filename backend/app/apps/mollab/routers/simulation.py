@@ -70,6 +70,9 @@ from ..models import (
     PharmacophoreExtractResponse,
     PharmacophoreScreenRequest,
     PharmacophoreScreenResponse,
+    MdEngineStatusResponse,
+    PoseStabilityRequest,
+    PoseStabilityResponse,
     PlantBiokineticsOverlayRequest,
     PlantBiokineticsOverlayResponse,
     PlantBiokineticsRequest,
@@ -114,6 +117,10 @@ from ..pharmacophore import (
     screen_pharmacophore,
 )
 from ..pocket_finder import detect_protein_pockets
+from ..md_stability import (
+    get_md_engine_status,
+    run_pose_stability_md,
+)
 from ..pro_masking import enumerate_pro_masks
 
 router = APIRouter()
@@ -531,3 +538,38 @@ async def screen_pharmacophore_endpoint(payload: PharmacophoreScreenRequest):
         return await run_in_threadpool(_worker)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/docking/md-status", response_model=MdEngineStatusResponse)
+def md_engine_status_endpoint():
+    return get_md_engine_status()
+
+
+@router.post("/docking/md-stability", response_model=PoseStabilityResponse)
+async def pose_stability_md_endpoint(payload: PoseStabilityRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return run_pose_stability_md(
+                conn,
+                smiles=payload.smiles,
+                pdb_id=payload.pdb_id,
+                ligand_molblock=payload.ligand_molblock,
+                ligand_name=payload.ligand_name,
+                mutation=payload.mutation,
+                duration_ps=payload.duration_ps,
+                temperature_k=payload.temperature_k,
+                n_frames=payload.n_frames,
+                pocket_radius_a=payload.pocket_radius_a,
+                center_override=payload.center,
+                pdb_text=payload.pdb_text,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc

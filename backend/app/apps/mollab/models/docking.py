@@ -452,4 +452,71 @@ class PharmacophoreScreenResponse(BaseModel):
     runtime_ms: float = 0.0
 
 
+class MdEngineStatusResponse(BaseModel):
+    available: bool
+    openmm_version: Optional[str] = None
+    active_platform: Optional[str] = None
+    available_platforms: List[str] = Field(default_factory=list)
+    device_name: Optional[str] = None
+    note: str = ""
+
+
+class PoseStabilityRequest(BaseModel):
+    smiles: str
+    pdb_id: str = "6J63"
+    ligand_molblock: Optional[str] = None
+    ligand_name: Optional[str] = None
+    mutation: Optional[str] = None
+    duration_ps: float = Field(50.0, ge=5.0, le=200.0)
+    temperature_k: float = Field(300.0, ge=250.0, le=350.0)
+    n_frames: int = Field(40, ge=8, le=60)
+    pocket_radius_a: float = Field(10.0, ge=7.0, le=14.0)
+    center: Optional[List[float]] = None
+    pdb_text: Optional[str] = None
+
+
+class PoseStabilityFrameMetric(BaseModel):
+    frame: int
+    time_ps: float
+    ligand_rmsd_a: float
+    potential_kcal_mol: float
+    active_contacts: int
+    min_metal_dist_a: Optional[float] = None
+
+
+class PoseStabilityContactOccupancy(BaseModel):
+    residue: str
+    contact_type: str
+    occupancy_pct: float
+    mean_distance_a: float
+    is_tsr_site: bool = False
+
+
+class PoseStabilityResponse(BaseModel):
+    pdb_id: str
+    target_name: str
+    canonical_smiles: str
+    ligand_name: str
+    mutation: Optional[str] = None
+    platform: str
+    device_name: str
+    duration_ps: float
+    temperature_k: float
+    n_frames: int
+    pocket_atom_count: int
+    mean_rmsd_a: float
+    max_rmsd_a: float
+    final_rmsd_a: float
+    stability_score: float
+    verdict: str
+    receptor_snapshot_pdb: str
+    initial_pose_molblock: str
+    trajectory_molblocks: List[str] = Field(default_factory=list)
+    frames: List[PoseStabilityFrameMetric] = Field(default_factory=list)
+    contact_occupancy: List[PoseStabilityContactOccupancy] = Field(default_factory=list)
+    plain_summary: str
+    chemist_summary: str
+    runtime_ms: float = 0.0
+
+
 # ---- Custom / External Dataset Registry & Zenodo Connector ----
