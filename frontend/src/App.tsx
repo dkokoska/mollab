@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { IS_STANDALONE } from "./apps/mollab/api";
 import { MolLabApp } from "./apps/mollab/MolLabApp";
+import pkg from "../package.json";
 import { Sidebar } from "./core/components/Sidebar";
 import { parseSettingsTabFromHash } from "./core/pages/settings/shared";
 import type { AppNavItem } from "./core/types";
@@ -209,7 +210,13 @@ export function App() {
           </div>
 
           <footer className="mt-auto border-t border-slate-800/80 bg-[#090f1d] px-4 lg:px-6 py-2.5 text-[10.5px] text-slate-500 flex flex-wrap items-center justify-between gap-2">
-            <span>Molecule Learning Center (MolLab) · Personal Open-Source Project (Apache 2.0)</span>
+            <span className="inline-flex items-center gap-1.5">
+              <span>Molecule Learning Center (MolLab)</span>
+              <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 font-mono text-[10px] text-slate-400">
+                v{pkg.version}
+              </span>
+              <span>· Personal Open-Source Project (Apache 2.0)</span>
+            </span>
             <span>
               In silico estimates are for education &amp; exploration only — not validated for commercial, clinical, or regulatory use.
             </span>

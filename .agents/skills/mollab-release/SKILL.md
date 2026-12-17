@@ -36,7 +36,7 @@ if (Test-Path 'C:\mollab\exports\portable_build') { Remove-Item -Recurse -Force 
    - Refresh core numbered files (`01`–`04`) in place so links in `docs/walkthrough-24d.md` and `docs/presentation.html` stay intact; add new feature screens sequentially (`12-`, `13-`, ...).
 
 ## 4. Update `README.md` & Run Pre-Push Gate
-1. Bump version badges/text, update module capability tables, reference new screenshots, and sync the documented `pytest` count.
+1. Bump `"version"` in `frontend/package.json` (which drives the app footer badge), update `README.md` version badges/text, module capability tables, screenshot references, and the documented `pytest` count.
 2. Stage files (`git add -A`) and verify zero forbidden files (`.db*`, `.sqlite*`, `.xlsx`, `.env` except `.env.example`, `.pem`, `.adbkey`, `.run/`, `exports/portable_build`) and zero API/private-key matches.
 3. Present the **Pre-Push Approval Summary** and wait for explicit approval before pushing (unless the user already approved pushing this release in the current turn).
 
