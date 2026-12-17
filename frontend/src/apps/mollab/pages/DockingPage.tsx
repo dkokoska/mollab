@@ -3,8 +3,6 @@ import {
   AlertTriangle,
   ArrowRight,
   Beaker,
-  Bookmark,
-  BookmarkCheck,
   Bot,
   Box,
   CheckCircle2,
@@ -31,6 +29,7 @@ import { mollabApi } from "../api";
 import { DockingInteractionMap2D } from "../components/DockingInteractionMap2D";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { PmiTriangleChart } from "../components/PmiTriangleChart";
+import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
 import { Viewer3D } from "../components/Viewer3D";
 import { WorkbenchDecisionStrip } from "../components/WorkbenchDecisionStrip";
 import { DockingBatchComparePanel } from "./docking/DockingBatchComparePanel";
@@ -243,8 +242,6 @@ export const DockingPage: React.FC<Props> = ({
   const [showPocketSticks, setShowPocketSticks] = useState(true);
   const [showHbonds, setShowHbonds] = useState(true);
   const [showNativeGhost, setShowNativeGhost] = useState(true);
-  const [savedPoseKey, setSavedPoseKey] = useState<string | null>(null);
-  const [savingPose, setSavingPose] = useState(false);
 
   const confSeqRef = useRef(0);
   const dockSeqRef = useRef(0);
@@ -359,7 +356,6 @@ export const DockingPage: React.FC<Props> = ({
     setMode("docking");
     setDockLoading(true);
     setDockErr(null);
-    setSavedPoseKey(null);
     try {
       const res = await mollabApi.runDocking({
         smiles: clean,
@@ -1472,59 +1468,36 @@ export const DockingPage: React.FC<Props> = ({
                   Ask Agent
                 </button>
               )}
-              <button
-                type="button"
-                disabled={savingPose || savedPoseKey === poseKey}
-                onClick={async () => {
-                  setSavingPose(true);
-                  try {
-                    await mollabApi.createNotebookEntry({
-                      title: `${nameInput || dockRes.ligand_smiles.slice(0, 20)} docked in ${dockRes.pdb_id} (${aff} kcal/mol)`,
-                      category: "lab_note",
-                      status: aff <= -8.5 && activePose.strain_kcal_mol <= 5 ? "validated" : "active_hypothesis",
-                      active_smiles: dockRes.ligand_smiles,
-                      active_name: nameInput || "",
-                      tags: ["docking", dockRes.pdb_id, `est-Ki-${kiLabel}`],
-                      molecules: [
-                        {
-                          smiles: dockRes.ligand_smiles,
-                          name: nameInput || dockRes.ligand_smiles.slice(0, 24),
-                          role: "Lead",
-                        },
-                      ],
-                      metrics: [
-                        { label: "Affinity / Est. Ki", value: `${aff.toFixed(2)} kcal (~${kiLabel})`, tone: aff <= -8.5 ? "emerald" : "amber" },
-                        { label: "MMFF Strain", value: `+${activePose.strain_kcal_mol} kcal`, tone: activePose.strain_kcal_mol > 5 ? "rose" : "emerald" },
-                        { label: "H-Bonds / LE", value: `${activePose.hbond_count} HB · LE ${activePose.ligand_efficiency}`, tone: "cyan" },
-                        ...(activePose.metal_anchor_distance_a != null
-                          ? [{ label: "Metal Anchor", value: `${activePose.metal_anchor_distance_a} Å`, tone: activePose.metal_anchor_distance_a <= 2.8 ? "emerald" : "amber" }]
-                          : []),
-                      ],
-                      content: `## 3D Docking Pose Summary — ${dockRes.target_name} (${dockRes.pdb_id})\n\n- **Affinity:** ${aff} kcal/mol (est. Ki ~${kiLabel}) | **LE:** ${activePose.ligand_efficiency} | **Strain:** +${activePose.strain_kcal_mol} kcal/mol\n- **Reference Benchmark:** ${dockRes.reference_benchmark_kcal_mol ?? "n/a"} kcal/mol\n- **Plain English:** ${dockRes.layperson_summary}\n- **Chemist Readout:** \`${dockRes.chemist_summary}\``,
-                    });
-                    setSavedPoseKey(poseKey);
-                  } finally {
-                    setSavingPose(false);
-                  }
-                }}
-                className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border text-[11px] font-semibold ${
-                  savedPoseKey === poseKey
-                    ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
-                    : "bg-[#0d1424] hover:bg-amber-500/15 border-slate-700 text-slate-200 hover:text-amber-200"
-                }`}
-              >
-                {savedPoseKey === poseKey ? (
-                  <>
-                    <BookmarkCheck className="w-3.5 h-3.5" />
-                    Saved Note
-                  </>
-                ) : (
-                  <>
-                    <Bookmark className="w-3.5 h-3.5" />
-                    {savingPose ? "Saving..." : "Save Pose"}
-                  </>
-                )}
-              </button>
+              <SaveToNotebookButton
+                entryKey={poseKey}
+                label="Save Pose"
+                savedLabel="Saved Note"
+                className="py-2 rounded-xl"
+                buildPayload={() => ({
+                  title: `${nameInput || dockRes.ligand_smiles.slice(0, 20)} docked in ${dockRes.pdb_id} (${aff} kcal/mol)`,
+                  category: "lab_note",
+                  status: aff <= -8.5 && activePose.strain_kcal_mol <= 5 ? "validated" : "active_hypothesis",
+                  active_smiles: dockRes.ligand_smiles,
+                  active_name: nameInput || "",
+                  tags: ["docking", dockRes.pdb_id, `est-Ki-${kiLabel}`],
+                  molecules: [
+                    {
+                      smiles: dockRes.ligand_smiles,
+                      name: nameInput || dockRes.ligand_smiles.slice(0, 24),
+                      role: "Lead",
+                    },
+                  ],
+                  metrics: [
+                    { label: "Affinity / Est. Ki", value: `${aff.toFixed(2)} kcal (~${kiLabel})`, tone: aff <= -8.5 ? "emerald" : "amber" },
+                    { label: "MMFF Strain", value: `+${activePose.strain_kcal_mol} kcal`, tone: activePose.strain_kcal_mol > 5 ? "rose" : "emerald" },
+                    { label: "H-Bonds / LE", value: `${activePose.hbond_count} HB · LE ${activePose.ligand_efficiency}`, tone: "cyan" },
+                    ...(activePose.metal_anchor_distance_a != null
+                      ? [{ label: "Metal Anchor", value: `${activePose.metal_anchor_distance_a} Å`, tone: activePose.metal_anchor_distance_a <= 2.8 ? "emerald" : "amber" }]
+                      : []),
+                  ],
+                  content: `## 3D Docking Pose Summary — ${dockRes.target_name} (${dockRes.pdb_id})\n\n- **Affinity:** ${aff} kcal/mol (est. Ki ~${kiLabel}) | **LE:** ${activePose.ligand_efficiency} | **Strain:** +${activePose.strain_kcal_mol} kcal/mol\n- **Reference Benchmark:** ${dockRes.reference_benchmark_kcal_mol ?? "n/a"} kcal/mol\n- **Plain English:** ${dockRes.layperson_summary}\n- **Chemist Readout:** \`${dockRes.chemist_summary}\``,
+                })}
+              />
               {onOpenInTranslation && (
                 <button
                   type="button"
@@ -2050,15 +2023,44 @@ export const DockingPage: React.FC<Props> = ({
                   : "Computes affinity shift (ΔΔG = Mutant − WT) and estimated fold-loss across annotated resistance alleles."}
               </p>
             </div>
-            <button
-              type="button"
-              disabled={tsrLoading || dockLoading}
-              onClick={() => void handleRunTsrScan(Boolean(tsrRes))}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-100 font-semibold disabled:opacity-50"
-            >
-              <Sparkles className={`w-3.5 h-3.5 ${tsrLoading ? "animate-pulse" : ""}`} />
-              {tsrLoading ? `Scanning (${formatElapsed(tsrElapsed)})` : tsrRes ? "Re-run TSR Scan" : "Run TSR Scan"}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {tsrRes && tsrRes.pdb_id === effectivePdb && (
+                <SaveToNotebookButton
+                  entryKey={`tsr-${tsrRes.pdb_id}-${tsrRes.wt_affinity_kcal_mol}-${smilesInput}`}
+                  label="Save TSR Scan"
+                  buildPayload={() => ({
+                    title: `TSR Scan: ${nameInput || smilesInput.slice(0, 18)} on ${tsrRes.pdb_id} (${tsrRes.tsr_resilience_score}/100)`,
+                    category: "lab_note",
+                    status: tsrRes.wt_affinity_kcal_mol <= -6.0 && tsrRes.tsr_resilience_score >= 70 ? "validated" : "active_hypothesis",
+                    active_smiles: smilesInput,
+                    active_name: nameInput || "",
+                    tags: ["tsr-resistance", tsrRes.pdb_id.toLowerCase()],
+                    molecules: [
+                      {
+                        smiles: smilesInput,
+                        name: nameInput || smilesInput.slice(0, 24),
+                        role: "Lead",
+                      },
+                    ],
+                    metrics: [
+                      { label: "WT Affinity", value: `${tsrRes.wt_affinity_kcal_mol} kcal`, tone: tsrRes.wt_affinity_kcal_mol <= -7.0 ? "emerald" : "amber" },
+                      { label: "TSR Resilience", value: `${tsrRes.tsr_resilience_score}/100`, tone: tsrRes.tsr_resilience_score >= 70 ? "emerald" : "amber" },
+                      { label: "Mutants", value: `${tsrRes.mutants.length}`, tone: "cyan" },
+                    ],
+                    content: `## Target-Site Resistance Scan — ${tsrRes.target_name} (${tsrRes.pdb_id})\n\n- **Wild-Type Affinity:** ${tsrRes.wt_affinity_kcal_mol} kcal/mol\n- **Verdict:** ${tsrRes.summary_verdict} (TSR Resilience: ${tsrRes.tsr_resilience_score}/100)\n\n${tsrRes.mutants.map((m) => `- **${m.mutation}** (${m.residue}): ΔΔG ${m.delta_delta_g > 0 ? `+${m.delta_delta_g}` : m.delta_delta_g} kcal/mol (${m.estimated_fold_loss}x) — ${m.verdict}`).join("\n")}`,
+                  })}
+                />
+              )}
+              <button
+                type="button"
+                disabled={tsrLoading || dockLoading}
+                onClick={() => void handleRunTsrScan(Boolean(tsrRes))}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-100 font-semibold disabled:opacity-50"
+              >
+                <Sparkles className={`w-3.5 h-3.5 ${tsrLoading ? "animate-pulse" : ""}`} />
+                {tsrLoading ? `Scanning (${formatElapsed(tsrElapsed)})` : tsrRes ? "Re-run TSR Scan" : "Run TSR Scan"}
+              </button>
+            </div>
           </div>
 
           {/* Compact TSR Target Selector & Quick Picks */}
@@ -2252,15 +2254,54 @@ export const DockingPage: React.FC<Props> = ({
                 Docks {nameInput || smilesInput} across on-target crop-protection sites alongside human hERG &amp; CYP3A4 off-targets. Click any row to open its 3D pocket pose.
               </p>
             </div>
-            <button
-              type="button"
-              disabled={selectLoading}
-              onClick={() => void handleRunSelectivity(Boolean(selectRes))}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/45 text-violet-100 font-semibold disabled:opacity-50"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${selectLoading ? "animate-spin" : ""}`} />
-              {selectLoading ? `Sweeping (${formatElapsed(selectElapsed)})` : selectRes ? "Re-run Sweep" : "Run 8-Target Sweep"}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {selectRes && (
+                <SaveToNotebookButton
+                  entryKey={`sel-${smilesInput}-${selectRes.results.length}`}
+                  label="Save Sweep"
+                  buildPayload={() => {
+                    const sorted = [...selectRes.results]
+                      .filter((r) => r.best_affinity_kcal_mol != null)
+                      .sort((a, b) => (a.best_affinity_kcal_mol ?? 0) - (b.best_affinity_kcal_mol ?? 0));
+                    const topHit = sorted[0];
+                    const offHits = sorted.filter((r) => r.is_off_target);
+                    return {
+                      title: `8-Target Selectivity Sweep: ${nameInput || smilesInput.slice(0, 20)}`,
+                      category: "lab_note",
+                      status: "active_hypothesis",
+                      active_smiles: smilesInput,
+                      active_name: nameInput || "",
+                      tags: ["selectivity-sweep", "docking"],
+                      molecules: [
+                        {
+                          smiles: smilesInput,
+                          name: nameInput || smilesInput.slice(0, 24),
+                          role: "Lead",
+                        },
+                      ],
+                      metrics: [
+                        ...(topHit ? [{ label: `Top (${topHit.pdb_id})`, value: `${topHit.best_affinity_kcal_mol} kcal`, tone: "emerald" }] : []),
+                        ...offHits.slice(0, 2).map((o) => ({
+                          label: `Off-Target (${o.pdb_id})`,
+                          value: `${o.best_affinity_kcal_mol} kcal`,
+                          tone: (o.best_affinity_kcal_mol ?? 0) <= -8.0 ? "rose" : "amber",
+                        })),
+                      ],
+                      content: `## Multi-Target Selectivity Sweep — ${nameInput || smilesInput}\n\n${sorted.map((r) => `- **${r.pdb_id} · ${r.target_name}**${r.is_off_target ? " *(Off-Target)*" : ""}: ${r.best_affinity_kcal_mol} kcal/mol`).join("\n")}`,
+                    };
+                  }}
+                />
+              )}
+              <button
+                type="button"
+                disabled={selectLoading}
+                onClick={() => void handleRunSelectivity(Boolean(selectRes))}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/45 text-violet-100 font-semibold disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${selectLoading ? "animate-spin" : ""}`} />
+                {selectLoading ? `Sweeping (${formatElapsed(selectElapsed)})` : selectRes ? "Re-run Sweep" : "Run 8-Target Sweep"}
+              </button>
+            </div>
           </div>
           {selectErr && (
             <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-rose-300 text-[11px]">

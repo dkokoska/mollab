@@ -25,6 +25,7 @@ import type {
 } from "./types";
 import { LiveWalkthroughPlayer, type WalkthroughStepSpec } from "./components/LiveWalkthroughPlayer";
 import { MiniAgentDrawer } from "./components/MiniAgentDrawer";
+import { NotebookCaptureProvider, useNotebookCapture } from "./components/NotebookCaptureContext";
 import type { FateSubTab, SafetySubTab, StoryLensId } from "./pages/profiler/shared";
 
 const ComparePage = lazy(() => import("./pages/ComparePage").then((m) => ({ default: m.ComparePage })));
@@ -89,6 +90,22 @@ function loadWorkspaceState(): PersistedWorkspaceState {
     return {};
   }
 }
+
+const TopBarSaveNoteButton: React.FC = () => {
+  const capture = useNotebookCapture();
+  if (!capture) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => capture.openCapture()}
+      title="Open unified Save to Lab Notebook popout filed under your active Project"
+      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-amber-500/15 border border-slate-700 hover:border-amber-500/45 text-[11px] font-semibold text-amber-200 transition"
+    >
+      <Bookmark className="w-3 h-3" />
+      <span>Save Note</span>
+    </button>
+  );
+};
 
 export const MolLabApp: React.FC<AppShellProps> = ({
   activeTab,
@@ -576,6 +593,16 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   );
 
   return (
+    <NotebookCaptureProvider
+      projects={projects}
+      activeProjectId={activeProjectId}
+      activeSmiles={activeSmiles}
+      activeName={activeName}
+      activeTab={activeTab}
+      onChangeProjectId={setActiveProjectId}
+      onRefreshProjects={refreshProjects}
+      onOpenNotebook={() => onNavigateHash("#/mollab/notebook")}
+    >
     <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto space-y-5">
       {/* Single-Line Workspace Bar: Context-Aware Left Slot, Campaign Controls on Right */}
       <div
@@ -904,10 +931,11 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           )}
           {projects.length > 0 && (
             <label
-              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-cyan-200 max-w-[175px]"
-              title="Saved database folder for molecules, patent series, and discovery screens"
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-cyan-200 max-w-[230px]"
+              title="Active Project folder — organizes saved Library compounds and sets the default Project for Save to Notebook"
             >
               <FolderOpen className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              <span className="text-slate-400 font-medium shrink-0">Project:</span>
               <select
                 aria-label="Active project folder"
                 value={activeProjectId}
@@ -1102,7 +1130,8 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                         Export 3D SDF
                       </button>
                     </div>
-                    {!IS_STANDALONE && activeTab !== "mollab_agent" && (
+                    {activeTab !== "mollab_notebook" && <TopBarSaveNoteButton />}
+          {!IS_STANDALONE && activeTab !== "mollab_agent" && (
                       <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
                         <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                           Downstream Handoff Packs (.zip)
@@ -1143,6 +1172,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
               </div>
             )}
           </div>
+          {activeTab !== "mollab_notebook" && <TopBarSaveNoteButton />}
           {!IS_STANDALONE && activeTab !== "mollab_agent" && (
             <button
               type="button"
@@ -1549,5 +1579,6 @@ export const MolLabApp: React.FC<AppShellProps> = ({
         />
       )}
     </main>
+    </NotebookCaptureProvider>
   );
 };

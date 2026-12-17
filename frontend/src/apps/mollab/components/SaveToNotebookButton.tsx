@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Bookmark, BookmarkCheck } from "lucide-react";
 import { mollabApi } from "../api";
 import type { NotebookMetricItem, NotebookMoleculeAttachment } from "../types";
+import { useNotebookCapture } from "./NotebookCaptureContext";
 
 export interface SaveToNotebookPayload {
   title: string;
@@ -31,12 +32,18 @@ export const SaveToNotebookButton: React.FC<Props> = ({
   savedLabel = "Saved Note",
   className = "",
 }) => {
+  const capture = useNotebookCapture();
   const [saving, setSaving] = useState(false);
   const [savedForKey, setSavedForKey] = useState<string | null>(null);
   const isSaved = savedForKey === entryKey;
 
   const handleSave = async () => {
-    if (saving || isSaved) return;
+    if (saving) return;
+    if (capture) {
+      capture.openCapture(buildPayload(), () => setSavedForKey(entryKey));
+      return;
+    }
+    if (isSaved) return;
     setSaving(true);
     try {
       const payload = buildPayload();
@@ -52,7 +59,7 @@ export const SaveToNotebookButton: React.FC<Props> = ({
   return (
     <button
       type="button"
-      disabled={saving || isSaved}
+      disabled={capture ? saving : saving || isSaved}
       onClick={() => void handleSave()}
       className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors ${
         isSaved
