@@ -849,3 +849,68 @@ def test_public_harvest_presets_run_cache_and_bulk_import(mollab_client, monkeyp
     cats = {c["category"]: c["count"] for c in r_stats.json()["categories"]}
     assert cats.get("other", 0) == 0
     assert cats.get("resolve", 0) >= 1
+
+
+def test_starter_deck_browse_search_and_random(mollab_client):
+    _, _, client, _ = mollab_client
+
+    # Seed one library compound and verify Starter Deck counts + search + SVG + random
+    r_save = client.post(
+        "/api/mollab/compounds",
+        json={
+            "name": "DeckSeedMesotrione",
+            "smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+            "include_admet": False,
+        },
+    )
+    assert r_save.status_code == 200, r_save.text
+
+    # Insert 1 HRAC, 1 ApisTox, and 1 ECOTOX row directly into isolated test DB
+    conn = mollab_db.get_mollab_connection()
+    try:
+        conn.execute(
+            """
+            INSERT INTO mollab_agro_moa
+            (system, group_code, moa_label, chemical_class, active_name, resistance_risk, canonical_smiles, inchikey, source)
+            VALUES ('HRAC', '9', 'EPSPS inhibitor', 'Glycine', 'Glyphosate', 'Medium', 'O=C(O)CNCP(=O)(O)O', 'XDDAORKBJWWYJS-UHFFFAOYSA-N', 'test')
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO mollab_apistox
+            (name, canonical_smiles, inchikey, agro_class, epa_toxic, ppdb_level, source)
+            VALUES ('Atrazine', 'CCNc1nc(Cl)nc(NC(C)C)n1', 'MXWJVTOOROXGIU-UHFFFAOYSA-N', 'Herbicide', 0, 0, 'test')
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO mollab_ecotox
+            (cas_norm, cas_formatted, chemical_name, canonical_smiles, aquatic_hazard_level, min_aquatic_mg_l, study_count)
+            VALUES ('94-75-7', '94-75-7', '2,4-D', 'O=C(O)COc1ccc(Cl)cc1Cl', 'Moderate', 12.5, 5)
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    r_deck = client.get("/api/mollab/starter-deck?source=all&limit=12&randomize=true")
+    assert r_deck.status_code == 200, r_deck.text
+    deck = r_deck.json()
+    assert deck["total_available"] >= 4
+    assert deck["pool_counts"]["hrac"] >= 1
+    assert deck["pool_counts"]["apistox"] >= 1
+    assert deck["pool_counts"]["ecotox"] >= 1
+    assert deck["pool_counts"]["library"] >= 1
+    assert len(deck["items"]) >= 4
+    assert all("<svg" in it["svg"] for it in deck["items"])
+
+    r_filt = client.get("/api/mollab/starter-deck?source=hrac&q=Glyphosate")
+    assert r_filt.status_code == 200, r_filt.text
+    filt = r_filt.json()
+    assert any(it["name"] == "Glyphosate" for it in filt["items"])
+
+    r_rand = client.get("/api/mollab/starter-deck/random?source=all")
+    assert r_rand.status_code == 200, r_rand.text
+    picked = r_rand.json()
+    assert picked["canonical_smiles"]
+    assert "<svg" in picked["svg"]

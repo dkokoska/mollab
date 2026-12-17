@@ -3212,3 +3212,24 @@ export interface PublicHarvestImportResponse {
   dataset_name?: string | null;
   saved_compounds: { id: number; name: string; canonical_smiles: string }[];
 }
+
+export interface StarterDeckItem {
+  name: string;
+  canonical_smiles: string;
+  source: string;
+  source_label: string;
+  tag: string;
+  subtitle: string;
+  mw?: number | null;
+  clogp?: number | null;
+  svg: string;
+}
+
+export interface StarterDeckResponse {
+  total_available: number;
+  pool_counts: Record<string, number>;
+  source: string;
+  query: string;
+  randomized: boolean;
+  items: StarterDeckItem[];
+}

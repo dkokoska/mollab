@@ -7,10 +7,12 @@ import {
   Box,
   Brain,
   Database,
+  Dices,
   FileUp,
   FlaskConical,
   GitCompare,
   GraduationCap,
+  Layers,
   PlayCircle,
   Radar,
   Search,
@@ -52,6 +54,8 @@ interface Props {
   ) => void;
   onStartWalkthrough?: () => void;
   onOpenPublicHarvest?: () => void;
+  onOpenStarterDeck?: () => void;
+  onSurpriseMe?: () => void;
   onNavigateHash: (hash: string) => void;
 }
 
@@ -83,6 +87,8 @@ export const HomePage: React.FC<Props> = ({
   onOpenMolecule,
   onStartWalkthrough,
   onOpenPublicHarvest,
+  onOpenStarterDeck,
+  onSurpriseMe,
   onNavigateHash,
 }) => {
   const [queryInput, setQueryInput] = useState(() =>
@@ -314,6 +320,26 @@ export const HomePage: React.FC<Props> = ({
               </button>
             );
           })}
+          {onOpenStarterDeck && (
+            <button
+              type="button"
+              onClick={onOpenStarterDeck}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-200 font-medium transition"
+            >
+              <Layers className="w-3 h-3" />
+              Browse Deck
+            </button>
+          )}
+          {onSurpriseMe && (
+            <button
+              type="button"
+              onClick={onSurpriseMe}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 font-medium transition"
+            >
+              <Dices className="w-3 h-3" />
+              Surprise Me
+            </button>
+          )}
           {!IS_STANDALONE && onOpenPublicHarvest && (
             <button
               type="button"

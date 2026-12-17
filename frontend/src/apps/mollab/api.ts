@@ -1945,6 +1945,28 @@ export const serverMolLabApi = {
       body: JSON.stringify(payload),
       timeoutMs: 120_000,
     }),
+
+  browseStarterDeck: (params?: {
+    source?: string;
+    q?: string;
+    limit?: number;
+    randomize?: boolean;
+    include_svg?: boolean;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.source) qs.set("source", params.source);
+    if (params?.q?.trim()) qs.set("q", params.q.trim());
+    if (params?.limit != null) qs.set("limit", String(params.limit));
+    if (params?.randomize) qs.set("randomize", "true");
+    if (params?.include_svg === false) qs.set("include_svg", "false");
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<import("./types").StarterDeckResponse>(`/api/mollab/starter-deck${suffix}`);
+  },
+
+  getRandomStarter: (source = "all") =>
+    request<import("./types").StarterDeckItem>(
+      `/api/mollab/starter-deck/random?source=${encodeURIComponent(source)}`
+    ),
 };
 
 async function downloadBinaryUrl(

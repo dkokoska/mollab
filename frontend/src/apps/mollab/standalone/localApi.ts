@@ -104,6 +104,8 @@ import type {
   SelectivityPanelResponse,
   SketchGraphResponse,
   SoilLeachingResponse,
+  StarterDeckItem,
+  StarterDeckResponse,
   TargetSelectivityResponse,
   TxGemmaConsensusResponse,
   WideNetScreenResponse,
@@ -1987,4 +1989,104 @@ export const localMolLabApi = {
 
   importPublicHarvest: async (): Promise<PublicHarvestImportResponse> =>
     requireLiveServer("On-Demand Public Harvest Import"),
+
+  browseStarterDeck: async (params?: {
+    source?: string;
+    q?: string;
+    limit?: number;
+    randomize?: boolean;
+    include_svg?: boolean;
+  }): Promise<StarterDeckResponse> => {
+    const st = loadState();
+    const qLow = (params?.q || "").trim().toLowerCase();
+    const cap = Math.max(1, Math.min(48, params?.limit ?? 18));
+    const src = (params?.source || "all").toLowerCase();
+    const seen = new Set<string>();
+    const allItems: StarterDeckItem[] = [];
+
+    for (const c of st.compounds) {
+      if (seen.has(c.canonical_smiles)) continue;
+      seen.add(c.canonical_smiles);
+      const prof = embedded.profiles?.[c.canonical_smiles];
+      allItems.push({
+        name: c.name,
+        canonical_smiles: c.canonical_smiles,
+        source: "library",
+        source_label: "Saved Library",
+        tag: c.project_name || "Pack",
+        subtitle: `Project: ${c.project_name || "Pack"}`,
+        mw: c.mw ?? prof?.descriptors?.mw ?? null,
+        clogp: c.clogp ?? prof?.descriptors?.clogp ?? null,
+        svg: params?.include_svg === false ? "" : prof?.svg || "",
+      });
+    }
+    for (const pk of embedded.quick_picks || []) {
+      if (seen.has(pk.smiles)) continue;
+      seen.add(pk.smiles);
+      const prof = embedded.profiles?.[pk.smiles];
+      allItems.push({
+        name: pk.name,
+        canonical_smiles: pk.smiles,
+        source: "library",
+        source_label: "Pack Quick Pick",
+        tag: pk.domain_profile || "Starter",
+        subtitle: pk.formula || "Embedded Demo Pack",
+        mw: prof?.descriptors?.mw ?? null,
+        clogp: prof?.descriptors?.clogp ?? null,
+        svg: params?.include_svg === false ? "" : prof?.svg || "",
+      });
+    }
+
+    let filtered = allItems.filter((it) => {
+      if (src !== "all" && it.source !== src) return false;
+      if (!qLow) return true;
+      return (
+        it.name.toLowerCase().includes(qLow) ||
+        it.subtitle.toLowerCase().includes(qLow) ||
+        it.canonical_smiles.toLowerCase().includes(qLow)
+      );
+    });
+    if (params?.randomize) {
+      filtered = [...filtered].sort(() => Math.random() - 0.5);
+    }
+
+    return {
+      total_available: allItems.length,
+      pool_counts: {
+        hrac: 0,
+        frac: 0,
+        irac: 0,
+        apistox: 0,
+        ecotox: 0,
+        library: allItems.length,
+        custom: 0,
+        total: allItems.length,
+      },
+      source: src,
+      query: params?.q || "",
+      randomized: Boolean(params?.randomize),
+      items: filtered.slice(0, cap),
+    };
+  },
+
+  getRandomStarter: async (source = "all"): Promise<StarterDeckItem> => {
+    const res = await localMolLabApi.browseStarterDeck({
+      source,
+      limit: 1,
+      randomize: true,
+      include_svg: true,
+    });
+    if (res.items.length > 0) return res.items[0];
+    return {
+      name: "Mesotrione",
+      canonical_smiles: "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+      source: "starter",
+      source_label: "Pack Fallback",
+      tag: "HRAC 27",
+      subtitle: "Built-in fallback active",
+      mw: 339.32,
+      clogp: 1.12,
+      svg: "",
+    };
+  },
 };

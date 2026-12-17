@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { Bookmark, Bot, Check, ChevronDown, Cpu, Download, FileText, FolderOpen, FolderPlus, GitCompare, Globe, Layers, Pencil, Printer, RotateCcw, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
+import { Bookmark, Bot, Check, ChevronDown, Cpu, Dices, Download, FileText, FolderOpen, FolderPlus, GitCompare, Globe, Layers, Pencil, Printer, RotateCcw, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
 import type { AppShellProps } from "../../core/types";
 import {
   DOMAIN_PROFILES,
@@ -28,6 +28,7 @@ import type {
 import { LiveWalkthroughPlayer, type WalkthroughStepSpec } from "./components/LiveWalkthroughPlayer";
 import { MiniAgentDrawer } from "./components/MiniAgentDrawer";
 import { NotebookCaptureProvider, useNotebookCapture } from "./components/NotebookCaptureContext";
+import { StarterDeckModal } from "./components/StarterDeckModal";
 import type { FateSubTab, SafetySubTab, StoryLensId } from "./pages/profiler/shared";
 
 const ComparePage = lazy(() => import("./pages/ComparePage").then((m) => ({ default: m.ComparePage })));
@@ -212,6 +213,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   const [pendingQsarSubTab, setPendingQsarSubTab] = useState<"studio" | "wetlab" | null>(null);
   const [pendingQsarDoc2MolId, setPendingQsarDoc2MolId] = useState<number | null>(null);
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
+  const [starterDeckOpen, setStarterDeckOpen] = useState(false);
   const [requestedProfilerLens, setRequestedProfilerLens] = useState<{
     lens: StoryLensId;
     safetySubTab?: SafetySubTab;
@@ -981,8 +983,38 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                       </div>
                     )}
 
-                    {!IS_STANDALONE && (
-                      <div className="pt-2 border-t border-slate-800">
+                    <div className="pt-2 border-t border-slate-800 space-y-1.5">
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSeedsMenuOpen(false);
+                            setStarterDeckOpen(true);
+                          }}
+                          className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 font-semibold transition"
+                        >
+                          <Layers className="w-3.5 h-3.5" />
+                          Browse Local Deck
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSeedsMenuOpen(false);
+                            void mollabApi.getRandomStarter("all").then((picked) => {
+                              if (COMPOUND_TABS.has(activeTab)) {
+                                updateActiveCompound(picked.canonical_smiles, picked.name);
+                              } else {
+                                handleSelectCompound(picked.canonical_smiles, picked.name, "profiler");
+                              }
+                            }).catch(() => {});
+                          }}
+                          className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 font-semibold transition"
+                        >
+                          <Dices className="w-3.5 h-3.5" />
+                          Surprise Me
+                        </button>
+                      </div>
+                      {!IS_STANDALONE && (
                         <button
                           type="button"
                           onClick={() => {
@@ -995,8 +1027,8 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                           <Globe className="w-3.5 h-3.5" />
                           + Harvest New Molecules (ChEMBL / PubChem)
                         </button>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -1578,6 +1610,13 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           recentCompounds={recentCompounds}
           onOpenMolecule={handleSelectCompound}
           onStartWalkthrough={() => setWalkthroughOpen(true)}
+          onOpenStarterDeck={() => setStarterDeckOpen(true)}
+          onSurpriseMe={() => {
+            void mollabApi
+              .getRandomStarter("all")
+              .then((picked) => handleSelectCompound(picked.canonical_smiles, picked.name, "profiler"))
+              .catch(() => {});
+          }}
           onOpenPublicHarvest={() => {
             setPendingLibrarySubView("harvest");
             onNavigateHash("#/mollab/library");
@@ -1865,6 +1904,13 @@ export const MolLabApp: React.FC<AppShellProps> = ({
         open={walkthroughOpen}
         onClose={() => setWalkthroughOpen(false)}
         onNavigateStep={handleWalkthroughStep}
+      />
+
+      <StarterDeckModal
+        open={starterDeckOpen}
+        onClose={() => setStarterDeckOpen(false)}
+        onOpenMolecule={(s, n, tab) => handleSelectCompound(s, n, tab)}
+        onAddToCompare={(it) => handleAddToCompare(it.smiles, it.name)}
       />
 
       {!IS_STANDALONE && (

@@ -960,3 +960,24 @@ class PublicHarvestImportResponse(BaseModel):
     dataset_id: Optional[int] = None
     dataset_name: Optional[str] = None
     saved_compounds: List[PublicHarvestSavedItem] = Field(default_factory=list)
+
+
+class StarterDeckItem(BaseModel):
+    name: str
+    canonical_smiles: str
+    source: str
+    source_label: str
+    tag: str = ""
+    subtitle: str = ""
+    mw: Optional[float] = None
+    clogp: Optional[float] = None
+    svg: str = ""
+
+
+class StarterDeckResponse(BaseModel):
+    total_available: int = 0
+    pool_counts: Dict[str, int] = Field(default_factory=dict)
+    source: str = "all"
+    query: str = ""
+    randomized: bool = False
+    items: List[StarterDeckItem] = Field(default_factory=list)

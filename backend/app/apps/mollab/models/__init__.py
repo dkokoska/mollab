@@ -330,4 +330,6 @@ __all__ = [
     "PublicHarvestImportRequest",
     "PublicHarvestSavedItem",
     "PublicHarvestImportResponse",
+    "StarterDeckItem",
+    "StarterDeckResponse",
 ]

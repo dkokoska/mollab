@@ -93,6 +93,8 @@ from ..models import (
     PublicHarvestPresetsResponse,
     PublicHarvestRequest,
     PublicHarvestResponse,
+    StarterDeckItem,
+    StarterDeckResponse,
     ZenodoImportRequest,
     ZenodoInspectResponse,
 )
@@ -102,6 +104,7 @@ from ..public_harvest import (
     list_public_harvest_presets,
     run_public_harvest,
 )
+from ..starter_deck import browse_starter_deck, pick_random_starter
 
 router = APIRouter()
 
@@ -1056,3 +1059,40 @@ async def import_public_harvest_endpoint(payload: PublicHarvestImportRequest):
         return await run_in_threadpool(_worker)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/starter-deck", response_model=StarterDeckResponse)
+async def browse_starter_deck_endpoint(
+    source: str = Query("all"),
+    q: str = Query(""),
+    limit: int = Query(18, ge=1, le=48),
+    randomize: bool = Query(False),
+    include_svg: bool = Query(True),
+):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return browse_starter_deck(
+                conn,
+                source=source,
+                q=q,
+                limit=limit,
+                randomize=randomize,
+                include_svg=include_svg,
+            )
+        finally:
+            conn.close()
+
+    return await run_in_threadpool(_worker)
+
+
+@router.get("/starter-deck/random", response_model=StarterDeckItem)
+async def random_starter_deck_endpoint(source: str = Query("all")):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return pick_random_starter(conn, source=source)
+        finally:
+            conn.close()
+
+    return await run_in_threadpool(_worker)
