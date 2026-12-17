@@ -26,6 +26,8 @@ interface PageTabBarProps<T extends string> {
   rightSlot?: React.ReactNode;
   ariaLabel?: string;
   className?: string;
+  wrap?: boolean;
+  compact?: boolean;
 }
 
 export function PageTabBar<T extends string>({
@@ -35,6 +37,8 @@ export function PageTabBar<T extends string>({
   rightSlot,
   ariaLabel = "Page sections",
   className = "",
+  wrap = false,
+  compact = false,
 }: PageTabBarProps<T>) {
   return (
     <div
@@ -43,12 +47,26 @@ export function PageTabBar<T extends string>({
       <div
         role="tablist"
         aria-label={ariaLabel}
-        className="flex items-center gap-1 overflow-x-auto no-scrollbar -mb-px"
+        className={
+          wrap
+            ? "flex flex-wrap items-center gap-1.5 pb-2"
+            : "flex items-center gap-1 overflow-x-auto no-scrollbar -mb-px"
+        }
       >
         {tabs.map((tab) => {
           const active = tab.id === activeId;
           const hasBadge =
             tab.badge !== undefined && tab.badge !== null && tab.badge !== "";
+          const sizeCls = compact
+            ? "px-2.5 py-2 text-[12px] gap-1.5"
+            : "px-3.5 py-2.5 text-[12.5px] gap-2";
+          const shapeStateCls = wrap
+            ? active
+              ? "rounded-lg bg-[#141c2f] text-cyan-300 font-semibold border border-cyan-500/50 shadow-sm"
+              : "rounded-lg bg-transparent text-slate-400 font-medium hover:text-slate-100 hover:bg-slate-900/55 border border-transparent"
+            : active
+            ? "rounded-t-xl bg-[#141c2f] text-cyan-300 font-semibold border-t border-x border-slate-700/75 border-b-2 border-b-cyan-400"
+            : "rounded-t-xl bg-transparent text-slate-400 font-medium hover:text-slate-100 hover:bg-slate-900/45 border border-transparent";
           return (
             <button
               key={tab.id}
@@ -58,11 +76,7 @@ export function PageTabBar<T extends string>({
               disabled={tab.disabled}
               title={tab.title}
               onClick={() => onChange(tab.id)}
-              className={`relative inline-flex items-center gap-2 px-3.5 py-2.5 rounded-t-xl text-[12.5px] whitespace-nowrap shrink-0 transition focus:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/70 disabled:opacity-45 disabled:cursor-not-allowed ${
-                active
-                  ? "bg-[#141c2f] text-cyan-300 font-semibold border-t border-x border-slate-700/75 border-b-2 border-b-cyan-400"
-                  : "bg-transparent text-slate-400 font-medium hover:text-slate-100 hover:bg-slate-900/45 border border-transparent"
-              }`}
+              className={`relative inline-flex items-center ${sizeCls} ${shapeStateCls} whitespace-nowrap shrink-0 transition focus:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/70 disabled:opacity-45 disabled:cursor-not-allowed`}
             >
               {tab.icon && (
                 <span

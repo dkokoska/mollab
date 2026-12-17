@@ -2220,7 +2220,7 @@ export const DiscoveryPage: React.FC<Props> = ({
                       <th className="min-w-[175px] px-2 py-2.5">
                         {screenRes.domain_profile.startsWith("agro_") ? "Mobility, Env & Safety" : "Physchem & Safety"}
                       </th>
-                      <th className="w-[84px] px-2 py-2.5 sticky right-0 z-10 bg-slate-900 border-l border-slate-800">
+                      <th className="w-[104px] min-w-[104px] px-2 py-2.5 sticky right-0 z-10 bg-slate-900 border-l border-slate-800 whitespace-nowrap">
                         Actions
                       </th>
                     </tr>
@@ -2458,26 +2458,26 @@ export const DiscoveryPage: React.FC<Props> = ({
                               <button
                                 type="button"
                                 onClick={() => onOpenProfiler(h.canonical_smiles, h.name)}
-                                className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px]"
+                                className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] whitespace-nowrap"
                               >
-                                <FlaskConical className="w-3 h-3" />
+                                <FlaskConical className="w-3 h-3 shrink-0" />
                                 Profile
                               </button>
                               <button
                                 type="button"
                                 onClick={() => onOpenInLeadLab(h.canonical_smiles, h.name)}
-                                className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 text-[10px]"
+                                className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 text-[10px] whitespace-nowrap"
                               >
-                                <Activity className="w-3 h-3" />
+                                <Activity className="w-3 h-3 shrink-0" />
                                 Evolve
                               </button>
                               {onOpenDocking && (
                                 <button
                                   type="button"
                                   onClick={() => onOpenDocking(h.canonical_smiles, h.name)}
-                                  className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-200 text-[10px]"
+                                  className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-200 text-[10px] whitespace-nowrap"
                                 >
-                                  <Box className="w-3 h-3" />
+                                  <Box className="w-3 h-3 shrink-0" />
                                   Dock
                                 </button>
                               )}
@@ -2485,9 +2485,9 @@ export const DiscoveryPage: React.FC<Props> = ({
                                 <button
                                   type="button"
                                   onClick={() => onOpenInPlanta(h.canonical_smiles, h.name)}
-                                  className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-[10px]"
+                                  className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-[10px] whitespace-nowrap"
                                 >
-                                  <Sprout className="w-3 h-3" />
+                                  <Sprout className="w-3 h-3 shrink-0" />
                                   In Planta
                                 </button>
                               )}
@@ -2657,26 +2657,26 @@ export const DiscoveryPage: React.FC<Props> = ({
                         <button
                           type="button"
                           onClick={() => onOpenProfiler(h.canonical_smiles, h.name)}
-                          className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10.5px] font-semibold"
+                          className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10.5px] font-semibold whitespace-nowrap"
                         >
-                          <FlaskConical className="w-3 h-3" />
+                          <FlaskConical className="w-3 h-3 shrink-0" />
                           Profile
                         </button>
                         <button
                           type="button"
                           onClick={() => onOpenInLeadLab(h.canonical_smiles, h.name)}
-                          className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 text-[10.5px] font-semibold"
+                          className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 text-[10.5px] font-semibold whitespace-nowrap"
                         >
-                          <Activity className="w-3 h-3" />
+                          <Activity className="w-3 h-3 shrink-0" />
                           Evolve
                         </button>
                         {onOpenDocking && (
                           <button
                             type="button"
                             onClick={() => onOpenDocking(h.canonical_smiles, h.name)}
-                            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-200 text-[10.5px] font-semibold"
+                            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-200 text-[10.5px] font-semibold whitespace-nowrap"
                           >
-                            <Box className="w-3 h-3" />
+                            <Box className="w-3 h-3 shrink-0" />
                             Dock
                           </button>
                         )}
@@ -2684,9 +2684,9 @@ export const DiscoveryPage: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={() => onOpenInPlanta(h.canonical_smiles, h.name)}
-                            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-[10.5px] font-semibold"
+                            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-[10.5px] font-semibold whitespace-nowrap"
                           >
-                            <Sprout className="w-3 h-3" />
+                            <Sprout className="w-3 h-3 shrink-0" />
                             In Planta
                           </button>
                         )}

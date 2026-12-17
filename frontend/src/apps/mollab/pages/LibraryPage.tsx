@@ -45,6 +45,7 @@ import type {
 interface Props {
   projects: ProjectRecord[];
   activeProjectId?: number | "";
+  projectSyncNonce?: number;
   initialSubView?: "library" | "harvest" | "alerts" | "datasets" | "iuclid" | null;
   onClearIncomingTab?: () => void;
   onProjectsChanged: () => void;
@@ -131,6 +132,7 @@ const SMARTS_STARTER_TEMPLATES: SmartsStarterTemplate[] = [
 export const LibraryPage: React.FC<Props> = ({
   projects,
   activeProjectId,
+  projectSyncNonce,
   initialSubView,
   onClearIncomingTab,
   onProjectsChanged,
@@ -144,10 +146,8 @@ export const LibraryPage: React.FC<Props> = ({
     typeof activeProjectId === "number" ? activeProjectId : "all"
   );
   useEffect(() => {
-    if (typeof activeProjectId === "number") {
-      setSelectedProjectId(activeProjectId);
-    }
-  }, [activeProjectId]);
+    setSelectedProjectId(typeof activeProjectId === "number" ? activeProjectId : "all");
+  }, [activeProjectId, projectSyncNonce]);
   const [query, setQuery] = useState("");
   const [compounds, setCompounds] = useState<CompoundRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -568,6 +568,7 @@ export const LibraryPage: React.FC<Props> = ({
       setShowNewProj(false);
       onProjectsChanged();
       setSelectedProjectId(created.id);
+      onSelectProjectId?.(created.id);
     } catch (e2) {
       setErr(e2 instanceof Error ? e2.message : "Could not create project");
     }
@@ -1555,8 +1556,9 @@ export const LibraryPage: React.FC<Props> = ({
             </span>
             <button
               type="button"
+              aria-pressed={selectedProjectId === "all"}
               onClick={() => setSelectedProjectId("all")}
-              className={`px-2.5 py-1 rounded-lg border font-medium transition ${
+              className={`px-2.5 py-1 rounded-lg border font-medium transition-colors ${
                 selectedProjectId === "all"
                   ? "bg-emerald-500/20 border-emerald-500/45 text-emerald-200"
                   : "bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800"
@@ -1568,8 +1570,12 @@ export const LibraryPage: React.FC<Props> = ({
               <div key={p.id} className="inline-flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => setSelectedProjectId(p.id)}
-                  className={`px-2.5 py-1 rounded-lg border font-medium transition ${
+                  aria-pressed={selectedProjectId === p.id}
+                  onClick={() => {
+                    setSelectedProjectId(p.id);
+                    onSelectProjectId?.(p.id);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg border font-medium transition-colors ${
                     selectedProjectId === p.id
                       ? "bg-emerald-500/20 border-emerald-500/45 text-emerald-200"
                       : "bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800"

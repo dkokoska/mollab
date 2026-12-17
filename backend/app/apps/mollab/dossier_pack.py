@@ -648,6 +648,20 @@ def build_portable_pack_data(
     }
 
 
+def _truncate_words(text: Any, max_len: int) -> str:
+    """Truncate text cleanly at a word boundary without chopping words mid-token."""
+    clean = " ".join(str(text or "").split()).strip()
+    if len(clean) <= max_len:
+        return clean
+    if max_len <= 1:
+        return clean[:max_len]
+    cut = clean[: max_len - 1].rstrip()
+    if clean[max_len - 1] not in (" ", "\t") and " " in cut:
+        cut = cut.rsplit(" ", 1)[0]
+    cut = cut.rstrip(" ,;:-·(")
+    return f"{cut}…" if cut else f"{clean[: max_len - 1]}…"
+
+
 def _render_pareto_svg(profiles: List[Dict[str, Any]]) -> str:
     """Render an inline light-mode SVG scatter plot of cLogP vs TPSA with Tice & BOILED-Egg envelopes."""
     w, h = 760, 320
@@ -697,7 +711,7 @@ def _render_pareto_svg(profiles: List[Dict[str, Any]]) -> str:
         cy = sy(float(d["tpsa"]))
         n_alerts = len(prof.get("alerts") or [])
         color = "#059669" if n_alerts == 0 else ("#d97706" if n_alerts <= 2 else "#dc2626")
-        lbl = html.escape(prof["name"][:20])
+        lbl = html.escape(_truncate_words(prof["name"], 24))
         dy_off = -9 if idx % 2 == 0 else 14
         anchor = "end" if cx > (pad_l + plot_w - 90) else "start"
         dx_off = -7 if anchor == "end" else 7
@@ -811,7 +825,7 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
             "Flagged" if (hz_full.get("efsa_regulatory") or {}).get("banned_or_flagged_proximity") else "Clean"
         )
         aq_min = hz_sum.get("min_aquatic_mg_l")
-        aq_str = f"{aq_min:.2f} mg/L" if isinstance(aq_min, (int, float)) else (hz_sum.get("aquatic_ecotox_level") or "—")
+        aq_str = f"{aq_min:.2f}\u00a0mg/L" if isinstance(aq_min, (int, float)) else (hz_sum.get("aquatic_ecotox_level") or "—")
         tice_pass = agro.get("tice_herbicide_pass")
         rule_badge = (
             '<span class="badge pass">Tice Pass</span>'
@@ -819,7 +833,7 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
             else ('<span class="badge warn">Tice Flag</span>' if tice_pass is False else '<span class="badge">Lipinski ' + str(4 - int((prof.get("rules") or {}).get("lipinski_violations", 0))) + "/4</span>")
         )
         pbpk_f = f"{nca['bioavailability_pct']}%" if nca.get("bioavailability_pct") is not None else "—"
-        pbpk_t12 = f"{nca['half_life_hr']} h" if nca.get("half_life_hr") is not None else "—"
+        pbpk_t12 = f"{nca['half_life_hr']}\u00a0h" if nca.get("half_life_hr") is not None else "—"
 
         gus_val = (ef.get("exposure") or {}).get("gus_at_ph")
         pmt_str = ef.get("pmt_status") or "—"
@@ -833,22 +847,22 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
         )
         plant_mob_label = plant_bk.get("translocation_class") or agro.get("mobility_class") or ""
         pk_cell = (
-            f"{esc(plant_mob_label[:26])}<br/><span class='muted'>Oral F {esc(pbpk_f)} / {esc(pbpk_t12)}</span>"
+            f"{esc(plant_mob_label)}<br/><span class='muted nowrap'>Oral F {esc(pbpk_f)} / {esc(pbpk_t12)}</span>"
             if plant_mob_label
-            else f"{esc(pbpk_f)} / {esc(pbpk_t12)}"
+            else f"<span class='nowrap'>{esc(pbpk_f)} / {esc(pbpk_t12)}</span>"
         )
 
         matrix_rows.append(
             f"<tr>"
             f'<td class="thumb-cell">{prof.get("svg") or ""}</td>'
             f'<td><strong>{esc(prof["name"])}</strong><br/><span class="muted mono">{esc(prof["formula"])}</span></td>'
-            f"<td>{d['mw']}</td>"
-            f"<td>{d['clogp']}</td>"
-            f"<td>{d['tpsa']}</td>"
+            f'<td class="nowrap">{d["mw"]}</td>'
+            f'<td class="nowrap">{d["clogp"]}</td>'
+            f'<td class="nowrap">{d["tpsa"]}</td>'
             f"<td>{rule_badge}</td>"
-            f'<td class="small">{esc(moa_label[:42])}</td>'
+            f'<td class="small">{esc(moa_label)}</td>'
             f'<td class="small">{esc(str(bee_risk))} / {esc(aq_str)}</td>'
-            f'<td class="small">{esc(gus_pmt_str[:32])}</td>'
+            f'<td class="small">{esc(gus_pmt_str)}</td>'
             f'<td class="small">{esc(str(reg_flag))}</td>'
             f'<td class="small">{pk_cell}</td>'
             f'<td class="small">{basis_badge}</td>'
@@ -1050,7 +1064,7 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
                     <div class="kpi"><div class="kpi-lbl">cLogP / LogD7.4</div><div class="kpi-val">{d['clogp']} / {d['logd_74']}</div></div>
                     <div class="kpi"><div class="kpi-lbl">TPSA</div><div class="kpi-val">{d['tpsa']} Å²</div></div>
                     <div class="kpi"><div class="kpi-lbl">QED / SA</div><div class="kpi-val">{d['qed']} / {d['sa_score']}</div></div>
-                    <div class="kpi"><div class="kpi-lbl">MoA Class</div><div class="kpi-val">{esc(moa_label[:26])}</div></div>
+                    <div class="kpi"><div class="kpi-lbl">MoA Class</div><div class="kpi-val">{esc(_truncate_words(moa_label, 64))}</div></div>
                     <div class="kpi"><div class="kpi-lbl">Bee ApisTox</div><div class="kpi-val">{esc(str(bee_risk))}</div></div>
                     <div class="kpi"><div class="kpi-lbl">EPA Aquatic Min</div><div class="kpi-val">{esc(aq_str)}</div></div>
                     <div class="kpi"><div class="kpi-lbl">Oral PBPK F% / t½</div><div class="kpi-val">{esc(pbpk_f)} / {esc(pbpk_t12)}</div></div>
@@ -1131,8 +1145,11 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
     .small {{ font-size: 11px; }}
     .muted {{ color: #64748b; }}
     table {{ width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 8px; }}
-    th, td {{ border: 1px solid #e2e8f0; padding: 5px 7px; text-align: left; vertical-align: middle; }}
+    th, td {{ border: 1px solid #e2e8f0; padding: 5px 7px; text-align: left; vertical-align: middle; overflow-wrap: break-word; }}
     th {{ background: #f1f5f9; font-weight: 600; color: #334155; font-size: 10.5px; text-transform: uppercase; }}
+    .matrix-table {{ font-size: 11px; }}
+    .matrix-table th, .matrix-table td {{ padding: 5px 6px; }}
+    .nowrap {{ white-space: nowrap; }}
     .thumb-cell svg {{ width: 88px; height: 58px; display: block; }}
     .badge {{ display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; border: 1px solid #cbd5e1; background: #f8fafc; }}
     .badge.pass {{ background: #ecfdf5; border-color: #6ee7b7; color: #065f46; }}
@@ -1153,7 +1170,7 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
     .kpi-grid {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }}
     .kpi {{ border: 1px solid #e2e8f0; border-radius: 6px; padding: 5px 7px; background: #f8fafc; }}
     .kpi-lbl {{ font-size: 9.5px; color: #64748b; text-transform: uppercase; }}
-    .kpi-val {{ font-size: 12px; font-weight: 700; color: #0f172a; }}
+    .kpi-val {{ font-size: 12px; font-weight: 700; color: #0f172a; line-height: 1.3; overflow-wrap: break-word; }}
     .meta-line {{ font-size: 11px; color: #334155; margin: 8px 0 4px; }}
     .sub-box {{ margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: 11px; color: #1e293b; }}
     .exp-box {{ margin-top: 10px; padding: 8px 10px; border-radius: 6px; background: #f0fdf4; border: 1px solid #bbf7d0; }}
@@ -1178,7 +1195,7 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
   </div>
 
   <h2>Series Comparison &amp; Hazard Triage Matrix</h2>
-  <table>
+  <table class="matrix-table">
     <thead>
       <tr>
         <th style="width:96px;">Structure</th>

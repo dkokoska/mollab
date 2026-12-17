@@ -1439,6 +1439,13 @@ def test_sketch_parent_deltas_and_dossier_dmta_badges(mollab_client):
 
     assert "DMTA: LEAD" in html_out
     assert "Swap -Cl to cut Soil DT50" in html_out
+    assert "Acropetal Sy<" not in html_out
+    assert "Oral F " in html_out
+    # Full translocation / MoA / GUS+PMT labels should not be chopped mid-word in the triage table
+    for p_bk in (pack.get("plant_biokinetics") or {}).values():
+        t_cls = str(p_bk.get("translocation_class") or "").strip()
+        if t_cls:
+            assert t_cls in html_out
 
 
 def test_quantum_electronics_profile_and_fukui(mollab_client):

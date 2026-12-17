@@ -568,27 +568,33 @@ export const DockingPage: React.FC<Props> = ({
         ariaLabel="Docking and co-folding modes"
         activeId={mode}
         onChange={setMode}
+        wrap
+        compact
         tabs={[
           {
             id: "docking",
             label: "Pocket Docking",
+            title: "Single-ligand 3D Pocket Docking",
             icon: <Box className="w-3.5 h-3.5" />,
             badge: dockRes?.poses?.length ?? null,
           },
           {
             id: "batch",
             label: "Batch Compare",
+            title: "Batch Docking Comparison",
             icon: <Layers className="w-3.5 h-3.5" />,
           },
           {
             id: "pockets",
             label: "Pocket Finder",
+            title: "3D Binding Pocket Finder",
             icon: <Radar className="w-3.5 h-3.5" />,
             badge: pocketRes?.pockets?.length ?? null,
           },
           {
             id: "pharmacophore",
-            label: "3D Pharmacophore",
+            label: "Pharmacophore",
+            title: "3D Pharmacophore Extraction & Screening",
             icon: <Crosshair className="w-3.5 h-3.5" />,
             badge: pharmaScreenRes
               ? pharmaScreenRes.hits.length
@@ -598,7 +604,8 @@ export const DockingPage: React.FC<Props> = ({
           },
           {
             id: "stability",
-            label: "Pose Stability MD",
+            label: "Pose Stability",
+            title: "OpenMM Pose Stability Molecular Dynamics",
             icon: <Play className="w-3.5 h-3.5" />,
             badge: mdRes ? `${Math.round(mdRes.stability_score)}/100` : null,
             dot: mdRes
@@ -609,20 +616,23 @@ export const DockingPage: React.FC<Props> = ({
           },
           {
             id: "tsr",
-            label: "TSR Resistance ΔΔG",
+            label: "TSR ΔΔG",
+            title: "Target-Site Resistance Mutation ΔΔG",
             icon: <AlertTriangle className="w-3.5 h-3.5" />,
             badge: tsrRes ? `${tsrRes.tsr_resilience_score}/100` : null,
             dot: tsrRes ? (tsrRes.tsr_resilience_score >= 70 ? "emerald" : "amber") : null,
           },
           {
             id: "selectivity",
-            label: "Selectivity Sweep",
+            label: "Selectivity",
+            title: "Off-Target Selectivity Sweep",
             icon: <ShieldAlert className="w-3.5 h-3.5" />,
             badge: selectRes ? `${selectRes.results.length}` : null,
           },
           {
             id: "cofolding",
-            label: "Co-Folding (Boltz-2 / AF3)",
+            label: "Co-Folding",
+            title: "Co-Folding (Boltz-2 / AlphaFold 3)",
             icon: <Sparkles className="w-3.5 h-3.5" />,
             badge: cofoldJobs.length > 0 ? cofoldJobs.length : null,
           },

@@ -188,6 +188,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   const [activeProjectId, setActiveProjectId] = useState<number | "">(() =>
     typeof initialWorkspace.activeProjectId === "number" ? initialWorkspace.activeProjectId : ""
   );
+  const [projectSyncNonce, setProjectSyncNonce] = useState(0);
   const [recentCompounds, setRecentCompounds] = useState<{ name: string; smiles: string }[]>(() =>
     Array.isArray(initialWorkspace.recentCompounds) ? initialWorkspace.recentCompounds.slice(0, 8) : []
   );
@@ -1209,6 +1210,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                         type="button"
                         onClick={() => {
                           setActiveProjectId(p.id);
+                          setProjectSyncNonce((n) => n + 1);
                           setProjectMenuOpen(false);
                         }}
                         className={`w-full text-left px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 transition ${
@@ -1882,6 +1884,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
         <LibraryPage
           projects={projects}
           activeProjectId={activeProjectId}
+          projectSyncNonce={projectSyncNonce}
           initialSubView={pendingLibrarySubView}
           onClearIncomingTab={() => {
             setPendingLibrarySubView(null);

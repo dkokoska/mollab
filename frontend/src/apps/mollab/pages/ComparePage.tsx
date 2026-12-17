@@ -1046,7 +1046,7 @@ export const ComparePage: React.FC<Props> = ({
                         <th className="px-2 py-1.5 text-violet-300">Lead / Risk</th>
                       </>
                     )}
-                    <th className="px-2 py-1.5 sticky right-0 z-10 bg-slate-900 border-l border-slate-800">
+                    <th className="px-2.5 py-1.5 bg-slate-900 border-l border-slate-800 whitespace-nowrap">
                       Actions
                     </th>
                   </tr>
@@ -1425,11 +1425,7 @@ export const ComparePage: React.FC<Props> = ({
                             </>
                           );
                         })()}
-                        <td
-                          className={`px-2.5 py-2 sticky right-0 z-10 border-l border-slate-800 ${
-                            isRef ? "bg-[#0e1b29]" : "bg-[#0d1424]"
-                          }`}
-                        >
+                        <td className="px-2.5 py-2 border-l border-slate-800 whitespace-nowrap">
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
