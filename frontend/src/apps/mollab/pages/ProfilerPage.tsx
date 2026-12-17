@@ -240,6 +240,7 @@ export const ProfilerPage: React.FC<Props> = ({
   const [qsarPredLoading, setQsarPredLoading] = useState(false);
 
   const profileSeqRef = useRef(0);
+  const quantumSeqRef = useRef(0);
   const tabsSectionRef = useRef<HTMLDivElement | null>(null);
   const profileElapsed = useElapsedSeconds(loading);
   const raElapsed = useElapsedSeconds(raLoading);
@@ -362,6 +363,7 @@ export const ProfilerPage: React.FC<Props> = ({
       setQuantumData(null);
       setQuantumErr(null);
       setQuantumLoading(false);
+      quantumSeqRef.current += 1;
       setMoaSelectData(null);
       setMoaSelectErr(null);
       setMoaSelectLoading(false);
@@ -788,6 +790,7 @@ export const ProfilerPage: React.FC<Props> = ({
       if (!profile) return;
       const effSolv = solventOverride ?? quantumSolvent;
       const reqSeq = profileSeqRef.current;
+      const qSeq = ++quantumSeqRef.current;
       setQuantumLoading(true);
       setQuantumErr(null);
       try {
@@ -797,31 +800,26 @@ export const ProfilerPage: React.FC<Props> = ({
           solvent: effSolv,
           force,
         });
-        if (reqSeq === profileSeqRef.current) setQuantumData(res);
+        if (reqSeq === profileSeqRef.current && qSeq === quantumSeqRef.current) {
+          setQuantumData(res);
+        }
       } catch (e) {
-        if (reqSeq === profileSeqRef.current) {
+        if (reqSeq === profileSeqRef.current && qSeq === quantumSeqRef.current) {
           setQuantumErr(e instanceof Error ? e.message : "Quantum calculation failed");
         }
       } finally {
-        if (reqSeq === profileSeqRef.current) setQuantumLoading(false);
+        if (reqSeq === profileSeqRef.current && qSeq === quantumSeqRef.current) {
+          setQuantumLoading(false);
+        }
       }
     },
     [profile, quantumSolvent]
   );
 
-  useEffect(() => {
-    if (
-      storyLens === "quantum" &&
-      profile &&
-      !IS_STANDALONE &&
-      !quantumLoading &&
-      (!quantumData ||
-        quantumData.canonical_smiles !== profile.canonical_smiles ||
-        quantumData.solvent !== quantumSolvent)
-    ) {
-      void handleRunQuantum(false, quantumSolvent);
-    }
-  }, [storyLens, profile, quantumSolvent, quantumData, quantumLoading, handleRunQuantum]);
+  const handleCancelQuantum = useCallback(() => {
+    quantumSeqRef.current += 1;
+    setQuantumLoading(false);
+  }, []);
 
   const handleRunMoaSelectivity = async (force = false) => {
     if (!profile) return;
@@ -1381,6 +1379,7 @@ export const ProfilerPage: React.FC<Props> = ({
                 loading={quantumLoading}
                 err={quantumErr}
                 onRun={(force, solv) => void handleRunQuantum(force, solv)}
+                onCancel={handleCancelQuantum}
               />
             )}
 

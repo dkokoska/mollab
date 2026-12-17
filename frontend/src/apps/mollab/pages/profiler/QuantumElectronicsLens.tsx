@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from "react";
-import { Atom, Cpu, Droplets, Flame, RefreshCw, Sun, Zap } from "lucide-react";
+import { Atom, CheckCircle2, Cpu, Droplets, Flame, Loader2, Play, RefreshCw, Sun, XCircle, Zap } from "lucide-react";
 import { SaveToNotebookButton } from "../../components/SaveToNotebookButton";
 import { Viewer3D } from "../../components/Viewer3D";
+import { formatElapsed, useElapsedSeconds } from "../../useElapsedSeconds";
 import type { QuantumProfileResponse } from "../../types";
 import type { ProfilerAudienceMode } from "./shared";
 
@@ -15,6 +16,7 @@ interface Props {
   loading: boolean;
   err: string | null;
   onRun: (force?: boolean, solventOverride?: "water" | "gas") => void;
+  onCancel?: () => void;
 }
 
 type SurfaceMode = "esp" | "f_minus" | "f_plus" | "f_zero" | "none";
@@ -80,9 +82,11 @@ export const QuantumElectronicsLens: React.FC<Props> = ({
   loading,
   err,
   onRun,
+  onCancel,
 }) => {
   const [surfaceMode, setSurfaceMode] = useState<SurfaceMode>("esp");
   const [sortKey, setSortKey] = useState<AtomSortKey>("f_minus");
+  const elapsed = useElapsedSeconds(loading);
 
   const atomScalars = useMemo(() => {
     if (!data || surfaceMode === "none") return null;
@@ -128,10 +132,15 @@ export const QuantumElectronicsLens: React.FC<Props> = ({
               {data.engine_label} · {data.runtime_ms.toFixed(0)} ms
             </span>
           ) : loading ? (
-            <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-cyan-200 text-[10px] font-semibold">
-              Computing quantum orbitals...
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-cyan-200 text-[10px] font-semibold tabular-nums">
+              <Loader2 className="w-3 h-3 animate-spin" />
+              Computing ({formatElapsed(elapsed)})...
             </span>
-          ) : null}
+          ) : (
+            <span className="px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-slate-300 text-[10px] font-medium">
+              On-Demand · Ready
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -151,7 +160,9 @@ export const QuantumElectronicsLens: React.FC<Props> = ({
                   disabled={loading}
                   onClick={() => {
                     onChangeSolvent(opt.id);
-                    onRun(false, opt.id);
+                    if (data) {
+                      onRun(false, opt.id);
+                    }
                   }}
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition ${
                     active
@@ -166,15 +177,34 @@ export const QuantumElectronicsLens: React.FC<Props> = ({
             })}
           </div>
 
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => onRun(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-semibold disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            {loading ? "Computing..." : "Recompute"}
-          </button>
+          {loading ? (
+            <button
+              type="button"
+              onClick={() => onCancel?.()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 text-[11px] font-semibold"
+            >
+              <XCircle className="w-3.5 h-3.5" />
+              Cancel ({formatElapsed(elapsed)})
+            </button>
+          ) : data ? (
+            <button
+              type="button"
+              onClick={() => onRun(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-semibold"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Recompute
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onRun(false, solvent)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-bold"
+            >
+              <Play className="w-3.5 h-3.5" />
+              Run Quantum &amp; ESP
+            </button>
+          )}
 
           {data && (
             <SaveToNotebookButton
@@ -216,8 +246,113 @@ export const QuantumElectronicsLens: React.FC<Props> = ({
       </div>
 
       {err && (
-        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/35 text-rose-300 text-[11px]">
-          {err}
+        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/35 text-rose-300 text-[11px] flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <strong>Quantum Compute Error:</strong> {err}
+            {(err.includes("404") || err.toLowerCase().includes("failed to fetch")) && (
+              <span className="text-rose-200/80 ml-1">
+                (If you just updated MolLab, restart the backend with <code className="font-mono">.\manage.ps1 -Action restart -Port 8090</code>.)
+              </span>
+            )}
+          </div>
+          {!loading && (
+            <button
+              type="button"
+              onClick={() => onRun(false, solvent)}
+              className="px-2.5 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-100 font-semibold shrink-0"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+
+      {!data && loading && (
+        <div className="bg-[#0d1424] border border-cyan-500/30 rounded-xl p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Loader2 className="w-5 h-5 text-cyan-300 animate-spin shrink-0" />
+              <div>
+                <div className="text-sm font-bold text-slate-100">
+                  Running Quantum Calculation for {activeName || activeSmiles}
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  Medium: {solvent === "water" ? "ALPB Water Solvation" : "Gas Phase"} · Typical runtime: &lt; 1 s (5–15 s for large flexible molecules)
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 font-mono text-xs text-cyan-200 tabular-nums">
+                {formatElapsed(elapsed)}
+              </span>
+              {onCancel && (
+                <button
+                  type="button"
+                  onClick={onCancel}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 text-[11px] font-semibold"
+                >
+                  <XCircle className="w-3.5 h-3.5" />
+                  Cancel
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {[
+              {
+                step: "1. 3D Conformer & MMFF94s",
+                detail: "Generating explicit-H 3D geometry & force-field relaxation",
+              },
+              {
+                step: "2. GFN2-xTB SCF Orbitals",
+                detail: "Computing HOMO/LUMO gap, ALPB solvation, ESP charges & dipole",
+              },
+              {
+                step: "3. Fukui Hotspots & 2D Map",
+                detail: "Deriving f⁻ (CYP), f⁺ (hydrolysis) & f⁰ (UV radical) indices",
+              },
+            ].map((s, idx) => (
+              <div
+                key={s.step}
+                className="rounded-lg bg-slate-950/75 border border-slate-800/90 p-2.5 space-y-1"
+              >
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-cyan-200">
+                  {idx === 0 ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  ) : (
+                    <Loader2 className="w-3.5 h-3.5 text-cyan-300 animate-spin shrink-0" />
+                  )}
+                  {s.step}
+                </div>
+                <div className="text-[10.5px] text-slate-400 leading-snug">{s.detail}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {!data && !loading && (
+        <div className="bg-[#0d1424] border border-dashed border-slate-800 rounded-xl p-8 text-center space-y-3">
+          <Atom className="w-8 h-8 text-cyan-300/85 mx-auto" />
+          <div className="space-y-1 max-w-xl mx-auto">
+            <div className="text-sm font-bold text-slate-100">
+              Compute Quantum Electronics for {activeName || activeSmiles}
+            </div>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Runs semi-empirical quantum chemistry (<strong className="text-slate-200">GFN2-xTB / EHT-QM</strong>) in{" "}
+              <strong className="text-cyan-200">{solvent === "water" ? "ALPB Water" : "Gas Phase"}</strong>{" "}
+              to generate the interactive 3D Red/Blue Electrostatic Surface, 3D Dipole Vector, HOMO–LUMO UV Photostability Gap, and per-atom Fukui reactivity hotspots (typically &lt; 1 s).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onRun(false, solvent)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition"
+          >
+            <Play className="w-3.5 h-3.5" />
+            Run Quantum &amp; ESP
+          </button>
         </div>
       )}
 
