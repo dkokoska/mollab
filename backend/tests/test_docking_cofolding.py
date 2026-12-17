@@ -512,3 +512,126 @@ def test_parse_pdb_pocket_lru_cache_and_mutation_isolation():
     assert info2.hits == 1 and info2.misses == 1
     assert second["pocket_atoms"][0]["residue"] == orig_res
     assert second["center"][0] == orig_cx
+
+
+
+def test_blind_pocket_finder_voronoi_detection_and_docking_handoff(mollab_client, monkeypatch):
+    from app.apps.mollab import docking as docking_mod
+
+    _, _, client, _ = mollab_client
+
+    # Build a synthetic multi-cavity 3D protein box around (10, 10, 10) + native HETATM ligand NTD
+    atom_lines = []
+    idx = 1
+    # Ring/cage of receptor residues forming an enclosed pocket around (10, 10, 10)
+    cage_pts = [
+        ("HIS", 226, "NE2", "N", 6.0, 10.0, 10.0),
+        ("PHE", 381, "CZ", "C", 14.0, 10.0, 10.0),
+        ("GLN", 307, "OE1", "O", 10.0, 6.0, 10.0),
+        ("SER", 267, "OG", "O", 10.0, 14.0, 10.0),
+        ("LEU", 265, "CD1", "C", 10.0, 10.0, 6.0),
+        ("ALA", 270, "CB", "C", 10.0, 10.0, 14.0),
+        ("VAL", 271, "CG1", "C", 7.0, 7.0, 7.0),
+        ("ILE", 272, "CD1", "C", 13.0, 13.0, 13.0),
+        ("TRP", 275, "CH2", "C", 7.0, 13.0, 10.0),
+        ("TYR", 276, "OH", "O", 13.0, 7.0, 10.0),
+        ("PRO", 280, "CG", "C", 10.0, 7.0, 13.0),
+        ("MET", 282, "CE", "C", 10.0, 13.0, 7.0),
+        # Distal second cavity shell around (24, 10, 10)
+        ("GLU", 410, "OE1", "O", 20.0, 10.0, 10.0),
+        ("ARG", 411, "NH1", "N", 28.0, 10.0, 10.0),
+        ("LEU", 412, "CD1", "C", 24.0, 6.0, 10.0),
+        ("VAL", 413, "CG1", "C", 24.0, 14.0, 10.0),
+        ("PHE", 414, "CZ", "C", 24.0, 10.0, 6.0),
+        ("THR", 415, "OG1", "O", 24.0, 10.0, 14.0),
+    ]
+    for resn, resseq, aname, elem, x, y, z in cage_pts:
+        atom_lines.append(
+            f"ATOM  {idx:5d}  {aname:<3s} {resn:3s} A{resseq:4d}    {x:8.3f}{y:8.3f}{z:8.3f}  1.00 20.00          {elem:>2s}"
+        )
+        idx += 1
+    atom_lines.append(
+        f"HETATM{idx:5d}  FE  FE  A 501    {8.2:8.3f}{10.0:8.3f}{10.0:8.3f}  1.00 20.00          FE"
+    )
+    idx += 1
+    for j in range(8):
+        atom_lines.append(
+            f"HETATM{idx:5d}  C{j+1:<2d} NTD A 601    {9.2 + (j % 3) * 0.6:8.3f}{9.5 + (j // 3) * 0.5:8.3f}{10.0:8.3f}  1.00 20.00           C"
+        )
+        idx += 1
+    atom_lines.append("END")
+    synthetic_pdb = "\n".join(atom_lines)
+
+    monkeypatch.setattr(docking_mod, "fetch_pdb_text", lambda _pdb_id: synthetic_pdb)
+
+    resp = client.post(
+        "/api/mollab/docking/pockets/detect",
+        json={"pdb_id": "6J63", "max_pockets": 5, "min_spheres": 3},
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["pdb_id"] == "6J63"
+    assert len(data["pockets"]) >= 1
+    top_pk = data["pockets"][0]
+    assert top_pk["pocket_id"] == "P1"
+    assert 0.0 <= top_pk["druggability_score"] <= 100.0
+    assert top_pk["volume_a3"] > 0.0
+    assert len(top_pk["spheres"]) >= 1
+    assert len(top_pk["center"]) == 3
+
+    # Verify custom center handoff works directly in /docking/run
+    dock_resp = client.post(
+        "/api/mollab/docking/run",
+        json={
+            "smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+            "pdb_id": "6J63",
+            "num_poses": 2,
+            "conformer_count": 3,
+            "box_size": 22.0,
+            "center": top_pk["center"],
+        },
+    )
+    assert dock_resp.status_code == 200, dock_resp.text
+    dock_data = dock_resp.json()
+    assert len(dock_data["poses"]) >= 1
+
+
+def test_pharmacophore_extract_and_kabsch_scaffold_hop_screen(mollab_client):
+    _, _, client, _ = mollab_client
+
+    mesotrione_smi = "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1"
+    ext_resp = client.post(
+        "/api/mollab/pharmacophore/extract",
+        json={"smiles": mesotrione_smi, "name": "Mesotrione"},
+    )
+    assert ext_resp.status_code == 200, ext_resp.text
+    ext = ext_resp.json()
+    assert ext["source"] == "etkdg_conformer"
+    assert len(ext["features"]) >= 4
+    assert "V2000" in ext["molblock"]
+
+    screen_resp = client.post(
+        "/api/mollab/pharmacophore/screen",
+        json={
+            "query_smiles": ext["smiles"],
+            "features": ext["features"][:5],
+            "pool_source": "custom",
+            "custom_items": [
+                {"name": "Mesotrione", "smiles": mesotrione_smi},
+                {"name": "Sulcotrione", "smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c(Cl)c1"},
+                {"name": "Isoxaflutole", "smiles": "CS(=O)(=O)c1ccc(C(=O)c2conc2C2CC2)c(C(F)(F)F)c1"},
+                {"name": "2,4-D", "smiles": "O=C(O)COc1ccc(Cl)cc1Cl"},
+            ],
+            "tolerance_a": 2.0,
+            "max_hits": 10,
+        },
+    )
+    assert screen_resp.status_code == 200, screen_resp.text
+    scr = screen_resp.json()
+    assert scr["evaluated_count"] == 4
+    assert len(scr["hits"]) >= 2
+    by_name = {h["name"]: h for h in scr["hits"]}
+    assert "Mesotrione" in by_name
+    assert by_name["Mesotrione"]["rmsd_angstrom"] <= 0.1
+    assert "V2000" in by_name["Mesotrione"]["aligned_molblock"]
+    assert any(h["tanimoto_2d"] < 0.85 for h in scr["hits"])

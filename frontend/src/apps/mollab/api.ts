@@ -85,11 +85,15 @@ import type {
   OecdWorkflowRunResponse,
   PbpkOverlayResponse,
   PbpkResponse,
+  PharmacophoreExtractResponse,
+  PharmacophoreFeatureItem,
+  PharmacophoreScreenResponse,
   PlantBiokineticsOverlayResponse,
   PlantBiokineticsResponse,
   PlantTranslationBenchmarkItem,
   PlantTranslationDiagnoseResponse,
   PlantTranslationGapResponse,
+  PocketDetectResponse,
   ProMaskEnumResponse,
   ProjectRecord,
   QsarActivityCliffsResponse,
@@ -461,6 +465,44 @@ export const serverMolLabApi = {
       method: "POST",
       body: JSON.stringify(payload),
       timeoutMs: 180_000,
+    }),
+
+  detectProteinPockets: (payload: {
+    pdb_id?: string;
+    pdb_text?: string;
+    max_pockets?: number;
+    min_spheres?: number;
+  }) =>
+    request<PocketDetectResponse>("/api/mollab/docking/pockets/detect", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 120_000,
+    }),
+
+  extractPharmacophore: (payload: {
+    smiles?: string;
+    name?: string;
+    molblock?: string;
+  }) =>
+    request<PharmacophoreExtractResponse>("/api/mollab/pharmacophore/extract", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 60_000,
+    }),
+
+  screenPharmacophore: (payload: {
+    query_smiles: string;
+    features: PharmacophoreFeatureItem[];
+    pool_source?: string;
+    custom_items?: { name?: string; smiles: string }[];
+    tolerance_a?: number;
+    max_hits?: number;
+    project_id?: number;
+  }) =>
+    request<PharmacophoreScreenResponse>("/api/mollab/pharmacophore/screen", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 120_000,
     }),
 
   runSelectivityPanel: (payload: {

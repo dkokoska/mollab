@@ -328,4 +328,128 @@ class CofoldingSelectivityPairResponse(BaseModel):
     offtarget_job: CofoldingJobResponse
 
 
+class PocketSphereItem(BaseModel):
+    x: float
+    y: float
+    z: float
+    r: float
+    apolar: bool = False
+
+
+class DetectedPocketItem(BaseModel):
+    rank: int
+    pocket_id: str
+    color: str
+    center: List[float]
+    radius_a: float
+    volume_a3: float
+    alpha_sphere_count: int
+    hydrophobicity_pct: float
+    enclosure_score: float
+    druggability_score: float
+    druggability_tier: str
+    site_classification: str
+    overlaps_native_ligand: bool = False
+    metal_present: Optional[str] = None
+    lining_residues: List[str] = Field(default_factory=list)
+    tsr_hotspots: List[str] = Field(default_factory=list)
+    avoids_known_tsr: bool = True
+    spheres: List[PocketSphereItem] = Field(default_factory=list)
+
+
+class PocketDetectRequest(BaseModel):
+    pdb_id: Optional[str] = "6J63"
+    pdb_text: Optional[str] = None
+    max_pockets: int = Field(6, ge=1, le=10)
+    min_spheres: int = Field(8, ge=3, le=30)
+
+
+class PocketDetectResponse(BaseModel):
+    pdb_id: str
+    target_name: str
+    receptor_pdb: str
+    native_ligand_pdb: Optional[str] = None
+    pockets: List[DetectedPocketItem] = Field(default_factory=list)
+    plain_summary: str
+    chemist_summary: str
+    runtime_ms: float = 0.0
+
+
+class PharmacophoreFeatureItem(BaseModel):
+    id: str
+    family: str
+    label: str
+    color: str
+    x: float
+    y: float
+    z: float
+    radius: float = 1.25
+    atom_indices: List[int] = Field(default_factory=list)
+    enabled: bool = True
+
+
+class PharmacophoreExtractRequest(BaseModel):
+    smiles: str = ""
+    name: str = ""
+    molblock: Optional[str] = None
+
+
+class PharmacophoreExtractResponse(BaseModel):
+    name: str
+    smiles: str
+    svg: str
+    molblock: str
+    source: str
+    features: List[PharmacophoreFeatureItem] = Field(default_factory=list)
+    feature_counts: Dict[str, int] = Field(default_factory=dict)
+    plain_summary: str
+    chemist_summary: str
+    runtime_ms: float = 0.0
+
+
+class PharmacophoreScreenItemInput(BaseModel):
+    name: str = ""
+    smiles: str
+
+
+class PharmacophoreScreenRequest(BaseModel):
+    query_smiles: str
+    features: List[PharmacophoreFeatureItem]
+    pool_source: str = "curated"
+    custom_items: Optional[List[PharmacophoreScreenItemInput]] = None
+    tolerance_a: float = Field(1.8, ge=0.6, le=4.0)
+    max_hits: int = Field(25, ge=1, le=50)
+    project_id: Optional[int] = None
+
+
+class PharmacophoreHitItem(BaseModel):
+    name: str
+    smiles: str
+    svg: str
+    aligned_molblock: str
+    matched_count: int
+    total_features: int
+    match_pct: float
+    rmsd_angstrom: float
+    pharmacophore_score: float
+    tanimoto_2d: float
+    scaffold_hop_index: float
+    is_scaffold_hop: bool
+    matched_families: List[str] = Field(default_factory=list)
+    mw: float
+    clogp: float
+    tpsa: float
+
+
+class PharmacophoreScreenResponse(BaseModel):
+    query_smiles: str
+    pool_source: str
+    evaluated_count: int
+    scaffold_hop_count: int
+    hits: List[PharmacophoreHitItem] = Field(default_factory=list)
+    plain_summary: str
+    chemist_summary: str
+    runtime_ms: float = 0.0
+
+
 # ---- Custom / External Dataset Registry & Zenodo Connector ----

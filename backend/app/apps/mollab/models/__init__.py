@@ -300,5 +300,16 @@ __all__ = [
     "CompoundExperimentalEvidenceResponse",
     "ExperimentalQsarRow",
     "ExperimentalQsarExtractResponse",
-    "TtsSpeakRequest"
+    "TtsSpeakRequest",
+    "PocketSphereItem",
+    "DetectedPocketItem",
+    "PocketDetectRequest",
+    "PocketDetectResponse",
+    "PharmacophoreFeatureItem",
+    "PharmacophoreExtractRequest",
+    "PharmacophoreExtractResponse",
+    "PharmacophoreScreenItemInput",
+    "PharmacophoreScreenRequest",
+    "PharmacophoreHitItem",
+    "PharmacophoreScreenResponse",
 ]

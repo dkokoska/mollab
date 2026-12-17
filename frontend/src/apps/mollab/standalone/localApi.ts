@@ -77,11 +77,14 @@ import type {
   OecdWorkflowRunResponse,
   PbpkOverlayResponse,
   PbpkResponse,
+  PharmacophoreExtractResponse,
+  PharmacophoreScreenResponse,
   PlantBiokineticsOverlayResponse,
   PlantBiokineticsResponse,
   PlantTranslationBenchmarkItem,
   PlantTranslationDiagnoseResponse,
   PlantTranslationGapResponse,
+  PocketDetectResponse,
   ProMaskEnumResponse,
   ProjectRecord,
   QsarActivityCliffsResponse,
@@ -1916,4 +1919,13 @@ export const localMolLabApi = {
     window.localStorage.setItem("mollab_portable_notebook_v1", JSON.stringify(next));
     return { deleted: next.length < list.length, id: entryId };
   },
+
+  detectProteinPockets: async (): Promise<PocketDetectResponse> =>
+    requireLiveServer("Voronoi Blind Pocket Finder"),
+
+  extractPharmacophore: async (): Promise<PharmacophoreExtractResponse> =>
+    requireLiveServer("3D Pharmacophore Extractor"),
+
+  screenPharmacophore: async (): Promise<PharmacophoreScreenResponse> =>
+    requireLiveServer("3D Pharmacophore & Scaffold-Hop Screener"),
 };

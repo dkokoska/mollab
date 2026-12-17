@@ -3,14 +3,35 @@ import { RotateCw } from "lucide-react";
 import type { DockingInteraction } from "../types";
 
 const EMPTY_INTERACTIONS: DockingInteraction[] = [];
+const EMPTY_BUBBLES: { x: number; y: number; z: number; r: number; color: string; opacity?: number }[] = [];
+const EMPTY_PHARMACOPHORE: {
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  color: string;
+  label?: string;
+  enabled?: boolean;
+}[] = [];
 
 interface Props {
   ligandMolblock?: string | null;
+  overlayLigandMolblock?: string | null;
   receptorPdb?: string | null;
   receptorFormat?: "pdb" | "cif";
   nativeLigandPdb?: string | null;
   showNativeGhost?: boolean;
   pocketCenter?: number[] | null;
+  pocketBubbles?: { x: number; y: number; z: number; r: number; color: string; opacity?: number }[];
+  pharmacophoreFeatures?: {
+    x: number;
+    y: number;
+    z: number;
+    radius: number;
+    color: string;
+    label?: string;
+    enabled?: boolean;
+  }[];
   interactions?: DockingInteraction[];
   height?: number;
   showCartoon?: boolean;
@@ -23,11 +44,14 @@ interface Props {
 
 export const Viewer3D: React.FC<Props> = ({
   ligandMolblock,
+  overlayLigandMolblock = null,
   receptorPdb,
   receptorFormat = "pdb",
   nativeLigandPdb,
   showNativeGhost = true,
   pocketCenter,
+  pocketBubbles = EMPTY_BUBBLES,
+  pharmacophoreFeatures = EMPTY_PHARMACOPHORE,
   interactions = EMPTY_INTERACTIONS,
   height = 360,
   showCartoon = true,
@@ -233,6 +257,51 @@ export const Viewer3D: React.FC<Props> = ({
         } else {
           viewer.spin(false);
         }
+
+        if (pocketBubbles.length > 0) {
+          for (const b of pocketBubbles) {
+            viewer.addSphere({
+              center: { x: b.x, y: b.y, z: b.z },
+              radius: Math.max(0.75, b.r * 0.62),
+              color: b.color || "#10b981",
+              opacity: b.opacity ?? 0.42,
+            });
+          }
+        }
+
+        if (pharmacophoreFeatures.length > 0) {
+          for (const pf of pharmacophoreFeatures) {
+            if (pf.enabled === false) continue;
+            viewer.addSphere({
+              center: { x: pf.x, y: pf.y, z: pf.z },
+              radius: Math.max(0.55, pf.radius * 0.68),
+              color: pf.color || "#38bdf8",
+              opacity: 0.34,
+            });
+            viewer.addSphere({
+              center: { x: pf.x, y: pf.y, z: pf.z },
+              radius: 0.22,
+              color: pf.color || "#38bdf8",
+              opacity: 0.92,
+            });
+          }
+        }
+
+        if (overlayLigandMolblock) {
+          try {
+            const ovModel = viewer.addModel(overlayLigandMolblock, "sdf");
+            ovModel.setStyle(
+              {},
+              {
+                stick: { radius: 0.2, color: "#22d3ee", opacity: 0.92 },
+                sphere: { scale: 0.2, color: "#22d3ee", opacity: 0.92 },
+              }
+            );
+          } catch {
+            // optional aligned pharmacophore hit overlay
+          }
+        }
+
         viewer.render();
       } catch (e) {
         if (!cancelled) {
@@ -259,11 +328,14 @@ export const Viewer3D: React.FC<Props> = ({
     };
   }, [
     ligandMolblock,
+    overlayLigandMolblock,
     receptorPdb,
     receptorFormat,
     nativeLigandPdb,
     showNativeGhost,
     pocketCenter,
+    pocketBubbles,
+    pharmacophoreFeatures,
     interactions,
     showCartoon,
     showSurface,

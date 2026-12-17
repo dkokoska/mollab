@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronUp,
   Cpu,
+  Crosshair,
   Download,
   FileUp,
   Ghost,
@@ -19,6 +20,7 @@ import {
   Maximize2,
   Minimize2,
   Play,
+  Radar,
   RefreshCw,
   ShieldAlert,
   SlidersHorizontal,
@@ -32,6 +34,8 @@ import { PmiTriangleChart } from "../components/PmiTriangleChart";
 import { Viewer3D } from "../components/Viewer3D";
 import { WorkbenchDecisionStrip } from "../components/WorkbenchDecisionStrip";
 import { DockingBatchComparePanel } from "./docking/DockingBatchComparePanel";
+import { PharmacophorePanel } from "./docking/PharmacophorePanel";
+import { PocketFinderPanel } from "./docking/PocketFinderPanel";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   CofoldingJobResponse,
@@ -155,7 +159,14 @@ export const DockingPage: React.FC<Props> = ({
   onOpenInTranslation,
   onExplainInAgent,
 }) => {
-  const [mode, setMode] = useState<"docking" | "batch" | "tsr" | "selectivity" | "cofolding">("docking");
+  const [mode, setMode] = useState<
+    "docking" | "batch" | "pockets" | "pharmacophore" | "tsr" | "selectivity" | "cofolding"
+  >("docking");
+  const [customPocketCenter, setCustomPocketCenter] = useState<{
+    pdbId: string;
+    pocketId: string;
+    center: number[];
+  } | null>(null);
   const [audience, setAudience] = useState<DockingAudience>(() => loadDockAudience());
   const [dockLens, setDockLens] = useState<"plif" | "conformers">("plif");
   const [plifView, setPlifView] = useState<"both" | "map2d" | "table">("both");
@@ -315,13 +326,20 @@ export const DockingPage: React.FC<Props> = ({
   const handleRunDocking = async (
     pdbOverride?: string,
     force = false,
-    ligandOverride?: { smiles: string; name: string }
+    ligandOverride?: { smiles: string; name: string },
+    centerOverride?: number[] | null
   ) => {
     const clean = (ligandOverride?.smiles ?? smilesInput).trim();
     const labelName = (ligandOverride?.name ?? nameInput).trim();
     if (!clean) return;
     const seq = ++dockSeqRef.current;
     const pdbToRun = (pdbOverride || effectivePdb).trim().toUpperCase();
+    const activeCenter =
+      centerOverride !== undefined
+        ? centerOverride
+        : customPocketCenter && customPocketCenter.pdbId === pdbToRun
+        ? customPocketCenter.center
+        : undefined;
     if (pdbOverride) {
       setSelectedPdb(pdbToRun);
       setCustomPdb("");
@@ -337,6 +355,7 @@ export const DockingPage: React.FC<Props> = ({
         num_poses: 5,
         conformer_count: conformerCount,
         box_size: boxSize,
+        center: activeCenter ?? undefined,
         force,
       });
       if (seq !== dockSeqRef.current) return;
@@ -531,6 +550,16 @@ export const DockingPage: React.FC<Props> = ({
             icon: <Layers className="w-3.5 h-3.5" />,
           },
           {
+            id: "pockets",
+            label: "Pocket Finder",
+            icon: <Radar className="w-3.5 h-3.5" />,
+          },
+          {
+            id: "pharmacophore",
+            label: "3D Pharmacophore",
+            icon: <Crosshair className="w-3.5 h-3.5" />,
+          },
+          {
             id: "tsr",
             label: "TSR Resistance ΔΔG",
             icon: <AlertTriangle className="w-3.5 h-3.5" />,
@@ -622,6 +651,47 @@ export const DockingPage: React.FC<Props> = ({
         />
       )}
 
+      {/* Blind Binding-Site / Allosteric Pocket Finder Mode */}
+      {mode === "pockets" && (
+        <PocketFinderPanel
+          targets={targets}
+          selectedPdb={effectivePdb}
+          activeSmiles={smilesInput}
+          activeName={nameInput}
+          audience={audience}
+          onDockInPocket={(pdbId, center, pocketId) => {
+            setCustomPocketCenter({ pdbId, pocketId, center });
+            setSelectedPdb(pdbId);
+            setCustomPdb("");
+            setTargetFilter("all");
+            void handleRunDocking(pdbId, true, undefined, center);
+          }}
+        />
+      )}
+
+      {/* 3D Pharmacophore & Scaffold Hopper Mode */}
+      {mode === "pharmacophore" && (
+        <PharmacophorePanel
+          activeSmiles={smilesInput}
+          activeName={nameInput}
+          dockedPoseMolblock={activePose?.molblock ?? null}
+          dockedTargetLabel={dockRes ? `${dockRes.pdb_id} Pose #${activePose?.pose_rank ?? 1}` : null}
+          workingSet={workingSet}
+          audience={audience}
+          onSelectActive={(s, n) => {
+            setSmilesInput(s);
+            setNameInput(n);
+            onChangeActive(s, n);
+          }}
+          onDockHit={(s, n) => {
+            setSmilesInput(s);
+            setNameInput(n);
+            onChangeActive(s, n);
+            void handleRunDocking(undefined, false, { smiles: s, name: n });
+          }}
+        />
+      )}
+
       {/* Compact Docked Target Bar (auto-collapsed once a pose is loaded) */}
       {mode === "docking" && dockRes && !setupExpanded && (
         <div className="bg-[#0d1424] border border-slate-800 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
@@ -629,6 +699,19 @@ export const DockingPage: React.FC<Props> = ({
             <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 font-mono font-bold">
               {dockRes.pdb_id}
             </span>
+            {customPocketCenter && customPocketCenter.pdbId === dockRes.pdb_id && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-200 text-[10px] font-semibold">
+                Cavity {customPocketCenter.pocketId} [{customPocketCenter.center.join(", ")}]
+                <button
+                  type="button"
+                  onClick={() => setCustomPocketCenter(null)}
+                  className="ml-1 text-slate-300 hover:text-white"
+                  title="Reset to default pocket center"
+                >
+                  ×
+                </button>
+              </span>
+            )}
             <span className="font-semibold text-slate-100 truncate max-w-[260px]">
               {dockRes.target_name}
             </span>
@@ -673,7 +756,7 @@ export const DockingPage: React.FC<Props> = ({
       )}
 
       {/* Target & GPU Docking / Flexible Co-Folding Controls */}
-      {mode !== "batch" && !(mode === "docking" && dockRes && !setupExpanded) && (
+      {mode !== "batch" && mode !== "pockets" && mode !== "pharmacophore" && !(mode === "docking" && dockRes && !setupExpanded) && (
       <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
         {/* 1-Click Presets */}
         {mode !== "cofolding" && (

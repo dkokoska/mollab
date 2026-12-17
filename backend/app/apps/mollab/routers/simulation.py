@@ -66,6 +66,10 @@ from ..models import (
     PbpkOverlayResponse,
     PbpkRequest,
     PbpkResponse,
+    PharmacophoreExtractRequest,
+    PharmacophoreExtractResponse,
+    PharmacophoreScreenRequest,
+    PharmacophoreScreenResponse,
     PlantBiokineticsOverlayRequest,
     PlantBiokineticsOverlayResponse,
     PlantBiokineticsRequest,
@@ -75,6 +79,8 @@ from ..models import (
     PlantTranslationDiagnoseResponse,
     PlantTranslationGapRequest,
     PlantTranslationGapResponse,
+    PocketDetectRequest,
+    PocketDetectResponse,
     ProMaskEnumRequest,
     ProMaskEnumResponse,
     ResistanceDurabilityRequest,
@@ -103,6 +109,11 @@ from ..plant_translation import (
     diagnose_in_vitro_to_plant,
     get_translation_benchmarks,
 )
+from ..pharmacophore import (
+    extract_pharmacophore,
+    screen_pharmacophore,
+)
+from ..pocket_finder import detect_protein_pockets
 from ..pro_masking import enumerate_pro_masks
 
 router = APIRouter()
@@ -463,5 +474,60 @@ async def simulate_resistance_durability_endpoint(payload: ResistanceDurabilityR
 async def simulate_soil_column_leaching_endpoint(payload: SoilLeachingRequest):
     try:
         return await run_in_threadpool(simulate_soil_column_leaching, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/docking/pockets/detect", response_model=PocketDetectResponse)
+async def detect_pockets_endpoint(payload: PocketDetectRequest):
+    try:
+        return await run_in_threadpool(
+            detect_protein_pockets,
+            pdb_id=payload.pdb_id,
+            pdb_text=payload.pdb_text,
+            max_pockets=payload.max_pockets,
+            min_spheres=payload.min_spheres,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/pharmacophore/extract", response_model=PharmacophoreExtractResponse)
+async def extract_pharmacophore_endpoint(payload: PharmacophoreExtractRequest):
+    try:
+        return await run_in_threadpool(
+            extract_pharmacophore,
+            smiles=payload.smiles,
+            name=payload.name,
+            molblock=payload.molblock,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/pharmacophore/screen", response_model=PharmacophoreScreenResponse)
+async def screen_pharmacophore_endpoint(payload: PharmacophoreScreenRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return screen_pharmacophore(
+                conn,
+                query_smiles=payload.query_smiles,
+                features=[f.model_dump() for f in payload.features],
+                pool_source=payload.pool_source,
+                custom_items=(
+                    [c.model_dump() for c in payload.custom_items]
+                    if payload.custom_items is not None
+                    else None
+                ),
+                tolerance_a=payload.tolerance_a,
+                max_hits=payload.max_hits,
+                project_id=payload.project_id,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

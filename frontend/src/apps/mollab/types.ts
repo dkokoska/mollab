@@ -2947,3 +2947,99 @@ export interface NotebookEntryRecord {
   created_at: string;
   updated_at: string;
 }
+
+export interface PocketSphereItem {
+  x: number;
+  y: number;
+  z: number;
+  r: number;
+  apolar: boolean;
+}
+
+export interface DetectedPocketItem {
+  rank: number;
+  pocket_id: string;
+  color: string;
+  center: number[];
+  radius_a: number;
+  volume_a3: number;
+  alpha_sphere_count: number;
+  hydrophobicity_pct: number;
+  enclosure_score: number;
+  druggability_score: number;
+  druggability_tier: "High" | "Moderate" | "Low" | string;
+  site_classification: string;
+  overlaps_native_ligand: boolean;
+  metal_present?: string | null;
+  lining_residues: string[];
+  tsr_hotspots: string[];
+  avoids_known_tsr: boolean;
+  spheres: PocketSphereItem[];
+}
+
+export interface PocketDetectResponse {
+  pdb_id: string;
+  target_name: string;
+  receptor_pdb: string;
+  native_ligand_pdb?: string | null;
+  pockets: DetectedPocketItem[];
+  plain_summary: string;
+  chemist_summary: string;
+  runtime_ms: number;
+}
+
+export interface PharmacophoreFeatureItem {
+  id: string;
+  family: string;
+  label: string;
+  color: string;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  atom_indices: number[];
+  enabled: boolean;
+}
+
+export interface PharmacophoreExtractResponse {
+  name: string;
+  smiles: string;
+  svg: string;
+  molblock: string;
+  source: string;
+  features: PharmacophoreFeatureItem[];
+  feature_counts: Record<string, number>;
+  plain_summary: string;
+  chemist_summary: string;
+  runtime_ms: number;
+}
+
+export interface PharmacophoreHitItem {
+  name: string;
+  smiles: string;
+  svg: string;
+  aligned_molblock: string;
+  matched_count: number;
+  total_features: number;
+  match_pct: number;
+  rmsd_angstrom: number;
+  pharmacophore_score: number;
+  tanimoto_2d: number;
+  scaffold_hop_index: number;
+  is_scaffold_hop: boolean;
+  matched_families: string[];
+  mw: number;
+  clogp: number;
+  tpsa: number;
+}
+
+export interface PharmacophoreScreenResponse {
+  query_smiles: string;
+  pool_source: string;
+  evaluated_count: number;
+  scaffold_hop_count: number;
+  hits: PharmacophoreHitItem[];
+  plain_summary: string;
+  chemist_summary: string;
+  runtime_ms: number;
+}
