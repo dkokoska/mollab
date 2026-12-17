@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from "react";
-import { AlertTriangle, Sparkles } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, Maximize2, Sparkles, X } from "lucide-react";
 import type {
   DockingInteraction,
   Ligand2DAtom,
@@ -13,6 +13,7 @@ interface Props {
   resistanceSites?: ResistanceSiteItem[];
   ligandName?: string;
   audience?: "dual" | "plain" | "chemist";
+  wide?: boolean;
 }
 
 const CPK_DARK: Record<string, string> = {
@@ -134,9 +135,20 @@ export const DockingInteractionMap2D: React.FC<Props> = ({
   resistanceSites,
   ligandName,
   audience = "dual",
+  wide = false,
 }) => {
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const [hoveredAtomIdx, setHoveredAtomIdx] = useState<number | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsFullscreen(false);
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [isFullscreen]);
 
   const W = 540;
   const H = 360;
@@ -230,7 +242,7 @@ export const DockingInteractionMap2D: React.FC<Props> = ({
     );
   }
 
-  return (
+  const renderCard = (fullscreen: boolean) => (
     <div className="rounded-xl bg-[#0b1426] border border-slate-800 overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-slate-800/90 bg-slate-950/60">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-200">
@@ -255,13 +267,40 @@ export const DockingInteractionMap2D: React.FC<Props> = ({
           <span className="inline-flex items-center gap-1">
             <span className="w-2 h-2 rounded-full bg-rose-400 inline-block" /> Clash / TSR
           </span>
+          {fullscreen ? (
+            <button
+              type="button"
+              onClick={() => setIsFullscreen(false)}
+              title="Close expanded view (Esc)"
+              className="ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[10px] font-semibold"
+            >
+              <X className="w-3 h-3" />
+              Close
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsFullscreen(true)}
+              title="Expand 2D PoseView fullscreen"
+              className="ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-200 text-[10px] font-semibold"
+            >
+              <Maximize2 className="w-3 h-3" />
+              Expand
+            </button>
+          )}
         </div>
       </div>
 
       <div className="p-2">
         <svg
           viewBox={`0 0 ${W} ${H}`}
-          className="w-full h-auto max-h-[340px] select-none"
+          className={
+            fullscreen
+              ? "w-full h-auto max-h-[75vh] select-none"
+              : wide
+              ? "w-full h-auto max-h-[540px] select-none"
+              : "w-full h-auto max-h-[340px] select-none"
+          }
           role="img"
           aria-label="Interactive 2D ligand pocket interaction diagram"
           onMouseLeave={() => {
@@ -553,5 +592,21 @@ export const DockingInteractionMap2D: React.FC<Props> = ({
         )}
       </div>
     </div>
+  );
+
+  return (
+    <>
+      {renderCard(false)}
+      {isFullscreen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6"
+          onClick={() => setIsFullscreen(false)}
+        >
+          <div className="w-full max-w-6xl shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            {renderCard(true)}
+          </div>
+        </div>
+      )}
+    </>
   );
 };

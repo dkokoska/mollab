@@ -183,6 +183,7 @@ export const DockingPage: React.FC<Props> = ({
   const [plifView, setPlifView] = useState<"both" | "map2d" | "table">("both");
   const [setupExpanded, setSetupExpanded] = useState(false);
   const [expand3D, setExpand3D] = useState(false);
+  const [expand2D, setExpand2D] = useState(false);
   const [smilesInput, setSmilesInput] = useState(activeSmiles);
   const [nameInput, setNameInput] = useState(activeName);
 
@@ -1533,7 +1534,7 @@ export const DockingPage: React.FC<Props> = ({
           {/* Left Sticky 3D Receptor-Ligand Pocket */}
           <div
             className={`${
-              expand3D ? "lg:col-span-12" : "lg:col-span-7 lg:sticky lg:top-4"
+              expand3D || expand2D ? "lg:col-span-12" : "lg:col-span-7 lg:sticky lg:top-4"
             } bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3`}
           >
             {dockRes && activePose ? (
@@ -1584,7 +1585,13 @@ export const DockingPage: React.FC<Props> = ({
                     )}
                     <button
                       type="button"
-                      onClick={() => setExpand3D((v) => !v)}
+                      onClick={() => {
+                        setExpand3D((v) => {
+                          const next = !v;
+                          if (next) setExpand2D(false);
+                          return next;
+                        });
+                      }}
                       title={expand3D ? "Return to split 3D + 2D view" : "Expand 3D pocket full width"}
                       className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[10px] font-semibold ${
                         expand3D
@@ -1669,7 +1676,11 @@ export const DockingPage: React.FC<Props> = ({
           </div>
 
           {/* Right Analytical Lens Column */}
-          <div className={`${expand3D ? "lg:col-span-12" : "lg:col-span-5"} space-y-3`}>
+          <div
+            className={`${
+              expand3D || expand2D ? "lg:col-span-12" : "lg:col-span-5"
+            } ${expand2D ? "order-first" : ""} space-y-3`}
+          >
             {/* 2-Lens Pocket Bar */}
             <div className="bg-[#080d1a]/95 border border-slate-800 rounded-xl p-1.5 flex flex-wrap items-center gap-1 text-[11px]">
               {[
@@ -1750,27 +1761,48 @@ export const DockingPage: React.FC<Props> = ({
                   Ligand–Pocket Contacts ({activePose.interactions.length})
                 </h4>
               </InfoTooltip>
-              <div className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[10px]">
-                {(
-                  [
-                    { id: "both", label: "2D Map + Table" },
-                    { id: "map2d", label: "2D Map" },
-                    { id: "table", label: "Table" },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setPlifView(opt.id)}
-                    className={`px-2 py-0.5 rounded font-semibold ${
-                      plifView === opt.id
-                        ? "bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
-                        : "text-slate-400 hover:text-slate-200 border border-transparent"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[10px]">
+                  {(
+                    [
+                      { id: "both", label: "2D Map + Table" },
+                      { id: "map2d", label: "2D Map" },
+                      { id: "table", label: "Table" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setPlifView(opt.id)}
+                      className={`px-2 py-0.5 rounded font-semibold ${
+                        plifView === opt.id
+                          ? "bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
+                          : "text-slate-400 hover:text-slate-200 border border-transparent"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpand2D((v) => {
+                      const next = !v;
+                      if (next) setExpand3D(false);
+                      return next;
+                    });
+                  }}
+                  title={expand2D ? "Return to split 3D + 2D view" : "Expand 2D Map & Contacts panel full width"}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[10px] font-semibold ${
+                    expand2D
+                      ? "bg-emerald-500/20 border-emerald-500/45 text-emerald-200"
+                      : "bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200"
+                  }`}
+                >
+                  {expand2D ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+                  {expand2D ? "Split View" : "Wide View"}
+                </button>
               </div>
             </div>
 
@@ -1801,6 +1833,7 @@ export const DockingPage: React.FC<Props> = ({
                 resistanceSites={activeTarget?.resistance_sites}
                 ligandName={nameInput || dockRes.ligand_smiles}
                 audience={audience}
+                wide={expand2D || expand3D}
               />
             )}
 
