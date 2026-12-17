@@ -48,9 +48,6 @@ const COMPOUND_TABS = new Set([
   "mollab_docking",
   "mollab_pbpk",
   "mollab_compare",
-  "mollab_discovery",
-  "mollab_literature",
-  "mollab_qsar",
   "mollab_leadlab",
   "mollab_agent",
 ]);

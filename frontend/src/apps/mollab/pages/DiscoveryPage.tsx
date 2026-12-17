@@ -182,7 +182,7 @@ export const DiscoveryPage: React.FC<Props> = ({
   const [bricsMax, setBricsMax] = useState(40);
 
   // Funnel Scoring, Ecotox & Scaffold Controls
-  const [referenceSmiles, setReferenceSmiles] = useState(activeSmiles);
+  const [referenceSmiles, setReferenceSmiles] = useState("");
   const [use3dUsrcat, setUse3dUsrcat] = useState(true);
   const [rewardScaffoldHops, setRewardScaffoldHops] = useState(false);
   const [selectedQsarId, setSelectedQsarId] = useState<number | "">("");
@@ -284,11 +284,10 @@ export const DiscoveryPage: React.FC<Props> = ({
     onClearIncomingHandOff?.();
   }, [incomingHandOff, onClearIncomingHandOff]);
 
-  useEffect(() => {
-    if (activeSmiles) {
-      setReferenceSmiles(activeSmiles);
-    }
-  }, [activeSmiles]);
+  const shortDatasetLabel = (name: string) => {
+    const base = name.split("(")[0].trim() || name.trim();
+    return base.length > 24 ? `${base.slice(0, 22).trim()}…` : base;
+  };
 
   const handleRunFunnel = async () => {
     setScreening(true);
@@ -303,23 +302,49 @@ export const DiscoveryPage: React.FC<Props> = ({
         .split(/[\n,;]+/)
         .map((s) => s.trim())
         .filter(Boolean);
+      const selectedCustomObjs = customDatasets.filter((d) =>
+        selectedCustomDatasetIds.includes(d.id)
+      );
+      const trimmedRef = referenceSmiles.trim();
+      const trimmedMoa = moaGroupCode.trim();
+      const matchesActive = Boolean(activeSmiles && trimmedRef === activeSmiles.trim());
+
+      const anchorLabel = trimmedMoa
+        ? trimmedMoa
+        : matchesActive
+        ? activeName || "Active"
+        : trimmedRef
+        ? "Custom Ref"
+        : selectedCustomObjs.length === 1
+        ? shortDatasetLabel(selectedCustomObjs[0].name)
+        : selectedCustomObjs.length > 1
+        ? `${selectedCustomObjs.length} Libraries`
+        : isAgro
+        ? "Broad Agro"
+        : "Broad Pharma";
+
+      const presetSuffix =
+        activeMissionPreset === "tsr_hop"
+          ? "TSR Hop"
+          : activeMissionPreset === "reg_safe"
+          ? "Reg-Safe"
+          : activeMissionPreset === "in_planta"
+          ? "Foliar-Ready"
+          : activeMissionPreset === "diversity"
+          ? "Diversity"
+          : activeMissionPreset === "qsar_series"
+          ? "QSAR"
+          : trimmedMoa && selectedCustomObjs.length === 1
+          ? shortDatasetLabel(selectedCustomObjs[0].name)
+          : isAgro
+          ? "Agro"
+          : "Pharma";
+
       const effRunName =
         runName.trim() ||
-        `${activeName || "Active"} · ${
-          activeMissionPreset === "tsr_hop"
-            ? "TSR Hop"
-            : activeMissionPreset === "reg_safe"
-            ? "Reg-Safe"
-            : activeMissionPreset === "in_planta"
-            ? "Foliar-Ready"
-            : activeMissionPreset === "diversity"
-            ? "Diversity"
-            : activeMissionPreset === "qsar_series"
-            ? "QSAR"
-            : isAgro
-            ? "Agro"
-            : "Pharma"
-        } Screen`;
+        (anchorLabel === presetSuffix
+          ? `${anchorLabel} Screen`
+          : `${anchorLabel} · ${presetSuffix} Screen`);
       const res = await mollabApi.runWideNetScreen({
         file: libraryFile,
         runName: effRunName,
@@ -664,7 +689,9 @@ export const DiscoveryPage: React.FC<Props> = ({
     setUse3dUsrcat(true);
     setRewardScaffoldHops(false);
     setRunAdmet(true);
-    if (activeSmiles) setReferenceSmiles(activeSmiles);
+    setMoaGroupCode("");
+    setSelectedMoaCode("");
+    setReferenceSmiles("");
   };
 
   const bricsCount = bricsSeedsText.trim() ? bricsMax : 0;
@@ -879,12 +906,12 @@ export const DiscoveryPage: React.FC<Props> = ({
                       onChange={(e) => {
                         const code = e.target.value;
                         setMoaGroupCode(code);
-                        const grp = moaGroups.find((g) => g.code_display === code);
-                        if (grp) {
-                          if (grp.sample_actives[0]?.canonical_smiles) {
-                            setReferenceSmiles(grp.sample_actives[0].canonical_smiles);
-                          }
+                        if (!code) {
+                          setReferenceSmiles("");
+                          return;
                         }
+                        const grp = moaGroups.find((g) => g.code_display === code);
+                        setReferenceSmiles(grp?.sample_actives[0]?.canonical_smiles ?? "");
                       }}
                       className="flex-1 min-w-[240px] max-w-md px-2.5 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100 text-[11px]"
                     >
@@ -958,7 +985,9 @@ export const DiscoveryPage: React.FC<Props> = ({
                             onClick={() => {
                               setSelectedMoaCode(sel ? "" : moa.code);
                               setMoaGroupCode(sel ? "" : moa.code);
-                              if (!sel && moa.smiles) {
+                              if (sel) {
+                                setReferenceSmiles("");
+                              } else if (moa.smiles) {
                                 setReferenceSmiles(moa.smiles);
                               }
                             }}
@@ -1365,19 +1394,47 @@ export const DiscoveryPage: React.FC<Props> = ({
               </div>
 
               <div className="bg-slate-950/60 border border-cyan-500/25 rounded-lg p-2 space-y-1.5">
-                <div className="flex items-center justify-between gap-2 text-[10px]">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px]">
                   <span className="font-semibold text-cyan-300 uppercase tracking-wider">
                     3D Shape &amp; 2D Reference Active
                   </span>
-                  {activeSmiles && referenceSmiles.trim() !== activeSmiles.trim() && (
-                    <button
-                      type="button"
-                      onClick={() => setReferenceSmiles(activeSmiles)}
-                      className="text-cyan-300 hover:underline font-medium"
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={`px-1.5 py-0.5 rounded border text-[9.5px] font-semibold ${
+                        moaGroupCode.trim()
+                          ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-200"
+                          : referenceSmiles.trim()
+                          ? "bg-cyan-500/15 border-cyan-500/35 text-cyan-200"
+                          : "bg-slate-900 border-slate-700 text-slate-400"
+                      }`}
                     >
-                      Reset to {activeName}
-                    </button>
-                  )}
+                      {moaGroupCode.trim()
+                        ? `MoA: ${moaGroupCode.trim()}`
+                        : activeSmiles && referenceSmiles.trim() === activeSmiles.trim()
+                        ? `Ref: ${activeName || "Active"}`
+                        : referenceSmiles.trim()
+                        ? "Custom Ref"
+                        : "Broad (No Single Ref)"}
+                    </span>
+                    {activeSmiles && referenceSmiles.trim() !== activeSmiles.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setReferenceSmiles(activeSmiles)}
+                        className="text-cyan-300 hover:underline font-medium"
+                      >
+                        Use {activeName || "Active"}
+                      </button>
+                    )}
+                    {referenceSmiles.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setReferenceSmiles("")}
+                        className="text-slate-400 hover:text-slate-200 hover:underline font-medium"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <input
                   type="text"
@@ -1738,21 +1795,85 @@ export const DiscoveryPage: React.FC<Props> = ({
         )}
 
         {/* SCREENING RESULTS & FUNNEL TELEMETRY */}
-        {screenRes && (
+        {screenRes && (() => {
+          const sum = screenRes.summary ?? {};
+          const rawSourceCounts = sum.source_counts;
+          const isFallbackSourceCount = !rawSourceCounts || Object.keys(rawSourceCounts).length === 0;
+          const sourceEntries: [string, number][] = !isFallbackSourceCount
+            ? Object.entries(rawSourceCounts)
+            : Object.entries(
+                screenRes.hits.reduce<Record<string, number>>((acc, h) => {
+                  const k = h.source || "Library";
+                  acc[k] = (acc[k] || 0) + 1;
+                  return acc;
+                }, {})
+              );
+          const anchorChip = sum.moa_group_code
+            ? `Target: ${sum.moa_group_code}${
+                (sum.reference_count ?? 0) > 1 ? ` (${sum.reference_count}-seed ensemble)` : ""
+              }`
+            : screenRes.reference_smiles
+            ? `Ref: ${
+                activeSmiles && screenRes.reference_smiles === activeSmiles
+                  ? activeName || "Active Molecule"
+                  : "Custom SMILES"
+              }`
+            : "Anchor: Broad Library (No Single Ref)";
+          const scoringChip = [
+            sum.used_usrcat ? "3D USRCAT" : "2D Only",
+            sum.reward_scaffold_hops ? "Hop-Boost" : null,
+            sum.qsar_model_id != null ? `QSAR #${sum.qsar_model_id}` : null,
+          ]
+            .filter(Boolean)
+            .join(" + ");
+
+          return (
           <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-4">
             <div className="-mx-4 -mt-4 px-4 py-3 rounded-t-xl bg-gradient-to-r from-emerald-500/15 via-slate-900/80 to-transparent border-b border-emerald-500/25 flex flex-wrap items-center justify-between gap-2">
-              <div>
+              <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-200 text-[10px] font-semibold uppercase tracking-wider">
                     Viewing Campaign
                   </span>
                   <h3 className="text-[15px] font-bold tracking-tight text-white">{screenRes.run_name}</h3>
                 </div>
-                <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-2">
-                  <span>Mode: <strong className="text-emerald-300">{screenRes.domain_profile}</strong></span>
-                  {screenRes.summary.admet_device && (
-                    <span className="inline-flex items-center gap-1 text-cyan-300">
-                      <Cpu className="w-3 h-3" /> {screenRes.summary.admet_device}
+                <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-1.5">
+                  <span className="px-2 py-0.5 rounded bg-slate-900/90 border border-slate-800 text-slate-300">
+                    Mode: <strong className="text-emerald-300">{screenRes.domain_profile}</strong>
+                  </span>
+                  <span
+                    title={screenRes.reference_smiles ?? anchorChip}
+                    className={`px-2 py-0.5 rounded border font-medium ${
+                      sum.moa_group_code
+                        ? "bg-emerald-500/12 border-emerald-500/35 text-emerald-200"
+                        : screenRes.reference_smiles
+                        ? "bg-cyan-500/12 border-cyan-500/35 text-cyan-200"
+                        : "bg-slate-900/90 border-slate-800 text-slate-300"
+                    }`}
+                  >
+                    {anchorChip}
+                  </span>
+                  {sourceEntries.slice(0, 3).map(([src, cnt]) => (
+                    <span
+                      key={src}
+                      title={`${src}: ${cnt}${isFallbackSourceCount ? " hits" : " inputs"}`}
+                      className="px-2 py-0.5 rounded bg-slate-900/90 border border-slate-800 text-slate-300 max-w-[230px] truncate"
+                    >
+                      {src}: <strong className="text-slate-100">{cnt}</strong>
+                      {isFallbackSourceCount ? " hits" : ""}
+                    </span>
+                  ))}
+                  {sourceEntries.length > 3 && (
+                    <span className="px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-800 text-slate-400 text-[10px]">
+                      +{sourceEntries.length - 3} pools
+                    </span>
+                  )}
+                  <span className="px-2 py-0.5 rounded bg-slate-900/90 border border-slate-800 text-violet-200">
+                    {scoringChip}
+                  </span>
+                  {sum.admet_device && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900/90 border border-slate-800 text-cyan-300">
+                      <Cpu className="w-3 h-3" /> {sum.admet_device}
                     </span>
                   )}
                 </div>
@@ -2514,7 +2635,8 @@ export const DiscoveryPage: React.FC<Props> = ({
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
       </section>
     </div>
   );

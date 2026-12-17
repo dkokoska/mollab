@@ -1073,6 +1073,10 @@ def run_wide_net_screen(
         h["rank"] = i
 
     unique_scaffolds_count = len({h["scaffold_cluster"] for h in top_hits})
+    source_counts: Dict[str, int] = {}
+    for item in pool:
+        src_label = str(item.get("source") or "Library").strip() or "Library"
+        source_counts[src_label] = source_counts.get(src_label, 0) + 1
     clean_run_name = (run_name or "").strip() or f"{dom} Screen ({len(top_hits)} hits)"
     summary = {
         "raw_input_count": raw_input_count,
@@ -1091,6 +1095,9 @@ def run_wide_net_screen(
         "qsar_model_id": qsar_model_id,
         "used_usrcat": len(ref_usrcat_vecs) > 0,
         "moa_group_code": moa_group_code or None,
+        "reference_count": len(ref_fps),
+        "reward_scaffold_hops": bool(reward_scaffold_hops),
+        "source_counts": source_counts,
     }
 
     now = datetime.now(timezone.utc).isoformat()

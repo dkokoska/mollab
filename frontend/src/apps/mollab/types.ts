@@ -1445,6 +1445,9 @@ export interface WideNetScreenResponse {
     qsar_model_id?: number | null;
     used_usrcat?: boolean;
     moa_group_code?: string | null;
+    reference_count?: number;
+    reward_scaffold_hops?: boolean;
+    source_counts?: Record<string, number>;
   };
   warnings: string[];
   hits: WideNetScreenHit[];
