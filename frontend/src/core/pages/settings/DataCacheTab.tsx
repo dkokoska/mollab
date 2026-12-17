@@ -218,6 +218,8 @@ export const DataCacheTab: React.FC<Props> = ({
               {[
                 ["Projects", cacheStats.table_counts.mollab_projects ?? 0],
                 ["Compounds", cacheStats.table_counts.mollab_compounds ?? 0],
+                ["Lab Notebook", cacheStats.table_counts.mollab_notebook_entries ?? 0],
+                ["Agent Threads", cacheStats.table_counts.mollab_agent_threads ?? 0],
                 ["Doc2Mol Runs", cacheStats.table_counts.mollab_doc2mol_extractions ?? 0],
                 ["Discovery Runs", cacheStats.table_counts.mollab_discovery_runs ?? 0],
                 ["QSAR Models", cacheStats.table_counts.mollab_qsar_models ?? 0],
@@ -257,6 +259,36 @@ export const DataCacheTab: React.FC<Props> = ({
                 </div>
               ))}
             </div>
+
+            {(cacheStats.disk_caches?.length ?? 0) > 0 && (
+              <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
+                  Local Disk Caches &amp; Physics Binaries (backend/mollab_data/)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                  {cacheStats.disk_caches?.map((dc) => (
+                    <div
+                      key={dc.id}
+                      className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-slate-200 truncate">{dc.label}</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase shrink-0 ${
+                            dc.status === "Ready" || dc.status === "Active"
+                              ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                              : "bg-slate-800 border-slate-700 text-slate-400"
+                          }`}
+                        >
+                          {dc.status}
+                        </span>
+                      </div>
+                      <div className="text-[10.5px] text-slate-400">{dc.detail}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

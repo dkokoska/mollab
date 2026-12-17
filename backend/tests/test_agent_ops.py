@@ -584,6 +584,9 @@ def test_mollab_gpu_vram_guard_and_unload(mollab_client, monkeypatch):
     st = r_st.json()
     assert "vram_free_gb" in st
     assert "loaded_hf_model_id" in st
+    eng_ids = {e["id"] for e in st["engines"]}
+    for req_id in ("admet_ai", "gnina_3d_cnn", "openmm_md", "xtb_quantum", "boltz2", "txgemma", "cellgemma"):
+        assert req_id in eng_ids
 
     r_un = client.post("/api/mollab/gpu-engines/unload")
     assert r_un.status_code == 200

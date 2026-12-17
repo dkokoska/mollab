@@ -53,6 +53,7 @@ from ..custom_datasets import (
     sync_zenodo_dataset,
 )
 from ..db import (
+    MOLLAB_DATA_DIR,
     get_mollab_connection,
     load_cache,
 )
@@ -645,15 +646,16 @@ def remove_custom_alert(alert_id: int):
 
 _CACHE_CATEGORY_SPECS = [
     ("admet", "ADMET-AI Predictions", ("admet:",)),
-    ("read_across", "Read-Across Consensus", ("ra:",)),
-    ("resolve", "PubChem / ChEMBL Lookups", ("resolve:", "chembl_selectivity:")),
+    ("quantum", "Quantum & 3D ESP (GFN2-xTB)", ("qm:",)),
+    ("docking", "3D Docking, 3D-CNN, MD & TSR Scans", ("dock:", "dock_tsr:", "md_stab:", "pocket:", "pharma:")),
+    ("moa", "ML / 3D MoA, USRCAT & SMILES Index", ("moa_deep:", "moa_usrcat_ref_index:", "moa_smi:")),
+    ("read_across", "Read-Across, Triage & Lead Lab", ("ra:", "ai_opt:", "dec_triage:", "copilot:", "metab:", "lead_opt:", "retro:")),
+    ("resolve", "PubChem / ChEMBL / Synonyms & Harvest", ("resolve:", "chembl_selectivity:", "chembl_sim:", "synonyms:", "public_harvest:")),
     ("ghs", "PubChem GHS Hazards", ("ghs:",)),
     ("literature", "PubMed / OpenAlex / Dossiers", ("pubmed:", "openalex:", "lit_dossier:")),
-    ("gpu", "TxGemma & CellGemma", ("txgemma:", "cellgemma:")),
+    ("gpu", "TxGemma & CellGemma", ("txgemma:", "txgemma_cons:", "cellgemma:")),
     ("env_fate", "Environmental Fate & Degradates", ("env_fate:",)),
-    ("moa", "ML / 3D MoA & USRCAT Index", ("moa_deep:", "moa_usrcat_ref_index:")),
     ("oecd", "OECD QSAR Toolbox Cache", ("oecd:",)),
-    ("docking", "Docking, TSR Scans, Metabolites & Lead Lab", ("dock:", "dock_tsr:", "metab:", "lead_opt:", "retro:", "copilot:")),
 ]
 
 def _classify_cache_key(key: str) -> str:
@@ -695,6 +697,8 @@ def get_cache_stats():
         for tbl in (
             "mollab_projects",
             "mollab_compounds",
+            "mollab_notebook_entries",
+            "mollab_agent_threads",
             "mollab_doc2mol_extractions",
             "mollab_discovery_runs",
             "mollab_qsar_models",
@@ -712,12 +716,59 @@ def get_cache_stats():
             except sqlite3.Error:
                 table_counts[tbl] = 0
 
+        data_root = Path(MOLLAB_DATA_DIR)
+        pdb_dir = data_root / "pdb_cache"
+        pdb_files = [f for f in pdb_dir.glob("*") if f.is_file() and f.suffix.lower() in (".pdb", ".cif")] if pdb_dir.exists() else []
+        pdb_mb = round(sum(f.stat().st_size for f in pdb_files) / (1024.0 * 1024.0), 2)
+
+        tts_dir = data_root / "tts_cache"
+        tts_files = [f for f in tts_dir.glob("*.wav") if f.is_file()] if tts_dir.exists() else []
+        tts_mb = round(sum(f.stat().st_size for f in tts_files) / (1024.0 * 1024.0), 2)
+
+        xtb_exe = find_xtb_executable()
+        xtb_mb = 0.0
+        if xtb_exe:
+            try:
+                xp = Path(xtb_exe)
+                if xp.exists():
+                    xtb_mb = round(xp.stat().st_size / (1024.0 * 1024.0), 1)
+            except OSError:
+                pass
+
+        disk_caches = [
+            {
+                "id": "pdb_cache",
+                "label": "RCSB PDB / mmCIF Pocket Cache",
+                "status": "Active" if pdb_files else "Empty",
+                "detail": f"{len(pdb_files)} crystal structure file(s) · {pdb_mb:.2f} MB",
+                "count": len(pdb_files),
+                "size_mb": pdb_mb,
+            },
+            {
+                "id": "tts_cache",
+                "label": "Studio Voice WAV Cache",
+                "status": "Active" if tts_files else "Empty",
+                "detail": f"{len(tts_files)} narrated audio clip(s) · {tts_mb:.2f} MB",
+                "count": len(tts_files),
+                "size_mb": tts_mb,
+            },
+            {
+                "id": "xtb_bin",
+                "label": "GFN2-xTB Quantum Binary",
+                "status": "Ready" if xtb_exe else "EHT-QM Fallback",
+                "detail": f"v6.8.0 local binary ({xtb_mb:.1f} MB)" if xtb_exe else "Using RDKit Extended Hückel fallback",
+                "count": 1 if xtb_exe else 0,
+                "size_mb": xtb_mb,
+            },
+        ]
+
         return {
             "db_path": db_file,
             "db_size_kb": size_kb,
             "total_cache_entries": total_entries,
             "categories": categories,
             "table_counts": table_counts,
+            "disk_caches": disk_caches,
         }
     finally:
         conn.close()

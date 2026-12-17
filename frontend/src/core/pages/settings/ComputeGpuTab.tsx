@@ -58,7 +58,7 @@ export const ComputeGpuTab: React.FC<Props> = ({
               Local Compute Engines &amp; GPU Readiness
             </h2>
             <p className="text-[11px] text-slate-400">
-              Monitor CUDA VRAM availability, RDKit/SciPy kernels, ADMET-AI, Boltz-2, TxGemma, and CellGemma.
+              Monitor CUDA VRAM availability, OpenMM CUDA MD, 3D-CNN Pose Rescoring, GFN2-xTB Quantum, ADMET-AI, Boltz-2, TxGemma, and CellGemma.
             </p>
           </div>
         </div>
@@ -146,10 +146,23 @@ export const ComputeGpuTab: React.FC<Props> = ({
         </div>
 
         {(gpuStatus?.engines || [])
-          .filter((e) => e.id === "txgemma" || e.id === "cellgemma")
+          .filter((e) => e.id !== "admet_ai" && e.id !== "boltz2")
           .map((eng) => (
             <div key={eng.id} className="p-3.5 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1">
-              <div className="text-[10.5px] text-slate-400">{eng.name}</div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-[10.5px] text-slate-400 truncate" title={eng.name}>
+                  {eng.name}
+                </div>
+                <span
+                  className={`px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase shrink-0 ${
+                    eng.ready
+                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                      : "bg-slate-800 border-slate-700 text-slate-400"
+                  }`}
+                >
+                  {eng.ready ? "Ready" : "Optional"}
+                </span>
+              </div>
               <div className="font-semibold text-slate-100">{eng.mode}</div>
               <div className="text-[10.5px] text-slate-400 truncate" title={eng.reason}>
                 {eng.reason}

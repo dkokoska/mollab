@@ -1509,6 +1509,7 @@ export interface CacheStatsResponse {
   total_cache_entries: number;
   categories: { category: string; label: string; count: number }[];
   table_counts: Record<string, number>;
+  disk_caches?: { id: string; label: string; status: string; detail: string; count: number; size_mb: number }[];
 }
 
 export interface CacheClearResponse {

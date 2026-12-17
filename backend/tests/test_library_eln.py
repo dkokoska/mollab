@@ -89,6 +89,27 @@ def test_mollab_status_projects_compounds_and_csv(mollab_client):
     assert client.delete(f"/api/mollab/compounds/{cmpd['id']}").status_code == 200
     assert client.delete(f"/api/mollab/projects/{p2_id}").status_code == 200
 
+    # Cache stats classify new prefixes (qm:, moa_smi:, txgemma_cons:) & expose disk_caches
+    conn_c = mollab_db.get_mollab_connection(mol_db)
+    try:
+        mollab_db.save_cache(conn_c, "qm:v1:xtb68:water:C", {"gap_ev": 4.2, "atoms": [1]})
+        mollab_db.save_cache(conn_c, "moa_smi:123", {"ok": True})
+        mollab_db.save_cache(conn_c, "txgemma_cons:v2:latest:C", {"ok": True})
+    finally:
+        conn_c.close()
+
+    r_cs = client.get("/api/mollab/cache/stats")
+    assert r_cs.status_code == 200, r_cs.text
+    cs = r_cs.json()
+    by_cat = {c["category"]: c["count"] for c in cs["categories"]}
+    assert by_cat.get("quantum", 0) >= 1
+    assert by_cat.get("moa", 0) >= 1
+    assert by_cat.get("gpu", 0) >= 1
+    assert by_cat.get("other", 0) == 0
+    assert "mollab_notebook_entries" in cs["table_counts"]
+    assert "mollab_agent_threads" in cs["table_counts"]
+    assert len(cs["disk_caches"]) == 3
+
 
 def test_mollab_portable_pack_and_dossier_html(mollab_client):
     from app.apps.mollab.dossier_pack import build_portable_pack_data

@@ -157,6 +157,7 @@ __all__ = [
     "AlertScreenRequest",
     "AlertScreenResponse",
     "CacheCategoryCount",
+    "DiskCacheStat",
     "CacheStatsResponse",
     "CacheClearResponse",
     "GhsHazardStatement",

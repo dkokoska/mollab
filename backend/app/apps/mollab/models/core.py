@@ -786,12 +786,22 @@ class CacheCategoryCount(BaseModel):
     count: int
 
 
+class DiskCacheStat(BaseModel):
+    id: str
+    label: str
+    status: str
+    detail: str
+    count: int = 0
+    size_mb: float = 0.0
+
+
 class CacheStatsResponse(BaseModel):
     db_path: str
     db_size_kb: float
     total_cache_entries: int
     categories: List[CacheCategoryCount] = Field(default_factory=list)
     table_counts: Dict[str, int] = Field(default_factory=dict)
+    disk_caches: List[DiskCacheStat] = Field(default_factory=list)
 
 
 class CacheClearResponse(BaseModel):

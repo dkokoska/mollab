@@ -361,7 +361,75 @@ def get_local_gpu_engines_status() -> Dict[str, Any]:
             ),
             "setup_command": "uv tool install boltz --with torch",
         },
+        {
+            "id": "gnina_3d_cnn",
+            "name": "Gnina-Style 3D-CNN Pose Rescorer",
+            "category": "3D Pose Rescoring",
+            "ready": True,
+            "mode": "Local GPU (Conv3d)" if cuda_ok else "Local CPU / NumPy-SciPy",
+            "license": "Apache 2.0",
+            "model_ref": "Gnina3DRescorerNet (20³ 1.0 Å grid)",
+            "reason": (
+                f"PyTorch Conv3d radial-shell pose rescoring active on {gpu_name or 'CUDA GPU'}."
+                if cuda_ok
+                else "Running CPU/NumPy-SciPy 3D voxel pose & pKd rescoring."
+            ),
+            "setup_command": "",
+        },
     ]
+
+    try:
+        from .md_stability import get_md_engine_status
+
+        md_st = get_md_engine_status()
+    except Exception:
+        md_st = {"available": False, "active_platform": "Unavailable", "openmm_version": None}
+
+    md_avail = bool(md_st.get("available"))
+    md_plat = str(md_st.get("active_platform") or ("CUDA" if cuda_ok else "CPU"))
+    md_ver = str(md_st.get("openmm_version") or "8.x")
+    engines.append(
+        {
+            "id": "openmm_md",
+            "name": "OpenMM Pose-Stability MD",
+            "category": "Molecular Dynamics",
+            "ready": md_avail,
+            "mode": f"Local {md_plat}" if md_avail else "Unavailable",
+            "license": "MIT / LGPL",
+            "model_ref": f"OpenMM {md_ver}",
+            "reason": (
+                f"OpenMM {md_ver} active on {md_plat} platform for pose-stability movies & WT vs. mutant MD."
+                if md_avail
+                else "OpenMM package not detected in backend runtime."
+            ),
+            "setup_command": "pip install openmm openmm-cuda-12" if not md_avail else "",
+        }
+    )
+
+    try:
+        from .quantum import find_xtb_executable
+
+        xtb_path = find_xtb_executable()
+    except Exception:
+        xtb_path = None
+
+    engines.append(
+        {
+            "id": "xtb_quantum",
+            "name": "GFN2-xTB Quantum & 3D ESP",
+            "category": "Semi-Empirical QM",
+            "ready": True,
+            "mode": "Local GFN2-xTB Binary" if xtb_path else "RDKit EHT-QM Fallback",
+            "license": "LGPL-3.0 (xtb) / BSD (RDKit)",
+            "model_ref": "xtb 6.8.0 (ALPB Water)" if xtb_path else "RDKit rdEHTTools",
+            "reason": (
+                "Local xtb v6.8.0 binary ready for HOMO/LUMO gap, ALPB water solvation, 3D ESP & Fukui reactivity."
+                if xtb_path
+                else "xtb binary not installed; using built-in RDKit Extended Hückel QM fallback."
+            ),
+            "setup_command": "",
+        }
+    )
 
     return {
         "cuda_available": cuda_ok,
