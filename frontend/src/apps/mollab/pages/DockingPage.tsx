@@ -89,6 +89,8 @@ interface Props {
   domainProfile?: DomainProfileId;
   learningMode?: boolean;
   workingSet?: { name: string; smiles: string }[];
+  initialMode?: "docking" | "batch" | "pockets" | "pharmacophore" | "tsr" | "selectivity" | "cofolding" | null;
+  onClearInitialMode?: () => void;
   onChangeActive: (smiles: string, name: string) => void;
   onOpenInTranslation?: (smiles: string, name: string) => void;
   onExplainInAgent?: (prompt: string, smiles?: string, name?: string) => void;
@@ -159,13 +161,15 @@ export const DockingPage: React.FC<Props> = ({
   domainProfile = "agro_herbicide",
   learningMode = false,
   workingSet = [],
+  initialMode = null,
+  onClearInitialMode,
   onChangeActive,
   onOpenInTranslation,
   onExplainInAgent,
 }) => {
   const [mode, setMode] = useState<
     "docking" | "batch" | "pockets" | "pharmacophore" | "tsr" | "selectivity" | "cofolding"
-  >("docking");
+  >(initialMode ?? "docking");
   const [customPocketCenter, setCustomPocketCenter] = useState<{
     pdbId: string;
     pocketId: string;
@@ -248,6 +252,13 @@ export const DockingPage: React.FC<Props> = ({
   const selSeqRef = useRef(0);
   const syncedSmiRef = useRef<string | null>(null);
   const prevDomainRef = useRef(domainProfile);
+
+  useEffect(() => {
+    if (initialMode) {
+      setMode(initialMode);
+      onClearInitialMode?.();
+    }
+  }, [initialMode, onClearInitialMode]);
 
   useEffect(() => {
     if (prevDomainRef.current !== domainProfile) {

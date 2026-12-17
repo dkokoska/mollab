@@ -181,7 +181,16 @@ export const LabNotebookPanel: React.FC<Props> = ({
   // Filters
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | NotebookStatus | "pinned">("all");
-  const [projectFilter, setProjectFilter] = useState<number | "all">("all");
+  const [projectFilter, setProjectFilter] = useState<number | "all">(() =>
+    typeof activeProjectId === "number" ? activeProjectId : "all"
+  );
+  const prevActiveProjectRef = useRef<number | "" | undefined>(activeProjectId);
+
+  useEffect(() => {
+    if (prevActiveProjectRef.current === activeProjectId) return;
+    prevActiveProjectRef.current = activeProjectId;
+    setProjectFilter(typeof activeProjectId === "number" ? activeProjectId : "all");
+  }, [activeProjectId]);
 
   // Selection & reader controls
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -631,14 +640,25 @@ export const LabNotebookPanel: React.FC<Props> = ({
               <p className="text-[11px] text-slate-400 leading-relaxed">
                 Start a structured note from a chemistry template or capture findings from Profiler, Docking, Translation, Field Lab, QSAR, or Ask Agent.
               </p>
-              <button
-                type="button"
-                onClick={() => startNewEntry(NOTE_TEMPLATES[1])}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-semibold text-[11px]"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Start SAR Decision Brief
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                {projectFilter !== "all" && (
+                  <button
+                    type="button"
+                    onClick={() => setProjectFilter("all")}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-200 font-semibold text-[11px]"
+                  >
+                    Show All Projects
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => startNewEntry(NOTE_TEMPLATES[1])}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-semibold text-[11px]"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Start SAR Decision Brief
+                </button>
+              </div>
             </div>
           ) : (
             entries.map((entry) => {

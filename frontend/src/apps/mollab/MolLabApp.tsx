@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { Bookmark, Bot, Check, ChevronDown, Cpu, Download, FileText, FolderOpen, GitCompare, Layers, Pencil, Printer, RotateCcw, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
+import { Bookmark, Bot, Check, ChevronDown, Cpu, Download, FileText, FolderOpen, FolderPlus, GitCompare, Layers, Pencil, Printer, RotateCcw, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
 import type { AppShellProps } from "../../core/types";
 import {
   DOMAIN_PROFILES,
@@ -103,6 +103,45 @@ const TopBarSaveNoteButton: React.FC = () => {
     >
       <Bookmark className="w-3 h-3" />
       <span>Save Note</span>
+    </button>
+  );
+};
+
+const CompareTrayCohortNoteButton: React.FC<{
+  workingSet: WorkingSetItem[];
+  onCloseTray: () => void;
+}> = ({ workingSet, onCloseTray }) => {
+  const capture = useNotebookCapture();
+  if (!capture) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        onCloseTray();
+        capture.openCapture({
+          title: `Cohort Snapshot (${workingSet.length} compounds)`,
+          category: "lab_note",
+          status: "active_hypothesis",
+          tags: ["cohort", "compare-tray"],
+          molecules: workingSet.map((w) => ({
+            smiles: w.smiles,
+            name: w.name,
+            role: w.dmtaStatus || "Candidate",
+          })),
+          content: `## Cohort Snapshot (${workingSet.length} compounds)\n\n${workingSet
+            .map(
+              (w) =>
+                `- **${w.name}** (\`${w.smiles}\`)${w.dmtaStatus ? ` · [${w.dmtaStatus}]` : ""}${
+                  w.dmtaNote ? ` — ${w.dmtaNote}` : ""
+                }`
+            )
+            .join("\n")}`,
+        });
+      }}
+      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-amber-200 font-semibold"
+    >
+      <Bookmark className="w-3.5 h-3.5 shrink-0" />
+      <span className="truncate">Log Cohort Note</span>
     </button>
   );
 };
@@ -218,15 +257,23 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   };
   const [editingActiveName, setEditingActiveName] = useState(false);
   const [activeNameDraft, setActiveNameDraft] = useState("");
+  const [pendingDockingMode, setPendingDockingMode] = useState<"batch" | null>(null);
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const [newProjectName, setNewProjectName] = useState("");
+  const [newProjectBusy, setNewProjectBusy] = useState(false);
+  const newProjectRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!seedsMenuOpen && !workingMenuOpen && !lensMenuOpen) return;
+    if (!seedsMenuOpen && !workingMenuOpen && !lensMenuOpen && !newProjectOpen) return;
     const onDocClick = (e: MouseEvent) => {
       if (seedsMenuOpen && seedsMenuRef.current && !seedsMenuRef.current.contains(e.target as Node)) {
         setSeedsMenuOpen(false);
       }
       if (workingMenuOpen && workingMenuRef.current && !workingMenuRef.current.contains(e.target as Node)) {
         setWorkingMenuOpen(false);
+      }
+      if (newProjectOpen && newProjectRef.current && !newProjectRef.current.contains(e.target as Node)) {
+        setNewProjectOpen(false);
       }
       if (lensMenuOpen && lensMenuRef.current && !lensMenuRef.current.contains(e.target as Node)) {
         setLensMenuOpen(false);
@@ -929,26 +976,80 @@ export const MolLabApp: React.FC<AppShellProps> = ({
               )}
             </div>
           )}
-          {projects.length > 0 && (
-            <label
-              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-cyan-200 max-w-[230px]"
-              title="Active Project folder — organizes saved Library compounds and sets the default Project for Save to Notebook"
-            >
-              <FolderOpen className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-              <span className="text-slate-400 font-medium shrink-0">Project:</span>
-              <select
-                aria-label="Active project folder"
-                value={activeProjectId}
-                onChange={(e) => setActiveProjectId(e.target.value ? Number(e.target.value) : "")}
-                className="bg-transparent text-cyan-200 focus:outline-none truncate max-w-[130px] cursor-pointer"
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id} className="bg-slate-900 text-slate-100">
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+          {(projects.length > 0 || !IS_STANDALONE) && (
+            <div className="relative flex items-center gap-1" ref={newProjectRef}>
+              {projects.length > 0 && (
+                <label
+                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-cyan-200 max-w-[230px]"
+                  title="Active Project folder — organizes saved Library compounds and sets the default Project for Save to Notebook"
+                >
+                  <FolderOpen className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                  <span className="text-slate-400 font-medium shrink-0">Project:</span>
+                  <select
+                    aria-label="Active project folder"
+                    value={activeProjectId}
+                    onChange={(e) => setActiveProjectId(e.target.value ? Number(e.target.value) : "")}
+                    className="bg-transparent text-cyan-200 focus:outline-none truncate max-w-[130px] cursor-pointer"
+                  >
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id} className="bg-slate-900 text-slate-100">
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {!IS_STANDALONE && (
+                <button
+                  type="button"
+                  onClick={() => setNewProjectOpen((v) => !v)}
+                  title="Create new Project folder"
+                  className={`p-1.5 rounded-lg border transition ${
+                    newProjectOpen
+                      ? "bg-cyan-500/20 border-cyan-500/50 text-cyan-100"
+                      : "bg-slate-900 hover:bg-slate-800 border-slate-700 text-cyan-300"
+                  }`}
+                >
+                  <FolderPlus className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {newProjectOpen && !IS_STANDALONE && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const clean = newProjectName.trim();
+                    if (!clean || newProjectBusy) return;
+                    setNewProjectBusy(true);
+                    try {
+                      const created = await mollabApi.createProject({ name: clean });
+                      await refreshProjects();
+                      setActiveProjectId(created.id);
+                      setNewProjectName("");
+                      setNewProjectOpen(false);
+                    } finally {
+                      setNewProjectBusy(false);
+                    }
+                  }}
+                  className="absolute right-0 top-full mt-1.5 w-72 rounded-xl bg-[#0d1424] border border-slate-700 shadow-2xl p-2.5 z-40 flex items-center gap-1.5 text-[11px]"
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    value={newProjectName}
+                    onChange={(e) => setNewProjectName(e.target.value)}
+                    placeholder="New project name..."
+                    className="flex-1 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 focus:outline-none focus:border-cyan-500/60"
+                  />
+                  <button
+                    type="submit"
+                    disabled={newProjectBusy || !newProjectName.trim()}
+                    className="px-2.5 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold disabled:opacity-50"
+                  >
+                    {newProjectBusy ? "..." : "Create"}
+                  </button>
+                </form>
+              )}
+            </div>
           )}
           <div className="relative" ref={workingMenuRef}>
             <button
@@ -982,11 +1083,11 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                       Temporary cart to compare, overlay curves, or save into a Project folder
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => addToWorkingSet([{ name: activeName, smiles: activeSmiles }])}
-                      className="px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 font-semibold"
+                      className="px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 font-semibold whitespace-nowrap"
                     >
                       + Pin {activeName.length > 14 ? `${activeName.slice(0, 14)}…` : activeName}
                     </button>
@@ -997,7 +1098,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                           setWorkingSet([]);
                           setWorkingNotice(null);
                         }}
-                        className="px-2 py-0.5 rounded bg-slate-900 hover:bg-rose-500/20 border border-slate-700 text-slate-400 hover:text-rose-200"
+                        className="px-2 py-0.5 rounded bg-slate-900 hover:bg-rose-500/20 border border-slate-700 text-slate-400 hover:text-rose-200 whitespace-nowrap"
                       >
                         Clear
                       </button>
@@ -1082,7 +1183,10 @@ export const MolLabApp: React.FC<AppShellProps> = ({
 
                 {workingNotice && <div className="text-emerald-300 font-medium">{workingNotice}</div>}
 
-                {workingSet.length > 0 && (
+                {workingSet.length > 0 && (() => {
+                  const activeProjName =
+                    projects.find((p) => p.id === activeProjectId)?.name || "Project";
+                  return (
                   <div className="pt-2 border-t border-slate-800 space-y-1.5">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                       Cohort Handoffs
@@ -1097,8 +1201,8 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                         }}
                         className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-200 font-semibold"
                       >
-                        <GitCompare className="w-3.5 h-3.5" />
-                        Analog Matrix
+                        <GitCompare className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">Analog Matrix</span>
                       </button>
                       <button
                         type="button"
@@ -1109,29 +1213,48 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                         }}
                         className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-emerald-200 font-semibold"
                       >
-                        <Cpu className="w-3.5 h-3.5" />
-                        Overlay Top 5 PK
+                        <Cpu className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">Overlay Top 5 PK</span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCompareSeeds(workingSet);
+                          setPendingDockingMode("batch");
+                          setWorkingMenuOpen(false);
+                          onNavigateHash("#/mollab/docking");
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-violet-200 font-semibold"
+                      >
+                        <Layers className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">Batch Dock</span>
+                      </button>
+                      <CompareTrayCohortNoteButton
+                        workingSet={workingSet}
+                        onCloseTray={() => setWorkingMenuOpen(false)}
+                      />
                       <button
                         type="button"
                         disabled={workingBusy === "save"}
                         onClick={() => void handleSaveWorkingSetToProject()}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-amber-200 font-semibold disabled:opacity-50"
+                        title={`Save all tray compounds into Project Library: ${activeProjName}`}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-100 font-semibold disabled:opacity-50 min-w-0"
                       >
-                        <Bookmark className="w-3.5 h-3.5" />
-                        {workingBusy === "save" ? "Saving..." : "Save to Project"}
+                        <FolderOpen className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                        <span className="truncate">
+                          {workingBusy === "save" ? "Saving..." : `Save to ${activeProjName}`}
+                        </span>
                       </button>
                       <button
                         type="button"
                         onClick={() => void mollabApi.downloadSdf(workingSet)}
                         className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-semibold"
                       >
-                        <Download className="w-3.5 h-3.5" />
-                        Export 3D SDF
+                        <Download className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">Export 3D SDF</span>
                       </button>
                     </div>
-                    {activeTab !== "mollab_notebook" && <TopBarSaveNoteButton />}
-          {!IS_STANDALONE && activeTab !== "mollab_agent" && (
+                    {!IS_STANDALONE && (
                       <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
                         <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                           Downstream Handoff Packs (.zip)
@@ -1168,7 +1291,8 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                       </div>
                     )}
                   </div>
-                )}
+                  );
+                })()}
               </div>
             )}
           </div>
@@ -1350,7 +1474,9 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           activeName={activeName}
           domainProfile={domainProfile}
           learningMode={learningMode}
-          workingSet={compareSeeds}
+          workingSet={workingSet.length > 0 ? workingSet : compareSeeds}
+          initialMode={pendingDockingMode}
+          onClearInitialMode={() => setPendingDockingMode(null)}
           onChangeActive={(s, n) => updateActiveCompound(s, n)}
           onOpenInTranslation={(s, n) => handleSelectCompound(s, n, "pbpk_translation")}
           onExplainInAgent={handleOpenAgentPrompt}
