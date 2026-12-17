@@ -1612,6 +1612,14 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           }}
           onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onOpenInLeadLab={(s, n) => handleSelectCompound(s, n, "leadlab")}
+          onOpenDocking={(s, n) => handleSelectCompound(s, n, "docking")}
+          onOpenInPlanta={(s, n) => handleSelectCompound(s, n, "pbpk_translation")}
+          onBatchDockHits={(items) => {
+            setCompareSeeds(items);
+            addToWorkingSet(items);
+            setPendingDockingMode("batch");
+            onNavigateHash("#/mollab/docking");
+          }}
           onSendHitsToCompare={(items) => {
             setCompareSeeds(items);
             addToWorkingSet(items);

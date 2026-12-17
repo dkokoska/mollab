@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
-  Bookmark,
+  Box,
   Brain,
   ChevronDown,
   ChevronRight,
@@ -9,6 +9,7 @@ import {
   Download,
   FileUp,
   FlaskConical,
+  FolderOpen,
   GitCompare,
   Layers,
   LayoutGrid,
@@ -18,12 +19,15 @@ import {
   ShieldAlert,
   SlidersHorizontal,
   Sparkles,
+  Sprout,
   Table2,
   Trash2,
 } from "lucide-react";
-import { DOMAIN_PROFILES, EXAMPLE_AGRO_ACTIVES, mollabApi } from "../api";
+import { PageTabBar } from "../../../core/components/AlphaTabs";
+import { EXAMPLE_AGRO_ACTIVES, mollabApi } from "../api";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { QsarInspectorPanel } from "../components/QsarInspectorPanel";
+import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   CustomDatasetRecord,
@@ -53,9 +57,51 @@ interface Props {
   onOpenQsarStudio?: () => void;
   onOpenProfiler: (smiles: string, name: string) => void;
   onOpenInLeadLab: (smiles: string, name: string) => void;
+  onOpenDocking?: (smiles: string, name: string) => void;
+  onOpenInPlanta?: (smiles: string, name: string) => void;
+  onBatchDockHits?: (items: { name: string; smiles: string }[]) => void;
   onSendHitsToCompare: (items: { name: string; smiles: string }[]) => void;
   onLibraryChanged: () => void;
 }
+
+type DiscoveryAudience = "dual" | "plain" | "chemist";
+const DISCOVERY_AUDIENCE_KEY = "mollab_discovery_audience_v1";
+
+function loadDiscoveryAudience(): DiscoveryAudience {
+  try {
+    const v = window.localStorage.getItem(DISCOVERY_AUDIENCE_KEY);
+    if (v === "plain" || v === "chemist" || v === "dual") return v;
+  } catch {
+    // ignore storage errors
+  }
+  return "dual";
+}
+
+const MISSION_PRESET_INFO: Record<
+  "tsr_hop" | "reg_safe" | "in_planta" | "diversity" | "qsar_series",
+  { label: string; plain: string }
+> = {
+  tsr_hop: {
+    label: "TSR Scaffold Hop",
+    plain: "Hunts new core scaffolds that keep 3D target shape to bypass resistance & competitor patents.",
+  },
+  reg_safe: {
+    label: "EU / EPA Reg-Safe",
+    plain: "Pre-filters out groundwater leachers (PMT/vPvM), EU banned moieties, TFA risks, and bee/aquatic hazards.",
+  },
+  in_planta: {
+    label: "In Planta Foliar-Ready",
+    plain: "Prioritizes foliar-friendly agro candidates combining 3D fit with leaf-entry & regulatory safety.",
+  },
+  diversity: {
+    label: "Broad Diversity Hunt",
+    plain: "Sweeps across curated agro & external pools while capping duplicates per chemical scaffold.",
+  },
+  qsar_series: {
+    label: "QSAR-Guided Series",
+    plain: "Scores new analogs against your trained local QSAR potency/property model.",
+  },
+};
 
 const AGRO_MOA_PRESETS = [
   {
@@ -102,13 +148,16 @@ export const DiscoveryPage: React.FC<Props> = ({
   learningMode = false,
   workingSet = [],
   onChangeDomainProfile: _onChangeDomainProfile,
-  projects: _projects,
-  activeProjectId: _activeProjectId,
+  projects,
+  activeProjectId,
   incomingHandOff,
   onClearIncomingHandOff,
   onOpenQsarStudio,
   onOpenProfiler,
   onOpenInLeadLab,
+  onOpenDocking,
+  onOpenInPlanta,
+  onBatchDockHits,
   onSendHitsToCompare,
   onLibraryChanged,
 }) => {
@@ -150,8 +199,9 @@ export const DiscoveryPage: React.FC<Props> = ({
   const [strictAlertSuites, setStrictAlertSuites] = useState(false);
   const [runAdmet, setRunAdmet] = useState(true);
   const [topN, setTopN] = useState(30);
+  const [audience, setAudience] = useState<DiscoveryAudience>(() => loadDiscoveryAudience());
   const [activeMissionPreset, setActiveMissionPreset] = useState<
-    "tsr_hop" | "reg_safe" | "diversity" | "qsar_series" | null
+    "tsr_hop" | "reg_safe" | "in_planta" | "diversity" | "qsar_series" | null
   >(null);
   const [showAdvancedControls, setShowAdvancedControls] = useState(false);
 
@@ -259,6 +309,8 @@ export const DiscoveryPage: React.FC<Props> = ({
             ? "TSR Hop"
             : activeMissionPreset === "reg_safe"
             ? "Reg-Safe"
+            : activeMissionPreset === "in_planta"
+            ? "Foliar-Ready"
             : activeMissionPreset === "diversity"
             ? "Diversity"
             : activeMissionPreset === "qsar_series"
@@ -393,20 +445,34 @@ export const DiscoveryPage: React.FC<Props> = ({
     return all.filter((h) => set.has(h.canonical_smiles));
   }, [screenRes?.hits, selectedHitSmiles]);
 
+  const activeProject = useMemo(
+    () => projects.find((p) => p.id === activeProjectId) ?? null,
+    [projects, activeProjectId]
+  );
+
   const handleSaveHits = async (hitsToSave: WideNetScreenHit[]) => {
     if (!screenRes || hitsToSave.length === 0) return;
     setSavingHits(true);
     setSaveMsg(null);
     try {
-      const proj = await mollabApi.createProject({
-        name: `${screenRes.run_name.slice(0, 38)} (${new Date().toISOString().slice(11, 16)})`,
-        target_name: domainProfile,
-        description: `Wide-Net ${screenRes.domain_profile} hits (${hitsToSave.length} compounds)`,
-      });
+      let targetProjectId: number;
+      let targetProjectName: string;
+      if (activeProject) {
+        targetProjectId = activeProject.id;
+        targetProjectName = activeProject.name;
+      } else {
+        const proj = await mollabApi.createProject({
+          name: `${screenRes.run_name.slice(0, 38)} (${new Date().toISOString().slice(11, 16)})`,
+          target_name: domainProfile,
+          description: `Wide-Net ${screenRes.domain_profile} hits (${hitsToSave.length} compounds)`,
+        });
+        targetProjectId = proj.id;
+        targetProjectName = proj.name;
+      }
       let count = 0;
       for (const h of hitsToSave.slice(0, 30)) {
         await mollabApi.saveCompound({
-          project_id: proj.id,
+          project_id: targetProjectId,
           name: h.name.slice(0, 48),
           smiles: h.canonical_smiles,
           notes: `Score=${h.composite_score} · ${h.source}${h.moa_code ? ` · ${h.moa_code}` : ""}${h.agro ? ` · ${h.agro.mobility_class}` : ""}`,
@@ -416,7 +482,7 @@ export const DiscoveryPage: React.FC<Props> = ({
         count++;
       }
       onLibraryChanged();
-      setSaveMsg(`Saved ${count} hits to Library project '${proj.name}'.`);
+      setSaveMsg(`Saved ${count} hits to Project '${targetProjectName}'.`);
     } catch (e) {
       setSaveMsg(e instanceof Error ? e.message : "Could not save hits.");
     } finally {
@@ -500,13 +566,9 @@ export const DiscoveryPage: React.FC<Props> = ({
 
   const isAgro = domainProfile.startsWith("agro_");
 
-  const refLabel = referenceSmiles.trim()
-    ? activeSmiles && referenceSmiles.trim() === activeSmiles.trim()
-      ? activeName
-      : referenceSmiles.trim().slice(0, 18)
-    : "";
-
-  const applyMissionPreset = (preset: "tsr_hop" | "reg_safe" | "diversity" | "qsar_series") => {
+  const applyMissionPreset = (
+    preset: "tsr_hop" | "reg_safe" | "in_planta" | "diversity" | "qsar_series"
+  ) => {
     setActiveMissionPreset(preset);
     const domainSeeds = EXAMPLE_AGRO_ACTIVES.filter((a) =>
       isAgro ? a.domainProfile === domainProfile : true
@@ -538,6 +600,20 @@ export const DiscoveryPage: React.FC<Props> = ({
       setPruneTfaTriazole(true);
       setPruneEuNonApprovable(true);
       setRunAdmet(true);
+      setMaxPerScaffold(3);
+      return;
+    }
+
+    if (preset === "in_planta") {
+      setIncludeStarter(true);
+      setIncludeLocalAgroPool(true);
+      setBricsSeedsText(seedList.slice(0, 3).join("\n"));
+      if (activeSmiles) setReferenceSmiles(activeSmiles);
+      setUse3dUsrcat(true);
+      setRunAdmet(true);
+      setPruneHighAlerts(true);
+      setPruneEcotoxHazards(true);
+      setPrunePmtVpvm(true);
       setMaxPerScaffold(3);
       return;
     }
@@ -629,7 +705,62 @@ export const DiscoveryPage: React.FC<Props> = ({
 
   return (
     <div className="space-y-4 text-xs">
-      {/* MAIN WIDE-NET DISCOVERY FUNNEL (NEW SCREEN DRAFT) */}
+      {/* Alpha Navigation Tabs + Dual-Audience Toggle */}
+      <PageTabBar
+        ariaLabel="Wide-net hit discovery views"
+        activeId={showFunnelConfig || !screenRes ? "screen" : "results"}
+        onChange={(id) => {
+          if (id === "screen") setShowFunnelConfig(true);
+          else if (screenRes) setShowFunnelConfig(false);
+        }}
+        tabs={[
+          {
+            id: "screen",
+            label: "Screen Builder",
+            icon: <Radar className="w-3.5 h-3.5" />,
+          },
+          {
+            id: "results",
+            label: "Campaign Results",
+            icon: <Layers className="w-3.5 h-3.5" />,
+            badge: screenRes?.hits?.length ?? null,
+            dot: screenRes ? "emerald" : null,
+          },
+        ]}
+        rightSlot={
+          <div className="inline-flex items-center gap-0.5 rounded-lg bg-[#0d1424] border border-slate-800 p-0.5 text-[11px] mb-1">
+            {(
+              [
+                { id: "dual", label: "Dual View" },
+                { id: "plain", label: "Plain English" },
+                { id: "chemist", label: "Chemist Detail" },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => {
+                  setAudience(m.id);
+                  try {
+                    window.localStorage.setItem(DISCOVERY_AUDIENCE_KEY, m.id);
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className={`px-2 py-0.5 rounded font-semibold transition-colors ${
+                  audience === m.id
+                    ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
+                    : "text-slate-400 hover:text-slate-200 border border-transparent"
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+        }
+      />
+
+      {/* MAIN WIDE-NET DISCOVERY FUNNEL */}
       <section className="space-y-4">
         {(showFunnelConfig || !screenRes) && (
         <div data-tour="discovery-funnel" className="bg-[#0d1424] border border-cyan-500/25 rounded-xl p-4 space-y-3.5">
@@ -641,27 +772,15 @@ export const DiscoveryPage: React.FC<Props> = ({
               <h2 className="text-[15px] font-bold tracking-tight text-white">
                 Wide-Net Hit Discovery Funnel
               </h2>
-              <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-cyan-200 text-[10px] font-semibold uppercase tracking-wider">
-                New Screen Draft
-              </span>
               <InfoTooltip term="admet_physchem" showIcon>
                 <span className="text-[11px] text-slate-400">
-                  Ingest SDF/CSV/ChEMBL + BRICS scaffold hops &rarr; Patent Novelty &amp; Tice/Ro5 Filter &rarr; 3D USRCAT + Local QSAR + GPU ADMET-AI
+                  {audience === "plain"
+                    ? "Generates & screens new candidate molecules through safety, patent, and 3D shape gates."
+                    : "Ingest SDF/CSV/ChEMBL + BRICS scaffold hops -> Patent Novelty & Tice/Ro5 Filter -> 3D USRCAT + Local QSAR + GPU ADMET-AI"}
                 </span>
               </InfoTooltip>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              {refLabel && (
-                <span
-                  title={`3D USRCAT / 2D Reference Active: ${referenceSmiles.trim()}`}
-                  className="px-2.5 py-1 rounded-lg bg-slate-900 border border-cyan-500/35 text-cyan-200 font-semibold text-[11px] max-w-[190px] truncate"
-                >
-                  Ref: {refLabel}
-                </span>
-              )}
-              <span className="px-2.5 py-1 rounded-lg bg-slate-900 border border-emerald-500/35 text-emerald-200 font-semibold text-[11px]">
-                {DOMAIN_PROFILES.find((p) => p.id === domainProfile)?.label ?? domainProfile}
-              </span>
               <button
                 type="button"
                 onClick={() => setShowAdvancedControls((v) => !v)}
@@ -688,40 +807,44 @@ export const DiscoveryPage: React.FC<Props> = ({
           </div>
 
           {/* 1-Click Chemist Mission Presets */}
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/55 border border-slate-800 rounded-lg px-3 py-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-300 mr-1">
-                Mission Presets:
-              </span>
-              {(
-                [
-                  { id: "tsr_hop", label: "TSR Scaffold Hop" },
-                  { id: "reg_safe", label: "EU / EPA Reg-Safe" },
-                  { id: "diversity", label: "Broad Diversity Hunt" },
-                  { id: "qsar_series", label: "QSAR-Guided Series" },
-                ] as const
-              ).map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => applyMissionPreset(preset.id)}
-                  className={`px-2.5 py-1 rounded-lg border text-[10.5px] font-semibold transition ${
-                    activeMissionPreset === preset.id
-                      ? "bg-emerald-500/20 border-emerald-400 text-emerald-100"
-                      : "bg-slate-950/80 hover:bg-slate-800 border-slate-700 text-slate-300"
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              ))}
+          <div className="bg-slate-900/55 border border-slate-800 rounded-lg px-3 py-2 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-300 mr-1">
+                  Mission Presets:
+                </span>
+                {(
+                  ["tsr_hop", "reg_safe", "in_planta", "diversity", "qsar_series"] as const
+                ).map((presetId) => (
+                  <button
+                    key={presetId}
+                    type="button"
+                    onClick={() => applyMissionPreset(presetId)}
+                    title={MISSION_PRESET_INFO[presetId].plain}
+                    className={`px-2.5 py-1 rounded-lg border text-[10.5px] font-semibold transition ${
+                      activeMissionPreset === presetId
+                        ? "bg-emerald-500/20 border-emerald-400 text-emerald-100"
+                        : "bg-slate-950/80 hover:bg-slate-800 border-slate-700 text-slate-300"
+                    }`}
+                  >
+                    {MISSION_PRESET_INFO[presetId].label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={resetFunnelDraft}
+                className="text-[10.5px] text-slate-400 hover:text-slate-200 underline-offset-2 hover:underline"
+              >
+                Reset Defaults
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={resetFunnelDraft}
-              className="text-[10.5px] text-slate-400 hover:text-slate-200 underline-offset-2 hover:underline"
-            >
-              Reset Defaults
-            </button>
+            {audience !== "chemist" && activeMissionPreset && (
+              <div className="text-[11px] text-emerald-200/90">
+                <strong>{MISSION_PRESET_INFO[activeMissionPreset].label}:</strong>{" "}
+                {MISSION_PRESET_INFO[activeMissionPreset].plain}
+              </div>
+            )}
           </div>
 
           {isAgro && (
@@ -868,8 +991,15 @@ export const DiscoveryPage: React.FC<Props> = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
             {/* Stage 1: Chemical Space (Inputs & BRICS Hops) */}
             <div className="lg:col-span-4 bg-slate-900/50 border border-slate-800 rounded-lg p-3 space-y-2.5">
-              <div className="font-semibold text-cyan-300 uppercase text-[10.5px] tracking-wider">
-                1. Chemical Space (Inputs &amp; Hops)
+              <div>
+                <div className="font-semibold text-cyan-300 uppercase text-[10.5px] tracking-wider">
+                  1. Chemical Space (Inputs &amp; Hops)
+                </div>
+                {audience !== "chemist" && (
+                  <p className="text-[10.5px] text-slate-400 mt-0.5">
+                    Where candidate molecules &amp; BRICS scaffold variations come from.
+                  </p>
+                )}
               </div>
               <label className="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer">
                 <input
@@ -887,7 +1017,7 @@ export const DiscoveryPage: React.FC<Props> = ({
                   onChange={(e) => setIncludeLocalAgroPool(e.target.checked)}
                   className="rounded border-slate-700 bg-slate-950"
                 />
-                <span>Include Local mollab.db Agro Pool (MoA / ApisTox / EFSA)</span>
+                <span>Include Curated Agro &amp; Safety Pool (MoA / ApisTox / EFSA)</span>
               </label>
               {customDatasets.length > 0 && (
                 <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-2 space-y-1.5">
@@ -965,7 +1095,7 @@ export const DiscoveryPage: React.FC<Props> = ({
                         }
                         className="text-violet-300 hover:underline"
                       >
-                        + Working Set
+                        + Compare Tray
                       </button>
                     )}
                     <button
@@ -1054,11 +1184,12 @@ export const DiscoveryPage: React.FC<Props> = ({
 
             {/* Stage 2: Elimination Gates (FTO Patent Filter + Safety & Reg Gates) */}
             <div className="lg:col-span-4 bg-slate-900/50 border border-slate-800 rounded-lg p-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-amber-300 uppercase text-[10.5px] tracking-wider inline-flex items-center gap-1">
-                  <ShieldAlert className="w-3.5 h-3.5" />
-                  2. Elimination Gates (FTO &amp; Safety)
-                </span>
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-amber-300 uppercase text-[10.5px] tracking-wider inline-flex items-center gap-1">
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    2. Elimination Gates (FTO &amp; Safety)
+                  </span>
                 {isAgro && (
                   <button
                     type="button"
@@ -1082,6 +1213,12 @@ export const DiscoveryPage: React.FC<Props> = ({
                   </button>
                 )}
               </div>
+              {audience !== "chemist" && (
+                <p className="text-[10.5px] text-slate-400 mt-0.5">
+                  Safety, patent freedom-to-operate, &amp; regulatory knock-outs.
+                </p>
+              )}
+            </div>
 
               {doc2molRuns.length > 0 && (
                 <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-2 space-y-1">
@@ -1112,7 +1249,11 @@ export const DiscoveryPage: React.FC<Props> = ({
                     onChange={(e) => setFilterPatentOverlaps(e.target.checked)}
                     className="rounded border-slate-700 bg-slate-950"
                   />
-                  <span>Drop Patent Tanimoto Overlaps &gt;</span>
+                  <span>
+                    {filterPatentOverlaps || showAdvancedControls
+                      ? "Drop Patent Overlaps >"
+                      : `Drop Patent Overlaps (Tanimoto > ${patentCutoff})`}
+                  </span>
                 </label>
                 {(filterPatentOverlaps || showAdvancedControls) && (
                   <input
@@ -1193,9 +1334,16 @@ export const DiscoveryPage: React.FC<Props> = ({
 
             {/* Stage 3: Scoring & Diversity (3D Shape + QSAR + GPU ADMET + Diversity Cap) */}
             <div className="lg:col-span-4 bg-slate-900/50 border border-slate-800 rounded-lg p-3 space-y-2.5">
-              <div className="font-semibold text-violet-300 uppercase text-[10.5px] tracking-wider flex items-center gap-1">
-                <Brain className="w-3.5 h-3.5" />
-                3. Scoring &amp; Diversity (Ranking)
+              <div>
+                <div className="font-semibold text-violet-300 uppercase text-[10.5px] tracking-wider flex items-center gap-1">
+                  <Brain className="w-3.5 h-3.5" />
+                  3. Scoring &amp; Diversity (Ranking)
+                </div>
+                {audience !== "chemist" && (
+                  <p className="text-[10.5px] text-slate-400 mt-0.5">
+                    Ranks survivors by 3D shape match, QSAR models &amp; chemical diversity.
+                  </p>
+                )}
               </div>
 
               <div className="bg-slate-950/60 border border-cyan-500/25 rounded-lg p-2 space-y-1.5">
@@ -1612,6 +1760,26 @@ export const DiscoveryPage: React.FC<Props> = ({
                       ? `Compare Selected (${selectedHitObjects.length})`
                       : "Send Top 12 to Compare"}
                   </button>
+                  {onBatchDockHits && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = selectedHitObjects.length > 0 ? selectedHitObjects : visibleHits.slice(0, 10);
+                        onBatchDockHits(
+                          target.slice(0, 10).map((h) => ({
+                            name: `#${h.rank} ${h.name}`.slice(0, 28),
+                            smiles: h.canonical_smiles,
+                          }))
+                        );
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/45 text-violet-200 font-semibold"
+                    >
+                      <Box className="w-3.5 h-3.5" />
+                      {selectedHitObjects.length > 0
+                        ? `Batch Dock (${Math.min(10, selectedHitObjects.length)})`
+                        : "Batch Dock Top 10"}
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={savingHits}
@@ -1622,13 +1790,42 @@ export const DiscoveryPage: React.FC<Props> = ({
                     }
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-200 font-semibold disabled:opacity-50"
                   >
-                    <Bookmark className="w-3.5 h-3.5" />
+                    <FolderOpen className="w-3.5 h-3.5" />
                     {savingHits
                       ? "Saving..."
                       : selectedHitObjects.length > 0
                       ? `Save Selected (${selectedHitObjects.length})`
-                      : "Save Top 20 to Library"}
+                      : `Save to ${activeProject ? activeProject.name : "Library"}`}
                   </button>
+                  <SaveToNotebookButton
+                    entryKey={`disc-${screenRes.id}-${screenRes.hits.length}`}
+                    label="Save to Notebook"
+                    className="py-1.5"
+                    buildPayload={() => {
+                      const topHits = visibleHits.slice(0, 5);
+                      return {
+                        title: `Wide-Net Campaign: ${screenRes.run_name} (${screenRes.hits.length} hits)`,
+                        category: "lab_note",
+                        status: "active_hypothesis",
+                        active_smiles: topHits[0]?.canonical_smiles || activeSmiles,
+                        active_name: topHits[0]?.name || activeName,
+                        tags: ["wide-net", domainProfile],
+                        molecules: topHits.map((h, idx) => ({
+                          smiles: h.canonical_smiles,
+                          name: `#${h.rank} ${h.name}`.slice(0, 32),
+                          role: idx === 0 ? "Lead" : "Analog",
+                        })),
+                        metrics: [
+                          { label: "Raw -> Returned", value: `${screenRes.summary.raw_input_count} -> ${screenRes.hits.length}`, tone: "cyan" },
+                          ...(topHits[0]
+                            ? [{ label: "Top Score", value: `${topHits[0].composite_score}`, tone: "emerald" }]
+                            : []),
+                          { label: "Tier-1 Survivors", value: `${screenRes.summary.tier1_survivor_count ?? screenRes.hits.length}`, tone: "amber" },
+                        ],
+                        content: `## Wide-Net Hit Discovery — ${screenRes.run_name}\n\n- **Funnel:** Raw ${screenRes.summary.raw_input_count ?? 0} -> Valid ${screenRes.summary.valid_unique_count ?? 0} -> Tier-1 Survivors ${screenRes.summary.tier1_survivor_count ?? screenRes.hits.length} -> Returned ${screenRes.hits.length}\n\n### Top Hits\n${topHits.map((h) => `- **#${h.rank} ${h.name}** (Score ${h.composite_score}${h.moa_code ? ` · ${h.moa_code}` : ""}) — \`${h.canonical_smiles}\``).join("\n")}`,
+                      };
+                    }}
+                  />
                   <button
                     type="button"
                     onClick={() =>
@@ -2073,6 +2270,26 @@ export const DiscoveryPage: React.FC<Props> = ({
                                 <Activity className="w-3 h-3" />
                                 Evolve
                               </button>
+                              {onOpenDocking && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenDocking(h.canonical_smiles, h.name)}
+                                  className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-200 text-[10px]"
+                                >
+                                  <Box className="w-3 h-3" />
+                                  Dock
+                                </button>
+                              )}
+                              {isAgro && onOpenInPlanta && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenInPlanta(h.canonical_smiles, h.name)}
+                                  className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-[10px]"
+                                >
+                                  <Sprout className="w-3 h-3" />
+                                  In Planta
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -2252,6 +2469,26 @@ export const DiscoveryPage: React.FC<Props> = ({
                           <Activity className="w-3 h-3" />
                           Evolve
                         </button>
+                        {onOpenDocking && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenDocking(h.canonical_smiles, h.name)}
+                            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-200 text-[10.5px] font-semibold"
+                          >
+                            <Box className="w-3 h-3" />
+                            Dock
+                          </button>
+                        )}
+                        {isAgro && onOpenInPlanta && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenInPlanta(h.canonical_smiles, h.name)}
+                            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-[10.5px] font-semibold"
+                          >
+                            <Sprout className="w-3 h-3" />
+                            In Planta
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
