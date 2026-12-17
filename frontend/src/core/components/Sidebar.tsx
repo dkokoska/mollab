@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { ChevronRight, Cpu, FlaskConical, PanelLeftClose, PanelLeftOpen, Server, Wrench } from "lucide-react";
+import { ChevronRight, Cpu, PanelLeftClose, PanelLeftOpen, Server, Wrench } from "lucide-react";
+import { MolLabLogo } from "./MolLabLogo";
 import { mollabApi } from "../../apps/mollab/api";
 import type {
   EngineStatusResponse,
@@ -173,9 +174,7 @@ export const Sidebar: React.FC<Props> = ({
                 onClick={() => onNavigateHash("#/mollab/home")}
                 className="flex items-center gap-2.5 min-w-0 flex-1 px-1 h-10 rounded-lg hover:bg-slate-800/50 transition text-left"
               >
-                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-400 to-teal-500 text-slate-950 flex items-center justify-center font-bold shrink-0">
-                  <FlaskConical className="w-4 h-4" />
-                </div>
+                <MolLabLogo className="w-8 h-8 shrink-0" />
                 <div className="min-w-0">
                   <div className="text-sm font-bold tracking-tight text-slate-100 truncate">
                     MolLab

@@ -1,4 +1,4 @@
-# MolLab — Molecule Learning Center
+# <img src="docs/mollab-logo.svg" alt="MolLab logo" width="36" align="absmiddle" /> MolLab — Molecule Learning Center
 
 [![CI](https://github.com/dkokoska/mollab/actions/workflows/ci.yml/badge.svg)](https://github.com/dkokoska/mollab/actions/workflows/ci.yml)
 [![Live Demo](https://img.shields.io/badge/Live_Demo-GitHub_Pages-0ea5e9)](https://dkokoska.github.io/mollab/)
