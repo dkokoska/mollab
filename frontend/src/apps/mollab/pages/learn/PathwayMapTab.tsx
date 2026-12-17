@@ -14,8 +14,8 @@ import {
   Sparkles,
   TrendingUp,
 } from "lucide-react";
-import { PATHWAY_MOA_MAP } from "../../pathwayData";
-import type { PathwayCategory, PathwayMoaEntry } from "../../pathwayData";
+import { NON_PROTEIN_MOA_TYPES, PATHWAY_MOA_MAP } from "../../pathwayData";
+import type { NonProteinMoaEntry, PathwayCategory, PathwayMoaEntry } from "../../pathwayData";
 import type { LabActionSpec } from "../../learnData";
 import type { DomainProfileId } from "../../types";
 import type { LearnAudience } from "./PlatformMapTab";
@@ -61,6 +61,13 @@ const RESISTANCE_TONES: Record<PathwayMoaEntry["resistanceTone"], string> = {
   emerald: "bg-emerald-500/15 border-emerald-500/35 text-emerald-200",
 };
 
+const NON_PROTEIN_ACCENTS: Record<NonProteinMoaEntry["accent"], string> = {
+  emerald: "bg-emerald-500/15 border-emerald-500/40 text-emerald-200",
+  amber: "bg-amber-500/15 border-amber-500/40 text-amber-200",
+  rose: "bg-rose-500/15 border-rose-500/40 text-rose-200",
+  violet: "bg-violet-500/15 border-violet-500/40 text-violet-200",
+};
+
 export const PathwayMapTab: React.FC<Props> = ({
   audience,
   domainProfile,
@@ -70,6 +77,7 @@ export const PathwayMapTab: React.FC<Props> = ({
   const [search, setSearch] = useState("");
   const [sortMode, setSortMode] = useState<SortMode>("field_use");
   const [showCommonStrip, setShowCommonStrip] = useState(true);
+  const [showNonProtein, setShowNonProtein] = useState(true);
 
   const counts = useMemo(() => {
     const map: Record<CategoryFilter, number> = {
@@ -592,6 +600,121 @@ export const PathwayMapTab: React.FC<Props> = ({
           })}
         </div>
       )}
+
+      {/* Non-Protein MoA Types Educational Section */}
+      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="space-y-1 max-w-4xl">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-100">
+                <ShieldAlert className="w-3.5 h-3.5 text-amber-300" />
+                Does a MoA Always Use a Protein? — 4 Non-Protein MoA Types
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700/80 text-[10px] font-medium text-slate-300">
+                ~10–15% of field chemistry
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              Roughly 85–90% of modern MoAs bind a specific protein pocket (dockable in 3D above). These 4 real-world classes act without a single protein pocket—so you evaluate them with Profiler, In Planta PK, and Safety instead of Docking.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowNonProtein((prev) => !prev)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0a101e] hover:bg-slate-900 border border-slate-800 text-[10.5px] font-semibold text-slate-300 transition shrink-0"
+          >
+            {showNonProtein ? (
+              <>
+                Hide
+                <ChevronUp className="w-3.5 h-3.5" />
+              </>
+            ) : (
+              <>
+                Show 4 Types
+                <ChevronDown className="w-3.5 h-3.5" />
+              </>
+            )}
+          </button>
+        </div>
+
+        {showNonProtein && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-1">
+            {NON_PROTEIN_MOA_TYPES.map((np) => (
+              <div
+                key={np.id}
+                className="rounded-xl bg-[#0a101e] border border-slate-800/90 p-3.5 flex flex-col justify-between gap-2.5"
+              >
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`px-2 py-0.5 rounded-md border text-[10px] font-bold font-mono ${NON_PROTEIN_ACCENTS[np.accent]}`}
+                        >
+                          {np.codeTag}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700/80 text-[10px] font-semibold text-slate-300">
+                          {np.resistanceBadge}
+                        </span>
+                      </div>
+                      <h4 className="text-[12.5px] font-bold text-slate-100">{np.title}</h4>
+                    </div>
+                  </div>
+
+                  <div className="text-[10.5px] text-slate-300">
+                    <span className="text-slate-500 font-semibold">Examples:</span> {np.examples}
+                  </div>
+
+                  {(audience === "dual" || audience === "plain") && (
+                    <div className="rounded-lg bg-slate-900/65 border border-slate-800/80 px-2.5 py-2 space-y-0.5">
+                      <div className="text-[9.5px] font-bold uppercase tracking-wider text-emerald-300">
+                        In Plain English
+                      </div>
+                      <p className="text-[11px] text-slate-200 leading-relaxed">{np.plainSummary}</p>
+                    </div>
+                  )}
+
+                  {(audience === "dual" || audience === "chemist") && (
+                    <div className="rounded-lg bg-cyan-950/15 border border-cyan-500/20 px-2.5 py-2 space-y-0.5">
+                      <div className="text-[9.5px] font-bold uppercase tracking-wider text-cyan-300 inline-flex items-center gap-1">
+                        <FlaskConical className="w-3 h-3" />
+                        Chemist Mechanism
+                      </div>
+                      <p className="text-[10.5px] font-mono text-slate-300 leading-relaxed">
+                        {np.chemistDetail}
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+                  <span className="text-[10.5px] text-amber-200/90 leading-snug flex-1 min-w-[200px]">
+                    <strong className="text-amber-200">MolLab workflow:</strong> {np.mollabGuidance}
+                  </span>
+                  {np.exampleSmiles && np.exampleName && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onLaunchAction({
+                          label: `Profile ${np.exampleName}`,
+                          type: "profiler",
+                          smiles: np.exampleSmiles,
+                          name: np.exampleName,
+                          domain: np.exampleDomain,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-[10.5px] font-semibold transition shrink-0"
+                    >
+                      Profile {np.exampleName}
+                      <ArrowRight className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 };

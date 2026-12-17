@@ -518,3 +518,87 @@ export const PATHWAY_MOA_MAP: PathwayMoaEntry[] = [
     exampleDomain: "pharma",
   },
 ];
+
+export interface NonProteinMoaEntry {
+  id: string;
+  title: string;
+  codeTag: string;
+  accent: "emerald" | "amber" | "rose" | "violet";
+  resistanceBadge: string;
+  examples: string;
+  plainSummary: string;
+  chemistDetail: string;
+  mollabGuidance: string;
+  exampleName?: string;
+  exampleSmiles?: string;
+  exampleDomain?: DomainProfileId;
+}
+
+export const NON_PROTEIN_MOA_TYPES: NonProteinMoaEntry[] = [
+  {
+    id: "np_membrane",
+    title: "Direct Membrane & Lipid Disruption",
+    codeTag: "Physical · Lipid Bilayer",
+    accent: "emerald",
+    resistanceBadge: "Near-Zero TSR",
+    examples: "Pelargonic acid, insecticidal soaps, horticultural oils, polyene antifungals",
+    plainSummary:
+      "Dissolves waxy leaf/insect cuticles or punches holes straight through cell membranes—no protein lock-and-key needed, so pests cannot evolve a single-mutation escape.",
+    chemistDetail:
+      "Amphiphilic medium-chain fatty acids (C9 pelargonic acid) and membrane sterol binders disrupt lipid bilayer integrity and osmotic homeostasis directly rather than occupying a catalytic pocket.",
+    mollabGuidance:
+      "Skip 3D Docking — evaluate via Profiler (cLogP, pKa, surfactant balance) and In Planta PK cuticle uptake.",
+    exampleName: "Pelargonic Acid",
+    exampleSmiles: "CCCCCCCCC(=O)O",
+    exampleDomain: "agro_herbicide",
+  },
+  {
+    id: "np_multisite",
+    title: "Multi-Site Chemical Reactivity (FRAC M)",
+    codeTag: "FRAC M · Multi-Site",
+    accent: "amber",
+    resistanceBadge: "Very Low TSR",
+    examples: "Captan, Mancozeb, Chlorothalonil, Copper, Sulfur",
+    plainSummary:
+      "Reacts chemically with sulfur groups across dozens of fungal enzymes all at once—used as tank-mix shields because fungi rarely beat a multi-front attack.",
+    chemistDetail:
+      "Electrophilic soft-nucleophile scavengers (e.g., trichloromethylthio warhead in captan, isothiocyanate degradates of dithiocarbamates) covalently modify cellular thiols (GSH, Cys-dependent dehydrogenases).",
+    mollabGuidance:
+      "Skip 3D Docking — evaluate via Profiler (reactive structural alerts), Safety/Ecotox, and Field Agronomy tank-mix resistance tools.",
+    exampleName: "Captan",
+    exampleSmiles: "O=C1C2CC=CCC2C(=O)N1SC(Cl)(Cl)Cl",
+    exampleDomain: "agro_fungicide",
+  },
+  {
+    id: "np_redox",
+    title: "Electron-Hijacking / Redox Bombs (HRAC 22)",
+    codeTag: "HRAC 22 · PSI Redox",
+    accent: "rose",
+    resistanceBadge: "Low TSR (Sequestration)",
+    examples: "Paraquat, Diquat",
+    plainSummary:
+      "Steals electrons straight off the plant's Photosystem I solar circuit and dumps them onto oxygen, triggering a rapid burst of reactive oxygen species that burns foliage in hours.",
+    chemistDetail:
+      "Bipyridylium dications undergo single-electron reduction at PSI Fe–S clusters to radical cations that auto-oxidize O₂ → O₂•⁻ / H₂O₂ / •OH, causing rapid lipid peroxidation without classical active-site inhibition.",
+    mollabGuidance:
+      "Skip 3D Docking — evaluate via Profiler (high polarity / permanent charge) and Safety/Ecotox (strict mammalian & worker-safety scrutiny).",
+    exampleName: "Paraquat",
+    exampleSmiles: "C[n+]1ccc(-c2cc[n+](C)cc2)cc1",
+    exampleDomain: "agro_herbicide",
+  },
+  {
+    id: "np_nucleic",
+    title: "DNA / RNA Targets & Mechanical Modes (IRAC 35)",
+    codeTag: "IRAC 35 / Nucleic Acid",
+    accent: "violet",
+    resistanceBadge: "Sequence / Physical",
+    examples:
+      "dsRNA biopesticides (ledprona), DNA drugs (cisplatin, doxorubicin), rRNA antibiotics, diatomaceous earth",
+    plainSummary:
+      "Targets genetic code (mRNA or DNA) directly—like dsRNA sprays that silence an essential beetle gene—or uses microscopic silica abrasion to dehydrate pests physically.",
+    chemistDetail:
+      "RNAi double-stranded RNAs engage pest RISC machinery for sequence-specific mRNA degradation (IRAC 35); cytotoxic DNA crosslinkers/intercalators and rRNA-binding antibiotics bypass enzyme pockets altogether.",
+    mollabGuidance:
+      "Skip protein-pocket Docking — small-molecule DNA binders use Profiler/Safety alerts, while dsRNA & mechanical biopesticides fall outside small-molecule SMILES workflows.",
+  },
+];

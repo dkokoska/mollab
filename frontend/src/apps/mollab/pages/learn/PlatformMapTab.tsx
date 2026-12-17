@@ -467,6 +467,22 @@ export const PlatformMapTab: React.FC<Props> = ({
                 </div>
               </div>
             </div>
+
+            <div className="rounded-lg bg-[#09101f] border border-slate-800/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
+              <span>
+                <strong className="text-amber-200">Note:</strong> ~85–90% of MoAs target a protein pocket; the other ~10–15% act via cell membranes, multi-site reactivity (FRAC M), redox (HRAC 22), or DNA/RNA.
+              </span>
+              {onOpenPathways && (
+                <button
+                  type="button"
+                  onClick={onOpenPathways}
+                  className="inline-flex items-center gap-1 text-cyan-300 hover:text-cyan-200 font-semibold hover:underline shrink-0"
+                >
+                  See the 4 Non-Protein MoA types
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              )}
+            </div>
           </div>
         )}
       </section>
