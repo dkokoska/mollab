@@ -7,6 +7,7 @@ import type {
   EnvFateAssessmentResponse,
   GhsHazardResponse,
   MedChemCopilotResponse,
+  QuantumProfileResponse,
   ReadAcrossResponse,
 } from "../../types";
 import {
@@ -27,6 +28,7 @@ interface ProfilerAudienceBriefProps {
   hazardDs: CropHazardDatasetsResponse | null;
   ghsData: GhsHazardResponse | null;
   envFateData: EnvFateAssessmentResponse | null;
+  quantumData?: QuantumProfileResponse | null;
   raData: ReadAcrossResponse | null;
   aiData: MedChemCopilotResponse | null;
   collapsed: boolean;
@@ -44,6 +46,7 @@ export const ProfilerAudienceBrief: React.FC<ProfilerAudienceBriefProps> = ({
   hazardDs,
   ghsData,
   envFateData,
+  quantumData = null,
   raData,
   aiData,
   collapsed,
@@ -96,6 +99,15 @@ export const ProfilerAudienceBrief: React.FC<ProfilerAudienceBriefProps> = ({
     } else {
       chemistText += ` | QED=${d.qed} | BOILED-Egg=${profile.boiled_egg.region}`;
     }
+  } else if (storyLens === "quantum") {
+    plainHeadline = "In Plain English · Electrons, Charge Map & Reactive Hotspots";
+    plainText = quantumData
+      ? quantumData.plain_summary
+      : `Maps where electrons sit in ${profile.name} in 3D: red zones attract metals/positive H-bond donors, blue zones attract nucleophiles/water hydrolysis, and the orbital gap forecasts whether sunlight will break the molecule down.`;
+    chemistHeadline = "Chemist Readout · Frontier Orbitals & Fukui Hotspots";
+    chemistText = quantumData
+      ? quantumData.chemist_summary
+      : `Running ${profile.name} through GFN2-xTB / EHT-QM gives HOMO/LUMO eV, gap, Debye dipole, partial charges, and atom-resolved Fukui indices (f⁻ CYP450, f⁺ hydrolysis, f⁰ UV radical).`;
   } else if (storyLens === "mechanism") {
     const moa = hazardDs?.moa_prediction;
     plainHeadline = "In Plain English · How It Works (Mode of Action)";

@@ -815,3 +815,50 @@ class TtsSpeakRequest(BaseModel):
         max_length=240,
     )
     model: str = Field(default="gemini-3.8-flash-tts", max_length=60)
+
+
+class QuantumAtomItem(BaseModel):
+    idx: int
+    symbol: str
+    is_heavy: bool
+    x: float
+    y: float
+    z: float
+    partial_charge: float
+    f_minus: float
+    f_plus: float
+    f_zero: float
+    role_tag: str = ""
+
+
+class QuantumProfileRequest(BaseModel):
+    smiles: str
+    name: Optional[str] = None
+    solvent: str = "water"
+    force: bool = False
+
+
+class QuantumProfileResponse(BaseModel):
+    canonical_smiles: str
+    name: str
+    solvent: str
+    net_charge: int
+    engine: str
+    engine_label: str
+    homo_ev: float
+    lumo_ev: float
+    gap_ev: float
+    dipole_debye: float
+    dipole_vector: List[float] = Field(default_factory=list)
+    total_energy_eh: float
+    solvation_kcal_mol: Optional[float] = None
+    min_charge_e: float
+    max_charge_e: float
+    photostability_band: str
+    photostability_note: str
+    molblock_3d: str
+    reactivity_svg: str
+    atoms: List[QuantumAtomItem] = Field(default_factory=list)
+    plain_summary: str
+    chemist_summary: str
+    runtime_ms: float = 0.0

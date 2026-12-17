@@ -102,6 +102,7 @@ import type {
   QsarBatchPredictResponse,
   QsarModelDetailResponse,
   QsarModelSummary,
+  QuantumProfileResponse,
   ReadAcrossResponse,
   ResistanceDurabilityResponse,
   ResolveNameResponse,
@@ -509,6 +510,18 @@ export const serverMolLabApi = {
 
   getMdEngineStatus: () =>
     request<MdEngineStatusResponse>("/api/mollab/docking/md-status"),
+
+  computeQuantumProfile: (payload: {
+    smiles: string;
+    name?: string;
+    solvent?: string;
+    force?: boolean;
+  }) =>
+    request<QuantumProfileResponse>("/api/mollab/quantum", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 60_000,
+    }),
 
   runPoseStabilityMd: (payload: {
     smiles: string;

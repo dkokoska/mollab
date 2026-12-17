@@ -37,6 +37,9 @@ interface Props {
   trajectoryFrames?: string[] | null;
   activeFrameIndex?: number;
   initialPoseGhostMolblock?: string | null;
+  atomScalars?: number[] | null;
+  surfaceMode?: "none" | "esp" | "f_minus" | "f_plus" | "f_zero";
+  dipoleVector?: number[] | null;
   interactions?: DockingInteraction[];
   height?: number;
   showCartoon?: boolean;
@@ -61,6 +64,9 @@ export const Viewer3D: React.FC<Props> = ({
   trajectoryFrames = null,
   activeFrameIndex = 0,
   initialPoseGhostMolblock = null,
+  atomScalars = null,
+  surfaceMode = "none",
+  dipoleVector = null,
   interactions = EMPTY_INTERACTIONS,
   height = 360,
   showCartoon = true,
@@ -263,7 +269,67 @@ export const Viewer3D: React.FC<Props> = ({
                 sphere: { scale: 0.28, colorscheme: "Jmol" },
               }
             );
-            if (surfaceOn) {
+            if (atomScalars && atomScalars.length > 0 && surfaceMode && surfaceMode !== "none") {
+              try {
+                const atoms = typeof ligModel.selectedAtoms === "function" ? ligModel.selectedAtoms({}) : [];
+                for (let idx = 0; idx < atoms.length && idx < atomScalars.length; idx++) {
+                  const val = atomScalars[idx];
+                  atoms[idx].qval = val;
+                  atoms[idx].properties = { ...(atoms[idx].properties || {}), qval: val };
+                }
+                const scheme =
+                  surfaceMode === "esp"
+                    ? new $3Dmol.Gradient.RWB(-0.45, 0.45)
+                    : surfaceMode === "f_minus"
+                    ? new $3Dmol.Gradient.RWB(0.24, -0.02)
+                    : surfaceMode === "f_plus"
+                    ? new $3Dmol.Gradient.RWB(-0.02, 0.24)
+                    : new $3Dmol.Gradient.RWB(0.22, -0.02);
+                viewer.addSurface(
+                  $3Dmol.SurfaceType.SAS,
+                  {
+                    opacity: 0.78,
+                    map: { prop: "qval", scheme },
+                  },
+                  { model: ligModel }
+                );
+                if (surfaceMode === "esp" && dipoleVector && dipoleVector.length >= 3 && atoms.length > 0) {
+                  const mag = Math.hypot(dipoleVector[0], dipoleVector[1], dipoleVector[2]);
+                  if (mag > 0.25) {
+                    let cx = 0;
+                    let cy = 0;
+                    let cz = 0;
+                    for (const a of atoms) {
+                      cx += a.x || 0;
+                      cy += a.y || 0;
+                      cz += a.z || 0;
+                    }
+                    cx /= atoms.length;
+                    cy /= atoms.length;
+                    cz /= atoms.length;
+                    const scale = Math.min(3.5, Math.max(1.6, mag * 0.45)) / mag;
+                    viewer.addArrow({
+                      start: {
+                        x: cx - dipoleVector[0] * scale * 0.5,
+                        y: cy - dipoleVector[1] * scale * 0.5,
+                        z: cz - dipoleVector[2] * scale * 0.5,
+                      },
+                      end: {
+                        x: cx + dipoleVector[0] * scale * 0.5,
+                        y: cy + dipoleVector[1] * scale * 0.5,
+                        z: cz + dipoleVector[2] * scale * 0.5,
+                      },
+                      radius: 0.11,
+                      radiusRatio: 2.2,
+                      mid: 0.78,
+                      color: "#38bdf8",
+                    });
+                  }
+                }
+              } catch {
+                // optional quantum surface overlay
+              }
+            } else if (surfaceOn) {
               try {
                 viewer.addSurface(
                   $3Dmol.SurfaceType.VDW,
@@ -401,6 +467,9 @@ export const Viewer3D: React.FC<Props> = ({
     overlayLigandMolblock,
     trajectoryFrames,
     initialPoseGhostMolblock,
+    atomScalars,
+    surfaceMode,
+    dipoleVector,
     receptorPdb,
     receptorFormat,
     nativeLigandPdb,

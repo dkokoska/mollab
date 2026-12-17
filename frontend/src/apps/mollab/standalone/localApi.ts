@@ -87,6 +87,7 @@ import type {
   PlantTranslationGapResponse,
   PocketDetectResponse,
   PoseStabilityResponse,
+  QuantumProfileResponse,
   ProMaskEnumResponse,
   ProjectRecord,
   QsarActivityCliffsResponse,
@@ -1942,4 +1943,7 @@ export const localMolLabApi = {
 
   runPoseStabilityMd: async (): Promise<PoseStabilityResponse> =>
     requireLiveServer("OpenMM GPU Pose-Stability MD"),
+
+  computeQuantumProfile: async (): Promise<QuantumProfileResponse> =>
+    requireLiveServer("Quantum Electronics & 3D ESP"),
 };

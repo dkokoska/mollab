@@ -317,4 +317,7 @@ __all__ = [
     "PoseStabilityFrameMetric",
     "PoseStabilityContactOccupancy",
     "PoseStabilityResponse",
+    "QuantumAtomItem",
+    "QuantumProfileRequest",
+    "QuantumProfileResponse",
 ]

@@ -1,4 +1,4 @@
-export type StoryLensId = "envelope" | "mechanism" | "safety" | "fate_reg" | "copilot";
+export type StoryLensId = "envelope" | "quantum" | "mechanism" | "safety" | "fate_reg" | "copilot";
 export type ProfilerAudienceMode = "dual" | "plain" | "chemist";
 export type SafetyGroupTab = "hazards" | "admet" | "evidence";
 export type SafetySubTab =

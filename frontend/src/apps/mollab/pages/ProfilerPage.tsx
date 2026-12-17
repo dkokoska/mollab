@@ -23,6 +23,7 @@ import type {
   ProjectRecord,
   QsarModelSummary,
   QsarPredictionRow,
+  QuantumProfileResponse,
   ReadAcrossResponse,
   TargetSelectivityResponse,
   TxGemmaConsensusResponse,
@@ -34,6 +35,7 @@ import { MechanismAnalogsLens } from "./profiler/MechanismAnalogsLens";
 import { MoleculeInspectorRail } from "./profiler/MoleculeInspectorRail";
 import { ProfilerAudienceBrief } from "./profiler/ProfilerAudienceBrief";
 import { ProfilerCommandBar } from "./profiler/ProfilerCommandBar";
+import { QuantumElectronicsLens } from "./profiler/QuantumElectronicsLens";
 import { SafetyEcotoxLens } from "./profiler/SafetyEcotoxLens";
 import {
   looksLikeSmiles,
@@ -215,6 +217,10 @@ export const ProfilerPage: React.FC<Props> = ({
   const [moaDeepData, setMoaDeepData] = useState<MoaDeepResponse | null>(null);
   const [moaDeepLoading, setMoaDeepLoading] = useState(false);
   const [moaDeepErr, setMoaDeepErr] = useState<string | null>(null);
+  const [quantumData, setQuantumData] = useState<QuantumProfileResponse | null>(null);
+  const [quantumLoading, setQuantumLoading] = useState(false);
+  const [quantumErr, setQuantumErr] = useState<string | null>(null);
+  const [quantumSolvent, setQuantumSolvent] = useState<"water" | "gas">("water");
   const [moaSelectData, setMoaSelectData] = useState<TargetSelectivityResponse | null>(null);
   const [moaSelectLoading, setMoaSelectLoading] = useState(false);
   const [moaSelectErr, setMoaSelectErr] = useState<string | null>(null);
@@ -353,6 +359,9 @@ export const ProfilerPage: React.FC<Props> = ({
       setMoaDeepData(null);
       setMoaDeepErr(null);
       setMoaDeepLoading(false);
+      setQuantumData(null);
+      setQuantumErr(null);
+      setQuantumLoading(false);
       setMoaSelectData(null);
       setMoaSelectErr(null);
       setMoaSelectLoading(false);
@@ -774,6 +783,46 @@ export const ProfilerPage: React.FC<Props> = ({
     }
   };
 
+  const handleRunQuantum = useCallback(
+    async (force = false, solventOverride?: "water" | "gas") => {
+      if (!profile) return;
+      const effSolv = solventOverride ?? quantumSolvent;
+      const reqSeq = profileSeqRef.current;
+      setQuantumLoading(true);
+      setQuantumErr(null);
+      try {
+        const res = await mollabApi.computeQuantumProfile({
+          smiles: profile.canonical_smiles,
+          name: profile.name,
+          solvent: effSolv,
+          force,
+        });
+        if (reqSeq === profileSeqRef.current) setQuantumData(res);
+      } catch (e) {
+        if (reqSeq === profileSeqRef.current) {
+          setQuantumErr(e instanceof Error ? e.message : "Quantum calculation failed");
+        }
+      } finally {
+        if (reqSeq === profileSeqRef.current) setQuantumLoading(false);
+      }
+    },
+    [profile, quantumSolvent]
+  );
+
+  useEffect(() => {
+    if (
+      storyLens === "quantum" &&
+      profile &&
+      !IS_STANDALONE &&
+      !quantumLoading &&
+      (!quantumData ||
+        quantumData.canonical_smiles !== profile.canonical_smiles ||
+        quantumData.solvent !== quantumSolvent)
+    ) {
+      void handleRunQuantum(false, quantumSolvent);
+    }
+  }, [storyLens, profile, quantumSolvent, quantumData, quantumLoading, handleRunQuantum]);
+
   const handleRunMoaSelectivity = async (force = false) => {
     if (!profile) return;
     const reqSeq = profileSeqRef.current;
@@ -1122,6 +1171,12 @@ export const ProfilerPage: React.FC<Props> = ({
                   badge: isAgroMode && profile.agro ? `H ${profile.agro.herbicide_score}` : `QED ${d.qed}`,
                 },
                 {
+                  id: "quantum",
+                  label: "Quantum & ESP",
+                  title: "GFN2-xTB / EHT Quantum Orbitals, 3D Electrostatic Surface & Fukui Hotspots",
+                  badge: quantumData ? `${quantumData.gap_ev.toFixed(1)} eV` : null,
+                },
+                {
                   id: "mechanism",
                   label: "MoA & Analogs",
                   title: "HRAC/FRAC/IRAC Mode of Action, ML/3D Novelty & Experimental Read-Across",
@@ -1294,6 +1349,7 @@ export const ProfilerPage: React.FC<Props> = ({
                 hazardDs={hazardDs}
                 ghsData={ghsData}
                 envFateData={envFateData}
+                quantumData={quantumData}
                 raData={raData}
                 aiData={aiData}
                 collapsed={briefCollapsed}
@@ -1311,6 +1367,20 @@ export const ProfilerPage: React.FC<Props> = ({
                 showPermeationPanel={showPermeationPanel}
                 setShowPermeationPanel={setShowPermeationPanel}
                 onOpenInLeadLab={onOpenInLeadLab}
+              />
+            )}
+
+            {storyLens === "quantum" && (
+              <QuantumElectronicsLens
+                activeName={profile.name}
+                activeSmiles={profile.canonical_smiles}
+                audience={audience}
+                solvent={quantumSolvent}
+                onChangeSolvent={setQuantumSolvent}
+                data={quantumData}
+                loading={quantumLoading}
+                err={quantumErr}
+                onRun={(force, solv) => void handleRunQuantum(force, solv)}
               />
             )}
 

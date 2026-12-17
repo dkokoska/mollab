@@ -98,6 +98,8 @@ from ..models import (
     MetabolitesResponse,
     MoaDeepRequest,
     MoaDeepResponse,
+    QuantumProfileRequest,
+    QuantumProfileResponse,
     ReadAcrossRequest,
     ReadAcrossResponse,
     ResolveNameResponse,
@@ -114,6 +116,7 @@ from ..models import (
     TxGemmaConsensusResponse,
 )
 from ..optimizer import run_lead_optimization_loop
+from ..quantum import compute_quantum_profile
 from ..pbpk import simulate_pbpk
 from ..qsar import (
     get_qsar_model_detail,
@@ -783,5 +786,26 @@ async def tts_speak_endpoint(payload: TtsSpeakRequest):
                 "X-TTS-Model": eff_model,
             },
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/quantum", response_model=QuantumProfileResponse)
+async def quantum_electronics_endpoint(payload: QuantumProfileRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return compute_quantum_profile(
+                conn,
+                smiles=payload.smiles,
+                name=payload.name,
+                solvent=payload.solvent,
+                force=payload.force,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

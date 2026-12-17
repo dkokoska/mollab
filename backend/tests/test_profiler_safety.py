@@ -1439,3 +1439,30 @@ def test_sketch_parent_deltas_and_dossier_dmta_badges(mollab_client):
 
     assert "DMTA: LEAD" in html_out
     assert "Swap -Cl to cut Soil DT50" in html_out
+
+
+def test_quantum_electronics_profile_and_fukui(mollab_client):
+    _, _, client, _ = mollab_client
+
+    resp = client.post(
+        "/api/mollab/quantum",
+        json={
+            "smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+            "name": "Mesotrione",
+            "solvent": "water",
+            "force": True,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    qm = resp.json()
+    assert qm["engine"] in ("GFN2-xTB", "RDKit EHT-QM")
+    assert qm["gap_ev"] > 0.5
+    assert qm["lumo_ev"] > qm["homo_ev"]
+    assert qm["dipole_debye"] >= 0.0
+    assert len(qm["dipole_vector"]) == 3
+    assert "V2000" in qm["molblock_3d"]
+    assert "<svg" in qm["reactivity_svg"]
+    assert len(qm["atoms"]) >= 30
+    assert max(a["f_minus"] for a in qm["atoms"]) > 0.04
+    assert max(a["f_plus"] for a in qm["atoms"]) > 0.04
+    assert qm["min_charge_e"] < 0.0 < qm["max_charge_e"]

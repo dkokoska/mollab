@@ -3101,3 +3101,43 @@ export interface PoseStabilityResponse {
   chemist_summary: string;
   runtime_ms: number;
 }
+
+export interface QuantumAtomItem {
+  idx: number;
+  symbol: string;
+  is_heavy: boolean;
+  x: number;
+  y: number;
+  z: number;
+  partial_charge: number;
+  f_minus: number;
+  f_plus: number;
+  f_zero: number;
+  role_tag: string;
+}
+
+export interface QuantumProfileResponse {
+  canonical_smiles: string;
+  name: string;
+  solvent: string;
+  net_charge: number;
+  engine: string;
+  engine_label: string;
+  homo_ev: number;
+  lumo_ev: number;
+  gap_ev: number;
+  dipole_debye: number;
+  dipole_vector: number[];
+  total_energy_eh: number;
+  solvation_kcal_mol?: number | null;
+  min_charge_e: number;
+  max_charge_e: number;
+  photostability_band: string;
+  photostability_note: string;
+  molblock_3d: string;
+  reactivity_svg: string;
+  atoms: QuantumAtomItem[];
+  plain_summary: string;
+  chemist_summary: string;
+  runtime_ms: number;
+}
