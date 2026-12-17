@@ -26,3 +26,11 @@ description: MolLab workspace rules — UI/UX invariants, standalone demo parity
   - `plant_translation.py` exports `diagnose_in_vitro_to_plant`.
   - QSAR scaffold CV metrics on `QsarModelDetailResponse` are `r2_scaffold_cv` and `roc_auc_scaffold_cv` (not `scaffold_r2`).
 - **Windows PowerShell 5.1:** Chain commands with `;` and check `$LASTEXITCODE` (never `&&` or `||`), use `Select-String` instead of `rg`, and delete directories with `Remove-Item -Recurse -Force`.
+- **Windows Subprocess UTF-8 Safety:** External tools such as `xtb.exe` and `boltz` emit UTF-8 output that crashes Python's `cp1252` `_readerthread` with `UnicodeDecodeError` (leaving `proc.stdout = None`). Always capture raw bytes and `.decode("utf-8", errors="replace")` or pass `encoding="utf-8", errors="replace"` to `subprocess.run` / `Popen`.
+- **Compute-Gated Panels & Cached Auto-Restore:** Never auto-fire expensive compute inside `useEffect` without an error guard (which causes retry loops on HTTP 500). Gate uncached runs behind an explicit Run button with an elapsed timer + Cancel/Retry controls, and wire `/cached-panels` so cached SQLite results auto-restore on revisit.
+- **Engine & Cache Registration Checklist:** Whenever adding a new compute engine or SQLite cache key prefix, register it across all four surfaces:
+  1. `routers/library.py` (`_CACHE_CATEGORY_SPECS`, `table_counts`, `disk_caches`) — keep `Other Cached Payloads` at `0`.
+  2. `gpu_models.py` + `ComputeGpuTab.tsx` (runtime device/memory status & diagnostics).
+  3. `agent.py` (Discovery Agent tool definitions/schemas).
+  4. `learnData.ts` + `glossary.ts` (Learning Center & plain-English definitions).
+- **Molecule-Tab Scope & Unified Notebook Capture:** Keep only molecule-scoped tabs inside `COMPOUND_TABS` in `MolLabApp.tsx`, keep funnel/workspace tabs decoupled with explicit provenance chips, and use the project-aware `SaveToNotebookButton` instead of calling `createNotebookEntry` directly.

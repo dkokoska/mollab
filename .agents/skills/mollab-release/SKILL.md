@@ -31,14 +31,16 @@ if (Test-Path 'C:\mollab\exports\portable_build') { Remove-Item -Recurse -Force 
    ```powershell
    cd C:\mollab; .\manage.ps1 -Action restart -Port 8090
    ```
+   - If port `8090` is held by an elevated PID that `manage.ps1` cannot restart, spawn a temporary Uvicorn daemon on port `8092` serving `frontend/dist` for screenshot capture without modifying `.run/server.pid`, then terminate it once screenshots are saved.
 2. Delegate screenshot capture to the `browser` subagent on `http://127.0.0.1:8090/` at `1440×900` with all tours/modals dismissed and charts/3D/SVG content settled.
 3. Verify visited origin and screenshot paths against `BROWSER_HOST_FACTS`, inspect key PNGs, and copy into `C:\mollab\docs\screenshots\`:
    - Refresh core numbered files (`01`–`04`) in place so links in `docs/walkthrough-24d.md` and `docs/presentation.html` stay intact; add new feature screens sequentially (`12-`, `13-`, ...).
 
 ## 4. Update `README.md` & Run Pre-Push Gate
 1. Bump `"version"` in `frontend/package.json` (which drives the app footer badge), update `README.md` version badges/text, module capability tables, screenshot references, and the documented `pytest` count.
-2. Stage files (`git add -A`) and verify zero forbidden files (`.db*`, `.sqlite*`, `.xlsx`, `.env` except `.env.example`, `.pem`, `.adbkey`, `.run/`, `exports/portable_build`) and zero API/private-key matches.
-3. Present the **Pre-Push Approval Summary** and wait for explicit approval before pushing (unless the user already approved pushing this release in the current turn).
+2. Verify `Settings -> Data & Cache` reports `0` entries under `Other Cached Payloads` before tagging a release.
+3. Stage files (`git add -A`) and verify zero forbidden files (`.db*`, `.sqlite*`, `.xlsx`, `.env` except `.env.example`, `.pem`, `.adbkey`, `.run/`, `exports/portable_build`) and zero API/private-key matches.
+4. Present the **Pre-Push Approval Summary** and wait for explicit approval before pushing (unless the user already approved pushing this release in the current turn).
 
 ## 5. Commit, Tag, Push & Publish Release
 1. Commit locally on `main` and create an annotated tag (`git tag -a vX.Y.Z -m "MolLab vX.Y.Z"`).
