@@ -6,9 +6,9 @@
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](backend/requirements.txt)
 [![React 18 + Vite](https://img.shields.io/badge/React-18-61DAFB.svg)](frontend/package.json)
 
-> **Personal Open-Source Educational Project (Apache 2.0):** MolLab (`v2.5.0`) is a self-hosted **Molecule Learning Center** for exploring computational chemistry, crop-protection Mode-of-Action (MoA) discovery, *in vitro* → *in planta* translation, 3D docking, QSAR ML, and regulatory toxicology concepts — also hosted as an interactive **[Live GitHub Pages Demo](https://dkokoska.github.io/mollab/)**. It is **not a commercial application**, and its *in silico* predictions are strictly for learning and exploratory hypothesis generation — never for clinical, medical, or regulatory decisions.
+> **Personal Open-Source Educational Project (Apache 2.0):** MolLab (`v2.6.0`) is a self-hosted **Molecule Learning Center** for exploring computational chemistry, crop-protection Mode-of-Action (MoA) discovery, *in vitro* → *in planta* translation, 3D pocket/quantum physics, QSAR ML, and regulatory toxicology concepts — also hosted as an interactive **[Live GitHub Pages Demo](https://dkokoska.github.io/mollab/)**. It is **not a commercial application**, and its *in silico* predictions are strictly for learning and exploratory hypothesis generation — never for clinical, medical, or regulatory decisions.
 
-**MolLab (`v2.5.0`)** runs local-first on **FastAPI + RDKit + scikit-learn** and **React + TypeScript + Vite**. Core cheminformatics, 5-lens molecular profiling, **In Vitro → In Planta** & **Field Lab** agronomy simulators, **IUCLID 6 (`.i6z`)** XML dossier ingestion, **OECD QSAR Toolbox 4.9** integration, Murcko scaffold-CV **QSAR & ML Models**, **3D Vina Docking + 2D PoseView**, **Computational Lab Notebook (ELN)**, and custom **SMARTS** screening work offline out of the box — with optional local GPU acceleration (**ADMET-AI**, **PyTorch Docking**, **Boltz-2** co-folding, **TxGemma / CellGemma**) and local (**llama-server / Ollama**) or cloud (**Gemini**) AI tooling.
+**MolLab (`v2.6.0`)** runs local-first on **FastAPI + RDKit + scikit-learn** and **React + TypeScript + Vite**. Core cheminformatics, 6-lens molecular profiling with **GFN2-xTB Quantum & 3D ESP**, **In Vitro → In Planta** & **Field Lab** agronomy simulators, **IUCLID 6 (`.i6z`)** XML dossier ingestion, **OECD QSAR Toolbox 4.9** integration, Murcko scaffold-CV **QSAR & ML Models**, **3D Vina Docking + 2D PoseView + Voronoi Pocket Finder + 3D Pharmacophore**, **Computational Lab Notebook (ELN)**, and custom **SMARTS** screening work offline out of the box — with optional local GPU acceleration (**ADMET-AI**, **PyTorch Docking + `Gnina`-style 3D-CNN Pose Rescoring**, **OpenMM CUDA Pose-Stability MD**, **Boltz-2** co-folding, **TxGemma / CellGemma**) and local (**llama-server / Ollama**) or cloud (**Gemini**) AI tooling.
 
 ---
 
@@ -17,10 +17,10 @@
 | Module | Focus | Key Capabilities (Offline / Keyless) | AI & External Integrations |
 |---|---|---|---|
 | **Home Launchpad** (`Home`) | Workflow Hub & Quick Launcher | Unified top tabs & grouped navigation (**LEARN → DISCOVER → PROFILE → OPTIMIZE → WORKSPACE**), persistent **Active Molecule**, **Seeds & Trail**, **Working Set** tray, dark `.mol-svg-dark` cards, and **Dossier PDF** preview | Live hardware/model readiness footer & 1-click starter examples |
-| **Learning Center** (`Learning Center`) | Platform Map & Curriculum | New default **At a Glance** 6-stage capability map with **`Dual View \| Plain English \| Chemist Detail`**, **14 Guided Labs**, **Mutate & Learn Playground**, **129-entry Concept Atlas**, and synced 14-stop **Live Walkthrough** | **Gemini 3.8 Studio Voice** narration with local WAV cache, browser `.webm` capture & contextual **Learning Mode** takeaways |
+| **Learning Center** (`Learning Center`) | Platform Map, Pathways & Curriculum | **At a Glance** 6-stage capability map with **`Dual View \| Plain English \| Chemist Detail`**, interactive **HRAC/FRAC/IRAC Pathway & Symptom Map** (**Most Common Field MoAs**, **Molecule → MoA Mental Model**, and **4 Non-Protein MoA Types**), **14 Guided Labs**, **Mutate & Learn Playground**, **132-entry Concept Atlas**, and synced **Live Walkthrough** | **Gemini 3.8 Studio Voice** narration with local WAV cache, browser `.webm` capture & contextual **Learning Mode** takeaways |
 | **Literature & Research** (`Literature`) | Scholarly & Target Triage | PubMed / Europe PMC & OpenAlex paper search, compound-linked abstracts, target/assay dossier linking, and cached knowledge lookup | Optional Gemini Deep Research / local LLM synthesis |
 | **Patents & Doc2Mol** (`Doc2Mol`) | Patent & Paper SAR Extraction | RDKit validation, Markush `[*:1]` core enumeration, LLE & activity-cliff SAR plots, inline SMILES repair (**Table** or **Card Grid**), and direct handoffs to Discovery & QSAR | PDF, patent ID, URL & table extraction via Local LLM (`llama-server`/`Ollama`) or Gemini |
-| **Hit Discovery** (`Hit Discovery`) | Wide-Net & BRICS Funnel | 1-click **Mission Presets**, 3-stage funnel (**Chemical Space → Elimination Gates → Scoring & Diversity**), built-in/local & `SMPI-nog` pools, **BRICS scaffold hops**, 38-class **MoA ML** + **OOD Score**, & **Local QSAR Scoring** | ChEMBL target harvest (with PubChem fallback & cache), Tier-2 GPU ADMET-AI rescoring & R-group MMP cliff guidance |
+| **Hit Discovery** (`Hit Discovery`) | Wide-Net & BRICS Funnel | Modernized Alpha-tabbed **Screen Builder \| Campaign Results**, 1-click **Mission Presets**, smart campaign auto-naming & run provenance chips, `33k` `SMPI-nog` **Full MoA Ensemble** screening, **BRICS scaffold hops**, 38-class **MoA ML** + **OOD Score**, **Local QSAR Scoring**, & active-project saves | Opt-in ChEMBL target harvest (with PubChem fallback & cache), Tier-2 GPU ADMET-AI rescoring, Batch Dock, & R-group MMP cliff guidance |
 
 ---
 
@@ -28,9 +28,9 @@
 
 | Module | Focus | Key Capabilities (Offline / Keyless) | Measured Provenance & GPU Engines |
 |---|---|---|---|
-| **Profiler & Safety** (`Profiler & Safety`) | 5-Lens Scientist Workspace | Clean **1 · Envelope → 2 · MoA & Analogs → 3 · Safety & ADMET → 4 · Fate & Reg → 5 · Optimize** tabs, **`Dual View \| Plain English \| Chemist Detail`** briefs, inline `Ask Agent` drawer, and sticky dark **Molecule Inspector Rail** (`2D Sketch` default + `2D` / `Explain` / `3D`) | ChEMBL cross-species selectivity (`pest vs. mammal/pollinator`), **44-endpoint ADMET-AI**, atom attribution maps & local **TxGemma** hooks |
+| **Profiler & Safety** (`Profiler & Safety`) | 6-Lens Scientist Workspace | Clean **1 · Envelope → 2 · MoA & Analogs → 3 · Safety & ADMET → 4 · Fate & Reg → 5 · Optimize → 6 · Quantum & ESP** tabs, **`Dual View \| Plain English \| Chemist Detail`** briefs, cached-panel auto-restore, inline `Ask Agent` drawer, and sticky dark **Molecule Inspector Rail** (`2D Sketch` + `2D` / `Explain` / `3D`) | Local **GFN2-xTB v6.8.0** semi-empirical QM (+ RDKit EHT fallback: 3D ESP surface, dipole, UV gap, ALPB water solvation, Fukui `f⁻`/`f⁺`/`f⁰`), ChEMBL cross-species selectivity, **44-endpoint ADMET-AI**, & **TxGemma** hooks |
 | **Experimental Evidence & OECD Toolbox** | Measured Anchoring (`EXPT` vs `QSAR`) | Pure-Python **OECD QSAR Toolbox 4.9** WebAPI client (70+ profilers, calculators, metabolism/degradate simulators, CAS/SMILES search with Klimisch/GLP metadata) + unified Predicted-vs-Measured calibration & IUCLID `.i6z` OHT ingestion | Explicitly tags **`EXPERIMENTAL`** (IUCLID `.i6z`, OECD DB, Wet-Lab plates) vs. **`IN SILICO / QSAR`**, and anchors Environmental Fate DT50 / log Koc / EC50 |
-| **Docking & Co-Fold** (`Docking & Co-Fold`) | 3D Pocket Zoom, 2D PoseView & Batch SAR | 19 crystal pockets (`6J63`, `1YHY`, `1SEZ`, `2FBW`, etc.), **Pocket Zoom 3D** with catalytic metal highlights (`Fe²⁺`/`Mg²⁺`), interactive dark-canvas **2D PoseView** contact map, MMFF94 bound-pose strain, up to 10-analog **Batch Pocket Compare**, & WT vs. mutant TSR `ΔΔG` scan | Local GPU Vina docking & **Boltz-2** target vs. off-target homolog co-folding runner |
+| **Docking & Co-Fold** (`Docking & Co-Fold`) | 3D Binding, MD Movies & 3D-CNN | 19 crystal pockets (`6J63`, `1YHY`, `1SEZ`, `2FBW`, etc.), **Pocket Zoom 3D** + catalytic metals, expandable **2D PoseView** map, **Voronoi Blind Pocket Finder** (active vs. allosteric TSR-free cavities), **3D Pharmacophore** Kabsch scaffold hopper, **Batch Pocket Compare**, & WT vs. mutant TSR `ΔΔG` scan | PyTorch CUDA Vina docking, **`Gnina`-style Conv3d 3D-CNN Pose Rescorer** (Pose Confidence %, `pKd`, Consensus Rank), **OpenMM 8.6 CUDA Pose-Stability MD** movies (+ WT vs. Mutant ΔRMSD), & **Boltz-2** co-folding |
 | **PBPK & Plant Biokinetics** (`PBPK & Biokinetics`) | Foliar, Rainfastness & Organ Kinetics | **Kleier Phloem** & **Briggs TSCF** xylem simulation, 6h rain wash-off, 5-compound **Working Set** overlay, plus Rodgers & Rowland 8-organ human/mammalian multi-dose PBPK | Multi-route DDI sensitivity & systemic vs. contact distribution |
 | **In Vitro → In Planta & Field Lab** (`PBPK` Sub-Tabs) | Mechanism Translation & Farm Agronomy | **6-Barrier Translation Diagnostic** (crystal lockup, cuticle wax, vacuole/stroma trapping, CYP/GST detox, vascular flow, `[S]/Km`), **Crop Safety & Safeners** (Isoxadifen/Benoxacor), **Pro-Herbicide Masking** & vapor drift, plus **Field Lab** (hard-water AMS rescue, auxin × ACCase antagonism, 15-yr TSR/NTSR durability & `-CF₃ → TFA` soil plumes) | Dual-audience plain-English & agrochemist diagnostics with 1-click capture into the Lab Notebook |
 
@@ -41,7 +41,7 @@
 - **QSAR & ML Models (`QSAR & ML Models`):** Promoted top-level workbench with single-source builder (**Experimental IUCLID/OECD**, CSV/TSV/SDF, Library Project, Doc2Mol patents, Custom Datasets, or SMILES paste), automated **Murcko Scaffold CV featurizer benchmarking**, split-conformal **90% intervals**, Dual-Audience model health strip, and Wet-Lab residual retraining (`Wet-Lab Feedback Loop`).
 - **Analog Matrix & Lead Lab (`Analog Matrix`, `Lead Lab`):** Side-by-side SAR comparison, Pareto frontier scoring, 1-cut **Matched Molecular Pair (MMP)** transforms, evolutionary multi-parameter optimization (MPO), and retrosynthetic disassembly routes.
 - **Computational Lab Notebook (`Lab Notebook`):** Promoted Master–Detail ELN with **5 Computational Templates**, scientific hypothesis status tracking (`Draft | Active Hypothesis | Validated | Refuted | Decision`), multi-molecule `.mol-svg-dark` snapshot cards, KPI metric chips, 1-click **`Save to Notebook`** capture across workbenches, and Markdown / print-ready **Project Book PDF** exports.
-- **23-Tool Autonomous Discovery Agent (`Discovery Agent`):** Tool-grounded MedChem & Crop-Protection Agent wired with 23 live local tools—including RDKit, ADMET-AI, 3D Docking, TSR `ΔΔG`, In Planta translation, Crop Safeners, Field Lab agronomy, retrosynthesis, OECD Toolbox, and live **`search_lab_notebook`** ELN recall—plus Cloud Gemini vs. Local GPU selector, session search/rename, and inline `Ask Agent` drawer.
+- **26-Tool Autonomous Discovery Agent (`Discovery Agent`):** Tool-grounded MedChem & Crop-Protection Agent wired with 26 live local tools—including RDKit, ADMET-AI, **GFN2-xTB Quantum Reactivity**, **3D-CNN-Aware Docking**, **OpenMM Pose-Stability MD**, **Voronoi Pocket Finder**, TSR `ΔΔG`, In Planta translation, Crop Safeners, Field Lab agronomy, retrosynthesis, OECD Toolbox, and live **`search_lab_notebook`** ELN recall—plus Cloud Gemini vs. Local GPU selector, session search/rename, and inline `Ask Agent` drawer.
 - **Custom SMARTS Rules (`Library → SMARTS Alerts`):** Pre-seeded and custom RDKit SMARTS toxicophore/regulatory rules with **Quick-Try Templates** and live highlighted 2D verification — enforced across Profiler, Hit Discovery, and the Agent.
 - **Executive Dossier PDF, Office Packs & Hosted Demo:** In-app **Project Executive Dossier** modal, local shareable exports (`mollab-series-review.pptx`, `mollab-series.xlsx` with embedded 2D structures, `mollab-series.sdf`, `mollab-dossier.pdf` via `.\build-shareables.ps1`), downstream ZIP packs, single-file offline HTML bundle, and auto-deployed **GitHub Pages** Educational Demo (`deploy-pages.yml`).
 - **Modular Tabbed Settings (`Settings`):** Dedicated **AI & Local LLM** (with live `llama-server` / Ollama probe & lifecycle control), **Compute & GPU**, **Data & Cache**, and **Server** (`PID` / logs / rebuild / restart) tabs.
@@ -77,8 +77,23 @@
 ### 9. Computational Lab Notebook (ELN) — Multi-Molecule Snapshots & Hypothesis Lifecycle
 ![Computational Lab Notebook ELN showing Master-Detail navigation, scientific status filters, KPI metric strip, and dark-canvas multi-molecule snapshot cards with direct Profiler/Docking links](docs/screenshots/16-lab-notebook-eln.png)
 
-### 10. Autonomous Discovery Agent — 23-Tool Crop-Protection & MedChem Copilot
+### 10. Autonomous Discovery Agent — 26-Tool Crop-Protection & MedChem Copilot
 ![Discovery Agent welcome stage showing 6 guided agro/medchem sample prompt cards, session history, and Cloud Gemini vs Local GPU selector](docs/screenshots/17-discovery-agent.png)
+
+### 11. Quantum Electronics & 3D ESP (`6 · Quantum & ESP`) — GFN2-xTB & Fukui Hotspots
+![Profiler Quantum Electronics & 3D ESP tab running GFN2-xTB on 2,4-D showing HOMO/LUMO UV gap, dipole vector, 3D red/blue ESP surface, 2D Quantum Reactivity Map, and Fukui f- / f+ atomic table](docs/screenshots/18-quantum-esp-fukui.png)
+
+### 12. 3D-CNN Neural Pose Rescoring (`Gnina`-Style) & Consensus Rank
+![Pocket Docking on Mesotrione in HPPD 6J63 showing 3D Pocket Zoom, Consensus #1 pose cards, 3D-CNN Neural Rescore panel (96% confidence, pKd 8.81, Consensus 73.6/100) with interaction channel bars, and 2D PoseView map](docs/screenshots/19-docking-3d-cnn-consensus.png)
+
+### 13. Pose-Stability MD Movies (OpenMM 8.6 CUDA)
+![OpenMM CUDA Pose-Stability MD running on Mesotrione in HPPD 6J63 showing Locked In 97/100 verdict, warm-up settle shift vs thermal wobble separation, multi-frame 3D trajectory player, and RMSD curve](docs/screenshots/20-docking-pose-stability-md.png)
+
+### 14. Voronoi Blind Pocket Finder — Active Sites vs. TSR-Free Allosteric Cavities
+![Voronoi Blind Pocket Finder on HPPD 6J63 highlighting 6 detected cavities in 3D alongside P1 active site metal/TSR warning and P2 allosteric TSR-avoiding pocket](docs/screenshots/21-docking-pocket-finder.png)
+
+### 15. Pathways & Symptoms Reference Map — Field MoAs & Whole-Plant Phenotypes
+![Learning Center Pathways & Symptoms tab showing Most Common Field MoAs ranked by global acreage and HRAC 9 EPSPS / HRAC 2 ALS metabolic breakdown cards](docs/screenshots/22-learning-pathway-map.png)
 
 ### Additional Reference Screens
 - **Experimental Provenance & IUCLID Calibration (`3 · Safety`):** [05-profiler-safety-evidence.png](docs/screenshots/05-profiler-safety-evidence.png)
@@ -168,12 +183,13 @@ mollab/
 │   ├── app/
 │   │   ├── main.py                      # FastAPI entrypoint, SPA serving & SQLite init
 │   │   ├── core/                        # LLM router (Gemini 3.8 TTS caching), local llama-server control, system/runtime API
-│   │   └── apps/mollab/                 # Modular routers/ + qsar.py, admet, alerts, agent (23 tools),
-│   │                                    # cofolding, discovery, docking (2D PoseView + Batch), field_agronomy,
-│   │                                    # plant_biokinetics, plant_translation, plant_selectivity, pro_masking,
-│   │                                    # iuclid (.i6z), oecd_toolbox, office_exports (.pptx/.xlsx/.sdf), etc.
+│   │   └── apps/mollab/                 # Modular models/ + routers/ + qsar.py, admet, alerts, agent (26 tools),
+│   │                                    # cnn_rescorer (3D-CNN), cofolding, discovery, docking (2D PoseView + Batch),
+│   │                                    # md_stability (OpenMM CUDA), pharmacophore, pocket_finder (Voronoi), quantum (GFN2-xTB),
+│   │                                    # field_agronomy, plant_biokinetics, plant_translation, plant_selectivity,
+│   │                                    # pro_masking, iuclid (.i6z), oecd_toolbox, office_exports (.pptx/.xlsx/.sdf), etc.
 │   ├── scripts/                         # sync_all_datasets.py & build_shareables.py
-│   ├── tests/                           # 57 FastAPI + cheminformatics integration tests
+│   ├── tests/                           # 66 FastAPI + cheminformatics integration tests
 │   ├── requirements.txt
 │   └── requirements-gpu.txt
 ├── frontend/
@@ -195,7 +211,7 @@ mollab/
 Run the backend test suite, TypeScript check, standard build, and offline portable build:
 
 ```bash
-# Backend integration & unit tests (57 tests)
+# Backend integration & unit tests (66 tests)
 cd backend
 pytest -v
 
