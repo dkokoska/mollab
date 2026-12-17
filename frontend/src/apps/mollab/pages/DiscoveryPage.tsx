@@ -884,13 +884,20 @@ export const DiscoveryPage: React.FC<Props> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
                       <span className="font-semibold text-emerald-300 mr-1">
-                        MoA Catalog ({moaGroups.length} groups):
+                        MoA Catalog ({filteredMoaGroups.length}{" "}
+                        {moaSystemFilter === "ALL" ? "groups" : `${moaSystemFilter} groups`}):
                       </span>
                       {(["ALL", "HRAC", "FRAC", "IRAC"] as const).map((sys) => (
                         <button
                           key={sys}
                           type="button"
-                          onClick={() => setMoaSystemFilter(sys)}
+                          onClick={() => {
+                            setMoaSystemFilter(sys);
+                            if (sys !== "ALL" && activeMoaGroup && activeMoaGroup.system !== sys) {
+                              setMoaGroupCode("");
+                              setReferenceSmiles("");
+                            }
+                          }}
                           className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${
                             moaSystemFilter === sys
                               ? "bg-emerald-500/20 border-emerald-500/45 text-emerald-200"
@@ -915,7 +922,11 @@ export const DiscoveryPage: React.FC<Props> = ({
                       }}
                       className="flex-1 min-w-[240px] max-w-md px-2.5 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100 text-[11px]"
                     >
-                      <option value="">Select HRAC / FRAC / IRAC Target Group...</option>
+                      <option value="">
+                        {moaSystemFilter === "ALL"
+                          ? `Select HRAC / FRAC / IRAC Target Group (${filteredMoaGroups.length})...`
+                          : `Select ${moaSystemFilter} Target Group (${filteredMoaGroups.length})...`}
+                      </option>
                       {filteredMoaGroups.map((g) => (
                         <option key={g.code_display} value={g.code_display}>
                           {g.code_display} — {g.moa_label.slice(0, 55)} ({g.linked_count}/{g.active_count} SMILES)
