@@ -173,6 +173,7 @@ export const DockingPage: React.FC<Props> = ({
     "docking" | "batch" | "pockets" | "pharmacophore" | "stability" | "tsr" | "selectivity" | "cofolding"
   >(initialMode ?? "docking");
   const [mdRes, setMdRes] = useState<PoseStabilityResponse | null>(null);
+  const [mdBaselineRes, setMdBaselineRes] = useState<PoseStabilityResponse | null>(null);
   const [mdAutoRunSig, setMdAutoRunSig] = useState(0);
   const [customPocketCenter, setCustomPocketCenter] = useState<{
     pdbId: string;
@@ -765,6 +766,8 @@ export const DockingPage: React.FC<Props> = ({
           audience={audience}
           res={mdRes}
           onChangeRes={setMdRes}
+          baselineRes={mdBaselineRes}
+          onChangeBaselineRes={setMdBaselineRes}
           autoRunSignal={mdAutoRunSig}
         />
       )}

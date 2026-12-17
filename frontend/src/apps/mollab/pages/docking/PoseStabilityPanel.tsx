@@ -5,6 +5,7 @@ import {
   Box,
   Cpu,
   Ghost,
+  GitCompare,
   Pause,
   Play,
   RotateCcw,
@@ -43,11 +44,14 @@ interface Props {
   audience: "dual" | "plain" | "chemist";
   res: PoseStabilityResponse | null;
   onChangeRes: (next: PoseStabilityResponse | null) => void;
+  baselineRes?: PoseStabilityResponse | null;
+  onChangeBaselineRes?: (next: PoseStabilityResponse | null) => void;
   autoRunSignal?: number;
 }
 
 const VERDICT_BADGE: Record<string, string> = {
   "Locked In": "bg-emerald-500/20 border-emerald-500/50 text-emerald-200",
+  "Settled & Stable": "bg-cyan-500/20 border-cyan-500/45 text-cyan-200",
   Breathing: "bg-amber-500/20 border-amber-500/50 text-amber-200",
   "Unstable / Drifting": "bg-rose-500/20 border-rose-500/50 text-rose-200",
 };
@@ -78,12 +82,16 @@ export const PoseStabilityPanel: React.FC<Props> = ({
   audience,
   res,
   onChangeRes,
+  baselineRes = null,
+  onChangeBaselineRes,
   autoRunSignal = 0,
 }) => {
   const [engineStatus, setEngineStatus] = useState<MdEngineStatusResponse | null>(null);
   const [durationPs, setDurationPs] = useState<number>(50);
   const [mutation, setMutation] = useState<string>("");
   const [loading, setLoading] = useState(false);
+  const [comparePhase, setComparePhase] = useState<string | null>(null);
+  const [viewTarget, setViewTarget] = useState<"primary" | "baseline">("primary");
   const [err, setErr] = useState<string | null>(null);
   const elapsed = useElapsedSeconds(loading);
 
@@ -122,16 +130,19 @@ export const PoseStabilityPanel: React.FC<Props> = ({
     if (!valid) setMutation("");
   }, [activeTarget, mutation]);
 
+  const isComparePair = Boolean(baselineRes && res?.mutation);
+  const activeDisplayRes = isComparePair && viewTarget === "baseline" ? baselineRes! : res;
+
   // Playback timer loop
   useEffect(() => {
-    const total = res?.trajectory_molblocks?.length ?? 0;
+    const total = activeDisplayRes?.trajectory_molblocks?.length ?? 0;
     if (!playing || total <= 1) return;
     const intervalMs = speedMult === 2 ? 70 : speedMult === 0.5 ? 240 : 130;
     const id = window.setInterval(() => {
       setFrameIdx((prev) => (prev + 1) % total);
     }, intervalMs);
     return () => window.clearInterval(id);
-  }, [playing, speedMult, res]);
+  }, [playing, speedMult, activeDisplayRes]);
 
   const handleRunMd = async (usePoseOverride?: boolean) => {
     if (!activeSmiles.trim()) {
@@ -139,6 +150,7 @@ export const PoseStabilityPanel: React.FC<Props> = ({
       return;
     }
     setLoading(true);
+    setComparePhase(null);
     setErr(null);
     try {
       const data = await mollabApi.runPoseStabilityMd({
@@ -151,12 +163,61 @@ export const PoseStabilityPanel: React.FC<Props> = ({
         temperature_k: 300,
         n_frames: durationPs >= 100 ? 48 : 36,
       });
+      if (!mutation.trim()) {
+        onChangeBaselineRes?.(null);
+      }
+      setViewTarget("primary");
       onChangeRes(data);
       setFrameIdx(0);
       setPlaying(true);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "OpenMM pose-stability simulation failed.");
     } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCompareWtVsMutant = async () => {
+    if (!activeSmiles.trim()) {
+      setErr("Enter or select an active molecule before running OpenMM comparison.");
+      return;
+    }
+    if (!mutation.trim()) {
+      setErr("Select a TSR mutation first to compare Wild-Type vs. Mutant.");
+      return;
+    }
+    setLoading(true);
+    setErr(null);
+    const nFrames = durationPs >= 100 ? 48 : 36;
+    const basePayload = {
+      smiles: activeSmiles.trim(),
+      pdb_id: selectedPdb || "6J63",
+      ligand_molblock: dockedPoseMolblock,
+      ligand_name: activeName || activeSmiles.trim(),
+      duration_ps: durationPs,
+      temperature_k: 300,
+      n_frames: nFrames,
+    };
+    try {
+      setComparePhase("1/2 Wild-Type...");
+      const wtData = await mollabApi.runPoseStabilityMd({
+        ...basePayload,
+        mutation: null,
+      });
+      setComparePhase(`2/2 ${mutation.trim()}...`);
+      const mutData = await mollabApi.runPoseStabilityMd({
+        ...basePayload,
+        mutation: mutation.trim(),
+      });
+      onChangeBaselineRes?.(wtData);
+      onChangeRes(mutData);
+      setViewTarget("primary");
+      setFrameIdx(0);
+      setPlaying(true);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "WT vs. Mutant OpenMM comparison failed.");
+    } finally {
+      setComparePhase(null);
       setLoading(false);
     }
   };
@@ -169,9 +230,20 @@ export const PoseStabilityPanel: React.FC<Props> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoRunSignal]);
 
-  const totalFrames = res?.trajectory_molblocks?.length ?? 0;
+  const totalFrames = activeDisplayRes?.trajectory_molblocks?.length ?? 0;
   const clampedFrame = Math.max(0, Math.min(Math.max(0, totalFrames - 1), frameIdx));
-  const activeMetric = res?.frames?.[clampedFrame] ?? null;
+  const activeMetric = activeDisplayRes?.frames?.[clampedFrame] ?? null;
+
+  const chartData = useMemo(() => {
+    if (!res) return [];
+    return res.frames.map((f, idx) => ({
+      ...f,
+      wt_rmsd_a:
+        isComparePair && baselineRes?.frames?.[idx]
+          ? baselineRes.frames[idx].ligand_rmsd_a
+          : undefined,
+    }));
+  }, [res, baselineRes, isComparePair]);
 
   return (
     <div className="space-y-4 text-xs">
@@ -205,15 +277,32 @@ export const PoseStabilityPanel: React.FC<Props> = ({
               Turns a frozen docking snapshot into a real thermal physics movie inside a flexible pocket shell — showing whether contacts hold under 300 K motion or get kicked out by a Target-Site Resistance mutation.
             </p>
           </div>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void handleRunMd(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition disabled:opacity-50 shrink-0"
-          >
-            <Play className="w-3.5 h-3.5" />
-            {loading ? `Simulating (${formatElapsed(elapsed)})...` : "Run Pose-Stability MD"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {mutation.trim() && (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void handleCompareWtVsMutant()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/45 text-cyan-100 font-bold text-xs transition disabled:opacity-50"
+              >
+                <GitCompare className="w-3.5 h-3.5" />
+                {comparePhase ? comparePhase : "Compare WT vs. Mutant"}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void handleRunMd(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition disabled:opacity-50"
+            >
+              <Play className="w-3.5 h-3.5" />
+              {loading && !comparePhase
+                ? `Simulating (${formatElapsed(elapsed)})...`
+                : comparePhase
+                ? `Running (${formatElapsed(elapsed)})`
+                : "Run Pose-Stability MD"}
+            </button>
+          </div>
         </div>
 
         {/* Simulation Controls Row */}
@@ -318,25 +407,92 @@ export const PoseStabilityPanel: React.FC<Props> = ({
       </div>
 
       {/* Results & Interactive 3D Trajectory Movie */}
-      {res ? (
+      {res && activeDisplayRes ? (
         <div className="space-y-4">
+          {/* WT vs Mutant Delta Banner */}
+          {isComparePair && baselineRes && (
+            <div className="bg-cyan-950/20 border border-cyan-500/35 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
+                <GitCompare className="w-4 h-4 text-cyan-300 shrink-0" />
+                <span className="font-bold text-cyan-100">WT vs. {res.mutation} Comparison:</span>
+                <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-200 font-mono text-[10.5px]">
+                  WT {baselineRes.mean_rmsd_a.toFixed(2)} Å ({baselineRes.stability_score.toFixed(0)}/100)
+                </span>
+                <span className="text-slate-500">vs.</span>
+                <span className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/35 text-rose-200 font-mono text-[10.5px]">
+                  {res.mutation} {res.mean_rmsd_a.toFixed(2)} Å ({res.stability_score.toFixed(0)}/100)
+                </span>
+                <span className="font-mono text-[10.5px] text-slate-200">
+                  Δ RMSD:{" "}
+                  <strong
+                    className={
+                      res.mean_rmsd_a - baselineRes.mean_rmsd_a > 0.3
+                        ? "text-rose-300"
+                        : "text-emerald-300"
+                    }
+                  >
+                    {res.mean_rmsd_a - baselineRes.mean_rmsd_a >= 0 ? "+" : ""}
+                    {(res.mean_rmsd_a - baselineRes.mean_rmsd_a).toFixed(2)} Å
+                  </strong>
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="inline-flex items-center rounded-lg bg-slate-950 border border-slate-800 p-0.5 text-[10.5px]">
+                  <button
+                    type="button"
+                    onClick={() => setViewTarget("primary")}
+                    className={`px-2 py-0.5 rounded font-semibold transition ${
+                      viewTarget === "primary"
+                        ? "bg-rose-500/20 text-rose-200 border border-rose-500/40"
+                        : "text-slate-400 hover:text-slate-200 border border-transparent"
+                    }`}
+                  >
+                    3D: {res.mutation}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewTarget("baseline")}
+                    className={`px-2 py-0.5 rounded font-semibold transition ${
+                      viewTarget === "baseline"
+                        ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
+                        : "text-slate-400 hover:text-slate-200 border border-transparent"
+                    }`}
+                  >
+                    3D: Wild-Type
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChangeBaselineRes?.(null);
+                    setViewTarget("primary");
+                  }}
+                  className="text-[10.5px] text-slate-400 hover:text-slate-200 underline-offset-2 hover:underline"
+                >
+                  Clear Compare
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Verdict + KPI Summary Bar */}
           <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
               <span
                 className={`px-2.5 py-1 rounded-lg border text-xs font-bold ${
-                  VERDICT_BADGE[res.verdict] ?? VERDICT_BADGE.Breathing
+                  VERDICT_BADGE[activeDisplayRes.verdict] ?? VERDICT_BADGE.Breathing
                 }`}
               >
-                {res.verdict}
+                {activeDisplayRes.verdict}
               </span>
               <div>
                 <div className="text-sm font-bold text-slate-100">
-                  {res.ligand_name} in {res.pdb_id}
-                  {res.mutation ? ` (${res.mutation})` : " (Wild-Type)"}
+                  {activeDisplayRes.ligand_name} in {activeDisplayRes.pdb_id}
+                  {activeDisplayRes.mutation ? ` (${activeDisplayRes.mutation})` : " (Wild-Type)"}
                 </div>
                 <div className="text-[10.5px] text-slate-400">
-                  {res.platform} · {res.pocket_atom_count} pocket atoms · {res.n_frames} frames ({(res.runtime_ms / 1000).toFixed(1)} s)
+                  {activeDisplayRes.platform} · {activeDisplayRes.pocket_atom_count} pocket atoms ·{" "}
+                  {activeDisplayRes.n_frames} frames ({(activeDisplayRes.runtime_ms / 1000).toFixed(1)} s)
                 </div>
               </div>
             </div>
@@ -345,47 +501,59 @@ export const PoseStabilityPanel: React.FC<Props> = ({
               <div className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-center">
                 <div className="text-[9.5px] uppercase text-slate-400">Stability</div>
                 <div className="text-xs font-bold font-mono text-emerald-300">
-                  {res.stability_score.toFixed(0)}/100
+                  {activeDisplayRes.stability_score.toFixed(0)}/100
+                </div>
+              </div>
+              <div
+                className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-center"
+                title="Initial relaxation distance from docked pose during 6 ps warm-up before production movie"
+              >
+                <div className="text-[9.5px] uppercase text-slate-400">Settle Shift</div>
+                <div className="text-xs font-bold font-mono text-amber-200">
+                  {(activeDisplayRes.settle_shift_a ?? 0).toFixed(2)} Å
                 </div>
               </div>
               <div className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-center">
-                <div className="text-[9.5px] uppercase text-slate-400">Mean RMSD</div>
+                <div className="text-[9.5px] uppercase text-slate-400">Post-Eq RMSD</div>
                 <div className="text-xs font-bold font-mono text-cyan-200">
-                  {res.mean_rmsd_a.toFixed(2)} Å
+                  {activeDisplayRes.mean_rmsd_a.toFixed(2)} Å
+                  {activeDisplayRes.thermal_fluctuation_a != null
+                    ? ` (±${activeDisplayRes.thermal_fluctuation_a.toFixed(2)})`
+                    : ""}
                 </div>
               </div>
               <div className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-center">
                 <div className="text-[9.5px] uppercase text-slate-400">Max / Final</div>
                 <div className="text-xs font-bold font-mono text-slate-200">
-                  {res.max_rmsd_a.toFixed(2)} / {res.final_rmsd_a.toFixed(2)} Å
+                  {activeDisplayRes.max_rmsd_a.toFixed(2)} / {activeDisplayRes.final_rmsd_a.toFixed(2)} Å
                 </div>
               </div>
               <SaveToNotebookButton
-                entryKey={`md:${res.pdb_id}:${res.mutation || "WT"}:${res.canonical_smiles}:${res.duration_ps}`}
+                entryKey={`md:${activeDisplayRes.pdb_id}:${activeDisplayRes.mutation || "WT"}:${activeDisplayRes.canonical_smiles}:${activeDisplayRes.duration_ps}`}
                 label="Save Movie Note"
                 savedLabel="Saved Note"
                 buildPayload={() => ({
-                  title: `${res.ligand_name} ${res.duration_ps} ps OpenMM MD in ${res.pdb_id}${
-                    res.mutation ? ` (${res.mutation})` : " (WT)"
-                  } — ${res.verdict}`,
+                  title: `${activeDisplayRes.ligand_name} ${activeDisplayRes.duration_ps} ps OpenMM MD in ${activeDisplayRes.pdb_id}${
+                    activeDisplayRes.mutation ? ` (${activeDisplayRes.mutation})` : " (WT)"
+                  } — ${activeDisplayRes.verdict}`,
                   category: "lab_note",
-                  status: res.stability_score >= 70 ? "validated" : "active_hypothesis",
-                  active_smiles: res.canonical_smiles,
-                  active_name: res.ligand_name,
-                  tags: ["openmm-md", res.pdb_id, res.mutation || "wild-type", res.verdict.toLowerCase()],
+                  status: activeDisplayRes.stability_score >= 70 ? "validated" : "active_hypothesis",
+                  active_smiles: activeDisplayRes.canonical_smiles,
+                  active_name: activeDisplayRes.ligand_name,
+                  tags: ["openmm-md", activeDisplayRes.pdb_id, activeDisplayRes.mutation || "wild-type", activeDisplayRes.verdict.toLowerCase()],
                   molecules: [
                     {
-                      smiles: res.canonical_smiles,
-                      name: res.ligand_name,
+                      smiles: activeDisplayRes.canonical_smiles,
+                      name: activeDisplayRes.ligand_name,
                       role: "Lead",
                     },
                   ],
                   metrics: [
-                    { label: "MD Verdict", value: `${res.verdict} (${res.stability_score}/100)`, tone: res.stability_score >= 70 ? "emerald" : "amber" },
-                    { label: "Mean RMSD", value: `${res.mean_rmsd_a} Å (final ${res.final_rmsd_a} Å)`, tone: res.mean_rmsd_a <= 1.6 ? "emerald" : "amber" },
-                    { label: "Engine", value: `${res.platform} · ${res.duration_ps} ps`, tone: "cyan" },
+                    { label: "MD Verdict", value: `${activeDisplayRes.verdict} (${activeDisplayRes.stability_score}/100)`, tone: activeDisplayRes.stability_score >= 70 ? "emerald" : "amber" },
+                    { label: "Post-Eq RMSD", value: `${activeDisplayRes.mean_rmsd_a} Å (settle ${activeDisplayRes.settle_shift_a ?? 0} Å)`, tone: activeDisplayRes.mean_rmsd_a <= 1.6 ? "emerald" : "amber" },
+                    { label: "Engine", value: `${activeDisplayRes.platform} · ${activeDisplayRes.duration_ps} ps`, tone: "cyan" },
                   ],
-                  content: `## OpenMM Pose-Stability MD — ${res.target_name} (${res.pdb_id}${res.mutation ? ` · ${res.mutation}` : ""})\n\n- **Verdict:** ${res.verdict} (**${res.stability_score}/100**)\n- **Heavy-Atom RMSD:** Mean ${res.mean_rmsd_a} Å | Max ${res.max_rmsd_a} Å | Final ${res.final_rmsd_a} Å\n- **Top Persistent Contacts:** ${res.contact_occupancy.slice(0, 5).map((c) => `${c.residue} (${c.occupancy_pct}% ${c.contact_type}, ${c.mean_distance_a} Å)`).join(", ") || "None"}\n\n${res.plain_summary}\n\n\`${res.chemist_summary}\``,
+                  content: `## OpenMM Pose-Stability MD — ${activeDisplayRes.target_name} (${activeDisplayRes.pdb_id}${activeDisplayRes.mutation ? ` · ${activeDisplayRes.mutation}` : ""})\n\n- **Verdict:** ${activeDisplayRes.verdict} (**${activeDisplayRes.stability_score}/100**)\n- **Settle Shift:** ${activeDisplayRes.settle_shift_a ?? 0} Å | **Post-Eq RMSD:** Mean ${activeDisplayRes.mean_rmsd_a} Å (±${activeDisplayRes.thermal_fluctuation_a ?? 0} Å), Max ${activeDisplayRes.max_rmsd_a} Å, Final ${activeDisplayRes.final_rmsd_a} Å\n- **Top Persistent Contacts:** ${activeDisplayRes.contact_occupancy.slice(0, 5).map((c) => `${c.residue} (${c.occupancy_pct}% ${c.contact_type}, ${c.mean_distance_a} Å)`).join(", ") || "None"}\n\n${activeDisplayRes.plain_summary}\n\n\`${activeDisplayRes.chemist_summary}\``,
                 })}
               />
             </div>
@@ -438,10 +606,10 @@ export const PoseStabilityPanel: React.FC<Props> = ({
               </div>
 
               <Viewer3D
-                receptorPdb={res.receptor_snapshot_pdb}
-                trajectoryFrames={res.trajectory_molblocks}
+                receptorPdb={activeDisplayRes.receptor_snapshot_pdb}
+                trajectoryFrames={activeDisplayRes.trajectory_molblocks}
                 activeFrameIndex={clampedFrame}
-                initialPoseGhostMolblock={showGhost ? res.initial_pose_molblock : null}
+                initialPoseGhostMolblock={showGhost ? activeDisplayRes.initial_pose_molblock : null}
                 height={430}
                 cameraFocus="pocket"
                 showCartoon={showCartoon}
@@ -538,22 +706,34 @@ export const PoseStabilityPanel: React.FC<Props> = ({
             <div className="lg:col-span-5 space-y-3">
               {/* RMSD Plot */}
               <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-3.5 space-y-2">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-100">
                     Ligand Heavy-Atom RMSD vs. Time
                   </span>
-                  <span className="text-[10px] text-slate-400">
-                    Click chart to jump frame
-                  </span>
+                  <div className="flex items-center gap-2.5 text-[10px]">
+                    {isComparePair && (
+                      <>
+                        <span className="inline-flex items-center gap-1 text-emerald-300">
+                          <span className="w-2.5 h-0.5 bg-emerald-400 inline-block" />
+                          WT
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-rose-300">
+                          <span className="w-2.5 h-0.5 bg-rose-400 inline-block" />
+                          {res.mutation}
+                        </span>
+                      </>
+                    )}
+                    <span className="text-slate-400">Click chart to jump frame</span>
+                  </div>
                 </div>
                 <div className="h-48 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart
-                      data={res.frames}
+                      data={chartData}
                       margin={{ top: 8, right: 10, left: -16, bottom: 0 }}
                       onClick={(state) => {
                         const idx = (state as { activeTooltipIndex?: number })?.activeTooltipIndex;
-                        if (typeof idx === "number" && idx >= 0 && idx < res.frames.length) {
+                        if (typeof idx === "number" && idx >= 0 && idx < chartData.length) {
                           setPlaying(false);
                           setFrameIdx(idx);
                         }
@@ -561,8 +741,8 @@ export const PoseStabilityPanel: React.FC<Props> = ({
                     >
                       <defs>
                         <linearGradient id="mdRmsdGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#10b981" stopOpacity={0.38} />
-                          <stop offset="95%" stopColor="#10b981" stopOpacity={0.02} />
+                          <stop offset="5%" stopColor={isComparePair ? "#f43f5e" : "#10b981"} stopOpacity={0.35} />
+                          <stop offset="95%" stopColor={isComparePair ? "#f43f5e" : "#10b981"} stopOpacity={0.02} />
                         </linearGradient>
                       </defs>
                       <CartesianGrid stroke="#1e293b" strokeDasharray="3 3" />
@@ -583,7 +763,10 @@ export const PoseStabilityPanel: React.FC<Props> = ({
                           borderRadius: "8px",
                           fontSize: "11px",
                         }}
-                        formatter={(value: unknown) => [`${Number(value).toFixed(2)} Å`, "RMSD"]}
+                        formatter={(value: unknown, name: unknown) => [
+                          `${Number(value).toFixed(2)} Å`,
+                          name === "wt_rmsd_a" ? "Wild-Type RMSD" : isComparePair ? `${res.mutation} RMSD` : "RMSD",
+                        ]}
                         labelFormatter={(lbl) => `t = ${lbl} ps`}
                       />
                       <ReferenceLine
@@ -599,10 +782,21 @@ export const PoseStabilityPanel: React.FC<Props> = ({
                           strokeWidth={2}
                         />
                       )}
+                      {isComparePair && (
+                        <Area
+                          type="monotone"
+                          dataKey="wt_rmsd_a"
+                          stroke="#10b981"
+                          strokeWidth={2}
+                          strokeDasharray="5 3"
+                          fill="none"
+                          isAnimationActive={false}
+                        />
+                      )}
                       <Area
                         type="monotone"
                         dataKey="ligand_rmsd_a"
-                        stroke="#10b981"
+                        stroke={isComparePair ? "#f43f5e" : "#10b981"}
                         strokeWidth={2}
                         fill="url(#mdRmsdGrad)"
                         isAnimationActive={false}
@@ -641,13 +835,13 @@ export const PoseStabilityPanel: React.FC<Props> = ({
                     Persistent Pocket Contacts (% of Trajectory)
                   </span>
                 </div>
-                {res.contact_occupancy.length === 0 ? (
+                {activeDisplayRes.contact_occupancy.length === 0 ? (
                   <div className="text-[11px] text-slate-400 py-2">
                     No sustained pocket contacts &lt; 4.1 Å remained across the trajectory.
                   </div>
                 ) : (
                   <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                    {res.contact_occupancy.map((occ) => {
+                    {activeDisplayRes.contact_occupancy.map((occ) => {
                       const style = CONTACT_COLORS[occ.contact_type] ?? CONTACT_COLORS.Hydrophobic;
                       return (
                         <div key={occ.residue} className="space-y-1">

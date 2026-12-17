@@ -3088,6 +3088,8 @@ export interface PoseStabilityResponse {
   mean_rmsd_a: number;
   max_rmsd_a: number;
   final_rmsd_a: number;
+  settle_shift_a?: number;
+  thermal_fluctuation_a?: number;
   stability_score: number;
   verdict: string;
   receptor_snapshot_pdb: string;

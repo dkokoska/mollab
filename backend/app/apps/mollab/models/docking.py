@@ -507,6 +507,8 @@ class PoseStabilityResponse(BaseModel):
     mean_rmsd_a: float
     max_rmsd_a: float
     final_rmsd_a: float
+    settle_shift_a: float = 0.0
+    thermal_fluctuation_a: float = 0.0
     stability_score: float
     verdict: str
     receptor_snapshot_pdb: str

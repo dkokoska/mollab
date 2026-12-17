@@ -551,6 +551,8 @@ def run_pose_stability_md(
 
     # Minimize cleanly using OpenMM LocalEnergyMinimizer
     openmm.LocalEnergyMinimizer.minimize(context, 10.0 * unit.kilojoules_per_mole / unit.nanometer, 250)
+    min_state = context.getState(getPositions=True)
+    minimized_heavy_nm = min_state.getPositions(asNumpy=True).value_in_unit(unit.nanometers)[:n_heavy].copy()
     context.setVelocitiesToTemperature(temp_k * unit.kelvin, 42)
 
     # Prepare contact analysis metadata for receptor shell
@@ -575,8 +577,8 @@ def run_pose_stability_md(
     res_hit_frames: Dict[str, List[Tuple[float, str]]] = {}
     ref_heavy_nm: Optional[np.ndarray] = None
 
-    # 2 ps gentle thermalization before production movie capture
-    integrator.step(1000)
+    # 6 ps gentle thermalization before capturing post-equilibration Frame 0
+    integrator.step(3000)
 
     total_steps = max(frames_target - 1, 1) * max(1, int(round((dur_ps * 500.0) / max(frames_target - 1, 1))))
     steps_per_frame = max(1, total_steps // max(frames_target - 1, 1))
@@ -670,6 +672,16 @@ def run_pose_stability_md(
     max_rmsd = round(float(np.max(rmsds)), 2)
     final_rmsd = rmsds[-1]
 
+    if ref_heavy_nm is not None:
+        settle_diff_a = (ref_heavy_nm - minimized_heavy_nm) * 10.0
+        settle_shift_a = round(float(np.sqrt(np.mean(np.sum(settle_diff_a * settle_diff_a, axis=1)))), 2)
+    else:
+        settle_shift_a = 0.0
+
+    half_idx = max(1, len(rmsds) // 2)
+    tail_rmsds = rmsds[half_idx:] if len(rmsds) > 1 else rmsds
+    thermal_fluctuation_a = round(float(np.std(tail_rmsds)), 2)
+
     # Contact occupancy summary
     occupancies: List[Dict[str, Any]] = []
     for res_lbl, hits in res_hit_frames.items():
@@ -694,14 +706,22 @@ def run_pose_stability_md(
     occupancies.sort(key=lambda x: (-x["occupancy_pct"], x["mean_distance_a"]))
     top_occ = occupancies[:12]
 
-    # Verdict & Stability Score (0-100)
-    # Tight pose: mean <= 1.5 A, max <= 2.5 A; breathing: mean <= 3.0 A; unstable: > 3.0 A
+    # Verdict & Stability Score (0-100) using post-equilibration wobble vs. settle shift
     contact_bonus = min(15.0, float(np.mean([m["active_contacts"] for m in frames_metrics])) * 2.5)
-    raw_score = 100.0 - max(0.0, (mean_rmsd - 0.6) * 18.0) - max(0.0, (final_rmsd - 1.5) * 10.0) + contact_bonus - 10.0
+    raw_score = (
+        100.0
+        - max(0.0, (mean_rmsd - 0.6) * 18.0)
+        - max(0.0, (final_rmsd - 1.5) * 9.0)
+        - max(0.0, (thermal_fluctuation_a - 0.2) * 15.0)
+        + contact_bonus
+        - 10.0
+    )
     stability_score = max(0.0, min(100.0, round(raw_score, 1)))
 
-    if mean_rmsd <= 1.6 and max_rmsd <= 2.8:
+    if mean_rmsd <= 1.5 and final_rmsd <= 2.2:
         verdict = "Locked In"
+    elif mean_rmsd <= 2.8 and abs(final_rmsd - mean_rmsd) <= 0.6 and thermal_fluctuation_a <= 0.45:
+        verdict = "Settled & Stable"
     elif mean_rmsd <= 3.2:
         verdict = "Breathing"
     else:
@@ -710,9 +730,9 @@ def run_pose_stability_md(
     disp_name = (ligand_name or "").strip() or canonical
     mut_suffix = f" ({applied_mutation} mutant)" if applied_mutation else " (Wild-Type)"
     plain_summary = (
-        f"Over {actual_dur_ps:.0f} ps of live thermal motion at {temp_k:.0f} K inside {clean_pdb}{mut_suffix}, "
-        f"{disp_name} stayed '{verdict}' with {mean_rmsd:.2f} Å average wobble (final {final_rmsd:.2f} Å, "
-        f"stability {stability_score:.0f}/100)."
+        f"Over {actual_dur_ps:.0f} ps at {temp_k:.0f} K inside {clean_pdb}{mut_suffix}, "
+        f"{disp_name} settled {settle_shift_a:.2f} Å during warm-up and stayed '{verdict}' "
+        f"(mean {mean_rmsd:.2f} Å, wobble ±{thermal_fluctuation_a:.2f} Å, stability {stability_score:.0f}/100)."
     )
     top_res_str = (
         ", ".join(f"{o['residue']} ({o['occupancy_pct']:.0f}%)" for o in top_occ[:3])
@@ -720,9 +740,9 @@ def run_pose_stability_md(
         else "no persistent contacts < 4.1 Å"
     )
     chemist_summary = (
-        f"OpenMM {active_platform} ({device_name}) LangevinMiddle 2 fs MD over {actual_dur_ps:.0f} ps "
-        f"({n_rec} pocket shell atoms, {n_lig} ligand atoms): mean heavy-atom RMSD {mean_rmsd:.2f} Å "
-        f"(max {max_rmsd:.2f} Å, final {final_rmsd:.2f} Å); top persistent contacts: {top_res_str}."
+        f"OpenMM {active_platform} ({device_name}) LangevinMiddle 2 fs MD ({actual_dur_ps:.0f} ps prod after 6 ps eq, "
+        f"{n_rec} pocket shell atoms): eq settle {settle_shift_a:.2f} Å, post-eq mean RMSD {mean_rmsd:.2f} Å "
+        f"(wobble ±{thermal_fluctuation_a:.2f} Å, max {max_rmsd:.2f} Å, final {final_rmsd:.2f} Å); top contacts: {top_res_str}."
     )
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
@@ -741,6 +761,8 @@ def run_pose_stability_md(
         "mean_rmsd_a": mean_rmsd,
         "max_rmsd_a": max_rmsd,
         "final_rmsd_a": final_rmsd,
+        "settle_shift_a": settle_shift_a,
+        "thermal_fluctuation_a": thermal_fluctuation_a,
         "stability_score": stability_score,
         "verdict": verdict,
         "receptor_snapshot_pdb": _build_receptor_snapshot_pdb(shell_atoms),

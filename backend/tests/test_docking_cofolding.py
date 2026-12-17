@@ -690,5 +690,8 @@ def test_openmm_pose_stability_md(mollab_client):
     assert len(md["frames"]) == 10
     assert "V2000" in md["trajectory_molblocks"][0]
     assert md["mean_rmsd_a"] >= 0.0
+    assert md["settle_shift_a"] >= 0.0
+    assert md["thermal_fluctuation_a"] >= 0.0
+    assert md["verdict"] in ("Locked In", "Settled & Stable", "Breathing", "Unstable / Drifting")
     assert 0.0 <= md["stability_score"] <= 100.0
     assert len(md["contact_occupancy"]) >= 1
