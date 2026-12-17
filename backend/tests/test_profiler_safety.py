@@ -1466,3 +1466,28 @@ def test_quantum_electronics_profile_and_fukui(mollab_client):
     assert max(a["f_minus"] for a in qm["atoms"]) > 0.04
     assert max(a["f_plus"] for a in qm["atoms"]) > 0.04
     assert qm["min_charge_e"] < 0.0 < qm["max_charge_e"]
+
+
+def test_quantum_electronics_24d_and_none_stdout_guard(mollab_client):
+    from app.apps.mollab.quantum import _parse_xtb_stdout
+
+    assert _parse_xtb_stdout(None, 5) == (None, None, None, None)
+
+    _, _, client, _ = mollab_client
+    resp = client.post(
+        "/api/mollab/quantum",
+        json={
+            "smiles": "O=C(O)COc1ccc(Cl)cc1Cl",
+            "name": "2,4-D",
+            "solvent": "water",
+            "force": True,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    qm = resp.json()
+    assert qm["engine"] in ("GFN2-xTB", "RDKit EHT-QM")
+    assert qm["gap_ev"] > 0.5
+    assert qm["lumo_ev"] > qm["homo_ev"]
+    assert len(qm["atoms"]) >= 14
+    assert max(a["f_minus"] for a in qm["atoms"]) > 0.0
+    assert max(a["f_plus"] for a in qm["atoms"]) > 0.0

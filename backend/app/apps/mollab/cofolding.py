@@ -476,6 +476,8 @@ def run_cofolding_job(
                     ],
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     timeout=600,
                 )
             except subprocess.TimeoutExpired as exc:

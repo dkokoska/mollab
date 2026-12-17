@@ -72,14 +72,14 @@ def _parse_xtb_json(raw_text: str) -> Dict[str, Any]:
     return json.loads(sanitized)
 
 
-def _parse_xtb_stdout(stdout: str, n_atoms: int) -> Tuple[Optional[float], Optional[float], Optional[float], Optional[List[Tuple[float, float, float]]]]:
+def _parse_xtb_stdout(stdout: Optional[str], n_atoms: int) -> Tuple[Optional[float], Optional[float], Optional[float], Optional[List[Tuple[float, float, float]]]]:
     homo_ev: Optional[float] = None
     lumo_ev: Optional[float] = None
     solv_kcal: Optional[float] = None
     fukui: List[Tuple[float, float, float]] = [(0.0, 0.0, 0.0)] * n_atoms
     found_fukui = False
 
-    lines = stdout.splitlines()
+    lines = (stdout or "").splitlines()
     for i, line in enumerate(lines):
         if "(HOMO)" in line:
             m = re.search(r"([-+]?\d+\.\d+)\s+\(HOMO\)", line)
@@ -136,7 +136,6 @@ def _run_xtb_engine(
                 cmd,
                 cwd=td,
                 capture_output=True,
-                text=True,
                 timeout=30,
             )
         except Exception:
@@ -159,8 +158,9 @@ def _run_xtb_engine(
         dip_debye_vec = [round(float(v) * _AU_TO_DEBYE, 3) for v in dip_au[:3]]
         dip_mag = round(math.sqrt(sum(v * v for v in dip_debye_vec)), 3)
 
+        stdout_text = (proc.stdout or b"").decode("utf-8", errors="replace")
         gap_ev = jdata.get("HOMO-LUMO gap / eV")
-        homo_ev, lumo_ev, solv_kcal, fukui_rows = _parse_xtb_stdout(proc.stdout, n_atoms)
+        homo_ev, lumo_ev, solv_kcal, fukui_rows = _parse_xtb_stdout(stdout_text, n_atoms)
 
         if (homo_ev is None or lumo_ev is None) and jdata.get("orbital energies / eV"):
             orb_e = [float(x) for x in jdata["orbital energies / eV"]]
@@ -464,12 +464,14 @@ def compute_quantum_profile(
             else ""
         )
     )
+    max_fm = qm["f_minus"][top_fm[0]] if top_fm else 0.0
+    max_fp = qm["f_plus"][top_fp[0]] if top_fp else 0.0
     chemist_summary = (
         f"{qm['engine']} ({'ALPB water' if clean_solv == 'water' else 'gas'}): "
         f"HOMO {qm['homo_ev']:.2f} eV, LUMO {qm['lumo_ev']:.2f} eV, ΔE = {qm['gap_ev']:.2f} eV ({photo_band}); "
         f"|μ| = {qm['dipole_debye']:.2f} D, q_ESP ∈ [{min_q:+.2f}, {max_q:+.2f}] e; "
-        f"max f⁻={heavy_charges and qm['f_minus'][top_fm[0]]:.3f} (#{top_fm[0]+1 if top_fm else 1}), "
-        f"max f⁺={qm['f_plus'][top_fp[0]]:.3f} (#{top_fp[0]+1 if top_fp else 1})."
+        f"max f⁻={max_fm:.3f} (#{top_fm[0]+1 if top_fm else 1}), "
+        f"max f⁺={max_fp:.3f} (#{top_fp[0]+1 if top_fp else 1})."
     )
 
     payload = {

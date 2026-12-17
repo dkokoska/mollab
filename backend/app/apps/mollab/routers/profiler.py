@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import os
 from pathlib import Path
 from typing import (
@@ -680,6 +681,9 @@ async def predict_moa_deep_endpoint(payload: MoaDeepRequest):
         return await run_in_threadpool(_worker)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logging.getLogger(__name__).exception("Quantum profile failed")
+        raise HTTPException(status_code=500, detail=f"Quantum calculation failed: {exc}") from exc
 
 @router.post("/moa/selectivity", response_model=TargetSelectivityResponse)
 async def lookup_moa_selectivity_endpoint(payload: TargetSelectivityRequest):
@@ -700,6 +704,9 @@ async def lookup_moa_selectivity_endpoint(payload: TargetSelectivityRequest):
         return await run_in_threadpool(_worker)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logging.getLogger(__name__).exception("Quantum profile failed")
+        raise HTTPException(status_code=500, detail=f"Quantum calculation failed: {exc}") from exc
 
 @router.post("/exports/pack")
 async def export_downstream_pack_endpoint(payload: DownstreamExportPackRequest):
@@ -809,3 +816,6 @@ async def quantum_electronics_endpoint(payload: QuantumProfileRequest):
         return await run_in_threadpool(_worker)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logging.getLogger(__name__).exception("Quantum profile failed")
+        raise HTTPException(status_code=500, detail=f"Quantum calculation failed: {exc}") from exc
