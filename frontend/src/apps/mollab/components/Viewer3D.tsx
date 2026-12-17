@@ -3,6 +3,7 @@ import { RotateCw } from "lucide-react";
 import type { DockingInteraction } from "../types";
 
 const EMPTY_INTERACTIONS: DockingInteraction[] = [];
+const EMPTY_RESIDUES: number[] = [];
 const EMPTY_BUBBLES: { x: number; y: number; z: number; r: number; color: string; opacity?: number }[] = [];
 const EMPTY_PHARMACOPHORE: {
   x: number;
@@ -22,6 +23,7 @@ interface Props {
   nativeLigandPdb?: string | null;
   showNativeGhost?: boolean;
   pocketCenter?: number[] | null;
+  pocketResidues?: number[];
   pocketBubbles?: { x: number; y: number; z: number; r: number; color: string; opacity?: number }[];
   pharmacophoreFeatures?: {
     x: number;
@@ -50,6 +52,7 @@ export const Viewer3D: React.FC<Props> = ({
   nativeLigandPdb,
   showNativeGhost = true,
   pocketCenter,
+  pocketResidues = EMPTY_RESIDUES,
   pocketBubbles = EMPTY_BUBBLES,
   pharmacophoreFeatures = EMPTY_PHARMACOPHORE,
   interactions = EMPTY_INTERACTIONS,
@@ -116,15 +119,9 @@ export const Viewer3D: React.FC<Props> = ({
               }
             );
           }
-          if (showPocketSticks && pocketCenter && pocketCenter.length === 3) {
-            viewer.setStyle(
-              {
-                model: recModel,
-                within: {
-                  distance: 6.5,
-                  sel: { x: pocketCenter[0], y: pocketCenter[1], z: pocketCenter[2] },
-                },
-              },
+          if (showPocketSticks && pocketResidues.length > 0) {
+            recModel.setStyle(
+              { resi: pocketResidues },
               {
                 cartoon: showCartoon ? { color: "spectrum", opacity: focusMode === "pocket" ? 0.45 : 0.7 } : {},
                 stick: { radius: 0.14, colorscheme: "Jmol" },
@@ -135,17 +132,12 @@ export const Viewer3D: React.FC<Props> = ({
               { sphere: { scale: 0.48, color: "#f59e0b" } }
             );
           }
-          if (showSurface && pocketCenter && pocketCenter.length === 3) {
+          if (showSurface && pocketResidues.length > 0) {
             try {
               viewer.addSurface(
                 $3Dmol.SurfaceType.VDW,
-                { opacity: 0.25, color: "#94a3b8" },
-                {
-                  within: {
-                    distance: 8.0,
-                    sel: { x: pocketCenter[0], y: pocketCenter[1], z: pocketCenter[2] },
-                  },
-                }
+                { opacity: 0.22, color: "#94a3b8" },
+                { model: recModel, resi: pocketResidues }
               );
             } catch {
               // surface optional if WebGL memory limited
@@ -182,6 +174,22 @@ export const Viewer3D: React.FC<Props> = ({
                 sphere: { scale: 0.24, colorscheme: "greenCarbon" },
               }
             );
+            if (showPocketSticks && recModelRef.current && typeof ligId === "number") {
+              viewer.setStyle(
+                {
+                  model: recModelRef.current,
+                  within: { distance: 6.5, sel: { model: ligId } },
+                },
+                {
+                  cartoon: showCartoon ? { color: "spectrum", opacity: focusMode === "pocket" ? 0.45 : 0.7 } : {},
+                  stick: { radius: 0.14, colorscheme: "Jmol" },
+                }
+              );
+              recModelRef.current.setStyle(
+                { elem: ["FE", "MG", "MN", "ZN", "CU"] },
+                { sphere: { scale: 0.48, color: "#f59e0b" } }
+              );
+            }
           } else {
             ligModel.setStyle(
               {},
@@ -241,15 +249,11 @@ export const Viewer3D: React.FC<Props> = ({
           } else {
             viewer.zoomTo({}, 320);
           }
-        } else if (receptorPdb && !ligandMolblock && pocketCenter && pocketCenter.length === 3) {
-          viewer.zoomTo({
-            within: {
-              distance: 12.0,
-              sel: { x: pocketCenter[0], y: pocketCenter[1], z: pocketCenter[2] },
-            },
-          });
+        } else if (receptorPdb && !ligandMolblock && focusMode === "pocket" && pocketResidues.length > 0) {
+          viewer.zoomTo({ resi: pocketResidues }, 320);
+          viewer.zoom(0.85, 220);
         } else {
-          viewer.zoomTo();
+          viewer.zoomTo({}, 320);
         }
 
         if (spin) {
@@ -334,6 +338,7 @@ export const Viewer3D: React.FC<Props> = ({
     nativeLigandPdb,
     showNativeGhost,
     pocketCenter,
+    pocketResidues,
     pocketBubbles,
     pharmacophoreFeatures,
     interactions,
@@ -359,16 +364,9 @@ export const Viewer3D: React.FC<Props> = ({
         if (receptorPdb) {
           viewer.zoom(0.88, 220);
         }
-      } else if (receptorPdb && !ligandMolblock && pocketCenter && pocketCenter.length === 3 && focusMode === "pocket") {
-        viewer.zoomTo(
-          {
-            within: {
-              distance: 12.0,
-              sel: { x: pocketCenter[0], y: pocketCenter[1], z: pocketCenter[2] },
-            },
-          },
-          320
-        );
+      } else if (receptorPdb && !ligandMolblock && focusMode === "pocket" && pocketResidues.length > 0) {
+        viewer.zoomTo({ resi: pocketResidues }, 320);
+        viewer.zoom(0.85, 220);
       } else {
         viewer.zoomTo({}, 320);
       }
@@ -376,7 +374,7 @@ export const Viewer3D: React.FC<Props> = ({
     } catch {
       // ignore live focus zoom errors
     }
-  }, [focusMode, showCartoon, ligandMolblock, receptorPdb, pocketCenter]);
+  }, [focusMode, showCartoon, ligandMolblock, receptorPdb, pocketCenter, pocketResidues]);
 
   useEffect(() => {
     try {
@@ -397,7 +395,7 @@ export const Viewer3D: React.FC<Props> = ({
       <div ref={containerRef} style={{ height: `${height}px`, width: "100%" }} />
 
       <div className="absolute top-2 right-2 z-10 flex items-center gap-1.5">
-        {receptorPdb && ligandMolblock && (
+        {receptorPdb && (ligandMolblock || pocketResidues.length > 0) && (
           <div className="inline-flex items-center rounded border border-slate-700 bg-slate-900/90 backdrop-blur-sm p-0.5 text-[10px]">
             <button
               type="button"

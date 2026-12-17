@@ -48,6 +48,11 @@ import type {
   DockingTargetItem,
   DomainProfileId,
   GpuEnginesStatusResponse,
+  PharmacophoreExtractResponse,
+  PharmacophoreFeatureItem,
+  PharmacophoreHitItem,
+  PharmacophoreScreenResponse,
+  PocketDetectResponse,
   ResistanceSiteItem,
   SelectivityPanelResponse,
 } from "../types";
@@ -167,6 +172,12 @@ export const DockingPage: React.FC<Props> = ({
     pocketId: string;
     center: number[];
   } | null>(null);
+  const [pocketRes, setPocketRes] = useState<PocketDetectResponse | null>(null);
+  const [selectedPocketId, setSelectedPocketId] = useState<string | null>(null);
+  const [pharmaExtractRes, setPharmaExtractRes] = useState<PharmacophoreExtractResponse | null>(null);
+  const [pharmaFeatures, setPharmaFeatures] = useState<PharmacophoreFeatureItem[]>([]);
+  const [pharmaScreenRes, setPharmaScreenRes] = useState<PharmacophoreScreenResponse | null>(null);
+  const [selectedPharmaHit, setSelectedPharmaHit] = useState<PharmacophoreHitItem | null>(null);
   const [audience, setAudience] = useState<DockingAudience>(() => loadDockAudience());
   const [dockLens, setDockLens] = useState<"plif" | "conformers">("plif");
   const [plifView, setPlifView] = useState<"both" | "map2d" | "table">("both");
@@ -553,11 +564,17 @@ export const DockingPage: React.FC<Props> = ({
             id: "pockets",
             label: "Pocket Finder",
             icon: <Radar className="w-3.5 h-3.5" />,
+            badge: pocketRes?.pockets?.length ?? null,
           },
           {
             id: "pharmacophore",
             label: "3D Pharmacophore",
             icon: <Crosshair className="w-3.5 h-3.5" />,
+            badge: pharmaScreenRes
+              ? pharmaScreenRes.hits.length
+              : pharmaExtractRes
+              ? pharmaExtractRes.features.length
+              : null,
           },
           {
             id: "tsr",
@@ -651,7 +668,7 @@ export const DockingPage: React.FC<Props> = ({
         />
       )}
 
-      {/* Blind Binding-Site / Allosteric Pocket Finder Mode */}
+      {/* Pocket Finder Mode */}
       {mode === "pockets" && (
         <PocketFinderPanel
           targets={targets}
@@ -659,6 +676,10 @@ export const DockingPage: React.FC<Props> = ({
           activeSmiles={smilesInput}
           activeName={nameInput}
           audience={audience}
+          res={pocketRes}
+          onChangeRes={setPocketRes}
+          selectedPocketId={selectedPocketId}
+          onChangeSelectedPocketId={setSelectedPocketId}
           onDockInPocket={(pdbId, center, pocketId) => {
             setCustomPocketCenter({ pdbId, pocketId, center });
             setSelectedPdb(pdbId);
@@ -678,6 +699,14 @@ export const DockingPage: React.FC<Props> = ({
           dockedTargetLabel={dockRes ? `${dockRes.pdb_id} Pose #${activePose?.pose_rank ?? 1}` : null}
           workingSet={workingSet}
           audience={audience}
+          extractRes={pharmaExtractRes}
+          onChangeExtractRes={setPharmaExtractRes}
+          features={pharmaFeatures}
+          onChangeFeatures={setPharmaFeatures}
+          screenRes={pharmaScreenRes}
+          onChangeScreenRes={setPharmaScreenRes}
+          selectedHit={selectedPharmaHit}
+          onChangeSelectedHit={setSelectedPharmaHit}
           onSelectActive={(s, n) => {
             setSmilesInput(s);
             setNameInput(n);

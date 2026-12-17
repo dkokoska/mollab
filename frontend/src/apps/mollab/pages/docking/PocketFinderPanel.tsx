@@ -21,6 +21,10 @@ interface Props {
   activeSmiles: string;
   activeName: string;
   audience: "dual" | "plain" | "chemist";
+  res: PocketDetectResponse | null;
+  onChangeRes: React.Dispatch<React.SetStateAction<PocketDetectResponse | null>>;
+  selectedPocketId: string | null;
+  onChangeSelectedPocketId: React.Dispatch<React.SetStateAction<string | null>>;
   onDockInPocket: (pdbId: string, center: number[], pocketId: string) => void;
 }
 
@@ -38,16 +42,18 @@ export const PocketFinderPanel: React.FC<Props> = ({
   activeSmiles,
   activeName,
   audience,
+  res,
+  onChangeRes,
+  selectedPocketId,
+  onChangeSelectedPocketId,
   onDockInPocket,
 }) => {
-  const [pdbInput, setPdbInput] = useState(selectedPdb || "6J63");
+  const [pdbInput, setPdbInput] = useState(res?.pdb_id || selectedPdb || "6J63");
   const [showCustomPdbText, setShowCustomPdbText] = useState(false);
   const [customPdbText, setCustomPdbText] = useState("");
   const [maxPockets, setMaxPockets] = useState(6);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [res, setRes] = useState<PocketDetectResponse | null>(null);
-  const [selectedPocketId, setSelectedPocketId] = useState<string | null>(null);
   const elapsed = useElapsedSeconds(loading);
 
   const handleDetect = async (pdbOverride?: string) => {
@@ -67,8 +73,8 @@ export const PocketFinderPanel: React.FC<Props> = ({
         max_pockets: maxPockets,
         min_spheres: 8,
       });
-      setRes(data);
-      setSelectedPocketId(data.pockets[0]?.pocket_id ?? null);
+      onChangeRes(data);
+      onChangeSelectedPocketId(data.pockets[0]?.pocket_id ?? null);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Voronoi pocket detection failed.");
     } finally {
@@ -80,6 +86,16 @@ export const PocketFinderPanel: React.FC<Props> = ({
     if (!res || res.pockets.length === 0) return null;
     return res.pockets.find((p) => p.pocket_id === selectedPocketId) ?? res.pockets[0];
   }, [res, selectedPocketId]);
+
+  const activePocketResi = useMemo(() => {
+    if (!activePocket?.lining_residues) return [];
+    const out: number[] = [];
+    for (const r of activePocket.lining_residues) {
+      const m = String(r).match(/(\d+)/);
+      if (m) out.push(Number(m[1]));
+    }
+    return Array.from(new Set(out));
+  }, [activePocket]);
 
   const pocketBubbles = useMemo(() => {
     if (!res) return [];
@@ -112,10 +128,10 @@ export const PocketFinderPanel: React.FC<Props> = ({
           <div>
             <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
               <Radar className="w-4 h-4 text-emerald-300" />
-              Blind Binding-Site &amp; Allosteric Pocket Finder (Voronoi α-Spheres)
+              Pocket Finder
             </h3>
             <p className="text-[11px] text-slate-400">
-              Automatically discovers druggable cavities across any protein structure—including apo AlphaFold/Boltz-2 models and non-TSR allosteric sites.
+              Finds active &amp; allosteric cavities across PDB or AlphaFold/Boltz-2 structures via Voronoi α-spheres.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -315,9 +331,10 @@ export const PocketFinderPanel: React.FC<Props> = ({
                 nativeLigandPdb={res.native_ligand_pdb}
                 showNativeGhost={Boolean(res.native_ligand_pdb)}
                 pocketCenter={activePocket?.center ?? null}
+                pocketResidues={activePocketResi}
                 pocketBubbles={pocketBubbles}
                 height={490}
-                cameraFocus="pocket"
+                cameraFocus="protein"
                 showSurface={false}
               />
             </div>
@@ -329,7 +346,7 @@ export const PocketFinderPanel: React.FC<Props> = ({
                 return (
                   <div
                     key={pk.pocket_id}
-                    onClick={() => setSelectedPocketId(pk.pocket_id)}
+                    onClick={() => onChangeSelectedPocketId(pk.pocket_id)}
                     className={`rounded-xl border p-3.5 space-y-2 cursor-pointer transition ${
                       isSel
                         ? "bg-slate-900/90 border-cyan-400/60"

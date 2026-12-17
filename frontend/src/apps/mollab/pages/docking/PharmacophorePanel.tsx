@@ -27,6 +27,14 @@ interface Props {
   dockedTargetLabel?: string | null;
   workingSet?: { name: string; smiles: string }[];
   audience: "dual" | "plain" | "chemist";
+  extractRes: PharmacophoreExtractResponse | null;
+  onChangeExtractRes: React.Dispatch<React.SetStateAction<PharmacophoreExtractResponse | null>>;
+  features: PharmacophoreFeatureItem[];
+  onChangeFeatures: React.Dispatch<React.SetStateAction<PharmacophoreFeatureItem[]>>;
+  screenRes: PharmacophoreScreenResponse | null;
+  onChangeScreenRes: React.Dispatch<React.SetStateAction<PharmacophoreScreenResponse | null>>;
+  selectedHit: PharmacophoreHitItem | null;
+  onChangeSelectedHit: React.Dispatch<React.SetStateAction<PharmacophoreHitItem | null>>;
   onDockHit: (smiles: string, name: string) => void;
   onSelectActive: (smiles: string, name: string) => void;
 }
@@ -48,11 +56,17 @@ export const PharmacophorePanel: React.FC<Props> = ({
   dockedTargetLabel = null,
   workingSet = [],
   audience,
+  extractRes,
+  onChangeExtractRes,
+  features,
+  onChangeFeatures,
+  screenRes,
+  onChangeScreenRes,
+  selectedHit,
+  onChangeSelectedHit,
   onDockHit,
   onSelectActive,
 }) => {
-  const [extractRes, setExtractRes] = useState<PharmacophoreExtractResponse | null>(null);
-  const [features, setFeatures] = useState<PharmacophoreFeatureItem[]>([]);
   const [extractLoading, setExtractLoading] = useState(false);
   const [extractErr, setExtractErr] = useState<string | null>(null);
 
@@ -61,10 +75,8 @@ export const PharmacophorePanel: React.FC<Props> = ({
   const [toleranceA, setToleranceA] = useState(1.8);
   const [sortBy, setSortBy] = useState<"score" | "hop">("score");
 
-  const [screenRes, setScreenRes] = useState<PharmacophoreScreenResponse | null>(null);
   const [screenLoading, setScreenLoading] = useState(false);
   const [screenErr, setScreenErr] = useState<string | null>(null);
-  const [selectedHit, setSelectedHit] = useState<PharmacophoreHitItem | null>(null);
 
   const extractElapsed = useElapsedSeconds(extractLoading);
   const screenElapsed = useElapsedSeconds(screenLoading);
@@ -76,16 +88,16 @@ export const PharmacophorePanel: React.FC<Props> = ({
     if (!clean && !dockedPoseMolblock) return;
     setExtractLoading(true);
     setExtractErr(null);
-    setSelectedHit(null);
-    setScreenRes(null);
+    onChangeSelectedHit(null);
+    onChangeScreenRes(null);
     try {
       const res = await mollabApi.extractPharmacophore({
         smiles: clean,
         name: activeName || clean.slice(0, 20),
         molblock: useDockedPose && dockedPoseMolblock ? dockedPoseMolblock : undefined,
       });
-      setExtractRes(res);
-      setFeatures(res.features);
+      onChangeExtractRes(res);
+      onChangeFeatures(res.features);
     } catch (e) {
       setExtractErr(e instanceof Error ? e.message : "Could not extract 3D pharmacophore.");
     } finally {
@@ -94,7 +106,7 @@ export const PharmacophorePanel: React.FC<Props> = ({
   };
 
   const toggleFeature = (id: string) => {
-    setFeatures((prev) =>
+    onChangeFeatures((prev) =>
       prev.map((f) => (f.id === id ? { ...f, enabled: !f.enabled } : f))
     );
   };
@@ -122,7 +134,7 @@ export const PharmacophorePanel: React.FC<Props> = ({
 
     setScreenLoading(true);
     setScreenErr(null);
-    setSelectedHit(null);
+    onChangeSelectedHit(null);
     try {
       const res = await mollabApi.screenPharmacophore({
         query_smiles: extractRes.smiles,
@@ -132,9 +144,9 @@ export const PharmacophorePanel: React.FC<Props> = ({
         tolerance_a: toleranceA,
         max_hits: 25,
       });
-      setScreenRes(res);
+      onChangeScreenRes(res);
       const firstOther = res.hits.find((h) => h.smiles !== extractRes.smiles) ?? res.hits[0] ?? null;
-      setSelectedHit(firstOther);
+      onChangeSelectedHit(firstOther);
     } catch (e) {
       setScreenErr(e instanceof Error ? e.message : "Pharmacophore 3D screening failed.");
     } finally {
@@ -245,7 +257,7 @@ export const PharmacophorePanel: React.FC<Props> = ({
                     </span>
                     <button
                       type="button"
-                      onClick={() => setSelectedHit(null)}
+                      onClick={() => onChangeSelectedHit(null)}
                       className="text-[10px] text-slate-400 hover:text-slate-200 underline"
                     >
                       Clear
@@ -278,7 +290,7 @@ export const PharmacophorePanel: React.FC<Props> = ({
                 <div className="flex gap-1.5 text-[10.5px]">
                   <button
                     type="button"
-                    onClick={() => setFeatures((p) => p.map((f) => ({ ...f, enabled: true })))}
+                    onClick={() => onChangeFeatures((p) => p.map((f) => ({ ...f, enabled: true })))}
                     className="text-cyan-300 hover:underline"
                   >
                     All
@@ -286,7 +298,7 @@ export const PharmacophorePanel: React.FC<Props> = ({
                   <span className="text-slate-600">·</span>
                   <button
                     type="button"
-                    onClick={() => setFeatures((p) => p.map((f, idx) => ({ ...f, enabled: idx < 3 })))}
+                    onClick={() => onChangeFeatures((p) => p.map((f, idx) => ({ ...f, enabled: idx < 3 })))}
                     className="text-slate-400 hover:text-slate-200"
                   >
                     Core 3
@@ -527,7 +539,7 @@ export const PharmacophorePanel: React.FC<Props> = ({
                         <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-slate-800/80">
                           <button
                             type="button"
-                            onClick={() => setSelectedHit(isOverlay ? null : h)}
+                            onClick={() => onChangeSelectedHit(isOverlay ? null : h)}
                             className={`px-2 py-1 rounded-md border text-[10.5px] font-semibold transition ${
                               isOverlay
                                 ? "bg-cyan-500/25 border-cyan-400/50 text-cyan-100"

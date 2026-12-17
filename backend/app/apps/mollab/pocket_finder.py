@@ -1,4 +1,6 @@
 from collections import deque
+import copy
+from functools import lru_cache
 import math
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -78,7 +80,7 @@ def _parse_protein_for_pockets(
                 continue
             if elem in ("FE", "MG", "MN", "ZN", "CU") or resname in ("FE", "FE2", "MG", "MN", "ZN", "CU"):
                 m_elem = elem if elem in ("FE", "MG", "MN", "ZN", "CU") else resname.rstrip("2+")
-                metals.append({"coord": (x, y, z), "element": m_elem, "residue": f"{resname}{resseq}"})
+                metals.append({"coord": (x, y, z), "element": m_elem, "residue": f"{resname}{resseq}", "chain": chain})
             if resname in _NON_LIGAND_HET:
                 continue
             grp = (resname, chain, resseq)
@@ -124,13 +126,14 @@ def _parse_protein_for_pockets(
 
     records = atom_records_by_chain[chosen_chain]
     receptor_pdb = "\n".join(atom_lines_by_chain[chosen_chain][:6500]) + "\nEND\n"
+    chain_metals = [m for m in metals if m.get("chain") == chosen_chain] or metals
 
     return {
         "records": records,
         "receptor_pdb": receptor_pdb,
         "native_ligand_pdb": native_ligand_pdb,
         "native_center": native_center,
-        "metals": metals,
+        "metals": chain_metals,
         "chain": chosen_chain,
     }
 
@@ -140,16 +143,20 @@ def _extract_alpha_spheres(
     apolar_flags: np.ndarray,
     tree: cKDTree,
     r_min: float = 3.0,
-    r_max: float = 6.2,
+    r_max: float = 5.4,
 ) -> List[Dict[str, Any]]:
-    """Use 3D Voronoi vertices (or cubic grid fallback) to locate enclosed receptor cavity alpha-spheres."""
+    """Use 3D Voronoi vertices (or cubic grid fallback) to locate buried receptor cavity alpha-spheres."""
     n_atoms = len(coords)
     if n_atoms < 6:
         raise ValueError("At least 6 receptor heavy atoms are required for pocket detection.")
 
+    is_full_protein = n_atoms >= 100
+    eff_r_max = r_max if is_full_protein else 6.2
+    min_neighbors = 14 if is_full_protein else min(8, max(4, n_atoms // 4))
+    max_dir_imbalance = 0.60 if is_full_protein else 0.96
+
     b_min = coords.min(axis=0) - 2.0
     b_max = coords.max(axis=0) + 2.0
-    min_neighbors = min(8, max(4, n_atoms // 4))
 
     candidates: Optional[np.ndarray] = None
     try:
@@ -177,7 +184,7 @@ def _extract_alpha_spheres(
         candidates = candidates[::step]
 
     dists, nn_idx = tree.query(candidates, k=1)
-    radius_mask = (dists >= r_min) & (dists <= r_max)
+    radius_mask = (dists >= r_min) & (dists <= eff_r_max)
     cand_pts = candidates[radius_mask]
     cand_radii = dists[radius_mask]
     cand_nn = nn_idx[radius_mask]
@@ -186,13 +193,20 @@ def _extract_alpha_spheres(
         return []
 
     spheres: List[Dict[str, Any]] = []
-    # Check burial enclosure: an authentic internal pocket has surrounding atoms within r + 5.5 A
-    nbr_lists = tree.query_ball_point(cand_pts, r=cand_radii + 5.5)
+    # Check burial enclosure: require atoms surrounding the sphere center from multiple directions
+    nbr_lists = tree.query_ball_point(cand_pts, r=cand_radii + 5.0)
     for idx, nbrs in enumerate(nbr_lists):
         if len(nbrs) < min_neighbors:
             continue
         r = float(cand_radii[idx])
         pt = cand_pts[idx]
+        if is_full_protein:
+            vecs = coords[nbrs] - pt[None, :]
+            norms = np.linalg.norm(vecs, axis=1, keepdims=True)
+            unit_vecs = vecs / np.maximum(norms, 1e-6)
+            dir_imbalance = float(np.linalg.norm(unit_vecs.mean(axis=0)))
+            if dir_imbalance > max_dir_imbalance:
+                continue
         nbr_apolar = float(np.mean(apolar_flags[nbrs])) if len(nbrs) > 0 else 0.0
         atom_apolar = bool(apolar_flags[int(cand_nn[idx])])
         is_apolar = atom_apolar or nbr_apolar >= 0.55
@@ -262,25 +276,15 @@ def _estimate_cluster_volume(cluster_spheres: List[Dict[str, Any]]) -> float:
     return round(float(np.sum(inside) * voxel_vol), 1)
 
 
-def detect_protein_pockets(
-    pdb_id: Optional[str] = None,
-    pdb_text: Optional[str] = None,
+@lru_cache(maxsize=16)
+def _detect_protein_pockets_impl(
+    clean_pdb_id: str,
+    raw_pdb: str,
     max_pockets: int = 6,
     min_spheres: int = 8,
 ) -> Dict[str, Any]:
-    """Discover and score binding pockets (active, metal, or allosteric candidates) on any PDB structure."""
     t0 = time.perf_counter()
-    clean_pdb_id = (pdb_id or "").strip().upper()
-    raw_pdb = (pdb_text or "").strip()
-
-    target_meta = _TARGET_BY_ID.get(clean_pdb_id) if clean_pdb_id else None
-    if not raw_pdb:
-        if not clean_pdb_id:
-            raise ValueError("Provide a 4-character PDB ID or paste custom PDB coordinates.")
-        raw_pdb = docking.fetch_pdb_text(clean_pdb_id)
-    elif not clean_pdb_id:
-        clean_pdb_id = "CUSTOM"
-
+    target_meta = _TARGET_BY_ID.get(clean_pdb_id) if clean_pdb_id and clean_pdb_id != "CUSTOM" else None
     parsed = _parse_protein_for_pockets(raw_pdb, target_meta=target_meta)
     records = parsed["records"]
     coords = np.array([r["coord"] for r in records], dtype=np.float64)
@@ -288,7 +292,8 @@ def detect_protein_pockets(
     tree = cKDTree(coords)
 
     spheres = _extract_alpha_spheres(coords, apolar_flags, tree)
-    clusters = _cluster_spheres(spheres, link_dist=3.6)
+    link_dist = 2.6 if len(coords) >= 100 else 3.6
+    clusters = _cluster_spheres(spheres, link_dist=link_dist)
 
     eff_min = max(3, int(min_spheres))
     valid_clusters = [c for c in clusters if len(c) >= eff_min]
@@ -319,16 +324,14 @@ def detect_protein_pockets(
         )
         enclosure = round(float(np.mean([s["enclosure"] for s in cl_spheres])), 2)
 
-        # Druggability heuristic combining volume sweet-spot (250-1200 A^3), apolar balance (35-75%), and enclosure
-        vol_norm = min(1.0, volume_a3 / 650.0) * (1.0 if volume_a3 <= 1800.0 else max(0.55, 1800.0 / volume_a3))
+        # Druggability heuristic combining volume sweet-spot, apolar balance (35-75%), and enclosure
+        vol_norm = min(1.0, volume_a3 / 650.0) * (1.0 if volume_a3 <= 2400.0 else max(0.72, 2400.0 / volume_a3))
         hyd_norm = 1.0 - min(1.0, abs((hydrophobicity_pct / 100.0) - 0.55) / 0.55) * 0.45
         size_norm = min(1.0, len(cl_spheres) / 36.0)
         raw_drug = 100.0 * (0.40 * vol_norm + 0.30 * hyd_norm + 0.20 * enclosure + 0.10 * size_norm)
-        druggability_score = round(max(12.0, min(98.0, raw_drug)), 1)
-        tier = "High" if druggability_score >= 70.0 else ("Moderate" if druggability_score >= 45.0 else "Low")
 
-        # Lining residues near pocket spheres
-        lining_res_list: List[str] = []
+        # Lining residues near pocket spheres (collect all residues for accurate TSR check, cap display at 16)
+        all_lining_res: List[str] = []
         seen_res: Set[str] = set()
         pocket_atom_idxs = tree.query_ball_point(pts, r=4.5)
         for sub_idxs in pocket_atom_idxs:
@@ -336,25 +339,22 @@ def detect_protein_pockets(
                 rlabel = records[int(ai)]["residue"]
                 if rlabel not in seen_res:
                     seen_res.add(rlabel)
-                    lining_res_list.append(rlabel)
-                    if len(lining_res_list) >= 16:
-                        break
-            if len(lining_res_list) >= 16:
-                break
+                    all_lining_res.append(rlabel)
+        lining_res_list = all_lining_res[:16]
 
         overlaps_native = False
         if native_center is not None:
-            ndist = math.sqrt(
-                (cx - native_center[0]) ** 2
-                + (cy - native_center[1]) ** 2
-                + (cz - native_center[2]) ** 2
-            )
-            overlaps_native = ndist <= max(6.0, radius_a * 0.65)
+            nat_arr = np.array(native_center, dtype=np.float64)
+            ndist = float(np.linalg.norm(c_xyz - nat_arr))
+            min_s_dist = float(np.min(np.linalg.norm(pts - nat_arr[None, :], axis=1)))
+            overlaps_native = ndist <= max(6.5, radius_a * 0.65) or min_s_dist <= 4.5
 
         metal_near: Optional[str] = None
         for m in metals:
-            mx, my, mz = m["coord"]
-            if math.sqrt((cx - mx) ** 2 + (cy - my) ** 2 + (cz - mz) ** 2) <= max(6.5, radius_a * 0.7):
+            m_arr = np.array(m["coord"], dtype=np.float64)
+            mdist_c = float(np.linalg.norm(c_xyz - m_arr))
+            mdist_s = float(np.min(np.linalg.norm(pts - m_arr[None, :], axis=1)))
+            if mdist_c <= max(6.5, radius_a * 0.7) or mdist_s <= 5.5:
                 metal_near = m["element"]
                 break
 
@@ -366,10 +366,15 @@ def detect_protein_pockets(
             site_class = "Allosteric / Cryptic Candidate"
 
         tsr_hits = _match_resistance_residues(
-            [{"residue": res} for res in lining_res_list],
+            [{"residue": res} for res in all_lining_res],
             resistance_sites,
         )
         avoids_tsr = len(tsr_hits) == 0
+
+        if overlaps_native or metal_near:
+            raw_drug = max(raw_drug, 86.0) + (6.0 if overlaps_native else 3.0)
+        druggability_score = round(max(12.0, min(98.0, raw_drug)), 1)
+        tier = "High" if druggability_score >= 70.0 else ("Moderate" if druggability_score >= 45.0 else "Low")
 
         # Deterministic down-sampling of spheres for smooth WebGL rendering (<= 28 per pocket)
         step = max(1, len(cl_spheres) // 28)
@@ -406,7 +411,9 @@ def detect_protein_pockets(
 
     scored_pockets.sort(
         key=lambda p: (
-            p["druggability_score"] + (6.0 if p["overlaps_native_ligand"] else 0.0),
+            1 if p["overlaps_native_ligand"] else 0,
+            1 if p["metal_present"] else 0,
+            p["druggability_score"],
             p["volume_a3"],
         ),
         reverse=True,
@@ -431,7 +438,7 @@ def detect_protein_pockets(
             + (" and avoids known Target-Site Resistance mutations." if p1["avoids_known_tsr"] else f" near TSR hotspot(s): {', '.join(p1['tsr_hotspots'])}.")
         )
         chemist_summary = (
-            f"Voronoi alpha-spheres (3.0–6.2 Å, link 3.6 Å) | Chain={parsed['chain']} | Top={p1['pocket_id']} "
+            f"Voronoi alpha-spheres (link {link_dist:.1f} Å) | Chain={parsed['chain']} | Top={p1['pocket_id']} "
             f"DrugScore={p1['druggability_score']}/100 | Vol={p1['volume_a3']} A^3 | Apolar={p1['hydrophobicity_pct']}% | "
             f"Encl={p1['enclosure_score']} | Spheres={p1['alpha_sphere_count']} | Metal={p1['metal_present'] or 'None'}"
         )
@@ -449,3 +456,29 @@ def detect_protein_pockets(
         "chemist_summary": chemist_summary,
         "runtime_ms": round((time.perf_counter() - t0) * 1000.0, 1),
     }
+
+
+def detect_protein_pockets(
+    pdb_id: Optional[str] = None,
+    pdb_text: Optional[str] = None,
+    max_pockets: int = 6,
+    min_spheres: int = 8,
+) -> Dict[str, Any]:
+    """Discover and score binding pockets (active, metal, or allosteric candidates) on any PDB structure."""
+    clean_pdb_id = (pdb_id or "").strip().upper()
+    raw_pdb = (pdb_text or "").strip()
+
+    if not raw_pdb:
+        if not clean_pdb_id:
+            raise ValueError("Provide a 4-character PDB ID or paste custom PDB coordinates.")
+        raw_pdb = docking.fetch_pdb_text(clean_pdb_id)
+    elif not clean_pdb_id:
+        clean_pdb_id = "CUSTOM"
+
+    res = _detect_protein_pockets_impl(
+        clean_pdb_id,
+        raw_pdb,
+        int(max_pockets),
+        int(min_spheres),
+    )
+    return copy.deepcopy(res)
