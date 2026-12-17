@@ -88,10 +88,20 @@ from ..models import (
     MemoryStatusResponse,
     ProjectCreateRequest,
     ProjectRecord,
+    PublicHarvestImportRequest,
+    PublicHarvestImportResponse,
+    PublicHarvestPresetsResponse,
+    PublicHarvestRequest,
+    PublicHarvestResponse,
     ZenodoImportRequest,
     ZenodoInspectResponse,
 )
 from ..pbpk import simulate_pbpk
+from ..public_harvest import (
+    import_harvested_compounds,
+    list_public_harvest_presets,
+    run_public_harvest,
+)
 
 router = APIRouter()
 
@@ -985,6 +995,59 @@ async def import_assay_feedback_endpoint(payload: AssayFeedbackImportRequest):
                 retrain_model_name=payload.retrain_model_name,
                 target_col_override=payload.target_col_override,
                 domain_profile=payload.domain_profile,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/harvest/presets", response_model=PublicHarvestPresetsResponse)
+def get_public_harvest_presets_endpoint():
+    return {"presets": list_public_harvest_presets()}
+
+
+@router.post("/harvest/run", response_model=PublicHarvestResponse)
+async def run_public_harvest_endpoint(payload: PublicHarvestRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return run_public_harvest(
+                conn,
+                preset_id=payload.preset_id,
+                query=payload.query,
+                source=payload.source,
+                limit=payload.limit,
+                min_mw=payload.min_mw,
+                max_mw=payload.max_mw,
+                offset=payload.offset,
+                force_refresh=payload.force_refresh,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/harvest/import", response_model=PublicHarvestImportResponse)
+async def import_public_harvest_endpoint(payload: PublicHarvestImportRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return import_harvested_compounds(
+                conn,
+                target=payload.target,
+                project_id=payload.project_id,
+                new_project_name=payload.new_project_name,
+                dataset_name=payload.dataset_name,
+                tags=payload.tags,
+                items=[it.model_dump() for it in payload.items],
             )
         finally:
             conn.close()

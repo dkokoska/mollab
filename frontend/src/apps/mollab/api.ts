@@ -1908,6 +1908,39 @@ export const serverMolLabApi = {
       : request<{ deleted: boolean; id: number }>(`/api/mollab/notebook/${entryId}`, {
           method: "DELETE",
         }),
+
+  listPublicHarvestPresets: () =>
+    request<import("./types").PublicHarvestPresetsResponse>("/api/mollab/harvest/presets"),
+
+  runPublicHarvest: (payload: {
+    preset_id?: string | null;
+    query?: string;
+    source?: string;
+    limit?: number;
+    min_mw?: number | null;
+    max_mw?: number | null;
+    offset?: number;
+    force_refresh?: boolean;
+  }) =>
+    request<import("./types").PublicHarvestResponse>("/api/mollab/harvest/run", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 90_000,
+    }),
+
+  importPublicHarvest: (payload: {
+    target: "project" | "custom_dataset" | "both";
+    project_id?: number | null;
+    new_project_name?: string;
+    dataset_name?: string;
+    tags?: string[];
+    items: { name: string; smiles: string; source?: string; external_id?: string }[];
+  }) =>
+    request<import("./types").PublicHarvestImportResponse>("/api/mollab/harvest/import", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 120_000,
+    }),
 };
 
 async function downloadBinaryUrl(

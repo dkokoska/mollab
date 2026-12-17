@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { Bookmark, Bot, Check, ChevronDown, Cpu, Download, FileText, FolderOpen, FolderPlus, GitCompare, Layers, Pencil, Printer, RotateCcw, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
+import { Bookmark, Bot, Check, ChevronDown, Cpu, Download, FileText, FolderOpen, FolderPlus, GitCompare, Globe, Layers, Pencil, Printer, RotateCcw, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
 import type { AppShellProps } from "../../core/types";
 import {
   DOMAIN_PROFILES,
@@ -16,6 +16,7 @@ import {
   startCleanPortableWorkspace,
 } from "./api";
 import type {
+  CompoundRecord,
   DmtaStatus,
   Doc2MolExtractResponse,
   DomainProfileId,
@@ -206,7 +207,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
     sourceLabel: string;
   } | null>(null);
   const [pendingLibrarySubView, setPendingLibrarySubView] = useState<
-    "library" | "alerts" | "datasets" | "iuclid" | null
+    "library" | "harvest" | "alerts" | "datasets" | "iuclid" | null
   >(null);
   const [pendingQsarSubTab, setPendingQsarSubTab] = useState<"studio" | "wetlab" | null>(null);
   const [pendingQsarDoc2MolId, setPendingQsarDoc2MolId] = useState<number | null>(null);
@@ -241,6 +242,25 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   const synonymsCacheRef = useRef<Record<string, string[]>>({});
   const [activeSynonyms, setActiveSynonyms] = useState<string[]>([]);
   const [synonymsLoading, setSynonymsLoading] = useState(false);
+  const [savedMenuCompounds, setSavedMenuCompounds] = useState<CompoundRecord[]>([]);
+
+  useEffect(() => {
+    if (!seedsMenuOpen) return;
+    let cancelled = false;
+    void mollabApi
+      .listCompounds(typeof activeProjectId === "number" ? activeProjectId : null)
+      .then((rows) => {
+        if (!cancelled && Array.isArray(rows)) {
+          setSavedMenuCompounds(rows.slice(0, 12));
+        }
+      })
+      .catch(() => {
+        // non-fatal
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [seedsMenuOpen, activeProjectId]);
 
   useEffect(() => {
     if (!seedsMenuOpen || !activeSmiles.trim()) return;
@@ -896,6 +916,37 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                       </div>
                     </div>
 
+                    {savedMenuCompounds.length > 0 && (
+                      <div className="pt-2.5 border-t border-slate-800 space-y-1.5">
+                        <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+                          <span>Your Saved Library ({savedMenuCompounds.length})</span>
+                          <span className="text-slate-500 font-normal normal-case">From Library DB</span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {savedMenuCompounds.map((sc) => {
+                            const isCurr = sc.canonical_smiles === activeSmiles;
+                            return (
+                              <button
+                                key={`${sc.id}-${sc.canonical_smiles}`}
+                                type="button"
+                                onClick={() => {
+                                  updateActiveCompound(sc.canonical_smiles, sc.name);
+                                  setSeedsMenuOpen(false);
+                                }}
+                                className={`px-2 py-1 rounded-md border transition text-left ${
+                                  isCurr
+                                    ? "bg-cyan-500/20 border-cyan-500/50 text-cyan-100 font-semibold"
+                                    : "bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300 hover:text-white"
+                                }`}
+                              >
+                                {sc.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
                     {recentCompounds.length > 0 && (
                       <div className="pt-2.5 border-t border-slate-800 space-y-1.5">
                         <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -927,6 +978,23 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                             );
                           })}
                         </div>
+                      </div>
+                    )}
+
+                    {!IS_STANDALONE && (
+                      <div className="pt-2 border-t border-slate-800">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSeedsMenuOpen(false);
+                            setPendingLibrarySubView("harvest");
+                            onNavigateHash("#/mollab/library");
+                          }}
+                          className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 font-semibold transition"
+                        >
+                          <Globe className="w-3.5 h-3.5" />
+                          + Harvest New Molecules (ChEMBL / PubChem)
+                        </button>
                       </div>
                     )}
                   </div>
@@ -1510,6 +1578,10 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           recentCompounds={recentCompounds}
           onOpenMolecule={handleSelectCompound}
           onStartWalkthrough={() => setWalkthroughOpen(true)}
+          onOpenPublicHarvest={() => {
+            setPendingLibrarySubView("harvest");
+            onNavigateHash("#/mollab/library");
+          }}
           onNavigateHash={onNavigateHash}
         />
       )}

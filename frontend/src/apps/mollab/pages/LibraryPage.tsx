@@ -25,6 +25,7 @@ import { IS_STANDALONE, mollabApi } from "../api";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { IuclidImportPanel } from "./library/IuclidImportPanel";
+import { PublicHarvestPanel } from "./library/PublicHarvestPanel";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   AlertScreenResponse,
@@ -44,7 +45,7 @@ import type {
 interface Props {
   projects: ProjectRecord[];
   activeProjectId?: number | "";
-  initialSubView?: "library" | "alerts" | "datasets" | "iuclid" | null;
+  initialSubView?: "library" | "harvest" | "alerts" | "datasets" | "iuclid" | null;
   onClearIncomingTab?: () => void;
   onProjectsChanged: () => void;
   onOpenProfiler: (smiles: string, name: string) => void;
@@ -172,8 +173,8 @@ export const LibraryPage: React.FC<Props> = ({
   const memSyncElapsed = useElapsedSeconds(memSyncLoading);
   const targetElapsed = useElapsedSeconds(targetLoading);
 
-  // Library vs Custom SMARTS Alerts vs External & Custom Datasets vs IUCLID Data Hub tabs
-  const [subView, setSubView] = useState<"library" | "alerts" | "datasets" | "iuclid">("library");
+  // Library vs Public Harvest vs Custom SMARTS Alerts vs External & Custom Datasets vs IUCLID Data Hub tabs
+  const [subView, setSubView] = useState<"library" | "harvest" | "alerts" | "datasets" | "iuclid">("library");
 
   useEffect(() => {
     if (!initialSubView) return;
@@ -711,6 +712,11 @@ export const LibraryPage: React.FC<Props> = ({
             badge: compounds.length > 0 ? compounds.length : null,
           },
           {
+            id: "harvest",
+            label: "Public Harvest",
+            icon: <Globe className="w-3.5 h-3.5" />,
+          },
+          {
             id: "datasets",
             label: "Datasets",
             icon: <Layers className="w-3.5 h-3.5" />,
@@ -732,6 +738,8 @@ export const LibraryPage: React.FC<Props> = ({
           <span className="text-[11px] text-slate-400">
             {subView === "iuclid"
               ? "IUCLID 6 (.i6z) OHT XML dossiers & Klimisch provenance"
+              : subView === "harvest"
+              ? "On-demand ChEMBL & PubChem curated & custom harvesting"
               : subView === "datasets"
               ? "Zenodo/CSV/SDF screening pools & featurizers"
               : subView === "alerts"
@@ -743,6 +751,24 @@ export const LibraryPage: React.FC<Props> = ({
 
       {subView === "iuclid" ? (
         <IuclidImportPanel onOpenProfiler={onOpenProfiler} />
+      ) : subView === "harvest" ? (
+        <PublicHarvestPanel
+          projects={projects}
+          activeProjectId={activeProjectId}
+          onOpenProfiler={onOpenProfiler}
+          onOpenPbpk={onOpenPbpk}
+          onOpenDocking={onOpenDocking}
+          onSendToCompare={onSendProjectToCompare}
+          onImported={({ savedProject, savedDataset }) => {
+            if (savedProject) {
+              onProjectsChanged();
+              void loadCompounds();
+            }
+            if (savedDataset) {
+              void loadCustomDatasets();
+            }
+          }}
+        />
       ) : subView === "datasets" ? (
         <div className="space-y-4 text-xs">
           {IS_STANDALONE && (

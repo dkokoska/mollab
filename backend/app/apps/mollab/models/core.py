@@ -873,3 +873,90 @@ class QuantumProfileResponse(BaseModel):
     plain_summary: str
     chemist_summary: str
     runtime_ms: float = 0.0
+
+
+class PublicHarvestPresetItem(BaseModel):
+    id: str
+    label: str
+    category: str
+    description: str
+    source_hint: str
+    default_limit: int
+    tags: List[str] = Field(default_factory=list)
+
+
+class PublicHarvestPresetsResponse(BaseModel):
+    presets: List[PublicHarvestPresetItem] = Field(default_factory=list)
+
+
+class PublicHarvestRequest(BaseModel):
+    preset_id: Optional[str] = None
+    query: str = ""
+    source: str = "auto"  # "auto" | "chembl" | "pubchem"
+    limit: int = Field(24, ge=4, le=60)
+    min_mw: Optional[float] = Field(None, ge=0.0, le=3000.0)
+    max_mw: Optional[float] = Field(None, ge=0.0, le=3000.0)
+    offset: int = Field(0, ge=0)
+    force_refresh: bool = False
+
+
+class PublicHarvestItem(BaseModel):
+    name: str
+    canonical_smiles: str
+    inchikey: str
+    formula: str
+    source: str
+    external_id: str = ""
+    max_phase: Optional[float] = None
+    mw: float
+    clogp: float
+    tpsa: float
+    qed: float
+    sa_score: float
+    svg: str
+    already_in_library: bool = False
+
+
+class PublicHarvestResponse(BaseModel):
+    label: str
+    source_summary: str
+    query_used: str
+    preset_id: Optional[str] = None
+    offset: int = 0
+    next_offset: int = 0
+    total_returned: int = 0
+    cached: bool = False
+    warnings: List[str] = Field(default_factory=list)
+    items: List[PublicHarvestItem] = Field(default_factory=list)
+
+
+class PublicHarvestImportItem(BaseModel):
+    name: str = ""
+    smiles: str
+    source: str = "Public Harvest"
+    external_id: str = ""
+
+
+class PublicHarvestImportRequest(BaseModel):
+    target: str = "project"  # "project" | "custom_dataset" | "both"
+    project_id: Optional[int] = None
+    new_project_name: str = ""
+    dataset_name: str = ""
+    tags: List[str] = Field(default_factory=list)
+    items: List[PublicHarvestImportItem] = Field(..., min_length=1, max_length=100)
+
+
+class PublicHarvestSavedItem(BaseModel):
+    id: int
+    name: str
+    canonical_smiles: str
+
+
+class PublicHarvestImportResponse(BaseModel):
+    project_id: Optional[int] = None
+    project_name: Optional[str] = None
+    compounds_saved: int = 0
+    compounds_skipped: int = 0
+    dataset_id: Optional[int] = None
+    dataset_name: Optional[str] = None
+    saved_compounds: List[PublicHarvestSavedItem] = Field(default_factory=list)

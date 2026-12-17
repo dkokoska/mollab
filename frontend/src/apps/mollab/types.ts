@@ -3158,3 +3158,57 @@ export interface QuantumProfileResponse {
   chemist_summary: string;
   runtime_ms: number;
 }
+
+export interface PublicHarvestPresetItem {
+  id: string;
+  label: string;
+  category: "agro" | "pharma" | "diversity" | string;
+  description: string;
+  source_hint: string;
+  default_limit: number;
+  tags: string[];
+}
+
+export interface PublicHarvestPresetsResponse {
+  presets: PublicHarvestPresetItem[];
+}
+
+export interface PublicHarvestItem {
+  name: string;
+  canonical_smiles: string;
+  inchikey: string;
+  formula: string;
+  source: string;
+  external_id: string;
+  max_phase?: number | null;
+  mw: number;
+  clogp: number;
+  tpsa: number;
+  qed: number;
+  sa_score: number;
+  svg: string;
+  already_in_library: boolean;
+}
+
+export interface PublicHarvestResponse {
+  label: string;
+  source_summary: string;
+  query_used: string;
+  preset_id?: string | null;
+  offset: number;
+  next_offset: number;
+  total_returned: number;
+  cached: boolean;
+  warnings: string[];
+  items: PublicHarvestItem[];
+}
+
+export interface PublicHarvestImportResponse {
+  project_id?: number | null;
+  project_name?: string | null;
+  compounds_saved: number;
+  compounds_skipped: number;
+  dataset_id?: number | null;
+  dataset_name?: string | null;
+  saved_compounds: { id: number; name: string; canonical_smiles: string }[];
+}

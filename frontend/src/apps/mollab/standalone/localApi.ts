@@ -90,6 +90,9 @@ import type {
   QuantumProfileResponse,
   ProMaskEnumResponse,
   ProjectRecord,
+  PublicHarvestImportResponse,
+  PublicHarvestPresetsResponse,
+  PublicHarvestResponse,
   QsarActivityCliffsResponse,
   QsarBatchPredictResponse,
   QsarModelDetailResponse,
@@ -1946,4 +1949,42 @@ export const localMolLabApi = {
 
   computeQuantumProfile: async (): Promise<QuantumProfileResponse> =>
     requireLiveServer("Quantum Electronics & 3D ESP"),
+
+  listPublicHarvestPresets: async (): Promise<PublicHarvestPresetsResponse> => ({
+    presets: [
+      {
+        id: "agro_herbicides",
+        label: "Herbicides (ChEMBL + PubChem)",
+        category: "agro",
+        description: "Commercial and experimental weed-control actives matched via ChEMBL & PubChem.",
+        source_hint: "ChEMBL + PubChem",
+        default_limit: 24,
+        tags: ["agro", "herbicide"],
+      },
+      {
+        id: "approved_oral_drugs",
+        label: "Approved Oral Drugs (Phase 4)",
+        category: "pharma",
+        description: "FDA/EMA Phase-4 small-molecule oral drugs with canonical clinical names.",
+        source_hint: "ChEMBL Clinical",
+        default_limit: 24,
+        tags: ["pharma", "approved", "oral"],
+      },
+      {
+        id: "natural_products",
+        label: "Natural Products (ChEMBL NP)",
+        category: "diversity",
+        description: "Curated ChEMBL small-molecule natural products (MW <= 600).",
+        source_hint: "ChEMBL Filtered",
+        default_limit: 24,
+        tags: ["natural-product", "diversity"],
+      },
+    ],
+  }),
+
+  runPublicHarvest: async (): Promise<PublicHarvestResponse> =>
+    requireLiveServer("On-Demand Public Harvest (ChEMBL / PubChem)"),
+
+  importPublicHarvest: async (): Promise<PublicHarvestImportResponse> =>
+    requireLiveServer("On-Demand Public Harvest Import"),
 };

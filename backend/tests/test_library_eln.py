@@ -725,3 +725,127 @@ def test_notebook_hydrate_prehydrated_fast_path_skips_rdkit(monkeypatch):
     assert len(out) == 1
     assert out[0]["svg"] == "<svg>cached-2d</svg>"
     assert out[0]["mw"] == 221.0
+
+
+def test_public_harvest_presets_run_cache_and_bulk_import(mollab_client, monkeypatch):
+    from app.apps.mollab import public_harvest
+
+    _, _, client, _ = mollab_client
+
+    # 1. Presets endpoint returns curated agro/pharma/diversity harvesters
+    r_presets = client.get("/api/mollab/harvest/presets")
+    assert r_presets.status_code == 200, r_presets.text
+    presets = r_presets.json()["presets"]
+    preset_ids = {p["id"] for p in presets}
+    assert {"agro_herbicides", "natural_bioherbicides", "approved_oral_drugs", "ro3_fragments"} <= preset_ids
+
+    # 2. Monkeypatch requests.get so ChEMBL/PubChem calls remain strictly offline
+    calls = {"chembl": 0}
+
+    class _FakeResp:
+        def __init__(self, status_code: int, payload: dict):
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    def _fake_get(url, params=None, headers=None, timeout=None):
+        if "ebi.ac.uk/chembl/api/data/molecule.json" in url:
+            calls["chembl"] += 1
+            return _FakeResp(
+                200,
+                {
+                    "molecules": [
+                        {
+                            "molecule_chembl_id": "CHEMBL1001",
+                            "pref_name": "Artemisinin",
+                            "max_phase": 4,
+                            "molecule_structures": {
+                                "canonical_smiles": "C[C@@H]1CC[C@H]2[C@@H](C)C(=O)O[C@@H]3O[C@@]4(C)CC[C@H]1[C@@]23OO4"
+                            },
+                        },
+                        {
+                            "molecule_chembl_id": "CHEMBL1002",
+                            "pref_name": "Scopoletin",
+                            "max_phase": 2,
+                            "molecule_structures": {"canonical_smiles": "COc1cc2ccc(=O)oc2cc1O"},
+                        },
+                        {
+                            "molecule_chembl_id": "CHEMBL1003",
+                            "pref_name": "Umbelliferone",
+                            "max_phase": 2,
+                            "molecule_structures": {"canonical_smiles": "O=c1ccc2ccc(O)cc2o1"},
+                        },
+                        {
+                            "molecule_chembl_id": "CHEMBL_HEAVY",
+                            "pref_name": "HeavyDecoyNP",
+                            "max_phase": 2,
+                            "molecule_structures": {
+                                "canonical_smiles": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC(=O)O"
+                            },
+                        },
+                    ]
+                },
+            )
+        raise AssertionError(f"Unexpected external URL in test: {url}")
+
+    monkeypatch.setattr(public_harvest.requests, "get", _fake_get)
+
+    # 3. Run preset harvest with max_mw filter -> HeavyDecoyNP filtered out, 3 valid remain
+    r_run = client.post(
+        "/api/mollab/harvest/run",
+        json={"preset_id": "natural_products", "limit": 12, "max_mw": 450.0},
+    )
+    assert r_run.status_code == 200, r_run.text
+    body = r_run.json()
+    assert body["cached"] is False
+    assert body["total_returned"] == 3
+    names = [it["name"] for it in body["items"]]
+    assert {"Artemisinin", "Scopoletin", "Umbelliferone"} <= set(names)
+    assert all("<svg" in it["svg"] for it in body["items"])
+    assert calls["chembl"] == 1
+
+    # 4. Bulk import harvested items into BOTH a new project and a screening dataset
+    r_imp = client.post(
+        "/api/mollab/harvest/import",
+        json={
+            "target": "both",
+            "new_project_name": "Harvested NP Leads",
+            "dataset_name": "NP Harvest Screen Pool",
+            "tags": ["natural-product"],
+            "items": [
+                {
+                    "name": it["name"],
+                    "smiles": it["canonical_smiles"],
+                    "source": it["source"],
+                    "external_id": it["external_id"],
+                }
+                for it in body["items"]
+            ],
+        },
+    )
+    assert r_imp.status_code == 200, r_imp.text
+    imp = r_imp.json()
+    assert imp["project_name"] == "Harvested NP Leads"
+    assert imp["compounds_saved"] == 3
+    assert imp["dataset_name"] == "NP Harvest Screen Pool"
+    assert imp["dataset_id"] is not None
+
+    # 5. Re-running same harvest hits SQLite cache AND refreshes already_in_library=True
+    r_cached = client.post(
+        "/api/mollab/harvest/run",
+        json={"preset_id": "natural_products", "limit": 12, "max_mw": 450.0},
+    )
+    assert r_cached.status_code == 200, r_cached.text
+    cached_body = r_cached.json()
+    assert cached_body["cached"] is True
+    assert all(it["already_in_library"] is True for it in cached_body["items"])
+    assert calls["chembl"] == 1
+
+    # 6. Cache telemetry categorizes public_harvest:v2 under Resolve/Harvest with 0 Other Cached Payloads
+    r_stats = client.get("/api/mollab/cache/stats")
+    assert r_stats.status_code == 200, r_stats.text
+    cats = {c["category"]: c["count"] for c in r_stats.json()["categories"]}
+    assert cats.get("other", 0) == 0
+    assert cats.get("resolve", 0) >= 1

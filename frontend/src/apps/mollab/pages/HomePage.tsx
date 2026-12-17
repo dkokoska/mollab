@@ -51,6 +51,7 @@ interface Props {
     targetTab: "profiler" | "pbpk" | "pbpk_translation" | "docking" | "leadlab" | "agent"
   ) => void;
   onStartWalkthrough?: () => void;
+  onOpenPublicHarvest?: () => void;
   onNavigateHash: (hash: string) => void;
 }
 
@@ -81,6 +82,7 @@ export const HomePage: React.FC<Props> = ({
   recentCompounds,
   onOpenMolecule,
   onStartWalkthrough,
+  onOpenPublicHarvest,
   onNavigateHash,
 }) => {
   const [queryInput, setQueryInput] = useState(() =>
@@ -312,6 +314,15 @@ export const HomePage: React.FC<Props> = ({
               </button>
             );
           })}
+          {!IS_STANDALONE && onOpenPublicHarvest && (
+            <button
+              type="button"
+              onClick={onOpenPublicHarvest}
+              className="px-2.5 py-1 rounded-full border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-200 font-medium transition"
+            >
+              + Harvest New
+            </button>
+          )}
         </div>
       </div>
 
