@@ -1907,6 +1907,36 @@ async function downloadBinaryUrl(
 
 export const mollabApi: typeof serverMolLabApi = IS_STANDALONE ? localMolLabApi : serverMolLabApi;
 
+const LOCAL_SYNONYMS_BY_NAME: Record<string, string[]> = {
+  mesotrione: ["Mesotrione", "Callisto", "ZA1296", "Tenacity"],
+  "2,4-d": ["2,4-D", "2,4-Dichlorophenoxyacetic acid", "Weedone", "Hedonal"],
+  azoxystrobin: ["Azoxystrobin", "Amistar", "Heritage", "Quadris"],
+  fluxapyroxad: ["Fluxapyroxad", "Xemium", "Priaxor active"],
+  chlorantraniliprole: ["Chlorantraniliprole", "Rynaxypyr", "Coragen", "Prevathon"],
+  glyphosate: ["Glyphosate", "Roundup", "N-(Phosphonomethyl)glycine"],
+  caffeine: ["Caffeine", "1,3,7-Trimethylxanthine", "Guaranine"],
+  ibuprofen: ["Ibuprofen", "Advil", "Motrin"],
+  celecoxib: ["Celecoxib", "Celebrex"],
+};
+
+export async function getCompoundSynonyms(
+  smiles: string,
+  nameHint?: string
+): Promise<{ synonyms: string[]; source: string }> {
+  if (IS_STANDALONE) {
+    const low = (nameHint || "").trim().toLowerCase();
+    for (const [key, list] of Object.entries(LOCAL_SYNONYMS_BY_NAME)) {
+      if (low.includes(key)) {
+        return { synonyms: list, source: "curated" };
+      }
+    }
+    return { synonyms: [], source: "standalone" };
+  }
+  return request<{ synonyms: string[]; source: string }>(
+    `/api/mollab/synonyms?smiles=${encodeURIComponent(smiles)}`
+  );
+}
+
 export { getPortablePackInfo };
 
 export async function fetchDossierPackHtml(projectId?: number | ""): Promise<string> {

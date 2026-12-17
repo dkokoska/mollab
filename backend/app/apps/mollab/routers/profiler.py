@@ -53,6 +53,7 @@ from ..dossier_pack import (
 from ..downstream_exports import build_downstream_export_zip
 from ..explain import compute_atom_attribution
 from ..external import (
+    lookup_compound_synonyms,
     resolve_compound_name,
     run_read_across,
 )
@@ -146,6 +147,24 @@ def resolve_name(q: str = Query("")):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     finally:
         conn.close()
+
+
+@router.get("/synonyms")
+async def get_compound_synonyms(
+    smiles: str = Query(..., min_length=1),
+    limit: int = Query(default=8, ge=1, le=20),
+):
+    def _work():
+        conn = get_mollab_connection()
+        try:
+            return lookup_compound_synonyms(conn, smiles, limit=limit)
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_work)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 @router.post("/profile", response_model=CompoundProfileResponse)
 def profile_compound(payload: CompoundProfileRequest):

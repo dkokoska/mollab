@@ -781,3 +781,111 @@ def fetch_pubchem_ghs_hazards(
     }
     save_cache(conn, cache_key, payload)
     return payload
+
+
+_CURATED_SYNONYMS_RAW: List[Tuple[str, List[str]]] = [
+    ("CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1", ["Mesotrione", "Callisto", "ZA1296", "Tenacity"]),
+    ("O=C(O)COc1ccc(Cl)cc1Cl", ["2,4-D", "2,4-Dichlorophenoxyacetic acid", "Weedone", "Hedonal"]),
+    ("CCCCOCCOC(=O)COc1ccc(Cl)cc1Cl", ["2,4-D Butoxyethyl Ester", "2,4-D BEE", "Weedone LV4"]),
+    ("O=C(O)CNCP(=O)(O)O", ["Glyphosate", "Roundup", "N-(Phosphonomethyl)glycine"]),
+    ("COC=C(C(=O)OC)c1ccccc1Oc1ncnc(Oc2ccccc2C#N)c1", ["Azoxystrobin", "Amistar", "Heritage", "Quadris"]),
+    ("Cn1nc(C(F)F)c(C(=O)Nc2ccccc2-c2cc(F)c(F)c(F)c2)c1", ["Fluxapyroxad", "Xemium", "Priaxor active"]),
+    ("CNC(=O)c1cc(C)cc(Cl)c1NC(=O)c1cc(Br)nn1-c1ncccc1Cl", ["Chlorantraniliprole", "Rynaxypyr", "Coragen", "Prevathon"]),
+    ("CCNc1nc(Cl)nc(NC(C)C)n1", ["Atrazine", "Gesaprim", "AAtrex"]),
+    ("CP(=O)(O)CCC(N)C(=O)O", ["Glufosinate", "Liberty", "Basta", "Phosphinothricin"]),
+    ("CCOC(=O)c1ccccc1S(=O)(=O)NC(=O)Nc1nc(Cl)cc(OC)n1", ["Chlorimuron-ethyl", "Classic"]),
+    ("C#CCN1C(=O)COc2cc(N3C(=O)C4=C(CCCC4)C3=O)c(F)cc21", ["Flumioxazin", "Valor", "Chateau"]),
+    ("CCOC(=O)C(C)Oc1ccc(Oc2cnc3cc(Cl)ccc3n2)cc1", ["Quizalofop-P-ethyl", "Assure II", "Targa"]),
+    ("CC(C)(C)C(O)(CCc1ccc(Cl)cc1)Cn1cncn1", ["Tebuconazole", "Folicur"]),
+    ("O=[N+]([O-])NC1=NCCN1Cc1ccc(Cl)nc1", ["Imidacloprid", "Admire", "Gaucho", "Confidor"]),
+    ("Cc1ccc(-c2cc(C(F)(F)F)nn2-c2ccc(S(N)(=O)=O)cc2)cc1", ["Celecoxib", "Celebrex"]),
+    ("CC(C)Cc1ccc(C(C)C(=O)O)cc1", ["Ibuprofen", "Advil", "Motrin"]),
+    ("CN1C=NC2=C1C(=O)N(C(=O)N2C)C", ["Caffeine", "1,3,7-Trimethylxanthine", "Guaranine"]),
+]
+_CURATED_SYNONYMS_BY_CONN: Optional[Dict[str, List[str]]] = None
+_SYN_NOISE_RE = re.compile(
+    r"^(?:SCHEMBL|DTXSID|CHEMBL|AKOS|ZINC|UNII-|NCGC|MLS|CAS-|MFCD|EINECS|BRN|CCG|KS-|HMS|STK|BCP|EN300|SY|DB-?)\d*|^\d[\d-]+$"
+)
+
+
+def _get_curated_synonyms_map() -> Dict[str, List[str]]:
+    global _CURATED_SYNONYMS_BY_CONN
+    if _CURATED_SYNONYMS_BY_CONN is None:
+        built: Dict[str, List[str]] = {}
+        for raw_smi, names in _CURATED_SYNONYMS_RAW:
+            try:
+                _, _, ik, _ = standardize_smiles(raw_smi)
+                if ik:
+                    built[ik[:14]] = names
+            except ValueError:
+                continue
+        _CURATED_SYNONYMS_BY_CONN = built
+    return _CURATED_SYNONYMS_BY_CONN
+
+
+def lookup_compound_synonyms(
+    conn: sqlite3.Connection,
+    smiles: str,
+    limit: int = 8,
+) -> Dict[str, Any]:
+    """Return curated trade/common names plus cached PubChem synonyms for a SMILES string."""
+    _, canon, inchikey, _ = standardize_smiles(smiles)
+    cache_key = f"synonyms:v1:{inchikey}"
+    cached = load_cache(conn, cache_key, ttl_seconds=2592000)
+    if isinstance(cached, dict) and isinstance(cached.get("synonyms"), list):
+        return {
+            "smiles": smiles,
+            "canonical_smiles": canon,
+            "inchikey": inchikey,
+            "synonyms": cached["synonyms"][:limit],
+            "source": cached.get("source") or "cache",
+        }
+
+    conn_block = inchikey[:14] if inchikey else ""
+    curated = list(_get_curated_synonyms_map().get(conn_block, []))
+    merged: List[str] = []
+    seen_lower = set()
+
+    def _add_name(raw_name: str) -> None:
+        clean = raw_name.strip()
+        if not clean or len(clean) > 48 or ";" in clean or _SYN_NOISE_RE.match(clean.upper()):
+            return
+        low = clean.lower()
+        if low in seen_lower:
+            return
+        seen_lower.add(low)
+        merged.append(clean)
+
+    for nm in curated:
+        _add_name(nm)
+
+    source = "curated" if merged else "none"
+    if len(merged) < 3:
+        try:
+            r = requests.post(
+                f"{PUBCHEM_BASE}/compound/smiles/synonyms/JSON",
+                data={"smiles": canon},
+                headers=_HEADERS,
+                timeout=4.0,
+            )
+            if r.status_code == 200:
+                info_list = ((r.json() or {}).get("InformationList") or {}).get("Information") or []
+                for block in info_list:
+                    for syn in block.get("Synonym") or []:
+                        _add_name(str(syn))
+                        if len(merged) >= max(limit, 10):
+                            break
+                if merged:
+                    source = "curated+pubchem" if curated else "pubchem"
+        except (requests.RequestException, ValueError):
+            pass
+
+    payload = {
+        "smiles": smiles,
+        "canonical_smiles": canon,
+        "inchikey": inchikey,
+        "synonyms": merged[:limit],
+        "source": source,
+    }
+    save_cache(conn, cache_key, payload)
+    return payload
