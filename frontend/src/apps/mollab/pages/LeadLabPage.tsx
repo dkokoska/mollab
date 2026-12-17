@@ -24,6 +24,7 @@ import {
   YAxis,
 } from "recharts";
 import { DOMAIN_PROFILES, mollabApi } from "../api";
+import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
@@ -296,47 +297,38 @@ export const LeadLabPage: React.FC<Props> = ({
   const isAgro = domainProfile.startsWith("agro_");
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
+      <PageTabBar
+        ariaLabel="Lead optimization and retrosynthesis"
+        activeId={tab}
+        onChange={setTab}
+        tabs={[
+          {
+            id: "optimizer",
+            label: "Lead Optimizer",
+            icon: <Sparkles className="w-3.5 h-3.5" />,
+            badge: optRes ? `${optRes.generations.length} gen` : null,
+          },
+          {
+            id: "retro",
+            label: "Retrosynthesis",
+            icon: <Beaker className="w-3.5 h-3.5" />,
+            badge: retroRes?.steps?.length ?? null,
+          },
+        ]}
+        rightSlot={
+          <InfoTooltip term={tab === "optimizer" ? "evolutionary_opt" : "retrosynthesis"} showIcon>
+            <span className="text-[11px] text-slate-400">
+              {tab === "optimizer"
+                ? "Closed-loop Gemini design + GPU multi-generation selection"
+                : "RDKit-validated multi-step lab synthesis & ICH M7 screening"}
+            </span>
+          </InfoTooltip>
+        }
+      />
+
       {/* Top Mode Switcher & Compound Bar */}
       <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => setTab("optimizer")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
-                tab === "optimizer"
-                  ? "bg-violet-500/20 text-violet-200"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              Evolutionary Lead Optimizer
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab("retro")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
-                tab === "retro"
-                  ? "bg-emerald-500/20 text-emerald-200"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <Beaker className="w-3.5 h-3.5" />
-              Retrosynthesis Route Planner
-            </button>
-          </div>
-
-          <div className="text-[11px] text-slate-400">
-            <InfoTooltip term={tab === "optimizer" ? "evolutionary_opt" : "retrosynthesis"} showIcon>
-              <span>
-                {tab === "optimizer"
-                  ? "Closed-loop Gemini design + local GPU multi-generation selection"
-                  : "RDKit-validated multi-step lab synthesis & ICH M7 screening"}
-              </span>
-            </InfoTooltip>
-          </div>
-        </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-2">
           <input
@@ -773,7 +765,7 @@ export const LeadLabPage: React.FC<Props> = ({
                       </div>
 
                       <div
-                        className="rounded-lg bg-white p-1.5 border border-slate-700 overflow-hidden"
+                        className="rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden"
                         dangerouslySetInnerHTML={{ __html: cand.svg }}
                       />
 
@@ -1136,7 +1128,7 @@ export const LeadLabPage: React.FC<Props> = ({
                     </div>
                     {mat.svg ? (
                       <div
-                        className="rounded-lg bg-white p-1 border border-slate-700 overflow-hidden"
+                        className="rounded-lg mol-svg-dark p-1 border border-slate-700 overflow-hidden"
                         dangerouslySetInnerHTML={{ __html: mat.svg }}
                       />
                     ) : (
@@ -1187,7 +1179,7 @@ export const LeadLabPage: React.FC<Props> = ({
                     <div className="text-[10px] uppercase text-slate-400 font-semibold">Reactants</div>
                     {st.reactants_svg ? (
                       <div
-                        className="rounded-lg bg-white p-1.5 border border-slate-700 overflow-hidden"
+                        className="rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden"
                         dangerouslySetInnerHTML={{ __html: st.reactants_svg }}
                       />
                     ) : (
@@ -1208,7 +1200,7 @@ export const LeadLabPage: React.FC<Props> = ({
                     <div className="text-[10px] uppercase text-slate-400 font-semibold">Product</div>
                     {st.product_svg ? (
                       <div
-                        className="rounded-lg bg-white p-1.5 border border-slate-700 overflow-hidden"
+                        className="rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden"
                         dangerouslySetInnerHTML={{ __html: st.product_svg }}
                       />
                     ) : (

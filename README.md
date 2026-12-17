@@ -1,13 +1,14 @@
 # MolLab — Molecule Learning Center
 
 [![CI](https://github.com/dkokoska/mollab/actions/workflows/ci.yml/badge.svg)](https://github.com/dkokoska/mollab/actions/workflows/ci.yml)
+[![Live Demo](https://img.shields.io/badge/Live_Demo-GitHub_Pages-0ea5e9)](https://dkokoska.github.io/mollab/)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](backend/requirements.txt)
 [![React 18 + Vite](https://img.shields.io/badge/React-18-61DAFB.svg)](frontend/package.json)
 
-> **Personal Open-Source Educational Project (Apache 2.0):** MolLab (`v2.4.0`) is a self-hosted **Molecule Learning Center** for exploring computational chemistry, crop-protection Mode-of-Action (MoA) discovery, ADMET, PBPK / plant biokinetics, and regulatory toxicology concepts. It is **not a commercial application**, and its *in silico* predictions are strictly for learning and exploratory hypothesis generation — never for clinical, medical, or regulatory decisions.
+> **Personal Open-Source Educational Project (Apache 2.0):** MolLab (`v2.5.0`) is a self-hosted **Molecule Learning Center** for exploring computational chemistry, crop-protection Mode-of-Action (MoA) discovery, *in vitro* → *in planta* translation, 3D docking, QSAR ML, and regulatory toxicology concepts — also hosted as an interactive **[Live GitHub Pages Demo](https://dkokoska.github.io/mollab/)**. It is **not a commercial application**, and its *in silico* predictions are strictly for learning and exploratory hypothesis generation — never for clinical, medical, or regulatory decisions.
 
-**MolLab (`v2.4.0`)** runs local-first on **FastAPI + RDKit + scikit-learn** and **React + TypeScript + Vite**. Core cheminformatics, 5-lens molecular profiling, **IUCLID 6 (`.i6z`)** XML dossier ingestion, **OECD QSAR Toolbox 4.9** integration, Murcko scaffold-CV **QSAR Studio**, PBPK & foliar **Plant Biokinetics**, **3D Vina Docking**, and custom **SMARTS** screening work offline out of the box — with optional local GPU acceleration (**ADMET-AI**, **PyTorch Docking**, **Boltz-2** co-folding, **TxGemma / CellGemma**) and local (**llama-server / Ollama**) or cloud (**Gemini**) AI tooling.
+**MolLab (`v2.5.0`)** runs local-first on **FastAPI + RDKit + scikit-learn** and **React + TypeScript + Vite**. Core cheminformatics, 5-lens molecular profiling, **In Vitro → In Planta** & **Field Lab** agronomy simulators, **IUCLID 6 (`.i6z`)** XML dossier ingestion, **OECD QSAR Toolbox 4.9** integration, Murcko scaffold-CV **QSAR & ML Models**, **3D Vina Docking + 2D PoseView**, **Computational Lab Notebook (ELN)**, and custom **SMARTS** screening work offline out of the box — with optional local GPU acceleration (**ADMET-AI**, **PyTorch Docking**, **Boltz-2** co-folding, **TxGemma / CellGemma**) and local (**llama-server / Ollama**) or cloud (**Gemini**) AI tooling.
 
 ---
 
@@ -15,72 +16,77 @@
 
 | Module | Focus | Key Capabilities (Offline / Keyless) | AI & External Integrations |
 |---|---|---|---|
-| **Home Launchpad** (`Home`) | Workflow Hub & Quick Launcher | Grouped navigation (**LEARN → DISCOVER → PROFILE → OPTIMIZE → WORKSPACE**), persistent global **Active Molecule** bar, **Seeds & Trail**, **Working Set** cohort tray, and **Dossier PDF** preview | Live hardware VRAM gauge, local dataset readiness cards & 1-click quick-start seeds |
-| **Learning Center** (`Learning Center`) | Interactive Chem Curriculum | 9 progressive **Guided Labs** (Phloem vs. Xylem trapping, SMARTS alerts, environmental fate traps, TSR docking, IUCLID & QSAR Studio), **Mutate & Learn Playground**, 100-entry **Concept Atlas**, and interactive 11-stop **Live Walkthrough** | **Gemini 3.8 Studio Voice** narration with local WAV disk cache, browser `.webm` capture & contextual **Learning Mode** takeaways |
+| **Home Launchpad** (`Home`) | Workflow Hub & Quick Launcher | Unified top tabs & grouped navigation (**LEARN → DISCOVER → PROFILE → OPTIMIZE → WORKSPACE**), persistent **Active Molecule**, **Seeds & Trail**, **Working Set** tray, dark `.mol-svg-dark` cards, and **Dossier PDF** preview | Live hardware/model readiness footer & 1-click starter examples |
+| **Learning Center** (`Learning Center`) | Platform Map & Curriculum | New default **At a Glance** 6-stage capability map with **`Dual View \| Plain English \| Chemist Detail`**, **14 Guided Labs**, **Mutate & Learn Playground**, **129-entry Concept Atlas**, and synced 14-stop **Live Walkthrough** | **Gemini 3.8 Studio Voice** narration with local WAV cache, browser `.webm` capture & contextual **Learning Mode** takeaways |
 | **Literature & Research** (`Literature`) | Scholarly & Target Triage | PubMed / Europe PMC & OpenAlex paper search, compound-linked abstracts, target/assay dossier linking, and cached knowledge lookup | Optional Gemini Deep Research / local LLM synthesis |
-| **Patents & Doc2Mol** (`Doc2Mol`) | Patent & Paper SAR Extraction | RDKit validation, Markush `[*:1]` core enumeration, LLE & activity-cliff SAR plots, inline SMILES repair (**Table** or **Card Grid**), and direct handoffs to Discovery & QSAR Studio | PDF, patent ID, URL & table extraction via Local LLM (`llama-server`/`Ollama`) or Gemini |
+| **Patents & Doc2Mol** (`Doc2Mol`) | Patent & Paper SAR Extraction | RDKit validation, Markush `[*:1]` core enumeration, LLE & activity-cliff SAR plots, inline SMILES repair (**Table** or **Card Grid**), and direct handoffs to Discovery & QSAR | PDF, patent ID, URL & table extraction via Local LLM (`llama-server`/`Ollama`) or Gemini |
 | **Hit Discovery** (`Hit Discovery`) | Wide-Net & BRICS Funnel | 1-click **Mission Presets**, 3-stage funnel (**Chemical Space → Elimination Gates → Scoring & Diversity**), built-in/local & `SMPI-nog` pools, **BRICS scaffold hops**, 38-class **MoA ML** + **OOD Score**, & **Local QSAR Scoring** | ChEMBL target harvest (with PubChem fallback & cache), Tier-2 GPU ADMET-AI rescoring & R-group MMP cliff guidance |
 
 ---
 
-## Profile & Regulatory Safety
+## Profile, Biokinetics & 3D Binding
 
 | Module | Focus | Key Capabilities (Offline / Keyless) | Measured Provenance & GPU Engines |
 |---|---|---|---|
-| **Profiler & Safety** (`Profiler & Safety`) | 5-Lens Scientist Workspace | Structured **1 · Envelope → 2 · MoA & Analogs → 3 · Safety & ADMET → 4 · Fate & Reg → 5 · Optimize** workflow paired with a sticky **Molecule Inspector Rail** (opens in `2D Sketch` by default: `2D Sketch` / `2D` / `Explain` / `3D` + Triage Verdict strip) | ChEMBL cross-species selectivity (`pest vs. mammal/pollinator`), **44-endpoint ADMET-AI**, atom attribution maps & local **TxGemma** hooks |
-| **Experimental Evidence & OECD Toolbox** | Measured Anchoring (`EXPT` vs `QSAR`) | Pure-Python **OECD QSAR Toolbox 4.9** WebAPI client (70+ profilers, calculators, metabolism/degradate simulators, CAS/SMILES search with Klimisch/GLP metadata) + unified Predicted-vs-Measured calibration | Explicitly tags **`EXPERIMENTAL`** (IUCLID `.i6z`, OECD DB, Wet-Lab plates) vs. **`IN SILICO / QSAR`**, and anchors Environmental Fate DT50 / log Koc / EC50 |
-| **IUCLID 6 Ingestion** (`Library → IUCLID`) | OHT Regulatory Dossiers (`.i6z`) | Zero-dependency Python **OHT XML** archive parser extracting Phys-Chem, Soil DT50/Koc, Ecotox & Mammalian Tox studies with Klimisch 1–4 & GLP provenance (includes built-in 2,4-D training sample) | Feeds unified Profiler Evidence, Environmental Fate measured overrides, Agent tools, QSAR Studio & Executive Dossier PDF |
-| **Docking & Co-Fold** (`Docking & Co-Fold`) | 3D Binding & Resistance (TSR) | 19 crop-protection (`HRAC`/`FRAC`/`IRAC`) & human off-target crystal pockets (`6J63`, `1YHY`, `1SEZ`, `1G6S`, `2P1N`, `1UYR`, `2FBW`, `1SQB`, `4WMZ`, `3C79`, `1QON`, etc.) + WT vs. point-mutant `ΔΔG` scan | Local GPU Vina docking & **Boltz-2** target vs. off-target homolog co-folding runner |
-| **PBPK & Biokinetics** (`PBPK & Biokinetics`) | Whole-Body & Plant Kinetics | Rodgers & Rowland human/mammalian multi-route ODE PBPK simulator plus agrochemical **Plant Biokinetics** (`Briggs TSCF`, `Kleier Phloem Index`, foliar spray vs. soil root uptake & rainfastness curves) | Multi-compound **Working Set** overlay (`Top 5 PK`) for comparing systemic vs. contact distribution |
+| **Profiler & Safety** (`Profiler & Safety`) | 5-Lens Scientist Workspace | Clean **1 · Envelope → 2 · MoA & Analogs → 3 · Safety & ADMET → 4 · Fate & Reg → 5 · Optimize** tabs, **`Dual View \| Plain English \| Chemist Detail`** briefs, inline `Ask Agent` drawer, and sticky dark **Molecule Inspector Rail** (`2D Sketch` default + `2D` / `Explain` / `3D`) | ChEMBL cross-species selectivity (`pest vs. mammal/pollinator`), **44-endpoint ADMET-AI**, atom attribution maps & local **TxGemma** hooks |
+| **Experimental Evidence & OECD Toolbox** | Measured Anchoring (`EXPT` vs `QSAR`) | Pure-Python **OECD QSAR Toolbox 4.9** WebAPI client (70+ profilers, calculators, metabolism/degradate simulators, CAS/SMILES search with Klimisch/GLP metadata) + unified Predicted-vs-Measured calibration & IUCLID `.i6z` OHT ingestion | Explicitly tags **`EXPERIMENTAL`** (IUCLID `.i6z`, OECD DB, Wet-Lab plates) vs. **`IN SILICO / QSAR`**, and anchors Environmental Fate DT50 / log Koc / EC50 |
+| **Docking & Co-Fold** (`Docking & Co-Fold`) | 3D Pocket Zoom, 2D PoseView & Batch SAR | 19 crystal pockets (`6J63`, `1YHY`, `1SEZ`, `2FBW`, etc.), **Pocket Zoom 3D** with catalytic metal highlights (`Fe²⁺`/`Mg²⁺`), interactive dark-canvas **2D PoseView** contact map, MMFF94 bound-pose strain, up to 10-analog **Batch Pocket Compare**, & WT vs. mutant TSR `ΔΔG` scan | Local GPU Vina docking & **Boltz-2** target vs. off-target homolog co-folding runner |
+| **PBPK & Plant Biokinetics** (`PBPK & Biokinetics`) | Foliar, Rainfastness & Organ Kinetics | **Kleier Phloem** & **Briggs TSCF** xylem simulation, 6h rain wash-off, 5-compound **Working Set** overlay, plus Rodgers & Rowland 8-organ human/mammalian multi-dose PBPK | Multi-route DDI sensitivity & systemic vs. contact distribution |
+| **In Vitro → In Planta & Field Lab** (`PBPK` Sub-Tabs) | Mechanism Translation & Farm Agronomy | **6-Barrier Translation Diagnostic** (crystal lockup, cuticle wax, vacuole/stroma trapping, CYP/GST detox, vascular flow, `[S]/Km`), **Crop Safety & Safeners** (Isoxadifen/Benoxacor), **Pro-Herbicide Masking** & vapor drift, plus **Field Lab** (hard-water AMS rescue, auxin × ACCase antagonism, 15-yr TSR/NTSR durability & `-CF₃ → TFA` soil plumes) | Dual-audience plain-English & agrochemist diagnostics with 1-click capture into the Lab Notebook |
 
 ---
 
 ## Optimize & Workspace
 
-- **Analog Matrix (`Analog Matrix`):** Side-by-side SAR comparison, Pareto frontier scoring, 1-cut **Matched Molecular Pair (MMP)** transforms, and Read-Across similarity matrices across your **Working Set**.
-- **Lead Lab & Synthesis (`Lead Lab`):** Evolutionary multi-parameter optimization (MPO) steering around structural alerts and regulatory cut-offs plus retrosynthetic disassembly routes.
-- **QSAR Studio (`Library → QSAR Studio`):** Single-source dataset builder (**Experimental IUCLID/OECD**, CSV/TSV/SDF, Library Project, Doc2Mol patents, Custom Datasets, or SMILES paste) with automated **Murcko Scaffold CV featurizer benchmarking**, split-conformal **90% prediction intervals**, Applicability Domain checks, and Wet-Lab residual retraining (`Library → Wet-Lab Assay Loop`).
-- **Custom SMARTS Rules (`Library → Custom SMARTS`):** Pre-seeded and custom RDKit SMARTS toxicophore/regulatory rules with **Quick-Try Templates** and live highlighted 2D substructure verification — active across Profiler, Hit Discovery, and the Agent.
-- **Discovery Agent (`Discovery Agent`):** Autonomous tool-calling MedChem/Agro Agent wired with RDKit profiling, experimental evidence lookup, OECD Toolbox profiling, plant biokinetics, docking, and memory search.
-- **Executive Dossier PDF, Office Packs & GitHub Pages Demo:** In-app **Project Executive Dossier** modal plus security-friendly local exports (`mollab-series-review.pptx`, `mollab-series.xlsx` with embedded 2D structures, `mollab-series.sdf`, `mollab-dossier.pdf` via `.\build-shareables.ps1 -SkipHtml`), **Working Set** downstream ZIP bundles, a self-contained single-file HTML bundle, and a hosted `-DemoOnly` **GitHub Pages** deployment workflow (`deploy-pages.yml`).
+- **QSAR & ML Models (`QSAR & ML Models`):** Promoted top-level workbench with single-source builder (**Experimental IUCLID/OECD**, CSV/TSV/SDF, Library Project, Doc2Mol patents, Custom Datasets, or SMILES paste), automated **Murcko Scaffold CV featurizer benchmarking**, split-conformal **90% intervals**, Dual-Audience model health strip, and Wet-Lab residual retraining (`Wet-Lab Feedback Loop`).
+- **Analog Matrix & Lead Lab (`Analog Matrix`, `Lead Lab`):** Side-by-side SAR comparison, Pareto frontier scoring, 1-cut **Matched Molecular Pair (MMP)** transforms, evolutionary multi-parameter optimization (MPO), and retrosynthetic disassembly routes.
+- **Computational Lab Notebook (`Lab Notebook`):** Promoted Master–Detail ELN with **5 Computational Templates**, scientific hypothesis status tracking (`Draft | Active Hypothesis | Validated | Refuted | Decision`), multi-molecule `.mol-svg-dark` snapshot cards, KPI metric chips, 1-click **`Save to Notebook`** capture across workbenches, and Markdown / print-ready **Project Book PDF** exports.
+- **23-Tool Autonomous Discovery Agent (`Discovery Agent`):** Tool-grounded MedChem & Crop-Protection Agent wired with 23 live local tools—including RDKit, ADMET-AI, 3D Docking, TSR `ΔΔG`, In Planta translation, Crop Safeners, Field Lab agronomy, retrosynthesis, OECD Toolbox, and live **`search_lab_notebook`** ELN recall—plus Cloud Gemini vs. Local GPU selector, session search/rename, and inline `Ask Agent` drawer.
+- **Custom SMARTS Rules (`Library → SMARTS Alerts`):** Pre-seeded and custom RDKit SMARTS toxicophore/regulatory rules with **Quick-Try Templates** and live highlighted 2D verification — enforced across Profiler, Hit Discovery, and the Agent.
+- **Executive Dossier PDF, Office Packs & Hosted Demo:** In-app **Project Executive Dossier** modal, local shareable exports (`mollab-series-review.pptx`, `mollab-series.xlsx` with embedded 2D structures, `mollab-series.sdf`, `mollab-dossier.pdf` via `.\build-shareables.ps1`), downstream ZIP packs, single-file offline HTML bundle, and auto-deployed **GitHub Pages** Educational Demo (`deploy-pages.yml`).
 - **Modular Tabbed Settings (`Settings`):** Dedicated **AI & Local LLM** (with live `llama-server` / Ollama probe & lifecycle control), **Compute & GPU**, **Data & Cache**, and **Server** (`PID` / logs / rebuild / restart) tabs.
 
 ---
 
 ## Screenshots Showcase
 
-### 1. Home Launchpad — Molecule Learning Center & Active Molecule Header
-![MolLab Home Launchpad showing the Molecule Learning Center wrapper, persistent Active 2,4-D header, quick launcher, Guided Labs strip, and grouped workflow cards](docs/screenshots/01-home-launchpad.png)
+### 1. Home Launchpad — Unified Navigation, Active Molecule Header & Dark Structure Library
+![MolLab Home Launchpad showing the grouped workflow cards, persistent Active header, quick launcher, saved compound cards on dark canvases, and hardware readiness footer](docs/screenshots/01-home-launchpad.png)
 
-### 2. Molecule Learning Center — Guided Labs, Mutate & Learn & Concept Atlas
-![Molecule Learning Center showing curriculum progress, Guided Labs missions, and step-by-step chemistry learning cards](docs/screenshots/02-learning-center.png)
+### 2. Molecule Learning Center — `At a Glance` 6-Stage Capability Map
+![Molecule Learning Center showing the new At a Glance 6-stage capability atlas with Dual View toggle, domain filters, and quick launch cards](docs/screenshots/02-learning-center.png)
 
-### 3. Wide-Net Hit Discovery — New Screen Draft, Local QSAR Scoring & Saved Campaigns
-![Wide-Net Hit Discovery Funnel showing the highlighted Active header, 127-group MoA Catalog, BRICS Scaffold Hops, Custom Dataset pools, Local QSAR Scoring, and regulatory pruning gates](docs/screenshots/03-hit-discovery.png)
+### 3. Wide-Net Hit Discovery — Screen Draft, Local QSAR Scoring & Saved Campaigns
+![Wide-Net Hit Discovery Funnel showing the Active header, 127-group MoA Catalog, BRICS Scaffold Hops, Custom Dataset pools, and regulatory pruning gates](docs/screenshots/03-hit-discovery.png)
 
-### 4. Compound Profiler (`1 · Envelope`) — Molecule Inspector Rail & Agrochemical Envelope
-![Compound Profiler showing the sticky 2D highlighted structure rail, Triage Verdict strip, Learning Mode takeaway, 5-Lens navigation, Crop Protection Envelope, and PhysChem profile](docs/screenshots/04-profiler-envelope.png)
+### 4. Compound Profiler (`1 · Envelope`) — Dual-Audience Readout & Dark 2D Rail
+![Compound Profiler showing the sticky 2D highlighted structure rail, Triage Verdict strip, 5-Lens tabs, and Agrochemical Envelope](docs/screenshots/04-profiler-envelope.png)
 
-### 5. Compound Profiler (`3 · Safety & ADMET`) — Experimental & IUCLID Provenance Calibration
-![Profiler Safety & ADMET lens displaying Experimental Studies and IUCLID Evidence Provenance counts across IUCLID .i6z and OECD Experimental DB alongside Predicted vs Measured calibration](docs/screenshots/05-profiler-safety-evidence.png)
+### 5. In Vitro → In Planta & Crop Safety — 6-Barrier Mechanistic Translation Diagnostic
+![In Vitro to In Planta 6-barrier diagnostic comparing leaf entry, vacuole trapping, detoxification, and pro-herbicide masking on Mesotrione](docs/screenshots/12-pbpk-translation-safeners.png)
 
-### 6. Compound Profiler (`4 · Fate & Reg`) — Measured-Anchored Environmental Fate Simulator
-![Profiler Fate & Reg lens showing Measured-Anchored Mode Active with IUCLID and EPA ECOTOX experimental overrides for Soil DT50, log Koc, and Aquatic EC50](docs/screenshots/06-profiler-fate-anchored.png)
+### 6. Field Lab — Hard-Water AMS, Resistance Durability & Soil TFA Plume Simulator
+![Field Lab showing multi-season TSR vs NTSR resistance durability forecasting and crop stewardship comparisons](docs/screenshots/13-pbpk-field-lab.png)
 
-### 7. QSAR Studio (`Library`) — Experimental Extract & Scaffold-CV Featurizer Benchmark
-![Unified QSAR Studio in Library showing auto-loaded Experimental Log Kow rows from IUCLID and OECD DB, Saved QSAR Models card, and Murcko Scaffold CV auto-featurizer benchmark](docs/screenshots/07-library-qsar-studio.png)
+### 7. 3D Docking Phase 2 — Pocket Zoom, Catalytic Metal Check & Dark 2D PoseView
+![3D Docking Phase 2 showing Mesotrione docked in HPPD 6J63 with Pocket Zoom 3D view alongside the interactive dark-canvas 2D PoseView contact map and MMFF94 strain calibration](docs/screenshots/14-docking-poseview-3d.png)
 
-### 8. Custom Structural Alerts (`Library`) — Quick-Try SMARTS Templates & Live Substructure Match
-![Custom Structural Alerts tab showing Quick-Try Templates, Live SMARTS Substructure Preview with highlighted matched atoms, remediation notes, and seeded SMARTS rules](docs/screenshots/08-library-smarts-alerts.png)
+### 8. QSAR & ML Models — Dual-Audience Model Health, Scaffold CV & Parity Diagnostics
+![Promoted QSAR and ML Models workbench displaying Plain English and Chemist validation verdicts, Murcko Scaffold CV metrics, Observed vs Predicted parity plot, and top RF feature drivers](docs/screenshots/15-qsar-ml-models.png)
 
-### 9. IUCLID 6 Dossier Ingestion (`Library`) — Sample 2,4-D & Parsed OHT Study Records
-![IUCLID 6 Dossier Ingestion tab showing the Sample 2,4-D Loaded status badge, Reload Sample button, Imported Dossiers list, and OHT Study Records with Klimisch and GLP tags](docs/screenshots/09-library-iuclid-oht.png)
+### 9. Computational Lab Notebook (ELN) — Multi-Molecule Snapshots & Hypothesis Lifecycle
+![Computational Lab Notebook ELN showing Master-Detail navigation, scientific status filters, KPI metric strip, and dark-canvas multi-molecule snapshot cards with direct Profiler/Docking links](docs/screenshots/16-lab-notebook-eln.png)
 
-### 10. PBPK & Plant Biokinetics — Foliar Uptake, Phloem Trapping & Rainfastness Simulator
-![Plant Biokinetics workbench showing Briggs TSCF, Kleier Phloem Index, 24h Foliar Uptake, Rainfastness, Internal Tissue Distribution curves, and Surface Penetration plot](docs/screenshots/10-pbpk-plant-biokinetics.png)
+### 10. Autonomous Discovery Agent — 23-Tool Crop-Protection & MedChem Copilot
+![Discovery Agent welcome stage showing 6 guided agro/medchem sample prompt cards, session history, and Cloud Gemini vs Local GPU selector](docs/screenshots/17-discovery-agent.png)
 
-### 11. MolLab Settings — Tabbed AI/LLM, GPU, Data & Cache & Server Runtime Control
-![MolLab Settings showing four organized tabs for AI and Local LLM, Compute and GPU, Data and Cache, and Server control plus live llama-server management](docs/screenshots/11-settings-server-ops.png)
+### Additional Reference Screens
+- **Experimental Provenance & IUCLID Calibration (`3 · Safety`):** [05-profiler-safety-evidence.png](docs/screenshots/05-profiler-safety-evidence.png)
+- **Measured-Anchored Environmental Fate (`4 · Fate & Reg`):** [06-profiler-fate-anchored.png](docs/screenshots/06-profiler-fate-anchored.png)
+- **Custom SMARTS Structural Rules (`Library`):** [08-library-smarts-alerts.png](docs/screenshots/08-library-smarts-alerts.png)
+- **IUCLID 6 `.i6z` OHT Dossier Ingestion (`Library`):** [09-library-iuclid-oht.png](docs/screenshots/09-library-iuclid-oht.png)
+- **Plant Biokinetics — Foliar Uptake, Phloem Trapping & Rainfastness:** [10-pbpk-plant-biokinetics.png](docs/screenshots/10-pbpk-plant-biokinetics.png)
+- **Modular Server, AI & GPU Settings:** [11-settings-server-ops.png](docs/screenshots/11-settings-server-ops.png)
 
 > **Deep-Dive Case Study:** Explore the full end-to-end `2,4-D` scientific walkthrough in **[docs/walkthrough-24d.md](docs/walkthrough-24d.md)** and **[docs/presentation.html](docs/presentation.html)**.
 
@@ -162,19 +168,19 @@ mollab/
 │   ├── app/
 │   │   ├── main.py                      # FastAPI entrypoint, SPA serving & SQLite init
 │   │   ├── core/                        # LLM router (Gemini 3.8 TTS caching), local llama-server control, system/runtime API
-│   │   └── apps/mollab/                 # Modular routers/ (5 domain sub-routers) + qsar.py, admet, alerts, agent,
-│   │                                    # cofolding, discovery, docking, dossier_pack, downstream_exports, env_fate,
-│   │                                    # featurizers, iuclid (.i6z), moa_ml, oecd_toolbox, office_exports (.pptx/.xlsx/.sdf),
-│   │                                    # pbpk, plant_biokinetics, etc.
+│   │   └── apps/mollab/                 # Modular routers/ + qsar.py, admet, alerts, agent (23 tools),
+│   │                                    # cofolding, discovery, docking (2D PoseView + Batch), field_agronomy,
+│   │                                    # plant_biokinetics, plant_translation, plant_selectivity, pro_masking,
+│   │                                    # iuclid (.i6z), oecd_toolbox, office_exports (.pptx/.xlsx/.sdf), etc.
 │   ├── scripts/                         # sync_all_datasets.py & build_shareables.py
-│   ├── tests/                           # 50 FastAPI + cheminformatics integration tests
+│   ├── tests/                           # 57 FastAPI + cheminformatics integration tests
 │   ├── requirements.txt
 │   └── requirements-gpu.txt
 ├── frontend/
 │   ├── src/
-│   │   ├── core/                        # Sidebar, Settings (AI & LLM / Compute & GPU / Data & Cache / Server)
-│   │   └── apps/mollab/                 # Discovery, Profiler (5 Lenses + Inspector Rail), Library (QSAR Studio,
-│   │                                    # Custom SMARTS, IUCLID, Wet-Lab Loop), Docking, PBPK/Plant PK, Lead Lab, Agent
+│   │   ├── core/                        # Sidebar, AlphaTabs, Settings (AI & LLM / Compute & GPU / Data & Cache / Server)
+│   │   └── apps/mollab/                 # Learning Center (At a Glance + Labs), Discovery, Profiler, Docking (PoseView/Batch),
+│   │                                    # PBPK (In Planta + Field Lab), QSAR & ML Models, Lab Notebook ELN, Lead Lab, Agent
 │   └── package.json
 ├── docs/
 │   ├── screenshots/                     # README UI showcase & walkthrough figures
@@ -189,7 +195,7 @@ mollab/
 Run the backend test suite, TypeScript check, standard build, and offline portable build:
 
 ```bash
-# Backend integration & unit tests (50 tests)
+# Backend integration & unit tests (57 tests)
 cd backend
 pytest -v
 

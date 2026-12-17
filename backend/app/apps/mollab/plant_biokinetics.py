@@ -110,7 +110,14 @@ def simulate_plant_biokinetics(
     k_meso_phloem = (0.015 + 0.115 * kleier) * tpsa_penalty * mw_penalty
     k_xylem_clear = 0.028 + 0.008 * max(0.0, clogp)
     k_phloem_met = 0.012 + 0.005 * max(0.0, 2.5 - clogp)
-    k_meso_met = 0.010
+    plant_met_raw = params.get("plant_metabolic_k_hr")
+    if plant_met_raw is not None:
+        try:
+            k_meso_met = max(0.002, min(1.2, float(plant_met_raw)))
+        except (TypeError, ValueError):
+            k_meso_met = 0.010
+    else:
+        k_meso_met = 0.010
 
     def _rhs(_t: float, y: np.ndarray) -> np.ndarray:
         a_surf, a_cut, a_meso, a_xyl, a_phl = y

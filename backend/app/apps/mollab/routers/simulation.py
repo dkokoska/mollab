@@ -36,6 +36,7 @@ from ..cofolding import (
 )
 from ..db import get_mollab_connection
 from ..docking import (
+    dock_batch_to_pdb,
     dock_ligand_cached,
     get_docking_targets,
     run_mutant_resistance_docking,
@@ -50,11 +51,17 @@ from ..models import (
     CofoldingSelectivityPairPreset,
     CofoldingSelectivityPairRequest,
     CofoldingSelectivityPairResponse,
+    CropSelectivityRequest,
+    CropSelectivityResponse,
+    DockingBatchRequest,
+    DockingBatchResponse,
     DockingRequest,
     DockingResistanceScanRequest,
     DockingResistanceScanResponse,
     DockingResponse,
     DockingTargetItem,
+    FormulationTankMixRequest,
+    FormulationTankMixResponse,
     PbpkOverlayRequest,
     PbpkOverlayResponse,
     PbpkRequest,
@@ -63,8 +70,24 @@ from ..models import (
     PlantBiokineticsOverlayResponse,
     PlantBiokineticsRequest,
     PlantBiokineticsResponse,
+    PlantTranslationBenchmarkItem,
+    PlantTranslationDiagnoseRequest,
+    PlantTranslationDiagnoseResponse,
+    PlantTranslationGapRequest,
+    PlantTranslationGapResponse,
+    ProMaskEnumRequest,
+    ProMaskEnumResponse,
+    ResistanceDurabilityRequest,
+    ResistanceDurabilityResponse,
     SelectivityPanelRequest,
     SelectivityPanelResponse,
+    SoilLeachingRequest,
+    SoilLeachingResponse,
+)
+from ..field_agronomy import (
+    optimize_formulation_tank_mix,
+    simulate_resistance_durability,
+    simulate_soil_column_leaching,
 )
 from ..pbpk import (
     simulate_pbpk,
@@ -74,6 +97,13 @@ from ..plant_biokinetics import (
     simulate_plant_biokinetics,
     simulate_plant_biokinetics_overlay,
 )
+from ..plant_selectivity import simulate_crop_weed_selectivity
+from ..plant_translation import (
+    analyze_translation_gap_series,
+    diagnose_in_vitro_to_plant,
+    get_translation_benchmarks,
+)
+from ..pro_masking import enumerate_pro_masks
 
 router = APIRouter()
 
@@ -185,6 +215,30 @@ def run_docking(payload: DockingRequest):
 
     finally:
         conn.close()
+
+@router.post("/docking/batch", response_model=DockingBatchResponse)
+async def docking_batch_endpoint(payload: DockingBatchRequest):
+    def _run():
+        conn = get_mollab_connection()
+        try:
+            return dock_batch_to_pdb(
+                conn,
+                items=[item.model_dump() for item in payload.items],
+                pdb_id=payload.pdb_id,
+                conformer_count=payload.conformer_count,
+                box_size=payload.box_size,
+                force=payload.force,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_run)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
 
 @router.post("/docking/selectivity", response_model=SelectivityPanelResponse)
 def docking_selectivity_panel(payload: SelectivityPanelRequest):
@@ -348,5 +402,66 @@ async def simulate_plant_biokinetics_overlay_endpoint(payload: PlantBiokineticsO
         compounds = [c.model_dump() for c in payload.compounds]
         params = payload.model_dump(exclude={"compounds"})
         return await run_in_threadpool(simulate_plant_biokinetics_overlay, compounds, params)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/plant/translation-diagnose", response_model=PlantTranslationDiagnoseResponse)
+async def diagnose_plant_translation_endpoint(payload: PlantTranslationDiagnoseRequest):
+    try:
+        return await run_in_threadpool(diagnose_in_vitro_to_plant, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/plant/translation-benchmarks", response_model=List[PlantTranslationBenchmarkItem])
+def get_plant_translation_benchmarks_endpoint():
+    return get_translation_benchmarks()
+
+
+@router.post("/plant/translation-gap", response_model=PlantTranslationGapResponse)
+async def analyze_plant_translation_gap_endpoint(payload: PlantTranslationGapRequest):
+    try:
+        return await run_in_threadpool(analyze_translation_gap_series, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/plant/selectivity", response_model=CropSelectivityResponse)
+async def simulate_crop_weed_selectivity_endpoint(payload: CropSelectivityRequest):
+    try:
+        return await run_in_threadpool(simulate_crop_weed_selectivity, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/plant/pro-masks", response_model=ProMaskEnumResponse)
+async def enumerate_pro_masks_endpoint(payload: ProMaskEnumRequest):
+    try:
+        return await run_in_threadpool(enumerate_pro_masks, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/field/formulation", response_model=FormulationTankMixResponse)
+async def optimize_formulation_tank_mix_endpoint(payload: FormulationTankMixRequest):
+    try:
+        return await run_in_threadpool(optimize_formulation_tank_mix, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/field/resistance", response_model=ResistanceDurabilityResponse)
+async def simulate_resistance_durability_endpoint(payload: ResistanceDurabilityRequest):
+    try:
+        return await run_in_threadpool(simulate_resistance_durability, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/field/soil-leaching", response_model=SoilLeachingResponse)
+async def simulate_soil_column_leaching_endpoint(payload: SoilLeachingRequest):
+    try:
+        return await run_in_threadpool(simulate_soil_column_leaching, payload.model_dump())
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

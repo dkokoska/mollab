@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, Layers, Lightbulb, Play, SlidersHorizontal } from "lucide-react";
+import { Activity, Layers, Lightbulb, Play, SlidersHorizontal, Sprout, Tractor } from "lucide-react";
+import { PageTabBar, SubTabBar } from "../../../core/components/AlphaTabs";
 import {
   CartesianGrid,
   Legend,
@@ -15,7 +16,9 @@ import {
 import { EXAMPLE_AGRO_ACTIVES, EXAMPLE_DRUGS, mollabApi } from "../api";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { WorkbenchDecisionStrip } from "../components/WorkbenchDecisionStrip";
+import { FieldLabPanel } from "./pbpk/FieldLabPanel";
 import { PlantBiokineticsPanel } from "./pbpk/PlantBiokineticsPanel";
+import { PlantTranslationPanel } from "./pbpk/PlantTranslationPanel";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type { DomainProfileId, PbpkOverlayResponse, PbpkResponse } from "../types";
 
@@ -25,8 +28,16 @@ interface Props {
   domainProfile?: DomainProfileId;
   learningMode?: boolean;
   initialOverlay: { name: string; smiles: string }[];
+  requestedEngineMode?: { mode: "plant" | "translation" | "field" | "human"; seq: number } | null;
   onClearInitialOverlay: () => void;
   onChangeActive: (smiles: string, name: string) => void;
+  onOpenInLeadLab?: (
+    smiles: string,
+    name: string,
+    objective?: string,
+    sourceLabel?: string
+  ) => void;
+  onOpenProfiler?: (smiles: string, name: string) => void;
 }
 
 const ORGAN_SERIES = [
@@ -48,8 +59,11 @@ export const PbpkPage: React.FC<Props> = ({
   domainProfile = "agro_herbicide",
   learningMode = false,
   initialOverlay,
+  requestedEngineMode = null,
   onClearInitialOverlay,
   onChangeActive,
+  onOpenInLeadLab,
+  onOpenProfiler,
 }) => {
   const isAgro = domainProfile.startsWith("agro_");
   const defaultAgroOverlay = `${EXAMPLE_AGRO_ACTIVES[0].name},${EXAMPLE_AGRO_ACTIVES[0].smiles}\n${EXAMPLE_AGRO_ACTIVES[1].name},${EXAMPLE_AGRO_ACTIVES[1].smiles}`;
@@ -139,12 +153,17 @@ export const PbpkPage: React.FC<Props> = ({
     });
   }, [isAgro, initialOverlay.length, defaultAgroOverlay, defaultPharmaOverlay]);
 
-  const [engineMode, setEngineMode] = useState<"plant" | "human">(
-    isAgro ? "plant" : "human"
+  const [engineMode, setEngineMode] = useState<"plant" | "translation" | "field" | "human">(
+    requestedEngineMode?.mode || (isAgro ? "plant" : "human")
   );
   useEffect(() => {
     setEngineMode(isAgro ? "plant" : "human");
   }, [isAgro]);
+  useEffect(() => {
+    if (requestedEngineMode?.mode) {
+      setEngineMode(requestedEngineMode.mode);
+    }
+  }, [requestedEngineMode]);
 
   const runSimulation = useCallback(
     async (overrideOpts?: {
@@ -347,42 +366,51 @@ export const PbpkPage: React.FC<Props> = ({
   }, [mode, singleChartData, overlayChartData, simHours]);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0d1424] border border-slate-800 rounded-xl px-4 py-2.5 text-xs">
-        <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5">
-          <button
-            type="button"
-            onClick={() => setEngineMode("plant")}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
-              engineMode === "plant"
-                ? "bg-emerald-500/20 text-emerald-200"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            Agro Plant Translocation (Phloem / Xylem)
-          </button>
-          <button
-            type="button"
-            onClick={() => setEngineMode("human")}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
-              engineMode === "human"
-                ? "bg-cyan-500/20 text-cyan-200"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            <Activity className="w-3.5 h-3.5" />
-            Human Clinical 8-Organ PBPK
-          </button>
-        </div>
-        <span className="text-[11px] text-slate-400">
-          {engineMode === "plant"
-            ? "Briggs TSCF xylem + Kleier weak-acid phloem trapping & foliar rainfastness"
-            : isAgro
-            ? "Operator / bystander systemic plasma & organ Margin of Safety"
-            : "Mechanistic 8-organ human PK powered by ADMET-AI priors"}
-        </span>
-      </div>
+    <div className="space-y-4">
+      <PageTabBar
+        ariaLabel="PBPK and plant biokinetics modules"
+        activeId={engineMode}
+        onChange={setEngineMode}
+        tabs={[
+          {
+            id: "plant",
+            label: "Plant Translocation",
+            icon: <Layers className="w-3.5 h-3.5" />,
+          },
+          {
+            id: "translation",
+            label: "In Vitro → In Planta",
+            icon: <Sprout className="w-3.5 h-3.5" />,
+            badge: "4 Tools",
+            dot: "amber",
+          },
+          {
+            id: "field",
+            label: "Field Lab",
+            icon: <Tractor className="w-3.5 h-3.5" />,
+            badge: "3 Tools",
+            dot: "emerald",
+          },
+          {
+            id: "human",
+            label: "Human 8-Organ PBPK",
+            icon: <Activity className="w-3.5 h-3.5" />,
+          },
+        ]}
+        rightSlot={
+          <span className="text-[11px] text-slate-400">
+            {engineMode === "plant"
+              ? "Briggs TSCF xylem + Kleier phloem trapping & rainfastness"
+              : engineMode === "translation"
+              ? "6-barrier bottleneck, crop selectivity, pro-masks & gap stats"
+              : engineMode === "field"
+              ? "Tank-mix chelation/antagonism, multi-year TSR/NTSR resistance & soil column leaching"
+              : isAgro
+              ? "Operator / bystander systemic plasma & organ Margin of Safety"
+              : "Mechanistic 8-organ human PK powered by ADMET-AI priors"}
+          </span>
+        }
+      />
 
       {engineMode === "plant" ? (
         <PlantBiokineticsPanel
@@ -390,6 +418,20 @@ export const PbpkPage: React.FC<Props> = ({
           activeName={activeName}
           initialOverlay={initialOverlay}
           onClearInitialOverlay={onClearInitialOverlay}
+        />
+      ) : engineMode === "translation" ? (
+        <PlantTranslationPanel
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          onChangeActive={onChangeActive}
+          onOpenInLeadLab={onOpenInLeadLab}
+          onOpenProfiler={onOpenProfiler}
+        />
+      ) : engineMode === "field" ? (
+        <FieldLabPanel
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          onChangeActive={onChangeActive}
         />
       ) : (
         <>
@@ -410,43 +452,25 @@ export const PbpkPage: React.FC<Props> = ({
       )}
       {/* Regimen & ODE Parameter Form */}
       <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-xs">
+        <SubTabBar
+          ariaLabel="Human PBPK modes"
+          activeId={mode}
+          onChange={setMode}
+          tabs={[
+            { id: "single", label: "Single Compound Organs", icon: <Activity className="w-3.5 h-3.5" /> },
+            { id: "overlay", label: "Cohort Overlay (Up to 5)", icon: <Layers className="w-3.5 h-3.5" /> },
+          ]}
+          rightSlot={
             <button
               type="button"
-              onClick={() => setMode("single")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
-                mode === "single"
-                  ? "bg-cyan-500/20 text-cyan-200"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
+              onClick={() => setShowOverrides((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs text-slate-300"
             >
-              <Activity className="w-3.5 h-3.5" />
-              Single Compound Organs
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              PK Overrides ({useAdmetPriors ? "ADMET-AI Priors" : "Custom"})
             </button>
-            <button
-              type="button"
-              onClick={() => setMode("overlay")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
-                mode === "overlay"
-                  ? "bg-emerald-500/20 text-emerald-200"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              Multi-Compound Overlay (up to 5)
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setShowOverrides((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs text-slate-300"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            PK Overrides ({useAdmetPriors ? "ADMET-AI Priors" : "Custom"})
-          </button>
-        </div>
+          }
+        />
 
         {mode === "single" ? (
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs">

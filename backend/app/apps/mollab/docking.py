@@ -10,14 +10,34 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 from rdkit import Chem
-from rdkit.Chem import Lipinski
+from rdkit.Chem import AllChem, Lipinski
 
 from . import db as mollab_db
-from .chem import standardize_smiles
+from .chem import render_svg, standardize_smiles
 from .db import load_cache, save_cache
 from .structure3d import embed_conformer_ensemble
 
 OFF_TARGET_PDBS = {"5VA2", "1TQN"}
+
+REFERENCE_BENCHMARKS_KCAL: Dict[str, float] = {
+    "6J63": -9.1,
+    "1YBH": -8.9,
+    "2P1Q": -7.8,
+    "1G6S": -7.5,
+    "3K8X": -8.8,
+    "5N56": -8.6,
+    "1EA1": -8.4,
+    "2C9G": -8.1,
+    "1D0I": -8.0,
+    "3LN1": -9.3,
+    "1M17": -8.7,
+    "1UDT": -9.0,
+    "2RH1": -8.4,
+    "1TQN": -7.9,
+    "5VA2": -7.6,
+    "1DWC": -8.5,
+    "6LU7": -8.2,
+}
 
 DOCKING_TARGETS: List[Dict[str, Any]] = [
     {
@@ -533,9 +553,11 @@ def parse_pdb_pocket(
     box_size: float = 22.0,
     fallback_center: Optional[List[float]] = None,
 ) -> Dict[str, Any]:
-    """Extract primary chain receptor PDB + pocket center + typed receptor pocket atoms."""
+    """Extract primary chain receptor PDB + pocket center + typed receptor pocket atoms + native reference ligand & metals."""
     atom_lines_by_chain: Dict[str, List[str]] = {}
     het_groups: Dict[Tuple[str, str, str], List[Tuple[float, float, float]]] = {}
+    het_lines_by_group: Dict[Tuple[str, str, str], List[str]] = {}
+    raw_metals: List[Dict[str, Any]] = []
     all_protein_coords: List[Tuple[float, float, float]] = []
 
     for line in pdb_text.splitlines():
@@ -556,8 +578,8 @@ def parse_pdb_pocket(
             all_protein_coords.append((x, y, z))
         elif rec == "HETATM" and len(line) >= 54:
             resname = line[17:20].strip().upper()
-            if resname in _NON_LIGAND_HET:
-                continue
+            atom_name = line[12:16].strip()
+            elem = _determine_element(atom_name, line[76:78] if len(line) >= 78 else "")
             chain = (line[21] if len(line) > 21 else "A").strip() or "A"
             resseq = line[22:26].strip()
             try:
@@ -566,7 +588,21 @@ def parse_pdb_pocket(
                 z = float(line[46:54])
             except ValueError:
                 continue
-            het_groups.setdefault((resname, chain, resseq), []).append((x, y, z))
+            if elem in ("FE", "MG", "MN", "ZN", "CU") or resname in ("FE", "FE2", "MG", "MN", "ZN", "CU"):
+                m_elem = elem if elem in ("FE", "MG", "MN", "ZN", "CU") else resname.rstrip("2+")
+                raw_metals.append(
+                    {
+                        "coord": (x, y, z),
+                        "element": m_elem,
+                        "residue": f"{resname}{resseq}",
+                        "chain": chain,
+                    }
+                )
+            if resname in _NON_LIGAND_HET:
+                continue
+            grp_key = (resname, chain, resseq)
+            het_groups.setdefault(grp_key, []).append((x, y, z))
+            het_lines_by_group.setdefault(grp_key, []).append(line)
 
     if not atom_lines_by_chain:
         raise ValueError("PDB structure contains no heavy protein ATOM records.")
@@ -574,8 +610,9 @@ def parse_pdb_pocket(
     # Pick preferred chain (largest atom count, or ligand's chain when ligand matches a protein chain)
     chosen_chain = max(atom_lines_by_chain.keys(), key=lambda ch: len(atom_lines_by_chain[ch]))
 
-    # Resolve binding pocket center
+    # Resolve binding pocket center & native co-crystallized reference ligand
     center: Optional[List[float]] = None
+    native_group_key: Optional[Tuple[str, str, str]] = None
     if center_override and len(center_override) == 3:
         center = [float(c) for c in center_override]
     elif ligand_resname:
@@ -587,6 +624,8 @@ def parse_pdb_pocket(
                 chosen_chain = best_k[1]
             n = float(len(pts))
             center = [sum(p[0] for p in pts) / n, sum(p[1] for p in pts) / n, sum(p[2] for p in pts) / n]
+            if best_k[0] != "HEM":
+                native_group_key = best_k
 
     if center is None and fallback_center and len(fallback_center) == 3:
         center = [float(c) for c in fallback_center]
@@ -601,6 +640,8 @@ def parse_pdb_pocket(
                 chosen_chain = best_k[1]
             n = float(len(pts))
             center = [sum(p[0] for p in pts) / n, sum(p[1] for p in pts) / n, sum(p[2] for p in pts) / n]
+            if best_k[0] != "HEM":
+                native_group_key = best_k
 
     receptor_lines = atom_lines_by_chain[chosen_chain]
 
@@ -660,11 +701,93 @@ def parse_pdb_pocket(
         )
 
     receptor_pdb = "\n".join(receptor_lines[:6500]) + "\nEND\n"
+    native_ligand_pdb = None
+    native_ligand_resname = None
+    native_contact_residues: List[str] = []
+    if native_group_key and native_group_key in het_lines_by_group:
+        native_ligand_resname = native_group_key[0]
+        native_ligand_pdb = "\n".join(het_lines_by_group[native_group_key]) + "\nEND\n"
+        nat_pts = het_groups[native_group_key]
+        nat_res_set: set[str] = set()
+        for ra in pocket_atoms:
+            rx, ry, rz = ra["coord"]
+            for nx, ny, nz in nat_pts:
+                if (rx - nx) ** 2 + (ry - ny) ** 2 + (rz - nz) ** 2 <= 4.2 * 4.2:
+                    nat_res_set.add(ra["residue"])
+                    break
+        native_contact_residues = sorted(nat_res_set)
+
+    pocket_metals = [
+        m
+        for m in raw_metals
+        if (m["coord"][0] - cx) ** 2 + (m["coord"][1] - cy) ** 2 + (m["coord"][2] - cz) ** 2 <= cutoff_sq
+    ]
+
     return {
         "center": [round(cx, 3), round(cy, 3), round(cz, 3)],
         "pocket_atoms": pocket_atoms,
         "receptor_pdb": receptor_pdb,
+        "native_ligand_pdb": native_ligand_pdb,
+        "native_ligand_resname": native_ligand_resname,
+        "native_contact_residues": native_contact_residues,
+        "metal_atoms": pocket_metals,
     }
+
+
+def _build_ligand_2d_graph(mol_heavy: Chem.Mol) -> Dict[str, Any]:
+    """Compute normalized [0, 1] 2D coordinates preserving aspect ratio for PoseView SVG mapping."""
+    m = Chem.Mol(mol_heavy)
+    m.RemoveAllConformers()
+    try:
+        AllChem.Compute2DCoords(m)
+    except Exception:
+        return {"atoms": [], "bonds": []}
+    if m.GetNumConformers() == 0 or m.GetNumAtoms() == 0:
+        return {"atoms": [], "bonds": []}
+
+    conf = m.GetConformer(0)
+    raw_pts = []
+    for atom in m.GetAtoms():
+        p = conf.GetAtomPosition(atom.GetIdx())
+        raw_pts.append((float(p.x), float(p.y)))
+
+    xs = [p[0] for p in raw_pts]
+    ys = [p[1] for p in raw_pts]
+    min_x, max_x = min(xs), max(xs)
+    min_y, max_y = min(ys), max(ys)
+    cx = 0.5 * (min_x + max_x)
+    cy = 0.5 * (min_y + max_y)
+    span = max(max_x - min_x, max_y - min_y, 1e-4)
+
+    atoms: List[Dict[str, Any]] = []
+    for atom in m.GetAtoms():
+        idx = int(atom.GetIdx())
+        px, py = raw_pts[idx]
+        nx = max(0.0, min(1.0, (px - cx) / span + 0.5))
+        ny = max(0.0, min(1.0, (cy - py) / span + 0.5))
+        sym = atom.GetSymbol()
+        atoms.append(
+            {
+                "idx": idx,
+                "label": f"{sym.upper()}{idx + 1}",
+                "symbol": sym,
+                "x": round(nx, 4),
+                "y": round(ny, 4),
+                "formal_charge": int(atom.GetFormalCharge()),
+                "aromatic": bool(atom.GetIsAromatic()),
+            }
+        )
+
+    bonds: List[Dict[str, Any]] = [
+        {
+            "a1": int(bond.GetBeginAtomIdx()),
+            "a2": int(bond.GetEndAtomIdx()),
+            "order": float(bond.GetBondTypeAsDouble()),
+            "aromatic": bool(bond.GetIsAromatic()),
+        }
+        for bond in m.GetBonds()
+    ]
+    return {"atoms": atoms, "bonds": bonds}
 
 
 def _extract_ligand_atom_props(mol_heavy: Chem.Mol) -> List[Dict[str, Any]]:
@@ -696,9 +819,34 @@ def _compute_plif(
     lig_coords: List[Tuple[float, float, float]],
     lig_props: List[Dict[str, Any]],
     pocket_atoms: List[Dict[str, Any]],
+    metal_atoms: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     interactions: List[Dict[str, Any]] = []
     seen_res_type: set[Tuple[str, str]] = set()
+
+    if metal_atoms:
+        for li, (lx, ly, lz) in enumerate(lig_coords):
+            lp = lig_props[li]
+            if lp["symbol"] not in ("O", "N", "S", "P"):
+                continue
+            for ma in metal_atoms:
+                mx, my, mz = ma["coord"]
+                mdist = math.sqrt((lx - mx) ** 2 + (ly - my) ** 2 + (lz - mz) ** 2)
+                if mdist <= 3.2:
+                    key = (ma["residue"], "Metal Anchor")
+                    if key not in seen_res_type:
+                        seen_res_type.add(key)
+                        interactions.append(
+                            {
+                                "residue": ma["residue"],
+                                "receptor_atom": ma["element"],
+                                "ligand_atom": f"{lp['symbol']}{li + 1}",
+                                "interaction_type": "Metal Anchor",
+                                "distance_angstrom": round(mdist, 2),
+                                "ligand_coord": [round(lx, 3), round(ly, 3), round(lz, 3)],
+                                "receptor_coord": [round(mx, 3), round(my, 3), round(mz, 3)],
+                            }
+                        )
 
     for li, (lx, ly, lz) in enumerate(lig_coords):
         lp = lig_props[li]
@@ -736,7 +884,7 @@ def _compute_plif(
                 }
             )
 
-    order = {"H-Bond": 0, "Salt Bridge": 1, "Hydrophobic": 2, "Clash": 3}
+    order = {"Metal Anchor": 0, "H-Bond": 1, "Salt Bridge": 2, "Hydrophobic": 3, "Clash": 4}
     interactions.sort(key=lambda x: (order.get(x["interaction_type"], 9), x["distance_angstrom"]))
     return interactions[:18]
 
@@ -1111,14 +1259,60 @@ def dock_ligand_to_pdb(
         pose_mol.AddConformer(new_conf, assignId=True)
         molblock = Chem.MolToMolBlock(pose_mol)
 
-        plif = _compute_plif([(float(p[0]), float(p[1]), float(p[2])) for p in c_list], lig_props, pocket_atoms)
+        plif = _compute_plif(
+            [(float(p[0]), float(p[1]), float(p[2])) for p in c_list],
+            lig_props,
+            pocket_atoms,
+            metal_atoms=pocket.get("metal_atoms"),
+        )
+        strain_val = conf_strains[conf_list_idx]
+        strain_status = (
+            "Clean (<3 kcal/mol)"
+            if strain_val < 3.0
+            else "Moderate (3–5 kcal/mol)"
+            if strain_val <= 5.0
+            else "High Strain (>5 kcal/mol)"
+        )
+        est_ki_nm = round(max(0.05, min(1_000_000.0, math.exp(affinity / 0.592) * 1e9)), 1)
+        nat_res = pocket.get("native_contact_residues") or []
+        if nat_res:
+            pose_res = {i["residue"] for i in plif if i["interaction_type"] != "Clash"}
+            overlap_pct = round(100.0 * len(pose_res & set(nat_res)) / float(len(nat_res)), 1)
+        else:
+            overlap_pct = None
+
+        metal_atoms = pocket.get("metal_atoms") or []
+        metal_dist: Optional[float] = None
+        metal_status: Optional[str] = None
+        if metal_atoms:
+            best_m = 999.0
+            for li, (lx, ly, lz) in enumerate(c_list):
+                if lig_props[li]["symbol"] in ("O", "N", "S", "P"):
+                    for ma in metal_atoms:
+                        mx, my, mz = ma["coord"]
+                        d_m = math.sqrt((lx - mx) ** 2 + (ly - my) ** 2 + (lz - mz) ** 2)
+                        if d_m < best_m:
+                            best_m = d_m
+            if best_m < 900.0:
+                metal_dist = round(best_m, 2)
+                if metal_dist <= 2.8:
+                    metal_status = "Coordinated (<=2.8 A)"
+                elif metal_dist <= 4.0:
+                    metal_status = "Near Metal (2.8–4.0 A)"
+                else:
+                    metal_status = "Not Coordinated (>4.0 A)"
 
         poses.append(
             {
                 "pose_rank": len(poses) + 1,
                 "affinity_kcal_mol": affinity,
                 "ligand_efficiency": le,
-                "strain_kcal_mol": conf_strains[conf_list_idx],
+                "strain_kcal_mol": strain_val,
+                "strain_status": strain_status,
+                "estimated_ki_nm": est_ki_nm,
+                "native_contact_overlap_pct": overlap_pct,
+                "metal_anchor_distance_a": metal_dist,
+                "metal_anchor_status": metal_status,
                 "hbond_count": sum(1 for i in plif if i["interaction_type"] == "H-Bond"),
                 "molblock": molblock,
                 "interactions": plif,
@@ -1126,16 +1320,90 @@ def dock_ligand_to_pdb(
         )
 
     runtime_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+    ref_kcal = REFERENCE_BENCHMARKS_KCAL.get(clean_pdb)
+    top_pose = poses[0] if poses else None
+    delta_ref = (
+        round(float(top_pose["affinity_kcal_mol"]) - float(ref_kcal), 2)
+        if top_pose is not None and ref_kcal is not None
+        else None
+    )
+    metal_label = None
+    if pocket.get("metal_atoms"):
+        elems = sorted({str(m["element"]) for m in pocket["metal_atoms"]})
+        metal_label = ", ".join(elems)
+
+    tgt_name = target_meta["name"] if target_meta else f"RCSB PDB {clean_pdb}"
+    if top_pose is not None:
+        aff = float(top_pose["affinity_kcal_mol"])
+        ki_val = top_pose["estimated_ki_nm"]
+        ki_str = f"{ki_val:.0f} nM" if ki_val and ki_val < 1000 else f"{(ki_val or 0)/1000:.2f} uM"
+        fit_word = "tightly" if aff <= -8.5 else "moderately" if aff <= -6.5 else "loosely"
+        ref_sentence = ""
+        if ref_kcal is not None and delta_ref is not None:
+            comp = (
+                "matches or beats the reference commercial inhibitor"
+                if delta_ref <= 0.3
+                else f"trails the reference inhibitor ({ref_kcal} kcal/mol) by {delta_ref:+.1f} kcal/mol"
+            )
+            ref_sentence = f" Compared to the pocket benchmark, it {comp}."
+        strain_sentence = (
+            " The molecule bends excessively to fit (>5 kcal/mol internal strain), so that binding score may be an artifact."
+            if float(top_pose["strain_kcal_mol"]) > 5.0
+            else " Its bound 3D shape is relaxed and physically realistic."
+        )
+        metal_sentence = (
+            f" It coordinates cleanly with the active-site {metal_label} metal ion ({top_pose['metal_anchor_distance_a']} A)."
+            if (top_pose.get("metal_anchor_status") or "").startswith("Coordinated")
+            else (
+                f" Note: this enzyme has an active-site {metal_label} ion that this pose does not tightly chelate ({top_pose['metal_anchor_distance_a']} A)."
+                if metal_label and top_pose.get("metal_anchor_distance_a") is not None
+                else ""
+            )
+        )
+        layperson_summary = (
+            f"This molecule fits {fit_word} into the {tgt_name} enzyme pocket (estimated potency Ki ~ {ki_str}, {top_pose['hbond_count']} anchoring H-bonds).{ref_sentence}{metal_sentence}{strain_sentence}"
+        )
+        overlap_txt = (
+            f"{top_pose['native_contact_overlap_pct']}%"
+            if top_pose["native_contact_overlap_pct"] is not None
+            else "n/a"
+        )
+        metal_txt = (
+            f" ({top_pose['metal_anchor_distance_a']} A)"
+            if top_pose.get("metal_anchor_distance_a") is not None
+            else ""
+        )
+        ref_txt = f"{delta_ref:+.2f}" if delta_ref is not None else "n/a"
+        chemist_summary = (
+            f"PDB={clean_pdb} | dG={aff:.2f} kcal/mol (est. Ki~{ki_str}) | LE={top_pose['ligand_efficiency']} | "
+            f"RefBench={ref_kcal if ref_kcal is not None else 'n/a'} (dRef={ref_txt}) | "
+            f"MMFF_Strain={top_pose['strain_kcal_mol']} kcal/mol [{top_pose['strain_status']}] | "
+            f"NativeOverlap={overlap_txt} | Metal={metal_label or 'None'}{metal_txt} | HB={top_pose['hbond_count']}."
+        )
+    else:
+        layperson_summary = f"No non-clashing pose could be placed inside {tgt_name}."
+        chemist_summary = f"PDB={clean_pdb} | No valid poses within box_size={box_size} A."
+
+    ligand_2d = _build_ligand_2d_graph(mol_heavy)
+
     return {
         "pdb_id": clean_pdb,
-        "target_name": target_meta["name"] if target_meta else f"RCSB PDB {clean_pdb}",
+        "target_name": tgt_name,
         "engine": engine_str,
         "device": device_str,
         "runtime_ms": runtime_ms,
         "pocket_center": pocket["center"],
         "box_size": round(float(box_size), 1),
         "receptor_pdb": pocket["receptor_pdb"],
+        "native_ligand_pdb": pocket.get("native_ligand_pdb"),
+        "native_ligand_resname": pocket.get("native_ligand_resname"),
+        "reference_benchmark_kcal_mol": ref_kcal,
+        "delta_vs_reference_kcal_mol": delta_ref,
+        "metal_present": metal_label,
+        "layperson_summary": layperson_summary,
+        "chemist_summary": chemist_summary,
         "ligand_smiles": canonical,
+        "ligand_2d": ligand_2d,
         "cached": False,
         "poses": poses,
     }
@@ -1155,7 +1423,7 @@ def dock_ligand_cached(
     _, canonical, _, _ = standardize_smiles(smiles)
     target_meta = _TARGET_BY_ID.get(clean_pdb)
 
-    cache_key = f"dock:v1:{clean_pdb}:{round(float(box_size), 1)}:{int(conformer_count)}:{int(num_poses)}:{canonical}"
+    cache_key = f"dock:v2:{clean_pdb}:{round(float(box_size), 1)}:{int(conformer_count)}:{int(num_poses)}:{canonical}"
     if center_override is None and not force:
         cached_val = load_cache(conn, cache_key, ttl_seconds=0)
         if isinstance(cached_val, dict) and cached_val.get("poses"):
@@ -1167,12 +1435,18 @@ def dock_ligand_cached(
                 box_size=box_size,
                 fallback_center=target_meta.get("default_center") if target_meta else None,
             )
-            return {
+            out_cached = {
                 **cached_val,
                 "receptor_pdb": pocket["receptor_pdb"],
+                "native_ligand_pdb": pocket.get("native_ligand_pdb"),
                 "runtime_ms": 0.0,
                 "cached": True,
             }
+            if not out_cached.get("ligand_2d"):
+                mol_tmp = Chem.MolFromSmiles(canonical)
+                if mol_tmp is not None:
+                    out_cached["ligand_2d"] = _build_ligand_2d_graph(mol_tmp)
+            return out_cached
 
     res = dock_ligand_to_pdb(
         smiles=canonical,
@@ -1183,7 +1457,7 @@ def dock_ligand_cached(
         center_override=center_override,
     )
     if center_override is None:
-        to_store = {k: v for k, v in res.items() if k != "receptor_pdb"}
+        to_store = {k: v for k, v in res.items() if k not in ("receptor_pdb", "native_ligand_pdb")}
         save_cache(conn, cache_key, to_store)
     return res
 
@@ -1755,4 +2029,240 @@ def run_mutant_resistance_docking(
     }
     save_cache(conn, cache_key, out)
     return out
+
+
+def _match_resistance_residues(
+    interactions: List[Dict[str, Any]],
+    resistance_sites: Optional[List[Dict[str, Any]]],
+) -> List[str]:
+    if not resistance_sites:
+        return []
+    site_keys = []
+    for s in resistance_sites:
+        raw_res = str(s.get("residue") or "")
+        norm_key = re.sub(r"[^A-Z0-9]", "", raw_res.upper())
+        if len(norm_key) >= 4:
+            site_keys.append((norm_key, str(s.get("mutation") or raw_res)))
+
+    hits: List[str] = []
+    seen: set[str] = set()
+    for inter in interactions:
+        res_norm = re.sub(r"[^A-Z0-9]", "", str(inter.get("residue") or "").upper())
+        for key, mut_label in site_keys:
+            if key in res_norm or res_norm in key:
+                if mut_label not in seen:
+                    seen.add(mut_label)
+                    hits.append(mut_label)
+    return hits
+
+
+def dock_batch_to_pdb(
+    conn: sqlite3.Connection,
+    items: List[Dict[str, Any]],
+    pdb_id: str,
+    conformer_count: int = 8,
+    box_size: float = 22.0,
+    force: bool = False,
+) -> Dict[str, Any]:
+    """Dock up to 10 analogs into the same receptor pocket and rank by relaxed affinity & contacts."""
+    t0 = time.perf_counter()
+    clean_pdb = (pdb_id or "").strip().upper()
+    if not clean_pdb:
+        raise ValueError("Target PDB ID is required for batch docking.")
+
+    cleaned_items: List[Tuple[str, str]] = []
+    seen_smiles: set[str] = set()
+    for idx, item in enumerate(items or []):
+        raw_smi = str(item.get("smiles") or "").strip()
+        if not raw_smi:
+            continue
+        raw_name = str(item.get("name") or "").strip() or f"Analog {idx + 1}"
+        if raw_smi in seen_smiles:
+            continue
+        seen_smiles.add(raw_smi)
+        cleaned_items.append((raw_name, raw_smi))
+        if len(cleaned_items) >= 10:
+            break
+
+    if not cleaned_items:
+        raise ValueError("Provide at least 1 valid ligand SMILES to batch dock.")
+
+    target_meta = _TARGET_BY_ID.get(clean_pdb)
+    tgt_name = target_meta["name"] if target_meta else f"RCSB PDB {clean_pdb}"
+    ref_kcal = REFERENCE_BENCHMARKS_KCAL.get(clean_pdb)
+    resistance_sites = target_meta.get("resistance_sites") if target_meta else []
+    metal_present: Optional[str] = None
+    device_str = _detect_docking_device()
+
+    rows: List[Dict[str, Any]] = []
+    for name, raw_smi in cleaned_items:
+        try:
+            mol, canonical, _, _ = standardize_smiles(raw_smi)
+            svg = render_svg(mol, width=220, height=130)
+            res = dock_ligand_cached(
+                conn,
+                smiles=canonical,
+                pdb_id=clean_pdb,
+                num_poses=3,
+                conformer_count=conformer_count,
+                box_size=box_size,
+                force=force,
+            )
+            device_str = res.get("device") or device_str
+            if not metal_present and res.get("metal_present"):
+                metal_present = res.get("metal_present")
+            top_pose = (res.get("poses") or [None])[0]
+            if top_pose is None:
+                rows.append(
+                    {
+                        "rank": 0,
+                        "name": name,
+                        "smiles": canonical,
+                        "svg": svg,
+                        "affinity_kcal_mol": None,
+                        "estimated_ki_nm": None,
+                        "ligand_efficiency": None,
+                        "strain_kcal_mol": None,
+                        "strain_status": None,
+                        "hbond_count": 0,
+                        "native_contact_overlap_pct": None,
+                        "metal_anchor_distance_a": None,
+                        "metal_anchor_status": None,
+                        "clash_count": 0,
+                        "tsr_hotspot_contacts": [],
+                        "top_contacts": [],
+                        "delta_vs_reference_kcal_mol": None,
+                        "delta_vs_best_kcal_mol": None,
+                        "cached": bool(res.get("cached")),
+                        "error": "No valid non-clashing pose found in pocket box.",
+                    }
+                )
+                continue
+
+            interactions = top_pose.get("interactions") or []
+            aff = float(top_pose["affinity_kcal_mol"])
+            clash_count = sum(1 for i in interactions if i.get("interaction_type") == "Clash")
+            tsr_hits = _match_resistance_residues(interactions, resistance_sites)
+            top_contacts = [
+                f"{i['residue']} {i['interaction_type']} ({i['distance_angstrom']} Å)"
+                for i in interactions[:4]
+            ]
+            delta_ref = round(aff - float(ref_kcal), 2) if ref_kcal is not None else None
+            rows.append(
+                {
+                    "rank": 0,
+                    "name": name,
+                    "smiles": canonical,
+                    "svg": svg,
+                    "affinity_kcal_mol": round(aff, 2),
+                    "estimated_ki_nm": top_pose.get("estimated_ki_nm"),
+                    "ligand_efficiency": top_pose.get("ligand_efficiency"),
+                    "strain_kcal_mol": top_pose.get("strain_kcal_mol"),
+                    "strain_status": top_pose.get("strain_status"),
+                    "hbond_count": int(top_pose.get("hbond_count") or 0),
+                    "native_contact_overlap_pct": top_pose.get("native_contact_overlap_pct"),
+                    "metal_anchor_distance_a": top_pose.get("metal_anchor_distance_a"),
+                    "metal_anchor_status": top_pose.get("metal_anchor_status"),
+                    "clash_count": clash_count,
+                    "tsr_hotspot_contacts": tsr_hits,
+                    "top_contacts": top_contacts,
+                    "delta_vs_reference_kcal_mol": delta_ref,
+                    "delta_vs_best_kcal_mol": None,
+                    "cached": bool(res.get("cached")),
+                    "error": None,
+                }
+            )
+        except Exception as exc:
+            rows.append(
+                {
+                    "rank": 0,
+                    "name": name,
+                    "smiles": raw_smi,
+                    "svg": "",
+                    "affinity_kcal_mol": None,
+                    "estimated_ki_nm": None,
+                    "ligand_efficiency": None,
+                    "strain_kcal_mol": None,
+                    "strain_status": None,
+                    "hbond_count": 0,
+                    "native_contact_overlap_pct": None,
+                    "metal_anchor_distance_a": None,
+                    "metal_anchor_status": None,
+                    "clash_count": 0,
+                    "tsr_hotspot_contacts": [],
+                    "top_contacts": [],
+                    "delta_vs_reference_kcal_mol": None,
+                    "delta_vs_best_kcal_mol": None,
+                    "cached": False,
+                    "error": str(exc),
+                }
+            )
+
+    def _sort_key(r: Dict[str, Any]) -> Tuple[int, float]:
+        if r.get("affinity_kcal_mol") is None or r.get("error"):
+            return (2, 999.0)
+        strain = float(r.get("strain_kcal_mol") or 0.0)
+        return (0 if strain <= 5.0 else 1, float(r["affinity_kcal_mol"]))
+
+    rows.sort(key=_sort_key)
+
+    valid_rows = [r for r in rows if r.get("affinity_kcal_mol") is not None and not r.get("error")]
+    best_aff = float(valid_rows[0]["affinity_kcal_mol"]) if valid_rows else None
+    for idx, r in enumerate(rows):
+        r["rank"] = idx + 1
+        if best_aff is not None and r.get("affinity_kcal_mol") is not None and not r.get("error"):
+            r["delta_vs_best_kcal_mol"] = round(float(r["affinity_kcal_mol"]) - best_aff, 2)
+
+    relaxed_count = sum(1 for r in valid_rows if float(r.get("strain_kcal_mol") or 0.0) <= 5.0)
+    high_strain_names = [r["name"] for r in valid_rows if float(r.get("strain_kcal_mol") or 0.0) > 5.0]
+    tsr_touch_names = [r["name"] for r in valid_rows if r.get("tsr_hotspot_contacts")]
+
+    if valid_rows:
+        winner = valid_rows[0]
+        w_aff = float(winner["affinity_kcal_mol"])
+        w_ki = winner.get("estimated_ki_nm")
+        ki_str = f"{w_ki:.0f} nM" if w_ki is not None and w_ki < 1000 else f"{(w_ki or 0) / 1000:.2f} µM"
+        ref_txt = ""
+        if ref_kcal is not None and winner.get("delta_vs_reference_kcal_mol") is not None:
+            dref = float(winner["delta_vs_reference_kcal_mol"])
+            ref_txt = (
+                f" It matches/beats the {ref_kcal} kcal/mol pocket benchmark ({dref:+.1f} kcal/mol)."
+                if dref <= 0.3
+                else f" It sits {dref:+.1f} kcal/mol behind the {ref_kcal} kcal/mol pocket benchmark."
+            )
+        strain_note = (
+            f" Note: {len(high_strain_names)} analog(s) ({', '.join(high_strain_names[:3])}) require >5 kcal/mol internal bending strain and were penalized."
+            if high_strain_names
+            else f" All {relaxed_count} ranked analogs adopt low-strain bound conformations."
+        )
+        layperson_summary = (
+            f"Across {len(valid_rows)} analogs docked into {tgt_name}, {winner['name']} ranks #1 ({w_aff:.2f} kcal/mol, est. Ki ~{ki_str})."
+            f"{ref_txt}{strain_note}"
+        )
+        tsr_note = (
+            f"TSR hotspot overlap on {len(tsr_touch_names)} analog(s) ({', '.join(tsr_touch_names[:3])})"
+            if tsr_touch_names
+            else "No TSR hotspot collisions flagged"
+        )
+        ref_chem = f" | Ref={ref_kcal:.2f} (dRef={winner.get('delta_vs_reference_kcal_mol'):+.2f})" if ref_kcal is not None and winner.get("delta_vs_reference_kcal_mol") is not None else ""
+        chemist_summary = (
+            f"PDB={clean_pdb} | N={len(valid_rows)}/{len(rows)} valid ({relaxed_count} relaxed <=5 kcal/mol) | "
+            f"#1 {winner['name']}: dG={w_aff:.2f} kcal/mol, LE={winner.get('ligand_efficiency')}, "
+            f"Strain=+{winner.get('strain_kcal_mol')} kcal/mol{ref_chem} | {tsr_note}."
+        )
+    else:
+        layperson_summary = f"None of the {len(rows)} submitted ligands produced a non-clashing pose inside {tgt_name}."
+        chemist_summary = f"PDB={clean_pdb} | 0/{len(rows)} valid docked poses within box_size={box_size} A."
+
+    return {
+        "pdb_id": clean_pdb,
+        "target_name": tgt_name,
+        "reference_benchmark_kcal_mol": ref_kcal,
+        "metal_present": metal_present,
+        "device": device_str,
+        "runtime_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+        "layperson_summary": layperson_summary,
+        "chemist_summary": chemist_summary,
+        "rows": rows,
+    }
 

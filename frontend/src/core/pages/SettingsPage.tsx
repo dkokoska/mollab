@@ -9,6 +9,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { mollabApi } from "../../apps/mollab/api";
+import { PageTabBar, type AlphaTabItem } from "../components/AlphaTabs";
 import type {
   CacheStatsResponse,
   CustomDatasetRecord,
@@ -495,11 +496,11 @@ export const SettingsPage: React.FC<Props> = ({
 
   return (
     <div className="max-w-5xl space-y-5">
-      {/* Sticky Top Header & Tab Bar (sits cleanly below the 36px learning banner) */}
-      <div className="sticky top-9 z-20 -mx-2 px-2 pt-1 pb-3 bg-[#0b1120]/95 backdrop-blur-md border-b border-slate-800/80 space-y-3">
+      {/* Sticky Top Header & Alpha Tab Bar */}
+      <div className="sticky top-9 z-20 -mx-2 px-2 pt-1 bg-[#0b1120]/95 backdrop-blur-md space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Wrench className="w-5 h-5 text-emerald-400 shrink-0" />
+            <Wrench className="w-5 h-5 text-cyan-300 shrink-0" />
             <div className="min-w-0">
               <h1 className="text-lg font-bold text-slate-100 leading-tight">MolLab Settings</h1>
               <p className="text-xs text-slate-400 truncate">
@@ -536,41 +537,23 @@ export const SettingsPage: React.FC<Props> = ({
           </div>
         </div>
 
-        <div
-          role="tablist"
-          aria-label="MolLab Settings sections"
-          className="flex flex-wrap items-center gap-1.5"
-        >
-          {tabs.map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => selectTab(tab.id)}
-                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
-                  active
-                    ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
-                    : "bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
-                }`}
-              >
-                {tab.icon}
-                <span>{tab.label}</span>
-                {tab.badge && (
-                  <span
-                    className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${
-                      active ? "bg-emerald-500/20 text-emerald-200" : "bg-slate-800 text-slate-400"
-                    }`}
-                  >
-                    {tab.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+        <PageTabBar
+          ariaLabel="MolLab Settings sections"
+          activeId={activeTab}
+          onChange={selectTab}
+          tabs={tabs.map((t): AlphaTabItem<SettingsTabId> => ({
+            id: t.id,
+            label: t.label,
+            icon: t.icon,
+            badge: t.badge,
+            dot:
+              t.id === "server"
+                ? mollabHealth?.status === "ok"
+                  ? "emerald"
+                  : "rose"
+                : null,
+          }))}
+        />
       </div>
 
       {errorMsg && (

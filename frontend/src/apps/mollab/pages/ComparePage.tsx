@@ -11,6 +11,7 @@ import {
   YAxis,
 } from "recharts";
 import { DOMAIN_PROFILES, mollabApi } from "../api";
+import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { BoiledEggChart } from "../components/BoiledEggChart";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
@@ -911,49 +912,37 @@ export const ComparePage: React.FC<Props> = ({
         );
       })()}
 
-      {/* Series Lens Switcher */}
+      {/* Sticky Alpha Series Lens Tabs */}
       {data && data.rows.length > 0 && (
-        <div className="sticky top-9 z-20 bg-[#080d1a]/95 backdrop-blur-md border border-slate-800 rounded-xl px-2.5 py-2 shadow-lg flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-1">
-            {[
-              { id: "matrix" as const, label: "1 · Analog Matrix", badge: `${data.rows.length}` },
+        <div className="sticky top-9 z-20 bg-[#0b1120]/95 backdrop-blur-md pt-1">
+          <PageTabBar
+            ariaLabel="Analog comparison views"
+            activeId={compareLens}
+            onChange={setCompareLens}
+            tabs={[
               {
-                id: "pareto" as const,
-                label: "2 · Pareto & Permeation",
-                badge: `${paretoPoints.filter((p) => p.isPareto).length} Frontier`,
+                id: "matrix",
+                label: "Analog Matrix",
+                badge: data.rows.length,
               },
               {
-                id: "mmp" as const,
-                label: "3 · MMP Cliff Transforms",
-                badge: `${data.mmps?.length ?? 0}`,
+                id: "pareto",
+                label: "Pareto & Permeation",
+                badge: paretoPoints.filter((p) => p.isPareto).length,
               },
-              { id: "all" as const, label: "4 · Show All", badge: null },
-            ].map((tab) => {
-              const active = compareLens === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setCompareLens(tab.id)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-semibold transition ${
-                    active
-                      ? "bg-emerald-500/20 border border-emerald-500/45 text-emerald-200"
-                      : "border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/70"
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  {tab.badge && (
-                    <span className="px-1.5 py-0.2 rounded bg-slate-900 border border-slate-800 text-[10px] font-mono text-cyan-300">
-                      {tab.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-          <span className="text-[10.5px] text-slate-400">
-            Parent: <strong className="text-slate-200">{data.reference_name}</strong>
-          </span>
+              {
+                id: "mmp",
+                label: "MMP Cliff Transforms",
+                badge: data.mmps?.length ?? 0,
+              },
+              { id: "all", label: "Show All" },
+            ]}
+            rightSlot={
+              <span className="text-[11px] text-slate-400">
+                Parent: <strong className="text-slate-200">{data.reference_name}</strong>
+              </span>
+            }
+          />
         </div>
       )}
 
@@ -1083,7 +1072,7 @@ export const ComparePage: React.FC<Props> = ({
                         </td>
                         <td className="px-2 py-1.5">
                           <div
-                            className="w-16 h-12 rounded bg-white p-0.5 border border-slate-700 overflow-hidden [&>svg]:w-full [&>svg]:h-full"
+                            className="w-16 h-12 rounded mol-svg-dark p-0.5 border border-slate-700 overflow-hidden [&>svg]:w-full [&>svg]:h-full"
                             dangerouslySetInnerHTML={{ __html: r.svg }}
                           />
                         </td>

@@ -1,0 +1,145 @@
+import React, { useEffect, useState } from "react";
+import { Brain, FlaskConical } from "lucide-react";
+import { PageTabBar } from "../../../core/components/AlphaTabs";
+import { QsarStudioPanel } from "./library/QsarStudioPanel";
+import { WetLabAssayLoopPanel } from "./library/WetLabAssayLoopPanel";
+import type { DomainProfileId, ProjectRecord } from "../types";
+
+export type QsarSubTab = "studio" | "wetlab";
+export type QsarAudience = "dual" | "plain" | "chemist";
+
+const QSAR_AUDIENCE_KEY = "mollab_qsar_audience_v1";
+
+function loadQsarAudience(): QsarAudience {
+  try {
+    const v = window.localStorage.getItem(QSAR_AUDIENCE_KEY);
+    if (v === "plain" || v === "chemist" || v === "dual") return v;
+  } catch {
+    // ignore storage errors
+  }
+  return "dual";
+}
+
+interface Props {
+  activeSmiles: string;
+  activeName: string;
+  domainProfile: DomainProfileId;
+  projects: ProjectRecord[];
+  activeProjectId?: number | "";
+  initialSubTab?: QsarSubTab | null;
+  incomingDoc2MolId?: number | null;
+  onClearIncoming?: () => void;
+  onProjectsChanged: () => void;
+  onOpenProfiler: (smiles: string, name: string) => void;
+  onOpenDiscovery?: () => void;
+}
+
+export const QsarPage: React.FC<Props> = ({
+  activeSmiles,
+  activeName,
+  domainProfile,
+  projects,
+  activeProjectId,
+  initialSubTab,
+  incomingDoc2MolId,
+  onClearIncoming,
+  onProjectsChanged,
+  onOpenProfiler,
+  onOpenDiscovery,
+}) => {
+  const [subTab, setSubTab] = useState<QsarSubTab>(initialSubTab || "studio");
+  const [audience, setAudience] = useState<QsarAudience>(() => loadQsarAudience());
+
+  useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+      onClearIncoming?.();
+    }
+  }, [initialSubTab, onClearIncoming]);
+
+  return (
+    <div className="space-y-4">
+      <PageTabBar
+        ariaLabel="QSAR and Wet-Lab ML tools"
+        activeId={subTab}
+        onChange={setSubTab}
+        tabs={[
+          {
+            id: "studio",
+            label: "QSAR Studio",
+            icon: <Brain className="w-3.5 h-3.5" />,
+          },
+          {
+            id: "wetlab",
+            label: "Wet-Lab Feedback Loop",
+            icon: <FlaskConical className="w-3.5 h-3.5" />,
+          },
+        ]}
+        rightSlot={
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[10.5px]"
+              role="group"
+              aria-label="QSAR explanation mode"
+            >
+              {(
+                [
+                  { id: "dual", label: "Dual View" },
+                  { id: "plain", label: "Plain English" },
+                  { id: "chemist", label: "Chemist Detail" },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    setAudience(m.id);
+                    try {
+                      window.localStorage.setItem(QSAR_AUDIENCE_KEY, m.id);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  className={`px-2 py-0.5 rounded font-semibold transition-colors ${
+                    audience === m.id
+                      ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
+                      : "text-slate-400 hover:text-slate-200 border border-transparent"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <span className="text-[11px] text-slate-400 hidden sm:inline">
+              {subTab === "studio"
+                ? "Auto-benchmark featurizers via Scaffold CV & predict new molecules"
+                : "Ingest plate CSV measurements, audit residuals & retrain QSAR"}
+            </span>
+          </div>
+        }
+      />
+
+      {subTab === "studio" ? (
+        <QsarStudioPanel
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          domainProfile={domainProfile}
+          projects={projects}
+          activeProjectId={activeProjectId}
+          audience={audience}
+          incomingDoc2MolId={incomingDoc2MolId}
+          onClearIncomingDoc2Mol={onClearIncoming}
+          onOpenProfiler={onOpenProfiler}
+          onOpenDiscovery={onOpenDiscovery}
+        />
+      ) : (
+        <WetLabAssayLoopPanel
+          projects={projects}
+          activeProjectId={activeProjectId}
+          onProjectsChanged={onProjectsChanged}
+          onOpenProfiler={onOpenProfiler}
+        />
+      )}
+    </div>
+  );
+};

@@ -14,6 +14,73 @@
   }
 }
 
+/* True dark-navy molecular structure canvas (.mol-svg-dark) */
+.mol-svg-dark {
+  background-color: #0b1426 !important;
+}
+
+.mol-svg-dark svg {
+  background: transparent !important;
+}
+
+.mol-svg-dark svg > rect:first-of-type {
+  fill: transparent !important;
+}
+
+.mol-svg-dark svg path[style*="stroke:#000000"],
+.mol-svg-dark svg path[style*="stroke:#000;"],
+.mol-svg-dark svg path[stroke="#000000"] {
+  stroke: #cbd5e1 !important;
+}
+
+.mol-svg-dark svg path[fill="#000000"],
+.mol-svg-dark svg path[fill="#000"],
+.mol-svg-dark svg text[fill="#000000"] {
+  fill: #e2e8f0 !important;
+}
+
+.mol-svg-dark svg path[fill="#0000FF"],
+.mol-svg-dark svg path[style*="stroke:#0000FF"] {
+  fill: #38bdf8;
+  stroke: #38bdf8;
+}
+
+.mol-svg-dark svg path[fill="#FF0000"],
+.mol-svg-dark svg path[style*="stroke:#FF0000"] {
+  fill: #fb7185;
+  stroke: #fb7185;
+}
+
+.mol-svg-dark svg path[fill="#00CC00"],
+.mol-svg-dark svg path[style*="stroke:#00CC00"] {
+  fill: #4ade80;
+  stroke: #4ade80;
+}
+
+.mol-svg-dark svg path[fill="#CCCC00"],
+.mol-svg-dark svg path[style*="stroke:#CCCC00"] {
+  fill: #fbbf24;
+  stroke: #fbbf24;
+}
+
+.mol-svg-dark svg path[fill="#7F4C19"],
+.mol-svg-dark svg path[style*="stroke:#7F4C19"] {
+  fill: #fb923c;
+  stroke: #fb923c;
+}
+
+.mol-svg-dark svg path[fill="#33CCCC"],
+.mol-svg-dark svg path[style*="stroke:#33CCCC"] {
+  fill: #2dd4bf;
+  stroke: #2dd4bf;
+}
+
+.mol-svg-dark svg ellipse[class^="atom-"],
+.mol-svg-dark svg path[style*="stroke-width:0.0px"] {
+  fill-opacity: 0.42 !important;
+  stroke-opacity: 0.42 !important;
+}
+
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;

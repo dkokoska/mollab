@@ -2,11 +2,24 @@ import type { DomainProfileId } from "./types";
 
 export interface LabActionSpec {
   label: string;
-  type: "profiler" | "pbpk" | "docking" | "compare" | "discovery" | "playground" | "agent" | "library";
+  type:
+    | "profiler"
+    | "pbpk"
+    | "pbpk_translation"
+    | "pbpk_field"
+    | "docking"
+    | "compare"
+    | "discovery"
+    | "playground"
+    | "agent"
+    | "library"
+    | "leadlab"
+    | "hash";
   smiles?: string;
   name?: string;
   domain?: DomainProfileId;
-  librarySubView?: "library" | "alerts" | "datasets" | "assays" | "iuclid" | "qsar";
+  librarySubView?: "library" | "notebook" | "alerts" | "datasets" | "assays" | "iuclid" | "qsar";
+  hash?: string;
   compareItems?: { name: string; smiles: string }[];
   playgroundSeedId?: string;
   playgroundMutId?: string;
@@ -64,6 +77,341 @@ export interface AtlasCategoryMeta {
     target: "profiler" | "pbpk" | "docking";
   };
 }
+
+export interface PlatformCapabilityItem {
+  id: string;
+  title: string;
+  badge?: "New" | "Promoted" | "Upgraded";
+  domains: ("agro" | "pharma")[];
+  plainQuestion: string;
+  plainOutcome: string;
+  chemistEngine: string;
+  highlights: string[];
+  openAction: LabActionSpec;
+  relatedLabId?: string;
+}
+
+export interface PlatformCapabilityStage {
+  id: string;
+  stepNum: string;
+  title: string;
+  subtitle: string;
+  accent: "emerald" | "cyan" | "teal" | "amber" | "violet" | "indigo";
+  items: PlatformCapabilityItem[];
+}
+
+export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
+  {
+    id: "stage_discover",
+    stepNum: "1",
+    title: "Discover · Find & Extract Leads",
+    subtitle: "Wide-net virtual screening, scaffold hopping, and automated literature/patent ingestion",
+    accent: "emerald",
+    items: [
+      {
+        id: "cap_hit_discovery",
+        title: "Wide-Net Hit Discovery Funnel",
+        domains: ["agro", "pharma"],
+        plainQuestion: "What known or similar molecules already exist—and how can I tweak mine without copying a competitor's patent?",
+        plainOutcome: "Screens hundreds of analogs in seconds, removes patent overlaps, and highlights top clean candidates.",
+        chemistEngine: "BRICS scaffold hopping + 127 HRAC/FRAC/IRAC MoA targets + ChEMBL read-across + Local QSAR Scoring + MMP cliffs.",
+        highlights: ["BRICS Hopping", "Patent Exclusion", "127 Agro Targets"],
+        openAction: { label: "Open Hit Discovery", type: "discovery", domain: "agro_herbicide" },
+        relatedLabId: "lab_activity_cliffs",
+      },
+      {
+        id: "cap_literature_doc2mol",
+        title: "Literature & Doc2Mol Patents",
+        domains: ["agro", "pharma"],
+        plainQuestion: "Can I extract chemical structures and assay tables straight out of a research paper or PDF patent?",
+        plainOutcome: "Turns dense PDFs, PubMed abstracts, and Google Patents into clean, clickable molecule series.",
+        chemistEngine: "Doc2Mol IUPAC/SMILES extractor + ChEMBL/PubMed literature dossier + OPSIN structure resolver.",
+        highlights: ["Patent Extraction", "Doc2Mol Series", "PubMed Dossier"],
+        openAction: { label: "Open Literature & Patents", type: "hash", hash: "#/mollab/literature" },
+        relatedLabId: "lab_activity_cliffs",
+      },
+    ],
+  },
+  {
+    id: "stage_profile",
+    stepNum: "2",
+    title: "Profile & Safety · Regulatory & Alerts",
+    subtitle: "Multi-lens ADMET profiling, environmental fate checks, and experimental data anchoring",
+    accent: "cyan",
+    items: [
+      {
+        id: "cap_5lens_profiler",
+        title: "5-Lens Profiler & Safety",
+        domains: ["agro", "pharma"],
+        plainQuestion: "Is this molecule safe, absorbable, and free of red-flag chemical traps before we spend lab budget?",
+        plainOutcome: "Grades drug/agro likeness, toxicity alerts, soil leaching, and metabolic hotspots with a 2D Inspector Rail.",
+        chemistEngine: "38-class ML + 3D USRCAT MoA + 44-endpoint GPU ADMET-AI + OECD QSAR Toolbox 4.9 + EU/EPA Tier-1 RQ + Dual-Audience View.",
+        highlights: ["2D Sketch & Alerts", "GPU ADMET-AI", "Tier-1 Soil & Bee RQ"],
+        openAction: {
+          label: "Open Profiler",
+          type: "profiler",
+          smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+          name: "2,4-D",
+          domain: "agro_herbicide",
+        },
+        relatedLabId: "lab_acid_trapping",
+      },
+      {
+        id: "cap_iuclid_provenance",
+        title: "IUCLID 6 (.i6z) & OECD Provenance",
+        domains: ["agro", "pharma"],
+        plainQuestion: "Are these numbers computer guesses or backed by real regulatory GLP laboratory tests?",
+        plainOutcome: "Tags every property as Measured Experimental vs. In Silico and lets lab truth override computer estimates.",
+        chemistEngine: "OECD Harmonised Template (.i6z) OHT XML ingestion + Klimisch K1–K4 reliability gating + Predicted-vs-Measured anchoring.",
+        highlights: ["IUCLID .i6z Parser", "Klimisch K1–K4", "Measured Anchors"],
+        openAction: { label: "Open IUCLID Ingestion", type: "library", librarySubView: "iuclid" },
+        relatedLabId: "lab_experimental_provenance",
+      },
+      {
+        id: "cap_custom_smarts",
+        title: "Custom Structural Alerts (SMARTS)",
+        domains: ["agro", "pharma"],
+        plainQuestion: "Can my team enforce our own banned chemical motifs or persistent 'forever-chemical' rules automatically?",
+        plainOutcome: "Highlights problematic substructures in bright neon right inside the 2D drawing across every screen.",
+        chemistEngine: "Live RDKit SMARTS compiler + PMT/TFA/AMES guardrails + instant SVG atom-bond highlighting across Profiler & Agent.",
+        highlights: ["Live SMARTS Verify", "PFAS / TFA Traps", "Global Guardrails"],
+        openAction: { label: "Open SMARTS Rules", type: "library", librarySubView: "alerts" },
+        relatedLabId: "lab_fix_liability",
+      },
+    ],
+  },
+  {
+    id: "stage_biokinetics",
+    stepNum: "3",
+    title: "Biokinetics & Field Lab · Test Tube to Farm",
+    subtitle: "Whole-plant movement, in vitro-to-in planta diagnosis, crop safeners, and tank-mix agronomy",
+    accent: "teal",
+    items: [
+      {
+        id: "cap_pbpk_plant_human",
+        title: "Plant & Human PBPK Simulation",
+        domains: ["agro", "pharma"],
+        plainQuestion: "Does a sprayed herbicide move down into weed roots—or in medicine, reach the right organ safely?",
+        plainOutcome: "Plots hour-by-hour uptake, 6h rain wash-off survival, phloem vs. xylem routing, or multi-dose human organ curves.",
+        chemistEngine: "Kleier Phloem Index + Briggs Xylem TSCF + cuticle/rainfastness ODEs + 8-compartment human PBPK & CYP DDI.",
+        highlights: ["Phloem vs. Xylem", "Rainfastness", "8-Organ Human PBPK"],
+        openAction: {
+          label: "Open PBPK Studio",
+          type: "pbpk",
+          smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+          name: "2,4-D",
+          domain: "agro_herbicide",
+        },
+        relatedLabId: "lab_plant_biokinetics",
+      },
+      {
+        id: "cap_invitro_inplanta",
+        title: "In Vitro → In Planta Translation",
+        badge: "New",
+        domains: ["agro"],
+        plainQuestion: "Why did a molecule crush the purified enzyme in a test tube, yet completely fail when sprayed on a live plant?",
+        plainOutcome: "Pinpoints the #1 physical, leaf-wax, vacuole-trapping, or detox bottleneck—and proposes removable pro-herbicide masks.",
+        chemistEngine: "6-barrier mechanistic cascade (crystal lockup, cuticle wax, vacuole/stroma trapping, CYP/GST/UGT NTSR, vascular flow, Cheng-Prusoff).",
+        highlights: ["6-Barrier Diagnosis", "Pro-Herbicide Masking", "Paired SAR Sweep"],
+        openAction: {
+          label: "Open Translation Lab",
+          type: "pbpk_translation",
+          smiles: "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+          name: "Mesotrione",
+          domain: "agro_herbicide",
+        },
+        relatedLabId: "lab_in_vitro_to_planta",
+      },
+      {
+        id: "cap_crop_safeners",
+        title: "Crop Safety & Herbicide Safeners",
+        badge: "New",
+        domains: ["agro"],
+        plainQuestion: "Will this weed killer harm the cash crop (corn, rice, wheat), and can adding a safener protect the crop?",
+        plainOutcome: "Compares crop vs. weed survival margin, NTSR detox immunity, and neighbor vapor-drift risk in plain terms.",
+        chemistEngine: "Species CYP/GST/UGT induction simulator + safener pairing (Isoxadifen/Benoxacor) + vapor pressure ester drift estimator.",
+        highlights: ["Safener Rescue", "NTSR Risk Check", "Low-Drift Esters"],
+        openAction: {
+          label: "Simulate Crop Safety",
+          type: "pbpk_translation",
+          smiles: "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+          name: "Mesotrione",
+          domain: "agro_herbicide",
+        },
+        relatedLabId: "lab_crop_selectivity_and_drift",
+      },
+      {
+        id: "cap_field_lab",
+        title: "Field Lab: Tank Mix, Resistance & Soil",
+        badge: "New",
+        domains: ["agro"],
+        plainQuestion: "What goes wrong on a real farm—hard well water, tank-mix clashes, multi-year weed resistance, or groundwater plumes?",
+        plainOutcome: "Models AMS water conditioning, auxin × ACCase antagonism, 15-season durability, and -CF₃ → TFA soil leaching.",
+        chemistEngine: "Hardness Ca²⁺/Mg²⁺ chelation + AMS rescue + TSR/NTSR stochastic field evolution + Rf retardation / TFA plume tracker.",
+        highlights: ["Hard-Water AMS", "15-Yr Durability", "TFA Plume Check"],
+        openAction: {
+          label: "Open Field Lab",
+          type: "pbpk_field",
+          smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+          name: "2,4-D",
+          domain: "agro_herbicide",
+        },
+        relatedLabId: "lab_field_agronomy_and_stewardship",
+      },
+    ],
+  },
+  {
+    id: "stage_binding",
+    stepNum: "4",
+    title: "3D Binding & Resistance · Pocket Fit",
+    subtitle: "Interactive 3D enzyme pockets, 2D atom-residue contact maps, and analog series comparison",
+    accent: "amber",
+    items: [
+      {
+        id: "cap_docking_poseview",
+        title: "Pocket Docking · 2D PoseView & Pocket Zoom",
+        badge: "New",
+        domains: ["agro", "pharma"],
+        plainQuestion: "Does this molecule actually snap cleanly into the target enzyme pocket like a key in a lock without twisting awkwardly?",
+        plainOutcome: "Zooms right into the 3D active site, highlights metal anchors, and draws a flat 2D map showing exact residue contacts.",
+        chemistEngine: "19-target crystal library + 3Dmol Pocket Zoom + MMFF94 bound-pose strain + Fe²⁺/Mg²⁺ chelation distances + SVG 2D PoseView.",
+        highlights: ["3D Pocket Zoom", "2D PoseView SVG", "MMFF94 Strain"],
+        openAction: {
+          label: "Open Pocket Docking",
+          type: "docking",
+          smiles: "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+          name: "Mesotrione",
+          domain: "agro_herbicide",
+        },
+        relatedLabId: "lab_docking_poseview_batch",
+      },
+      {
+        id: "cap_batch_pocket_compare",
+        title: "Batch Pocket Compare (Up to 10 Analogs)",
+        badge: "New",
+        domains: ["agro", "pharma"],
+        plainQuestion: "Which of my 10 candidate variations fits the enzyme pocket best while staying physically relaxed?",
+        plainOutcome: "Ranks your whole Working Set side-by-side against the reference benchmark and jumps to any 3D pose in 1 click.",
+        chemistEngine: "Same-grid batch receptor docking + ΔBest vs. reference benchmark + strain-penalized ranking + ELN snapshot export.",
+        highlights: ["10-Analog Series", "Ref Benchmark ΔBest", "1-Click 3D Jump"],
+        openAction: {
+          label: "Compare Series in 3D",
+          type: "docking",
+          smiles: "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+          name: "Mesotrione",
+          domain: "agro_herbicide",
+        },
+        relatedLabId: "lab_docking_poseview_batch",
+      },
+      {
+        id: "cap_tsr_cofolding",
+        title: "TSR Mutant ΔΔG & Boltz-2 Co-Folding",
+        domains: ["agro", "pharma"],
+        plainQuestion: "If field weeds or fungi evolve a genetic mutation, will this active still bind—or lose all potency?",
+        plainOutcome: "Simulates wild-type vs. mutant resistance fold-shift and prepares local GPU Boltz-2 full protein-ligand folding jobs.",
+        chemistEngine: "Site-directed mutagenesis ΔΔG resistance scan + 8-target selectivity matrix + local RTX 5090 Boltz-2 YAML co-folding.",
+        highlights: ["Mutant Fold-Shift", "8-Target Panel", "Local Boltz-2 GPU"],
+        openAction: {
+          label: "Run TSR Resistance",
+          type: "docking",
+          smiles: "Cn1cc(C(=O)Nc2ccccc2-c2cc(F)c(F)c(F)c2)c(C(F)F)n1",
+          name: "Fluxapyroxad",
+          domain: "agro_fungicide",
+        },
+        relatedLabId: "lab_tsr_resistance",
+      },
+    ],
+  },
+  {
+    id: "stage_optimize",
+    stepNum: "5",
+    title: "Optimize & ML · Custom Models & Analogs",
+    subtitle: "Scaffold-validated machine learning, analog side-by-side matrices, and evolutionary lead design",
+    accent: "violet",
+    items: [
+      {
+        id: "cap_qsar_studio",
+        title: "QSAR & ML Models + Wet-Lab Loop",
+        badge: "Promoted",
+        domains: ["agro", "pharma"],
+        plainQuestion: "Can MolLab learn from my own lab or regulatory measurements to predict new untested molecules reliably?",
+        plainOutcome: "Trains and grades custom predictors on trusted data with plain-English health warnings when a molecule looks too unfamiliar.",
+        chemistEngine: "Auto-featurizer benchmark + Murcko Scaffold GroupKFold CV + split-conformal 90% CI + Tanimoto Applicability Domain.",
+        highlights: ["Scaffold-CV Honest Score", "Conformal 90% CI", "Wet-Lab Feedback"],
+        openAction: { label: "Open QSAR & ML Models", type: "library", librarySubView: "qsar" },
+        relatedLabId: "lab_experimental_qsar",
+      },
+      {
+        id: "cap_leadlab_compare",
+        title: "Lead Lab, Synthesis & Analog Matrix",
+        domains: ["agro", "pharma"],
+        plainQuestion: "How do I evolve a flawed hit into a cleaner candidate—and verify a chemist can actually synthesize it?",
+        plainOutcome: "Scores multi-parameter trade-offs (Pareto frontier), evolves regulatory-safe analogs, and sketches step-by-step synthesis.",
+        chemistEngine: "Pareto MPO fitness + evolutionary analog generator + retrosynthetic route planner + side-by-side Analog Matrix.",
+        highlights: ["Pareto MPO", "Retrosynthesis", "Analog Matrix"],
+        openAction: {
+          label: "Open Lead Lab",
+          type: "leadlab",
+          smiles: "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+          name: "Mesotrione",
+          domain: "agro_herbicide",
+        },
+        relatedLabId: "lab_activity_cliffs",
+      },
+    ],
+  },
+  {
+    id: "stage_workspace",
+    stepNum: "6",
+    title: "Workspace Memory & AI · Decisions & Recall",
+    subtitle: "Persistent Electronic Lab Notebook, tool-grounded Autonomous Agent, and PDF reporting",
+    accent: "indigo",
+    items: [
+      {
+        id: "cap_lab_notebook",
+        title: "Computational Lab Notebook (ELN)",
+        badge: "New",
+        domains: ["agro", "pharma"],
+        plainQuestion: "Where do we save findings, attach chemical structures, and keep track of hypotheses validated or ruled out?",
+        plainOutcome: "Provides a dedicated project notebook with 1-click verdict capture from any page, molecule cards, and clean PDF Project Books.",
+        chemistEngine: "Multi-molecule RDKit SVG snapshots + 5 ELN templates + Draft/Hypothesis/Validated/Refuted/Decision tracking + Markdown & Print export.",
+        highlights: ["1-Click Save Verdict", "Hypothesis States", "Project Book PDF"],
+        openAction: { label: "Open Lab Notebook", type: "library", librarySubView: "notebook" },
+        relatedLabId: "lab_eln_ai_recall",
+      },
+      {
+        id: "cap_discovery_agent",
+        title: "23-Tool Autonomous Discovery Agent",
+        badge: "Upgraded",
+        domains: ["agro", "pharma"],
+        plainQuestion: "Can an AI assistant run real calculations across these engines and remember what our team already logged in the notebook?",
+        plainOutcome: "Plans multi-step chemistry analyses using real local tools, searches your saved ELN entries, and explains every trade-off clearly.",
+        chemistEngine: "23 live tools (RDKit, ADMET-AI, Docking, TSR ΔΔG, In Planta, Safeners, Field Lab, Retrosynthesis & search_lab_notebook) + Cloud/Local GPU.",
+        highlights: ["23 Live Tools", "ELN Memory Recall", "Cloud or Local GPU"],
+        openAction: {
+          label: "Open Discovery Agent",
+          type: "agent",
+          smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+          name: "2,4-D",
+          domain: "agro_herbicide",
+          agentPrompt:
+            "Search our Lab Notebook for active hypotheses, then evaluate 2,4-D plant translation bottlenecks and soil leaching durability.",
+        },
+        relatedLabId: "lab_eln_ai_recall",
+      },
+      {
+        id: "cap_dossier_exports",
+        title: "Executive Dossier PDF & Portable Packs",
+        domains: ["agro", "pharma"],
+        plainQuestion: "How do I share a polished summary report of our top candidate and working cohort with colleagues outside this app?",
+        plainOutcome: "Generates an Executive Dossier PDF from any screen and bundles Working Set molecules for external CADD, CRO, or regulatory teams.",
+        chemistEngine: "Executive Dossier PDF with Experimental Evidence & Provenance Legend + CRO/CADD/FOCUS ZIP bundles + static offline Portable Demo.",
+        highlights: ["Executive Dossier PDF", "FOCUS/CRO ZIPs", "Offline Portable"],
+        openAction: { label: "Open Home & Dossier", type: "hash", hash: "#/mollab/home" },
+      },
+    ],
+  },
+];
 
 export const GUIDED_LABS: GuidedLab[] = [
   {
@@ -469,24 +817,24 @@ export const GUIDED_LABS: GuidedLab[] = [
         id: "qsar_1",
         title: "Load Experimental Rows & Run Auto-Featurizer Benchmark",
         instruction:
-          "Open Library → QSAR Studio, verify the auto-loaded Experimental (IUCLID / OECD) Log Kow rows, and run Benchmark & Train Best QSAR under Murcko Scaffold CV.",
+          "Open QSAR & ML Models in the sidebar, verify the auto-loaded Experimental (IUCLID / OECD) Log Kow rows, and run Benchmark & Train Best QSAR under Murcko Scaffold CV.",
         takeaway:
           "Random cross-validation often inflates accuracy when near-identical analogs sit in both train and test folds; Murcko Scaffold CV measures whether your model generalizes to unseen cores.",
         action: {
-          label: "Open QSAR Studio",
+          label: "Open QSAR & ML Models",
           type: "library",
           librarySubView: "qsar",
         },
       },
       {
         id: "qsar_2",
-        title: "Check Conformal 90% Intervals & Top Feature Drivers",
+        title: "Check Dual-Audience Verdict, 90% CI & Top Drivers",
         instruction:
-          "In QSAR Studio's Saved QSAR Models card, inspect Random vs. Scaffold CV R², Top Feature Drivers, and test both In-Domain and Out-of-Domain queries.",
+          "In the QSAR & ML Models inspector, toggle Dual View / Plain English / Chemist Detail, inspect Random vs. Scaffold CV R², and test both In-Domain and Out-of-Domain queries.",
         takeaway:
-          "Applicability Domain Tanimoto similarity and split-conformal 90% prediction intervals tell you when to trust a QSAR score—and when a molecule is too unfamiliar.",
+          "Applicability Domain Tanimoto similarity and split-conformal 90% prediction intervals tell you when to trust a QSAR score—and warn clearly when a molecule is too unfamiliar.",
         action: {
-          label: "Inspect Saved QSAR Model",
+          label: "Inspect Model & Health Verdict",
           type: "library",
           librarySubView: "qsar",
         },
@@ -559,6 +907,294 @@ export const GUIDED_LABS: GuidedLab[] = [
           type: "playground",
           playgroundSeedId: "seed_24d",
           playgroundMutId: "24d_ester",
+        },
+      },
+    ],
+  },
+  {
+    id: "lab_in_vitro_to_planta",
+    title: "Closing the In Vitro → In Planta Gap",
+    level: "Intermediate",
+    domainTag: "Agro Translation · Organelle PK",
+    duration: "6 min",
+    summary:
+      "Investigate why nanomolar enzyme inhibitors fail in whole plants using the 6-Barrier Translation Diagnostic, Subcellular Ion-Trapping Map, and Paired Series Drop-Off Analyzer.",
+    seedName: "2,4-D Ethyl Ester",
+    seedSmiles: "CCOC(=O)COc1ccc(Cl)cc1Cl",
+    steps: [
+      {
+        id: "trans_1",
+        title: "Diagnose a Weak-Base Vacuole Trap",
+        instruction:
+          "Launch the Translation Workbench on the Basic Amine Analog (a strong enzyme hit with an aliphatic amine) and inspect its Subcellular Map.",
+        takeaway:
+          "Aliphatic weak bases get protonated inside the acidic plant vacuole (pH 5.2, ~70% of cell volume), leaving little free inhibitor inside the alkaline chloroplast stroma (pH 8.0).",
+        action: {
+          label: "Open Vacuole Trap in Translation Workbench",
+          type: "pbpk_translation",
+          smiles: "CN(C)CCOc1ccc(-c2nc3ccccc3[nH]2)cc1",
+          name: "Basic Amine Target Analog (Vacuole Trap)",
+          domain: "agro_herbicide",
+        },
+      },
+      {
+        id: "trans_2",
+        title: "Watch a Pro-Herbicide Ester Unlock the Leaf Cuticle",
+        instruction:
+          "Diagnose 2,4-D Ethyl Ester in the Translation Workbench to watch carboxylesterase bioactivation cleave the ester and boost internal target delivery.",
+        takeaway:
+          "Pro-herbicide esters bypass polar cuticular exclusion outside the leaf and liberate the phloem- and organelle-trapped weak acid inside living cells.",
+        action: {
+          label: "Diagnose 2,4-D Ethyl Ester Pro-Herbicide",
+          type: "pbpk_translation",
+          smiles: "CCOC(=O)COc1ccc(Cl)cc1Cl",
+          name: "2,4-D Ethyl Ester",
+          domain: "agro_herbicide",
+        },
+      },
+      {
+        id: "trans_3",
+        title: "Find the #1 Bottleneck Across a Paired SAR Series",
+        instruction:
+          "Switch to Series Drop-Off Analyzer inside the Translation Workbench and click Load Curated 8-Pair Benchmark to see how barrier correlations pinpoint translation failures.",
+        takeaway:
+          "Pairing enzyme pIC50 with greenhouse pED50 across a matched analog series reveals systematically whether wax lock-up, vacuolar trapping, or CYP/GST/UGT detox explains the gap.",
+        action: {
+          label: "Open Series Drop-Off Analyzer",
+          type: "pbpk_translation",
+          smiles: "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+          name: "Mesotrione",
+          domain: "agro_herbicide",
+        },
+      },
+    ],
+  },
+  {
+    id: "lab_crop_selectivity_and_drift",
+    title: "Crop Safety, Safeners & Low-Drift Pro-Herbicides",
+    level: "Intermediate",
+    domainTag: "Agro Selectivity · Formulation Safety",
+    duration: "6 min",
+    summary:
+      "Use the Crop vs. Weed Selectivity Simulator and Pro-Mask & Drift Lab to test how crop CYP/GST safeners widen the safe spray window and how heavier ester caps prevent off-target vapor drift.",
+    seedName: "2,4-D",
+    seedSmiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+    steps: [
+      {
+        id: "sel_1",
+        title: "Rescue Corn Safety With a GST/CYP Safener",
+        instruction:
+          "Open the Translation Workbench → 2. Crop vs. Weed & Safener, load the Chloro-Phenol GST Hit in Corn vs. Giant Foxtail without a safener, then apply Benoxacor to watch crop injury drop.",
+        takeaway:
+          "Herbicide safeners selectively induce crop GST and CYP detox enzymes, cutting crop half-life and injury without rescuing susceptible weeds.",
+        action: {
+          label: "Test Crop Safety on GST Hit",
+          type: "pbpk_translation",
+          smiles: "Oc1ccc(Cl)c(NC(=O)CCl)c1",
+          name: "GST/UGT-Labile Chloro-Phenol Hit",
+          domain: "agro_herbicide",
+        },
+      },
+      {
+        id: "sel_2",
+        title: "Contrast Susceptible vs. NTSR Resistant Blackgrass",
+        instruction:
+          "Compare Mesotrione in Corn against Giant Foxtail vs. Blackgrass (Multi-NTSR Resistant) to see elevated weed CYP/GST detox collapse weed control.",
+        takeaway:
+          "Metabolic NTSR resistance turns a weed's detox enzymes into crop-like protection, erasing the selectivity window even if the target enzyme isn't mutated.",
+        action: {
+          label: "Compare NTSR Blackgrass Selectivity",
+          type: "pbpk_translation",
+          smiles: "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+          name: "Mesotrione",
+          domain: "agro_herbicide",
+        },
+      },
+      {
+        id: "sel_3",
+        title: "Pick a Low-Drift 2,4-D Ester Cap",
+        instruction:
+          "Switch to 3. Pro-Mask & Drift Lab on 2,4-D Free Acid and inspect why 2-Butoxyethyl Ester beats volatile Methyl/Ethyl esters on vapor drift while maximizing leaf entry.",
+        takeaway:
+          "Glycol ether and heavy branched esters slash vapor pressure into the Low-Drift tier (<2 mPa) while preserving fast cuticular uptake and intracellular cleavage.",
+        action: {
+          label: "Run Pro-Mask & Drift Screen on 2,4-D",
+          type: "pbpk_translation",
+          smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+          name: "2,4-D",
+          domain: "agro_herbicide",
+        },
+      },
+    ],
+  },
+  {
+    id: "lab_field_agronomy_and_stewardship",
+    title: "Formulation, Field Resistance & Soil Leaching",
+    level: "Intermediate",
+    domainTag: "Field Lab · Tank Mix, Stewardship & Groundwater",
+    duration: "6 min",
+    summary:
+      "Step outside the greenhouse into real farm fields: rescue hard-water chelation with AMS, spot auxin + ACCase tank-mix antagonism, compare multi-season TSR/NTSR durability, and track -CF₃ → TFA groundwater plumes.",
+    seedName: "2,4-D",
+    seedSmiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+    steps: [
+      {
+        id: "field_1",
+        title: "Rescue Hard-Water Spray Loss With AMS",
+        instruction:
+          "Open Field Lab → Formulation & Tank Mix, click '2,4-D Acid in Hard Water (600 ppm, No AMS)', and compare it against '+ AMS Conditioner' to watch chelation loss drop sharply.",
+        takeaway:
+          "Ca²⁺ and Mg²⁺ in hard well water lock up weak-acid actives before leaf entry unless conditioned with Ammonium Sulfate (AMS) first.",
+        action: {
+          label: "Open Field Lab Tank-Mix Optimizer",
+          type: "pbpk_field",
+          smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+          name: "2,4-D",
+          domain: "agro_herbicide",
+        },
+      },
+      {
+        id: "field_2",
+        title: "Extend Weed Control Lifespan Beyond Solo Spraying",
+        instruction:
+          "Switch to Resistance Durability inside Field Lab, compare 'Solo HRAC 2 (ALS)' vs. '2-Way Mix + Cover Crop / Seed Control', and inspect TSR vs. NTSR curves over 15 seasons.",
+        takeaway:
+          "Repeated solo applications select rapidly for single-point TSR or metabolic NTSR weeds; combining orthogonal MoAs and seedbank control extends durability by a decade or more.",
+        action: {
+          label: "Launch Field Resistance Simulator",
+          type: "pbpk_field",
+          smiles: "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+          name: "Mesotrione",
+          domain: "agro_herbicide",
+        },
+      },
+      {
+        id: "field_3",
+        title: "Spot a Persistent -CF₃ → TFA Soil Plume",
+        instruction:
+          "Open Soil Column & Buffer inside Field Lab, click the '-CF₃ Triketone on Sandy Soil + Heavy Storm' preset, and contrast where the parent stops vs. how deep mobile TFA reaches.",
+        takeaway:
+          "Even when a hydrophobic parent active stays trapped in the top root zone, a -CF₃ group can shed persistent Trifluoroacetic Acid (TFA) directly toward groundwater.",
+        action: {
+          label: "Inspect Soil Plume & TFA Alert",
+          type: "pbpk_field",
+          smiles: "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c(C(F)(F)F)c1",
+          name: "CF3-Triketone Analog",
+          domain: "agro_herbicide",
+        },
+      },
+    ],
+  },
+  {
+    id: "lab_docking_poseview_batch",
+    title: "2D PoseView, Catalytic Metal Anchors & Batch Pocket SAR",
+    level: "Intermediate",
+    domainTag: "3D Binding · PoseView & Batch Compare",
+    duration: "6 min",
+    summary:
+      "Go beyond raw docking scores: inspect Pocket Zoom 3D active sites, verify catalytic Fe²⁺ chelation and MMFF94 bound strain on the dark 2D PoseView diagram, and rank an entire analog series side by side.",
+    seedName: "Mesotrione",
+    seedSmiles: "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+    steps: [
+      {
+        id: "pose_1",
+        title: "Dock Mesotrione into HPPD & Inspect 2D PoseView",
+        instruction:
+          "Open Docking & Co-Fold with Mesotrione on target 6J63 (HPPD), run Dock Target, and toggle Pocket Zoom alongside the right-hand 2D Map & Contacts panel.",
+        takeaway:
+          "Pocket Zoom dims the outer protein shell so catalytic Fe²⁺ coordination and exact ligand-atom-to-residue dashed contacts stand out immediately on the dark PoseView map.",
+        action: {
+          label: "Dock Mesotrione in 6J63 HPPD",
+          type: "docking",
+          smiles: "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+          name: "Mesotrione",
+          domain: "agro_herbicide",
+        },
+      },
+      {
+        id: "pose_2",
+        title: "Rank an HPPD Analog Series in Batch Compare",
+        instruction:
+          "Switch to the Batch Compare tab, pick a curated Triketone series preset (or Load Compare Tray), run batch docking, and compare ΔBest kcal/mol vs. MMFF94 Strain Warnings.",
+        takeaway:
+          "A favorable Vina score caused by >5 kcal/mol internal torsional strain rarely survives synthesis; batch docking flags strained poses beside the reference benchmark.",
+        action: {
+          label: "Open Docking Batch Compare",
+          type: "docking",
+          smiles: "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+          name: "Mesotrione",
+          domain: "agro_herbicide",
+        },
+      },
+      {
+        id: "pose_3",
+        title: "Save the Batch Ranking or Top Pose to Lab Notebook",
+        instruction:
+          "Click Save Pose or Save Batch to Notebook inside Docking, then open the Lab Notebook page to review the auto-rendered dark 2D structures and binding metrics.",
+        takeaway:
+          "Capturing docking winners and refuted strained analogs directly into your project's ELN keeps 3D SAR decisions searchable by your team and the AI Agent.",
+        action: {
+          label: "View Saved Notes in Lab Notebook",
+          type: "library",
+          librarySubView: "notebook",
+        },
+      },
+    ],
+  },
+  {
+    id: "lab_eln_ai_recall",
+    title: "Computational Lab Notebook (ELN) & AI Recall Loop",
+    level: "Beginner",
+    domainTag: "Workspace · ELN & Autonomous Agent",
+    duration: "5 min",
+    summary:
+      "Turn transient calculations into institutional memory: record structured hypotheses with attached molecule cards in the Computational ELN, export a Project Book PDF, and ask the 23-tool Agent to recall prior findings.",
+    seedName: "2,4-D",
+    seedSmiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+    steps: [
+      {
+        id: "eln_1",
+        title: "Explore Templates & Hypothesis States in Lab Notebook",
+        instruction:
+          "Open Lab Notebook from the sidebar, click through entries filtered by Status (Active Hypothesis, Validated, Refuted, Decision), and try New Note → From Computational Template.",
+        takeaway:
+          "Keeping Drafts separate from Validated winners and Refuted hypotheses with attached SMILES + KPI badges makes project reviews fast and exportable via Print Project Book.",
+        action: {
+          label: "Open Computational Lab Notebook",
+          type: "library",
+          librarySubView: "notebook",
+        },
+      },
+      {
+        id: "eln_2",
+        title: "Capture a Live Verdict Straight From Profiler",
+        instruction:
+          "Open 2,4-D in Profiler & Safety, run or inspect a profile, and click Save to Notebook in the header to capture its structure and triage verdict directly into your active project.",
+        takeaway:
+          "One-click Save to Notebook buttons across Profiler, In Planta, Field Lab, QSAR, Docking, and Agent eliminate manual copy-pasting.",
+        action: {
+          label: "Profile & Capture 2,4-D",
+          type: "profiler",
+          smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+          name: "2,4-D",
+          domain: "agro_herbicide",
+        },
+      },
+      {
+        id: "eln_3",
+        title: "Ask Discovery Agent to Recall Notebook Decisions",
+        instruction:
+          "Open Discovery Agent with the pre-filled ELN recall prompt (and pick Cloud Gemini or Local GPU before sending) to watch search_lab_notebook pull saved project decisions into a fresh analysis.",
+        takeaway:
+          "The 23-tool Discovery Agent connects directly to your saved ELN entries—synthesizing past docking, plant translation, and field agronomy runs before proposing next analogs.",
+        action: {
+          label: "Run ELN Recall in Discovery Agent",
+          type: "agent",
+          smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+          name: "2,4-D",
+          domain: "agro_herbicide",
+          agentPrompt:
+            "Search our Lab Notebook for recent validated and refuted hypotheses, then check how 2,4-D compares on soil leaching and plant translocation.",
         },
       },
     ],
@@ -895,7 +1531,7 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
   {
     id: "docking_3d",
     label: "3D Geometry, Docking & Selectivity",
-    description: "ETKDGv3 conformers, PMI 3D shape triangles, AutoDock Vina binding energy, and pocket PLIF contacts.",
+    description: "ETKDGv3 conformers, PMI 3D shape triangles, AutoDock Vina binding energy, 2D PoseView, MMFF94 strain, and batch series SAR.",
     keys: [
       "pmi_shape",
       "etkdg_conformer",
@@ -903,6 +1539,10 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       "ligand_efficiency",
       "plif",
       "selectivity_panel",
+      "poseview_2d_plif",
+      "bound_pose_strain",
+      "metal_chelation_anchor",
+      "batch_pocket_sar",
     ],
     example: {
       label: "Dock Fluxapyroxad",
@@ -957,6 +1597,73 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
     ],
     example: {
       label: "Inspect 2,4-D Provenance",
+      smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+      name: "2,4-D",
+      target: "profiler",
+    },
+  },
+  {
+    id: "in_vitro_planta",
+    label: "In Vitro → In Planta Translation",
+    description:
+      "Six physicochemical, subcellular, metabolic, vascular, and biochemical barriers separating recombinant enzyme potency from whole-plant MoA efficacy.",
+    keys: [
+      "invitro_inplanta_gap",
+      "translation_dropoff_delta",
+      "crop_weed_selectivity",
+      "herbicide_safener",
+      "pro_herbicide_masking",
+      "vapor_pressure_drift",
+      "surface_crystal_lockup",
+      "cuticle_wax_vs_polar",
+      "pro_herbicide_ester",
+      "organelle_vacuole_trapping",
+      "vacuolar_trapping",
+      "chloroplast_stroma_trapping",
+      "plant_ntsr_detox",
+      "vascular_tissue_mismatch",
+      "target_biochem_buffering",
+      "cheng_prusoff_shift",
+    ],
+    example: {
+      label: "Simulate Mesotrione Plant PK",
+      smiles: "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+      name: "Mesotrione",
+      target: "pbpk",
+    },
+  },
+  {
+    id: "field_agronomy",
+    label: "Field Lab: Tank Mix, Resistance & Soil Fate",
+    description:
+      "Formulation stability, hard-water chelation, tank-mix antagonism, multi-season TSR/NTSR evolution, and soil retardation / TFA plumes.",
+    keys: [
+      "hard_water_chelation",
+      "tank_mix_antagonism",
+      "tsr_vs_ntsr_durability",
+      "soil_retardation_factor",
+      "tfa_groundwater_leaching",
+    ],
+    example: {
+      label: "Check 2,4-D Field Behavior",
+      smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+      name: "2,4-D",
+      target: "pbpk",
+    },
+  },
+  {
+    id: "eln_ai_workflow",
+    label: "Lab Notebook (ELN) & AI Workflow",
+    description:
+      "Computational ELN capture, hypothesis tracking, dual-audience explanations, and AI notebook memory recall.",
+    keys: [
+      "computational_eln",
+      "hypothesis_lifecycle",
+      "ai_notebook_recall",
+      "dual_audience_verdict",
+    ],
+    example: {
+      label: "Open 2,4-D in Profiler",
       smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
       name: "2,4-D",
       target: "profiler",

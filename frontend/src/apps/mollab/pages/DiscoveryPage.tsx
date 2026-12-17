@@ -1853,7 +1853,7 @@ export const DiscoveryPage: React.FC<Props> = ({
                             <div className="flex items-center gap-1.5">
                               <span className="font-bold text-emerald-300 w-6 shrink-0">#{h.rank}</span>
                               <div
-                                className="w-20 h-14 rounded-md bg-white p-0.5 border border-slate-700 overflow-hidden shrink-0 [&>svg]:w-full [&>svg]:h-full"
+                                className="w-20 h-14 rounded-md mol-svg-dark p-0.5 border border-slate-700 overflow-hidden shrink-0 [&>svg]:w-full [&>svg]:h-full"
                                 dangerouslySetInnerHTML={{ __html: h.svg }}
                               />
                             </div>
@@ -2130,7 +2130,7 @@ export const DiscoveryPage: React.FC<Props> = ({
 
                         {/* Structure Canvas */}
                         <div
-                          className="w-full h-28 rounded-lg bg-white p-1.5 border border-slate-700 overflow-hidden flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
+                          className="w-full h-28 rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
                           dangerouslySetInnerHTML={{ __html: h.svg }}
                         />
 

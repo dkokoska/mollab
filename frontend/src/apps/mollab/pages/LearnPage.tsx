@@ -9,19 +9,35 @@ import {
   FlaskConical,
   GitCompare,
   GraduationCap,
+  LayoutGrid,
   Lightbulb,
   PlayCircle,
   RotateCcw,
   Search,
   Sparkles,
 } from "lucide-react";
+import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { IS_STANDALONE, mollabApi } from "../api";
 import { MOLLAB_GLOSSARY } from "../glossary";
-import { ATLAS_CATEGORIES, GUIDED_LABS, PLAYGROUND_SEEDS } from "../learnData";
+import { ATLAS_CATEGORIES, GUIDED_LABS, PLATFORM_CAPABILITY_STAGES, PLAYGROUND_SEEDS } from "../learnData";
 import type { LabActionSpec } from "../learnData";
+import { PlatformMapTab } from "./learn/PlatformMapTab";
+import type { LearnAudience } from "./learn/PlatformMapTab";
 import type { CompareRow, DomainProfileId } from "../types";
 
 const LEARN_PROGRESS_KEY = "mollab_learn_progress_v1";
+const LEARN_AUDIENCE_KEY = "mollab_learn_audience_v1";
+const TOTAL_CAPABILITIES = PLATFORM_CAPABILITY_STAGES.reduce((acc, s) => acc + s.items.length, 0);
+
+function loadLearnAudience(): LearnAudience {
+  try {
+    const v = window.localStorage.getItem(LEARN_AUDIENCE_KEY);
+    if (v === "plain" || v === "chemist" || v === "dual") return v;
+  } catch {
+    // ignore storage errors
+  }
+  return "dual";
+}
 const DIFFICULTY_RANK: Record<string, number> = {
   Beginner: 0,
   Intermediate: 1,
@@ -32,17 +48,17 @@ const ORDERED_GUIDED_LABS = [...GUIDED_LABS].sort(
 );
 
 interface Props {
-  initialSubTab?: "labs" | "playground" | "atlas";
+  initialSubTab?: "overview" | "labs" | "playground" | "atlas";
   domainProfile: DomainProfileId;
   onChangeDomainProfile: (profile: DomainProfileId) => void;
   onOpenMolecule: (
     smiles: string,
     name: string,
-    tab: "profiler" | "pbpk" | "docking" | "leadlab" | "agent"
+    tab: "profiler" | "pbpk" | "pbpk_translation" | "pbpk_field" | "docking" | "leadlab" | "agent"
   ) => void;
   onSendToCompare: (items: { name: string; smiles: string }[]) => void;
   onOpenAgentPrompt: (prompt: string, smiles?: string, name?: string) => void;
-  onOpenLibraryTab?: (subView: "library" | "alerts" | "datasets" | "assays" | "iuclid" | "qsar") => void;
+  onOpenLibraryTab?: (subView: "library" | "notebook" | "alerts" | "datasets" | "assays" | "iuclid" | "qsar") => void;
   onStartWalkthrough?: () => void;
   onNavigateHash: (hash: string) => void;
 }
@@ -61,7 +77,7 @@ function fmtSigned(val: number | null | undefined, digits = 2, suffix = ""): str
 }
 
 export const LearnPage: React.FC<Props> = ({
-  initialSubTab = "labs",
+  initialSubTab = "overview",
   domainProfile,
   onChangeDomainProfile,
   onOpenMolecule,
@@ -71,9 +87,10 @@ export const LearnPage: React.FC<Props> = ({
   onStartWalkthrough,
   onNavigateHash,
 }) => {
-  const [subTab, setSubTab] = useState<"labs" | "playground" | "atlas">(initialSubTab);
+  const [subTab, setSubTab] = useState<"overview" | "labs" | "playground" | "atlas">(initialSubTab);
+  const [audience, setAudience] = useState<LearnAudience>(() => loadLearnAudience());
 
-  // Sync sub-tab when navigated via URL query (?tab=labs|playground|atlas)
+  // Sync sub-tab when navigated via URL query (?tab=overview|labs|playground|atlas)
   useEffect(() => {
     setSubTab(initialSubTab);
   }, [initialSubTab]);
@@ -218,6 +235,10 @@ export const LearnPage: React.FC<Props> = ({
       onNavigateHash("#/mollab/discovery");
       return;
     }
+    if (action.type === "hash" && action.hash) {
+      onNavigateHash(action.hash);
+      return;
+    }
     if (action.type === "library") {
       if (onOpenLibraryTab) {
         onOpenLibraryTab(action.librarySubView ?? "library");
@@ -235,7 +256,18 @@ export const LearnPage: React.FC<Props> = ({
       return;
     }
     if (action.smiles) {
-      const tab = action.type === "pbpk" ? "pbpk" : action.type === "docking" ? "docking" : "profiler";
+      const tab =
+        action.type === "pbpk_translation"
+          ? "pbpk_translation"
+          : action.type === "pbpk_field"
+          ? "pbpk_field"
+          : action.type === "pbpk"
+          ? "pbpk"
+          : action.type === "docking"
+          ? "docking"
+          : action.type === "leadlab"
+          ? "leadlab"
+          : "profiler";
       onOpenMolecule(action.smiles, action.name || "Molecule", tab);
     }
   };
@@ -280,73 +312,111 @@ export const LearnPage: React.FC<Props> = ({
 
   return (
     <div className="space-y-4 text-xs">
-      {/* Learning Center Hero & Sub-Navigation */}
-      <div className="bg-gradient-to-br from-[#0d1424] via-[#10192b] to-[#0d1e24] border border-amber-500/25 rounded-2xl p-4 space-y-3">
-        <div className="space-y-1">
-          <h1 className="text-lg font-bold text-slate-100 flex flex-wrap items-center gap-2.5">
-            <GraduationCap className="w-5 h-5 text-amber-300 shrink-0" />
-            <span>Molecule Learning Center</span>
-            <span className="inline-flex items-center px-2.5 py-1 rounded-full leading-none bg-amber-500/15 border border-amber-500/35 text-amber-200 text-[10.5px] font-semibold">
-              {Object.keys(MOLLAB_GLOSSARY).length} Concepts &middot; {GUIDED_LABS.length} Guided Labs
-            </span>
-          </h1>
-          <p className="text-[11.5px] text-slate-400 max-w-3xl">
-            Hands-on chemistry intuition built on top of MolLab’s real descriptors, PBPK curves, 3D docking, and regulatory fate rules. Complete guided missions, mutate functional groups live, or browse the visual Concept Atlas.
-          </p>
-        </div>
-
-        <div className="pt-2.5 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="inline-flex rounded-xl border border-slate-800 bg-slate-900/90 p-1 gap-1">
-            <button
-              type="button"
-              onClick={() => setSubTab("labs")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition ${
-                subTab === "labs"
-                  ? "bg-amber-500/20 border border-amber-500/45 text-amber-200"
-                  : "border border-transparent text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <Compass className="w-3.5 h-3.5" />
-              Guided Labs ({totalDone}/{totalSteps})
-            </button>
-            <button
-              type="button"
-              onClick={() => setSubTab("playground")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition ${
-                subTab === "playground"
-                  ? "bg-emerald-500/20 border border-emerald-500/45 text-emerald-200"
-                  : "border border-transparent text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              Mutate &amp; Learn
-            </button>
-            <button
-              type="button"
-              onClick={() => setSubTab("atlas")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition ${
-                subTab === "atlas"
-                  ? "bg-cyan-500/20 border border-cyan-500/45 text-cyan-200"
-                  : "border border-transparent text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              Concept Atlas
-            </button>
+      {/* Learning Center Header & Alpha-Style Page Tabs */}
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h1 className="text-base font-bold text-slate-100 flex items-center gap-2">
+              <GraduationCap className="w-4 h-4 text-cyan-300 shrink-0" />
+              <span>Molecule Learning Center</span>
+            </h1>
+            <p className="text-[11px] text-slate-400">
+              Hands-on chemistry intuition built on MolLab&apos;s real descriptors, PBPK curves, 3D docking, and regulatory rules.
+            </p>
           </div>
-
           {onStartWalkthrough && (
             <button
               type="button"
               onClick={onStartWalkthrough}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/55 text-cyan-100 font-semibold transition shadow-sm shadow-cyan-950/40"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 font-semibold transition"
             >
-              <PlayCircle className="w-4 h-4 text-cyan-300" />
+              <PlayCircle className="w-3.5 h-3.5 text-cyan-300" />
               <span>Live Walkthrough</span>
             </button>
           )}
         </div>
+
+        <PageTabBar
+          ariaLabel="Learning center sections"
+          activeId={subTab}
+          onChange={setSubTab}
+          tabs={[
+            {
+              id: "overview",
+              label: "At a Glance",
+              icon: <LayoutGrid className="w-3.5 h-3.5" />,
+              badge: TOTAL_CAPABILITIES,
+              dot: "cyan",
+            },
+            {
+              id: "labs",
+              label: "Guided Labs",
+              icon: <Compass className="w-3.5 h-3.5" />,
+              badge: `${totalDone}/${totalSteps}`,
+              dot: totalDone > 0 ? "emerald" : null,
+            },
+            {
+              id: "playground",
+              label: "Mutate & Learn",
+              icon: <Sparkles className="w-3.5 h-3.5" />,
+              badge: PLAYGROUND_SEEDS.length,
+            },
+            {
+              id: "atlas",
+              label: "Concept Atlas",
+              icon: <BookOpen className="w-3.5 h-3.5" />,
+              badge: Object.keys(MOLLAB_GLOSSARY).length,
+            },
+          ]}
+          rightSlot={
+            subTab === "overview" ? (
+              <div className="inline-flex items-center gap-0.5 rounded-lg bg-[#0d1424] border border-slate-800 p-0.5 text-[11px] mb-1">
+                {(
+                  [
+                    { id: "dual", label: "Dual View" },
+                    { id: "plain", label: "Plain English" },
+                    { id: "chemist", label: "Chemist Detail" },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setAudience(m.id);
+                      try {
+                        window.localStorage.setItem(LEARN_AUDIENCE_KEY, m.id);
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className={`px-2 py-0.5 rounded font-semibold transition-colors ${
+                      audience === m.id
+                        ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
+                        : "text-slate-400 hover:text-slate-200 border border-transparent"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            ) : undefined
+          }
+        />
       </div>
+
+      {/* ── TAB 0: AT A GLANCE (PLATFORM CAPABILITY MAP) ────────────────── */}
+      {subTab === "overview" && (
+        <PlatformMapTab
+          audience={audience}
+          domainProfile={domainProfile}
+          onLaunchAction={(action) => handleLaunchAction(action)}
+          onOpenLab={(labId) => {
+            setActiveLabId(labId);
+            setSubTab("labs");
+          }}
+          onStartWalkthrough={onStartWalkthrough}
+        />
+      )}
 
       {/* ── TAB 1: GUIDED LABS ────────────────────────────────────────────── */}
       {subTab === "labs" && (
@@ -600,7 +670,7 @@ export const LearnPage: React.FC<Props> = ({
                   </div>
                   {pgParentRow?.svg ? (
                     <div
-                      className="w-full h-36 rounded-lg bg-white p-1.5 border border-slate-700 overflow-hidden flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
+                      className="w-full h-36 rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
                       dangerouslySetInnerHTML={{ __html: pgParentRow.svg }}
                     />
                   ) : (
@@ -634,7 +704,7 @@ export const LearnPage: React.FC<Props> = ({
                   </div>
                   {pgMutRow?.svg ? (
                     <div
-                      className="w-full h-36 rounded-lg bg-white p-1.5 border border-slate-700 overflow-hidden flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
+                      className="w-full h-36 rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
                       dangerouslySetInnerHTML={{ __html: pgMutRow.svg }}
                     />
                   ) : (

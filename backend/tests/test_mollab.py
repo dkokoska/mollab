@@ -5140,3 +5140,669 @@ def test_office_exports_xlsx_pptx_and_sdf(mollab_client):
     assert "$$$$" in sdf_text
     assert "<DMTA_Status>" in sdf_text
     assert "<InChIKey>" in sdf_text
+
+
+def test_in_vitro_to_plant_translation_diagnostics_metabolism_and_gap_series(mollab_client):
+    _core_db, _mol_db, client, _fake_model = mollab_client
+
+    # 1. Weak base gets flagged for acidic vacuole trapping away from chloroplast stroma
+    r_base = client.post(
+        "/api/mollab/plant/translation-diagnose",
+        json={
+            "smiles": "CN(C)CCOc1ccc(-c2nc3ccccc3[nH]2)cc1",
+            "name": "Basic Amine Target Analog",
+            "enzyme_ic50_nm": 8.0,
+            "target_compartment": "chloroplast_stroma",
+            "target_tissue": "meristem_systemic",
+        },
+    )
+    assert r_base.status_code == 200, r_base.text
+    d_base = r_base.json()
+    assert d_base["subcellular"]["vacuolar_trapping_alert"] is True
+    assert d_base["subcellular"]["vacuole_sink_pct"] >= 72.0
+    assert d_base["primary_bottleneck_id"] == "subcellular_organelle"
+    assert len(d_base["barriers"]) == 6
+    assert len(d_base["waterfall_steps"]) == 7
+    assert d_base["layperson_story"]["headline"]
+    assert d_base["chemist_summary"]
+
+    # 2. Pro-herbicide ester is detected, cleaved to 2,4-D free acid, and compared vs unmasked acid
+    r_ester = client.post(
+        "/api/mollab/plant/translation-diagnose",
+        json={
+            "smiles": "CCOC(=O)COc1ccc(Cl)cc1Cl",
+            "name": "2,4-D Ethyl Ester",
+            "enzyme_ic50_nm": 15.0,
+            "target_compartment": "cytosol",
+            "target_tissue": "meristem_systemic",
+        },
+    )
+    assert r_ester.status_code == 200, r_ester.text
+    d_ester = r_ester.json()
+    assert d_ester["pro_herbicide_spray"]["detected"] is True
+    assert d_ester["pro_herbicide_spray"]["cleaved_acid_smiles"] == "O=C(O)COc1ccc(Cl)cc1Cl"
+    assert d_ester["pro_ester_comparison"] is not None
+    assert d_ester["pro_ester_comparison"]["delivery_gain_fold"] >= 1.0
+
+    # 3. GST/UGT-labile phenol + chloroacetamide flags rapid plant NTSR detox
+    r_detox = client.post(
+        "/api/mollab/plant/translation-diagnose",
+        json={
+            "smiles": "Oc1ccc(Cl)c(NC(=O)CCl)c1",
+            "name": "GST-UGT-Labile Chloro-Phenol",
+            "enzyme_ic50_nm": 12.0,
+            "target_compartment": "chloroplast_stroma",
+        },
+    )
+    assert r_detox.status_code == 200, r_detox.text
+    d_detox = r_detox.json()
+    assert d_detox["plant_metabolism"]["ntsr_risk_level"] == "High"
+    assert d_detox["plant_metabolism"]["plant_half_life_hr"] < 4.5
+    assert len(d_detox["plant_metabolism"]["soft_spots"]) >= 2
+    assert d_detox["primary_bottleneck_id"] == "plant_metabolism"
+
+    # 4. Curated benchmark presets & paired enzyme-vs-plant gap correlation
+    r_bm = client.get("/api/mollab/plant/translation-benchmarks")
+    assert r_bm.status_code == 200, r_bm.text
+    benchmarks = r_bm.json()
+    assert len(benchmarks) >= 8
+
+    r_gap = client.post(
+        "/api/mollab/plant/translation-gap",
+        json={
+            "rows": [
+                {
+                    "name": item["name"],
+                    "smiles": item["smiles"],
+                    "enzyme_pic50": item["enzyme_pic50"],
+                    "plant_ped50": item["plant_ped50"],
+                }
+                for item in benchmarks
+            ],
+            "target_compartment": "chloroplast_stroma",
+        },
+    )
+    assert r_gap.status_code == 200, r_gap.text
+    d_gap = r_gap.json()
+    assert d_gap["n_compounds"] >= 8
+    assert len(d_gap["barrier_correlations"]) == 6
+    assert any(c["pearson_r"] > 0.4 for c in d_gap["barrier_correlations"])
+    assert any(r["dropoff_delta"] < 0 for r in d_gap["rows"])  # pro-herbicide gain
+    assert any(r["dropoff_delta"] > 2.0 for r in d_gap["rows"])  # trapped/detox loss
+
+    # 5. Opt-in plant_metabolic_k_hr works on plant biokinetics endpoint without changing default
+    r_pk_default = client.post(
+        "/api/mollab/pbpk/plant",
+        json={"smiles": "O=C(O)COc1ccc(Cl)cc1Cl", "name": "2,4-D"},
+    )
+    r_pk_fast_met = client.post(
+        "/api/mollab/pbpk/plant",
+        json={"smiles": "O=C(O)COc1ccc(Cl)cc1Cl", "name": "2,4-D", "plant_metabolic_k_hr": 0.25},
+    )
+    assert r_pk_default.status_code == 200
+    assert r_pk_fast_met.status_code == 200
+    assert r_pk_fast_met.json()["kpis"]["plant_half_life_hr"] < r_pk_default.json()["kpis"]["plant_half_life_hr"]
+
+
+def test_crop_weed_selectivity_safeners_and_pro_herbicide_masking(mollab_client):
+    _core_db, _mol_db, client, _fake_model = mollab_client
+
+    # 1a. Safener (Isoxadifen-ethyl) rescues Corn safety on Mesotrione into commercial_window
+    r_meso_nosaf = client.post(
+        "/api/mollab/plant/selectivity",
+        json={
+            "smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+            "name": "Mesotrione",
+            "enzyme_ic50_nm": 8.0,
+            "spray_rate_g_ha": 100.0,
+            "crop_id": "corn",
+            "weed_id": "palmer_amaranth",
+            "safener_id": "none",
+        },
+    )
+    r_meso_isox = client.post(
+        "/api/mollab/plant/selectivity",
+        json={
+            "smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+            "name": "Mesotrione",
+            "enzyme_ic50_nm": 8.0,
+            "spray_rate_g_ha": 100.0,
+            "crop_id": "corn",
+            "weed_id": "palmer_amaranth",
+            "safener_id": "isoxadifen_ethyl",
+        },
+    )
+    assert r_meso_nosaf.status_code == 200, r_meso_nosaf.text
+    assert r_meso_isox.status_code == 200, r_meso_isox.text
+    d_mn = r_meso_nosaf.json()
+    d_mi = r_meso_isox.json()
+    assert d_mn["crop_injury_pct"] > 30.0
+    assert d_mi["crop_injury_pct"] <= 18.0
+    assert d_mi["selectivity_index"] > 10.0
+    assert d_mi["verdict"] == "commercial_window"
+
+    # 1b. Crop safener (Benoxacor) rescues corn injury and improves Selectivity Index on Acetochlor
+    r_unsaf = client.post(
+        "/api/mollab/plant/selectivity",
+        json={
+            "smiles": "CCc1cccc(C)c1N(COCC)C(=O)CCl",
+            "name": "Acetochlor",
+            "enzyme_ic50_nm": 4.0,
+            "spray_rate_g_ha": 1200.0,
+            "target_compartment": "cytosol",
+            "crop_id": "corn",
+            "weed_id": "giant_foxtail",
+            "safener_id": "none",
+        },
+    )
+    r_benox = client.post(
+        "/api/mollab/plant/selectivity",
+        json={
+            "smiles": "CCc1cccc(C)c1N(COCC)C(=O)CCl",
+            "name": "Acetochlor",
+            "enzyme_ic50_nm": 4.0,
+            "spray_rate_g_ha": 1200.0,
+            "target_compartment": "cytosol",
+            "crop_id": "corn",
+            "weed_id": "giant_foxtail",
+            "safener_id": "benoxacor",
+        },
+    )
+    assert r_unsaf.status_code == 200, r_unsaf.text
+    assert r_benox.status_code == 200, r_benox.text
+    d_unsaf = r_unsaf.json()
+    d_benox = r_benox.json()
+    assert d_benox["selectivity_index"] > d_unsaf["selectivity_index"]
+    assert d_benox["crop_injury_pct"] < d_unsaf["crop_injury_pct"]
+    assert len(d_benox["rate_curve"]) == 9
+
+    # 2. NTSR-resistant Blackgrass reduces Selectivity Index vs susceptible Foxtail on Mesotrione
+    r_sus = client.post(
+        "/api/mollab/plant/selectivity",
+        json={
+            "smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+            "name": "Mesotrione",
+            "crop_id": "corn",
+            "weed_id": "giant_foxtail",
+            "safener_id": "isoxadifen_ethyl",
+        },
+    )
+    r_ntsr = client.post(
+        "/api/mollab/plant/selectivity",
+        json={
+            "smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+            "name": "Mesotrione",
+            "crop_id": "corn",
+            "weed_id": "blackgrass_ntsr",
+            "safener_id": "isoxadifen_ethyl",
+        },
+    )
+    assert r_sus.status_code == 200 and r_ntsr.status_code == 200
+    assert r_ntsr.json()["selectivity_index"] < r_sus.json()["selectivity_index"]
+    assert r_ntsr.json()["weed_control_pct"] < r_sus.json()["weed_control_pct"]
+
+    # 3. Pro-herbicide masking on 2,4-D generates >= 5 esters & flags volatile methyl vs low-drift butoxyethyl
+    r_mask_acid = client.post(
+        "/api/mollab/plant/pro-masks",
+        json={"smiles": "O=C(O)COc1ccc(Cl)cc1Cl", "name": "2,4-D"},
+    )
+    assert r_mask_acid.status_code == 200, r_mask_acid.text
+    d_acid = r_mask_acid.json()
+    assert d_acid["detected_handle"] == "carboxylic_acid"
+    assert len(d_acid["candidates"]) >= 5
+    by_id = {c["id"]: c for c in d_acid["candidates"]}
+    assert by_id["methyl_ester"]["drift_risk_level"] == "High"
+    assert by_id["butoxyethyl_ester"]["drift_risk_level"] == "Low"
+    assert by_id["butoxyethyl_ester"]["est_vapor_pressure_mpa"] < by_id["methyl_ester"]["est_vapor_pressure_mpa"]
+    assert d_acid["best_candidate"] is not None
+    assert d_acid["best_candidate"]["drift_risk_level"] == "Low"
+
+    # 4. Pro-herbicide masking on Phenol detects phenol handle and masks -OH
+    r_mask_ph = client.post(
+        "/api/mollab/plant/pro-masks",
+        json={"smiles": "Oc1ccc(Cl)c(NC(=O)CCl)c1", "name": "Chloro-Phenol"},
+    )
+    assert r_mask_ph.status_code == 200, r_mask_ph.text
+    d_ph = r_mask_ph.json()
+    assert d_ph["detected_handle"] == "phenol"
+    assert len(d_ph["candidates"]) >= 3
+
+
+def test_field_agronomy_formulation_resistance_and_soil_leaching(mollab_client):
+    _core_db, _mol_db, client, _fake_model = mollab_client
+
+    # 1. Formulation: 2,4-D acid loses potency in 600 ppm hard water, and AMS rescues it
+    r_hard = client.post(
+        "/api/mollab/field/formulation",
+        json={
+            "smiles": "O=C(O)COc1ccc(Cl)cc1Cl",
+            "formulation_type": "SL",
+            "adjuvant": "none",
+            "water_hardness_ppm": 600,
+            "tank_ph": 7.4,
+        },
+    )
+    assert r_hard.status_code == 200, r_hard.text
+    d_hard = r_hard.json()
+    assert d_hard["hard_water_loss_pct"] >= 15.0
+
+    r_ams = client.post(
+        "/api/mollab/field/formulation",
+        json={
+            "smiles": "O=C(O)COc1ccc(Cl)cc1Cl",
+            "formulation_type": "SL",
+            "adjuvant": "AMS",
+            "water_hardness_ppm": 600,
+            "tank_ph": 7.4,
+        },
+    )
+    assert r_ams.status_code == 200, r_ams.text
+    d_ams = r_ams.json()
+    assert d_ams["hard_water_loss_pct"] < d_hard["hard_water_loss_pct"] * 0.35
+    assert d_ams["effective_delivery_pct"] > d_hard["effective_delivery_pct"] + 15.0
+
+    # 2. Tank pH alkaline hydrolysis flag on ester + Auxin/ACCase antagonism
+    r_ph = client.post(
+        "/api/mollab/field/formulation",
+        json={
+            "smiles": "CCOC(=O)COc1ccc(Cl)cc1Cl",
+            "formulation_type": "EC",
+            "tank_ph": 8.8,
+        },
+    )
+    assert r_ph.status_code == 200, r_ph.text
+    assert r_ph.json()["ph_stability_loss_pct"] >= 15.0
+
+    r_antag = client.post(
+        "/api/mollab/field/formulation",
+        json={
+            "smiles": "CCOC(=O)C(C)Oc1ccc(Oc2nc3ccc(Cl)cc3nc2)cc1",
+            "formulation_type": "EC",
+            "tank_partner": "2,4-D",
+        },
+    )
+    assert r_antag.status_code == 200, r_antag.text
+    assert r_antag.json()["partner_antagonism_loss_pct"] >= 20.0
+
+    # 3. Resistance durability: 2-way mix outlasts solo HRAC 2
+    r_solo = client.post(
+        "/api/mollab/field/resistance",
+        json={
+            "smiles": "O=C(O)COc1ccc(Cl)cc1Cl",
+            "moa_group": "HRAC 2 (ALS)",
+            "strategy": "solo",
+            "years": 15,
+        },
+    )
+    assert r_solo.status_code == 200, r_solo.text
+    d_solo = r_solo.json()
+
+    r_mix = client.post(
+        "/api/mollab/field/resistance",
+        json={
+            "smiles": "O=C(O)COc1ccc(Cl)cc1Cl",
+            "moa_group": "HRAC 2 (ALS)",
+            "strategy": "two_way_mix",
+            "partner_moa_group": "HRAC 14 (PPO)",
+            "years": 15,
+        },
+    )
+    assert r_mix.status_code == 200, r_mix.text
+    d_mix = r_mix.json()
+    assert d_mix["years_to_50pct_resistance"] > d_solo["years_to_50pct_resistance"]
+    assert d_mix["final_control_pct"] > d_solo["final_control_pct"]
+
+    # 4. Soil leaching: -CF3 triketone triggers TFA warning and deeper leaching in sandy storm vs loam normal
+    r_sandy = client.post(
+        "/api/mollab/field/soil-leaching",
+        json={
+            "smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c(C(F)(F)F)c1",
+            "soil_texture": "sandy",
+            "rainfall_regime": "heavy_storm",
+            "buffer_width_m": 5,
+        },
+    )
+    assert r_sandy.status_code == 200, r_sandy.text
+    d_sandy = r_sandy.json()
+    assert d_sandy["tfa_warning"] is True
+    assert d_sandy["tfa_max_depth_cm"] >= 100.0
+    assert d_sandy["risk_tier"] in ("High", "Moderate")
+
+    r_muck = client.post(
+        "/api/mollab/field/soil-leaching",
+        json={
+            "smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+            "soil_texture": "muck_high_om",
+            "rainfall_regime": "dry",
+            "buffer_width_m": 15,
+        },
+    )
+    assert r_muck.status_code == 200, r_muck.text
+    d_muck = r_muck.json()
+    assert d_muck["tfa_warning"] is False
+    assert d_muck["retardation_factor"] > d_sandy["retardation_factor"]
+    assert d_muck["parent_max_depth_cm"] < d_sandy["parent_max_depth_cm"]
+
+
+def test_lab_notebook_crud_and_agent_provider_override(mollab_client, monkeypatch):
+    _core_db, _mol_db, client, _fake_model = mollab_client
+
+    # 1. Lab Notebook CRUD + filtering + pinning order
+    r_c1 = client.post(
+        "/api/mollab/notebook",
+        json={
+            "title": "2,4-D Hard Water Chelation Note",
+            "category": "agent_answer",
+            "prompt": "Why does hard water hurt 2,4-D?",
+            "content": "Ca2+ chelates 2,4-D acid; add **AMS** first.",
+            "active_smiles": "O=C(O)COc1ccc(Cl)cc1Cl",
+            "active_name": "2,4-D",
+            "model": "gemini-4-carbon",
+            "tags": ["hard-water", "AMS"],
+            "pinned": False,
+        },
+    )
+    assert r_c1.status_code == 200, r_c1.text
+    n1 = r_c1.json()
+    assert n1["pinned"] is False
+    assert "AMS" in n1["tags"]
+
+    r_c2 = client.post(
+        "/api/mollab/notebook",
+        json={
+            "title": "CF3 TFA Groundwater Hypothesis",
+            "category": "hypothesis",
+            "content": "Swap `-CF3` for `-CHF2` to remove TFA formation.",
+            "tags": ["TFA"],
+            "pinned": True,
+        },
+    )
+    assert r_c2.status_code == 200, r_c2.text
+    n2 = r_c2.json()
+
+    r_list = client.get("/api/mollab/notebook")
+    assert r_list.status_code == 200, r_list.text
+    items = r_list.json()
+    assert len(items) >= 2
+    assert items[0]["id"] == n2["id"]  # pinned item first
+
+    r_search = client.get("/api/mollab/notebook?q=chelation&category=agent_answer")
+    assert r_search.status_code == 200
+    assert [x["id"] for x in r_search.json()] == [n1["id"]]
+
+    r_patch = client.patch(
+        f"/api/mollab/notebook/{n1['id']}",
+        json={"pinned": True, "title": "2,4-D Hard Water (Pinned)"},
+    )
+    assert r_patch.status_code == 200
+    assert r_patch.json()["pinned"] is True
+    assert r_patch.json()["title"] == "2,4-D Hard Water (Pinned)"
+
+    r_del = client.delete(f"/api/mollab/notebook/{n2['id']}")
+    assert r_del.status_code == 200
+    assert r_del.json()["deleted"] is True
+
+    # 2. Per-run llm_provider='local_openai' routes agent chat via LOCAL_LLM_SENTINEL even when global setting is gemini
+    import app.apps.mollab.agent as mollab_agent
+    from app.core.llm import LOCAL_LLM_SENTINEL
+
+    seen_keys = []
+
+    def _fake_turn(api_key, **_kwargs):
+        seen_keys.append(api_key)
+        return {"function_calls": [], "text": "Mocked local summary.", "content": {"role": "model", "parts": [{"text": "Mocked local summary."}]}}
+
+    monkeypatch.setattr(mollab_agent, "call_gemini_tool_turn", _fake_turn)
+    r_chat = client.post(
+        "/api/mollab/agent/chat",
+        json={
+            "message": "Summarize 2,4-D briefly.",
+            "active_smiles": "O=C(O)COc1ccc(Cl)cc1Cl",
+            "active_name": "2,4-D",
+            "llm_provider": "local_openai",
+        },
+    )
+    assert r_chat.status_code == 200, r_chat.text
+    assert seen_keys == [LOCAL_LLM_SENTINEL]
+    assert r_chat.json()["message"]["model"].startswith("local:")
+
+
+def test_docking_phase2_2d_interaction_graph_and_batch_compare(mollab_client, monkeypatch):
+    from app.apps.mollab import docking as docking_mod
+
+    _core_db, _mol_db, client, _fake_model = mollab_client
+
+    synthetic_pdb = "\n".join(
+        [
+            "ATOM      1  N   HIS A 226       0.000   0.000   3.800  1.00 20.00           N",
+            "ATOM      2  CA  HIS A 226       1.400   0.000   3.800  1.00 20.00           C",
+            "ATOM      3  NE2 HIS A 226       2.000   1.200   3.200  1.00 20.00           N",
+            "ATOM      4  O   SER A 267      -3.500   0.500   1.400  1.00 20.00           O",
+            "ATOM      5  OG  SER A 267      -4.100   1.700   1.600  1.00 20.00           O",
+            "ATOM      6  CZ  PHE A 381       0.500   4.100  -2.000  1.00 20.00           C",
+            "ATOM      7  NH1 ARG A 391       4.400  -2.100  -1.700  1.00 20.00           N",
+            "HETATM    8 FE   FE  A 401       0.200   0.400   1.200  1.00 20.00          FE",
+            "HETATM    9  C1  NTD A 500       0.100   0.100   0.800  1.00 20.00           C",
+            "HETATM   10  O1  NTD A 500       0.300   0.500   1.500  1.00 20.00           O",
+            "END",
+        ]
+    )
+    monkeypatch.setattr(docking_mod, "fetch_pdb_text", lambda _pdb_id: synthetic_pdb)
+
+    mesotrione = "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1"
+    sulcotrione = "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c(Cl)c1"
+
+    # 1. Fresh single-ligand dock includes normalized 2D atom/bond graph + native/metal metadata
+    r_dock = client.post(
+        "/api/mollab/docking/run",
+        json={
+            "smiles": mesotrione,
+            "pdb_id": "6J63",
+            "num_poses": 2,
+            "conformer_count": 3,
+            "force": True,
+        },
+    )
+    assert r_dock.status_code == 200, r_dock.text
+    d = r_dock.json()
+    assert d["ligand_2d"] is not None
+    atoms = d["ligand_2d"]["atoms"]
+    bonds = d["ligand_2d"]["bonds"]
+    assert len(atoms) >= 15
+    assert len(bonds) >= 15
+    assert all(0.0 <= a["x"] <= 1.0 and 0.0 <= a["y"] <= 1.0 for a in atoms)
+    assert atoms[0]["label"].endswith("1")
+    assert d["metal_present"] is not None and "FE" in d["metal_present"]
+
+    # 2. Cached dock still preserves ligand_2d
+    r_cached = client.post(
+        "/api/mollab/docking/run",
+        json={
+            "smiles": mesotrione,
+            "pdb_id": "6J63",
+            "num_poses": 2,
+            "conformer_count": 3,
+            "force": False,
+        },
+    )
+    assert r_cached.status_code == 200, r_cached.text
+    dc = r_cached.json()
+    assert dc["cached"] is True
+    assert dc["ligand_2d"] is not None and len(dc["ligand_2d"]["atoms"]) == len(atoms)
+
+    # 3. Pocket analog batch-dock comparison
+    r_batch = client.post(
+        "/api/mollab/docking/batch",
+        json={
+            "pdb_id": "6J63",
+            "conformer_count": 3,
+            "items": [
+                {"smiles": mesotrione, "name": "Mesotrione"},
+                {"smiles": sulcotrione, "name": "Sulcotrione"},
+            ],
+        },
+    )
+    assert r_batch.status_code == 200, r_batch.text
+    batch = r_batch.json()
+    assert batch["pdb_id"] == "6J63"
+    assert len(batch["rows"]) == 2
+    assert batch["rows"][0]["rank"] == 1
+    assert batch["rows"][0]["delta_vs_best_kcal_mol"] == 0.0
+    assert "<svg" in batch["rows"][0]["svg"]
+    assert batch["layperson_summary"]
+    assert batch["chemist_summary"]
+
+
+def test_lab_notebook_eln_molecules_metrics_and_status_filters(mollab_client):
+    _core_db, _mol_db, client, _fake_model = mollab_client
+
+    r_create = client.post(
+        "/api/mollab/notebook",
+        json={
+            "title": "HPPD Triketone SAR Hypothesis",
+            "category": "hypothesis",
+            "status": "active_hypothesis",
+            "project_id": 1,
+            "tags": ["hppd", "sar"],
+            "molecules": [
+                {
+                    "smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+                    "name": "Mesotrione",
+                    "role": "Parent",
+                },
+                {
+                    "smiles": "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c(Cl)c1",
+                    "name": "Sulcotrione",
+                    "role": "Analog",
+                },
+            ],
+            "metrics": [
+                {"label": "Vina ΔG", "value": "-9.2 kcal/mol", "tone": "emerald"},
+                {"label": "Fe Anchor", "value": "2.18 Å", "tone": "emerald"},
+            ],
+            "content": "## SAR Decision\n\nSulcotrione swaps nitro for chloro while preserving Fe(II) chelation.",
+        },
+    )
+    assert r_create.status_code == 200, r_create.text
+    created = r_create.json()
+    assert created["status"] == "active_hypothesis"
+    assert len(created["molecules"]) == 2
+    assert "<svg" in created["molecules"][0]["svg"]
+    assert created["molecules"][0]["mw"] is not None
+    assert created["molecules"][0]["formula"]
+    assert len(created["metrics"]) == 2
+
+    # Filter by status & project_id
+    r_filt = client.get("/api/mollab/notebook?status=active_hypothesis&project_id=1")
+    assert r_filt.status_code == 200
+    assert any(x["id"] == created["id"] for x in r_filt.json())
+
+    # Update status to validated & edit metrics
+    r_patch = client.patch(
+        f"/api/mollab/notebook/{created['id']}",
+        json={
+            "status": "validated",
+            "metrics": [{"label": "Validated", "value": "Confirmed in 6J63", "tone": "emerald"}],
+        },
+    )
+    assert r_patch.status_code == 200
+    patched = r_patch.json()
+    assert patched["status"] == "validated"
+    assert patched["metrics"][0]["label"] == "Validated"
+    assert len(patched["molecules"]) == 2
+
+
+def test_agent_new_agro_notebook_tools_and_thread_rename(mollab_client, monkeypatch):
+    import app.apps.mollab.agent as mollab_agent
+
+    _core_db, mol_db, client, _fake_model = mollab_client
+    conn = mollab_db.get_mollab_connection(mol_db)
+    cards = {}
+    smiles = "O=C(O)COc1ccc(Cl)cc1Cl"
+
+    try:
+        # 1. Plant Translation agent tool
+        out_tr, sum_tr = mollab_agent._execute_agent_tool(
+            conn,
+            "diagnose_plant_translation",
+            {"smiles": smiles, "name": "2,4-D"},
+            cards,
+        )
+        assert "overall_translation_score" in out_tr
+        assert "Plant Translation:" in sum_tr
+
+        # 2. Crop vs. Weed Selectivity agent tool
+        out_sel, sum_sel = mollab_agent._execute_agent_tool(
+            conn,
+            "simulate_crop_selectivity",
+            {"smiles": smiles, "crop_id": "corn", "weed_id": "palmer_amaranth", "safener_id": "isoxadifen_ethyl"},
+            cards,
+        )
+        assert "selectivity_index" in out_sel
+        assert "Crop Selectivity" in sum_sel
+
+        # 3. Field Agronomy tools (formulation, resistance, soil_leaching)
+        for mod_name in ("formulation", "resistance", "soil_leaching"):
+            out_f, _sum_f = mollab_agent._execute_agent_tool(
+                conn,
+                "run_field_agronomy_tool",
+                {"module": mod_name, "smiles": smiles},
+                cards,
+            )
+            assert "verdict_label" in out_f
+
+        # 4. Notebook recall tool
+        r_nb = client.post(
+            "/api/mollab/notebook",
+            json={
+                "title": "2,4-D Agent Recall Benchmark",
+                "status": "decision",
+                "active_smiles": smiles,
+                "active_name": "2,4-D",
+                "content": "AMS conditioner restores hard-water delivery.",
+            },
+        )
+        assert r_nb.status_code == 200
+        out_search, _ = mollab_agent._execute_agent_tool(
+            conn,
+            "search_lab_notebook",
+            {"query": "AMS conditioner", "status": "decision"},
+            cards,
+        )
+        assert out_search["count"] >= 1
+        assert any("2,4-D Agent Recall" in e["title"] for e in out_search["entries"])
+    finally:
+        conn.close()
+
+    # 5. Agent thread rename endpoint
+    monkeypatch.setattr(
+        mollab_agent,
+        "call_gemini_tool_turn",
+        lambda *_a, **_kw: {
+            "function_calls": [],
+            "text": "Quick agent summary.",
+            "content": {"role": "model", "parts": [{"text": "Quick agent summary."}]},
+        },
+    )
+    r_chat = client.post(
+        "/api/mollab/agent/chat",
+        json={
+            "message": "Initial query for rename test.",
+            "llm_provider": "local_openai",
+        },
+    )
+    assert r_chat.status_code == 200, r_chat.text
+    tid = r_chat.json()["thread"]["id"]
+
+    r_ren = client.patch(
+        f"/api/mollab/agent/threads/{tid}",
+        json={"title": "2,4-D Field & Translation Review"},
+    )
+    assert r_ren.status_code == 200, r_ren.text
+    assert r_ren.json()["title"] == "2,4-D Field & Translation Review"
+
+
+
+
+
+

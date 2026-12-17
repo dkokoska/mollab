@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
+  Beaker,
   Brain,
+  CheckCircle2,
   FlaskConical,
   Play,
   Sparkles,
   X,
 } from "lucide-react";
+import { WorkbenchDecisionStrip } from "./WorkbenchDecisionStrip";
 import {
   CartesianGrid,
   ReferenceLine,
@@ -18,6 +21,7 @@ import {
   YAxis,
 } from "recharts";
 import { mollabApi } from "../api";
+import { SaveToNotebookButton } from "./SaveToNotebookButton";
 import type {
   QsarBatchPredictResponse,
   QsarModelDetailResponse,
@@ -28,6 +32,7 @@ interface Props {
   modelId: number;
   activeSmiles: string;
   activeName: string;
+  audience?: "dual" | "plain" | "chemist";
   onOpenProfiler: (smiles: string, name: string) => void;
   onClose?: () => void;
 }
@@ -36,6 +41,7 @@ export const QsarInspectorPanel: React.FC<Props> = ({
   modelId,
   activeSmiles,
   activeName,
+  audience = "dual",
   onOpenProfiler,
   onClose,
 }) => {
@@ -204,17 +210,167 @@ export const QsarInspectorPanel: React.FC<Props> = ({
             {detail.best_ridge_alpha != null ? ` · α=${detail.best_ridge_alpha}` : ""}
           </span>
         </div>
-        {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[11px] text-slate-300"
-          >
-            <X className="w-3.5 h-3.5" />
-            Close Inspector
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <SaveToNotebookButton
+            entryKey={`qsar:${detail.id}:${detail.n_train}:${detail.r2_scaffold_cv ?? detail.r2_cv}`}
+            buildPayload={() => {
+              const scafVal = isCls ? detail.roc_auc_scaffold_cv : detail.r2_scaffold_cv;
+              const randVal = isCls ? (detail.roc_auc_cv ?? detail.r2_cv) : detail.r2_cv;
+              const topF = detail.top_features?.[0];
+              return {
+                title: `QSAR Model Snapshot: ${detail.name} (n=${detail.n_train})`,
+                category: "lab_note",
+                status:
+                  (randVal ?? 0) >= 0.65 && (scafVal == null || scafVal >= 0.45)
+                    ? "validated"
+                    : "active_hypothesis",
+                active_smiles: activeSmiles,
+                active_name: activeName,
+                tags: ["qsar", detail.featurizer_key || "morgan_physchem", detail.task_type || "regression"],
+                molecules: activeSmiles ? [{ smiles: activeSmiles, name: activeName || "Active Molecule", role: "Lead" }] : [],
+                metrics: [
+                  { label: isCls ? "Random AUC" : "Random R²", value: `${randVal ?? "—"}`, tone: (randVal ?? 0) >= 0.65 ? "emerald" : "amber" },
+                  { label: isCls ? "Scaffold AUC" : "Scaffold R²", value: `${scafVal ?? "—"}`, tone: (scafVal ?? 0) >= 0.45 ? "emerald" : "amber" },
+                  { label: "Training Rows", value: `${detail.n_train} (${detail.n_scaffolds ?? "?"} scaf)`, tone: "cyan" },
+                  { label: "Top Driver", value: topF ? `${topF.label} (${Math.round(topF.importance * 100)}%)` : "—", tone: "slate" },
+                ],
+                content: `## QSAR Validation Summary — ${detail.name}\n\n- **Endpoint:** ${detail.target_name || "Custom"} (${isCls ? "Classification" : "Regression"}${units})\n- **Random CV:** ${randVal ?? "—"} | **Murcko Scaffold CV:** ${scafVal ?? "—"} | **RMSE:** ${detail.rmse_cv ?? "—"}\n- **Top Drivers:** ${
+                  (detail.top_features || [])
+                    .slice(0, 5)
+                    .map((f) => `${f.label} (${(f.importance * 100).toFixed(1)}%)`)
+                    .join(", ") || "n/a"
+                }`,
+              };
+            }}
+          />
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[11px] text-slate-300"
+            >
+              <X className="w-3.5 h-3.5" />
+              Close Inspector
+            </button>
+          )}
+        </div>
       </div>
+
+      {/* Model Quality Verdict & Dual-Audience Brief */}
+      {(() => {
+        const primary = isCls ? (detail.roc_auc_cv ?? detail.r2_cv ?? 0) : (detail.r2_cv ?? 0);
+        const scaf = isCls ? detail.roc_auc_scaffold_cv : detail.r2_scaffold_cv;
+        const verdict: "go" | "caution" | "stop" = isCls
+          ? primary >= 0.8 && (scaf == null || scaf >= 0.7)
+            ? "go"
+            : primary >= 0.65
+            ? "caution"
+            : "stop"
+          : primary >= 0.65 && (scaf == null || scaf >= 0.45)
+          ? "go"
+          : primary >= 0.35
+          ? "caution"
+          : "stop";
+        const verdictLabel =
+          verdict === "go"
+            ? "Strong Predictor"
+            : verdict === "caution"
+            ? "Moderate — Watch Outliers"
+            : "Early / Low Confidence";
+
+        const topDriver = detail.top_features?.[0];
+        const driverPct = topDriver ? Math.round(topDriver.importance * 1000) / 10 : null;
+        const smallNNote =
+          detail.n_train < 25
+            ? `Trained on only ${detail.n_train} compounds across ${detail.n_scaffolds ?? "?"} chemical scaffolds, so predictions on brand-new scaffolds remain exploratory until more measurements are added.`
+            : `Trained on ${detail.n_train} compounds across ${detail.n_scaffolds ?? "?"} distinct chemical scaffolds.`;
+        const genNote =
+          scaf != null
+            ? isCls
+              ? scaf >= 0.75
+                ? `Generalizes cleanly to unseen chemical families (Scaffold ROC-AUC ${scaf}).`
+                : `Separates known classes (ROC-AUC ${primary}), though unseen scaffold generalization is weaker (${scaf}).`
+              : scaf >= 0.5
+              ? `Holds accuracy even when tested on held-out chemical scaffolds (Scaffold R² ${scaf}).`
+              : `Scaffold generalization is weak (Scaffold R² ${scaf} vs. Random R² ${primary}) — trust predictions best on close analogs of your training set, and upload more diverse measurements in Wet-Lab Loop.`
+            : "";
+        const driverNote = topDriver
+          ? ` Top learned signal: ${topDriver.label} (${driverPct}% of feature weight).`
+          : "";
+        const plainBrief = `${smallNNote} ${genNote}${driverNote}`;
+        const chemistBrief = `${isCls ? "Classification" : "Regression"} · n=${detail.n_train} (${detail.n_scaffolds ?? "?"} Murcko scaffolds) · ${
+          detail.featurizer_key || "morgan_physchem"
+        } · Random ${isCls ? `ROC-AUC=${primary}` : `R²=${primary}, RMSE=${detail.rmse_cv ?? "n/a"}${units}`} · Scaffold ${
+          isCls ? `ROC-AUC=${scaf ?? "n/a"}` : `R²=${scaf ?? "n/a"}, RMSE=${detail.rmse_scaffold_cv ?? "n/a"}`
+        }${detail.best_ridge_alpha != null ? ` · α=${detail.best_ridge_alpha}` : ""}${
+          topDriver ? ` · Driver #1=${topDriver.label} (${driverPct}%)` : ""
+        }`;
+
+        return (
+          <div className="space-y-2.5">
+            <WorkbenchDecisionStrip
+              verdict={verdict}
+              verdictLabel={verdictLabel}
+              summary={`${detail.name} (${detail.n_train} rows · ${detail.n_scaffolds ?? "?"} scaffolds)`}
+              metrics={[
+                {
+                  label: isCls ? "Random ROC-AUC" : "Random R² CV",
+                  value: String(primary),
+                  tone: verdict === "go" ? "emerald" : verdict === "caution" ? "amber" : "rose",
+                },
+                {
+                  label: isCls ? "Scaffold ROC-AUC" : "Scaffold R² CV",
+                  value: scaf != null ? String(scaf) : "—",
+                  tone: scaf == null ? "slate" : scaf >= (isCls ? 0.7 : 0.45) ? "emerald" : "amber",
+                },
+                {
+                  label: isCls ? "CV Accuracy" : "RMSE CV",
+                  value: isCls
+                    ? detail.accuracy_cv != null
+                      ? `${Math.round(detail.accuracy_cv * 100)}%`
+                      : "—"
+                    : detail.rmse_cv != null
+                    ? `${detail.rmse_cv}${units}`
+                    : "—",
+                  tone: "cyan",
+                },
+                {
+                  label: "Top Driver",
+                  value: topDriver ? `${topDriver.label} (${driverPct}%)` : "—",
+                  tone: "slate",
+                },
+              ]}
+              provenance={{
+                kind: "insilico",
+                label: "CUSTOM QSAR ML",
+                detail: `${detail.source_summary || "User dataset"} · Out-of-fold CV + Conformal 90% PI`,
+              }}
+            />
+            <div className={`grid gap-2.5 ${audience === "dual" ? "grid-cols-1 lg:grid-cols-2" : "grid-cols-1"}`}>
+              {(audience === "dual" || audience === "plain") && (
+                <div className="bg-emerald-950/20 border border-emerald-500/30 rounded-xl p-3 space-y-1">
+                  <div className="text-[10.5px] font-semibold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    In Plain English · Model Trust &amp; Drivers
+                  </div>
+                  <p className="text-xs text-slate-200 leading-relaxed">{plainBrief}</p>
+                </div>
+              )}
+              {(audience === "dual" || audience === "chemist") && (
+                <div className="bg-slate-950/75 border border-slate-800 rounded-xl p-3 space-y-1">
+                  <div className="text-[10.5px] font-semibold uppercase tracking-wider text-sky-300 flex items-center gap-1.5">
+                    <Beaker className="w-3.5 h-3.5" />
+                    Chemist Readout · Validation &amp; Hyperparameters
+                  </div>
+                  <p className="text-[11px] font-mono text-slate-200 leading-relaxed break-words">
+                    {chemistBrief}
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Dual CV Comparison Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
@@ -531,7 +687,7 @@ export const QsarInspectorPanel: React.FC<Props> = ({
                 >
                   {p.svg && (
                     <div
-                      className="w-24 h-16 rounded bg-white p-1 shrink-0 overflow-hidden border border-slate-700"
+                      className="w-24 h-16 rounded mol-svg-dark p-1 shrink-0 overflow-hidden border border-slate-700"
                       dangerouslySetInnerHTML={{ __html: p.svg }}
                     />
                   )}

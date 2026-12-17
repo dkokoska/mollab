@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   Hammer,
@@ -8,6 +8,7 @@ import {
   RotateCw,
   Server,
   Terminal,
+  X,
   XCircle,
 } from "lucide-react";
 import { coreApi, waitForServerReboot } from "../../api";
@@ -24,6 +25,15 @@ export const ServerTab: React.FC = () => {
   const [phase, setPhase] = useState<"idle" | "restarting" | "rebuilding" | "reconnected" | "stopped" | "error">("idle");
   const [phaseMsg, setPhaseMsg] = useState("");
   const [elapsedSec, setElapsedSec] = useState(0);
+  const autoClearTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (autoClearTimerRef.current !== null) {
+        window.clearTimeout(autoClearTimerRef.current);
+      }
+    };
+  }, []);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -34,8 +44,10 @@ export const ServerTab: React.FC = () => {
       ]);
       setStatus(st);
       setLogs(lg);
-      setPhase((prev) => (prev === "stopped" || prev === "error" ? "idle" : prev));
-      if (phase === "stopped" || phase === "error") {
+      setPhase((prev) =>
+        prev === "stopped" || prev === "error" || prev === "reconnected" ? "idle" : prev
+      );
+      if (phase === "stopped" || phase === "error" || phase === "reconnected") {
         setPhaseMsg("");
       }
     } catch (err) {
@@ -71,12 +83,35 @@ export const ServerTab: React.FC = () => {
       setPhaseMsg(res.message);
       const maxWait = action === "rebuild" ? 150_000 : 75_000;
       const booted = await waitForServerReboot(res.previous_boot_id, maxWait, setElapsedSec);
+      if (autoClearTimerRef.current !== null) {
+        window.clearTimeout(autoClearTimerRef.current);
+        autoClearTimerRef.current = null;
+      }
       if (booted) {
         setPhase("reconnected");
-        setPhaseMsg(`MolLab PID ${booted.pid} is online (boot ${booted.boot_id}) — refreshing UI...`);
-        window.setTimeout(() => {
-          window.location.reload();
-        }, 700);
+        // Immediately refresh status & logs in-place so the UI reflects the new PID/boot right away
+        void Promise.all([coreApi.getServerStatus(), coreApi.getServerLogs(80)])
+          .then(([st, lg]) => {
+            setStatus(st);
+            setLogs(lg);
+          })
+          .catch(() => {
+            // non-fatal
+          });
+
+        if (action === "rebuild") {
+          setPhaseMsg(`MolLab PID ${booted.pid} is online (boot ${booted.boot_id}) — reloading updated UI...`);
+          window.setTimeout(() => {
+            window.location.reload();
+          }, 700);
+        } else {
+          setPhaseMsg(`MolLab PID ${booted.pid} is back online (boot ${booted.boot_id}).`);
+        }
+
+        autoClearTimerRef.current = window.setTimeout(() => {
+          setPhase("idle");
+          setPhaseMsg("");
+        }, 5000);
       } else {
         setPhase("error");
         const latestLogs = await coreApi.getServerLogs(80).catch(() => null);
@@ -137,15 +172,34 @@ export const ServerTab: React.FC = () => {
             </div>
           </div>
 
-          {phase === "stopped" && (
-            <button
-              type="button"
-              onClick={() => void refresh()}
-              className="px-3 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 hover:border-amber-400"
-            >
-              Check Connection
-            </button>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {phase === "stopped" && (
+              <button
+                type="button"
+                onClick={() => void refresh()}
+                className="px-3 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 hover:border-amber-400"
+              >
+                Check Connection
+              </button>
+            )}
+            {(phase === "reconnected" || phase === "error") && (
+              <button
+                type="button"
+                aria-label="Dismiss status message"
+                onClick={() => {
+                  if (autoClearTimerRef.current !== null) {
+                    window.clearTimeout(autoClearTimerRef.current);
+                    autoClearTimerRef.current = null;
+                  }
+                  setPhase("idle");
+                  setPhaseMsg("");
+                }}
+                className="p-1 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-slate-300"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
       )}
 

@@ -22,6 +22,7 @@ import type {
   CompoundRecord,
   ConformersResponse,
   CropHazardDatasetsResponse,
+  CropSelectivityResponse,
   CustomAlertRecord,
   CustomDatasetPreviewResponse,
   CustomDatasetRecord,
@@ -29,6 +30,7 @@ import type {
   CustomDatasetsListResponse,
   DeepResearchJobResponse,
   DiscoveryRunSummary,
+  DockingBatchResponse,
   DockingResistanceScanResponse,
   DockingResponse,
   DockingTargetItem,
@@ -46,6 +48,7 @@ import type {
   ExplainResponse,
   FeaturizerBenchmarkResponse,
   FeaturizersStatusResponse,
+  FormulationTankMixResponse,
   GhsHazardResponse,
   GpuEnginesStatusResponse,
   HazardDatasetsStatusResponse,
@@ -62,6 +65,9 @@ import type {
   MmpTransformItem,
   MoaDeepResponse,
   MoaGroupItem,
+  NotebookEntryRecord,
+  NotebookMetricItem,
+  NotebookMoleculeAttachment,
   OecdAssessResponse,
   OecdDegradateGenotoxResponse,
   OecdGroupingResponse,
@@ -73,16 +79,22 @@ import type {
   PbpkResponse,
   PlantBiokineticsOverlayResponse,
   PlantBiokineticsResponse,
+  PlantTranslationBenchmarkItem,
+  PlantTranslationDiagnoseResponse,
+  PlantTranslationGapResponse,
+  ProMaskEnumResponse,
   ProjectRecord,
   QsarActivityCliffsResponse,
   QsarBatchPredictResponse,
   QsarModelDetailResponse,
   QsarModelSummary,
   ReadAcrossResponse,
+  ResistanceDurabilityResponse,
   ResolveNameResponse,
   RetrosynthesisResponse,
   SelectivityPanelResponse,
   SketchGraphResponse,
+  SoilLeachingResponse,
   TargetSelectivityResponse,
   TxGemmaConsensusResponse,
   WideNetScreenResponse,
@@ -468,6 +480,114 @@ export function renderLocalDossierHtml(): string {
   <h2>Compound Dossier Cards</h2>
   ${cardsHtml}
 </body></html>`;
+}
+
+function packMoleculeAttachment(
+  smiles: string,
+  name: string,
+  role: string
+): NotebookMoleculeAttachment {
+  const canon = resolveCanonicalFromPack(smiles) || resolveCanonicalFromPack(name);
+  const prof = canon ? embedded.profiles?.[canon] : undefined;
+  return {
+    smiles: prof?.canonical_smiles || smiles,
+    canonical_smiles: prof?.canonical_smiles || smiles,
+    name: prof?.name || name,
+    role,
+    svg: prof?.svg || "",
+    formula: prof?.formula || "",
+    mw: prof?.descriptors?.mw ?? null,
+    clogp: prof?.descriptors?.clogp ?? null,
+    tpsa: prof?.descriptors?.tpsa ?? null,
+    qed: prof?.descriptors?.qed ?? null,
+  };
+}
+
+function getDefaultDemoNotebookEntries(): NotebookEntryRecord[] {
+  const now = new Date().toISOString();
+  const mesotrioneSmiles = "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1";
+  const twoFourDSmiles = "O=C(O)COc1ccc(Cl)cc1Cl";
+  const fluxaSmiles = "Cn1cc(C(=O)Nc2ccccc2-c2cc(F)c(F)c(F)c2)c(C(F)F)n1";
+  const azoxySmiles = "COC=C(C(=O)OC)c1ccccc1Oc1cc(Oc2ccccc2C#N)ncn1";
+
+  return [
+    {
+      id: 901,
+      project_id: 1,
+      title: "Validated: 2,4-D Acid Phloem Mobility & Hard-Water AMS Conditioning",
+      category: "hypothesis",
+      status: "validated",
+      prompt: "Compare phloem systemic routing vs. xylem-only transport and hard-water chelation losses",
+      content:
+        "### Finding Summary\n- Weak carboxylic acid (`pKa ~2.8`) drives **Kleier phloem trapping**, moving 2,4-D downward to meristems and roots while neutral **Azoxystrobin** stays predominantly xylem-upward.\n- In **600 ppm Ca²⁺/Mg²⁺ hard water**, chelation reduces leaf uptake unless **Ammonium Sulfate (AMS, 1–2% w/v)** is added before the active.\n\n### Action Taken\n- Retained low-volatility ester masking option (`vapor pressure < 2 mPa`) for post-emergent warm-weather broadleaf programs.",
+      active_smiles: twoFourDSmiles,
+      active_name: "2,4-D",
+      model: "Educational Demo",
+      tags: ["phloem-trapping", "field-lab", "ams-conditioning"],
+      molecules: [
+        packMoleculeAttachment(twoFourDSmiles, "2,4-D", "Lead"),
+        packMoleculeAttachment(azoxySmiles, "Azoxystrobin", "Reference"),
+      ],
+      metrics: [
+        { label: "Kleier Phloem", value: "Systemic", tone: "emerald" },
+        { label: "Hard-Water Rescue", value: "+AMS Required", tone: "amber" },
+        { label: "Klimisch Anchor", value: "K1 IUCLID", tone: "cyan" },
+      ],
+      pinned: true,
+      created_at: now,
+      updated_at: now,
+    },
+    {
+      id: 902,
+      project_id: 1,
+      title: "Active Hypothesis: Mesotrione HPPD Fe²⁺ Chelation & Isoxadifen Corn Safening",
+      category: "hypothesis",
+      status: "active_hypothesis",
+      prompt: "Evaluate HPPD 6J63 pocket chelation geometry and corn CYP/GST safener rescue margin",
+      content:
+        "### Binding & In Planta Notes\n- Triketone β-diketone motif forms a tight bidentate chelate with the active-site **Fe²⁺** catalytic metal in **6J63 (HPPD)**.\n- Co-formulating **Isoxadifen-ethyl** boosts maize CYP/GST detoxification while leaving Palmer amaranth susceptible — widening the selectivity margin without hurting weed control.",
+      active_smiles: mesotrioneSmiles,
+      active_name: "Mesotrione",
+      model: "Educational Demo",
+      tags: ["hppd-6j63", "chelation", "safener"],
+      molecules: [
+        packMoleculeAttachment(mesotrioneSmiles, "Mesotrione", "Lead"),
+      ],
+      metrics: [
+        { label: "Pocket 6J63", value: "Fe²⁺ Anchor", tone: "emerald" },
+        { label: "Safener Pair", value: "Isoxadifen", tone: "cyan" },
+        { label: "Primary Risk", value: "Aromatic -NO₂", tone: "amber" },
+      ],
+      pinned: true,
+      created_at: now,
+      updated_at: now,
+    },
+    {
+      id: 903,
+      project_id: 1,
+      title: "Decision: Fluxapyroxad SDHI Complex II TSR Mutant Monitoring (2FBW)",
+      category: "lab_note",
+      status: "decision",
+      prompt: "Monitor SDHI C-subunit resistance mutations and soil persistence stewardship",
+      content:
+        "### Decision Record\n- **Fluxapyroxad** delivers high potency against fungal **SDHI Complex II (2FBW)** with an amide linker and difluoropyrazole core.\n- **Stewardship rule:** Rotate or tank-mix with an orthogonal FRAC MoA (e.g., QoI / Azoxystrobin) to delay single-point Target-Site Resistance (TSR) evolution beyond 10+ seasons.",
+      active_smiles: fluxaSmiles,
+      active_name: "Fluxapyroxad",
+      model: "Educational Demo",
+      tags: ["sdhi-2fbw", "tsr-durability", "stewardship"],
+      molecules: [
+        packMoleculeAttachment(fluxaSmiles, "Fluxapyroxad", "Lead"),
+        packMoleculeAttachment(azoxySmiles, "Azoxystrobin", "Analog"),
+      ],
+      metrics: [
+        { label: "Target", value: "FRAC 7 (2FBW)", tone: "cyan" },
+        { label: "Mix Strategy", value: "2-Way Rotation", tone: "emerald" },
+      ],
+      pinned: false,
+      created_at: now,
+      updated_at: now,
+    },
+  ];
 }
 
 export const localMolLabApi = {
@@ -882,6 +1002,9 @@ export const localMolLabApi = {
   runDocking: async (): Promise<DockingResponse> =>
     requireLiveServer("3D Molecular Docking (Vina / smina)"),
 
+  runDockingBatch: async (): Promise<DockingBatchResponse> =>
+    requireLiveServer("Pocket Analog Batch Docking"),
+
   runSelectivityPanel: async (): Promise<SelectivityPanelResponse> =>
     requireLiveServer("Target Selectivity Docking Panel"),
 
@@ -962,6 +1085,9 @@ export const localMolLabApi = {
   listAgentThreads: async (): Promise<AgentThreadSummary[]> => [],
 
   getAgentThread: async (): Promise<AgentThreadDetailResponse> =>
+    requireLiveServer("MedChem Agent Chat"),
+
+  renameAgentThread: async (): Promise<AgentThreadSummary> =>
     requireLiveServer("MedChem Agent Chat"),
 
   deleteAgentThread: async (): Promise<{ deleted: boolean; id: number }> =>
@@ -1414,6 +1540,93 @@ export const localMolLabApi = {
   simulatePlantBiokineticsOverlay: async (): Promise<PlantBiokineticsOverlayResponse> =>
     requireLiveServer("Agro Plant Biokinetics Cohort Overlay"),
 
+  diagnosePlantTranslation: async (): Promise<PlantTranslationDiagnoseResponse> =>
+    requireLiveServer("In Vitro to In Planta 6-Barrier Diagnostic"),
+
+  getPlantTranslationBenchmarks: async (): Promise<PlantTranslationBenchmarkItem[]> => [
+    {
+      name: "2,4-D Ethyl Ester (Pro-Herbicide)",
+      smiles: "CCOC(=O)COc1ccc(Cl)cc1Cl",
+      enzyme_pic50: 5.8,
+      plant_ped50: 7.4,
+      mechanism_tag: "Pro-Ester Bioactivation",
+      target_compartment: "cytosol",
+      lesson_plain: "Weak in a test tube before the ester cap comes off, but slips straight through waxy leaves and unlocks 2,4-D acid inside.",
+    },
+    {
+      name: "2,4-D (Free Weak Acid)",
+      smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+      enzyme_pic50: 7.6,
+      plant_ped50: 7.1,
+      mechanism_tag: "Acid-Trapped Systemic",
+      target_compartment: "cytosol",
+      lesson_plain: "Slightly slower leaf entry than the ester, then rides the phloem highway to growing roots cleanly.",
+    },
+    {
+      name: "Mesotrione (HPPD Triketone)",
+      smiles: "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+      enzyme_pic50: 8.2,
+      plant_ped50: 7.7,
+      mechanism_tag: "Chloroplast Stroma Acid",
+      target_compartment: "chloroplast_stroma",
+      lesson_plain: "Balances leaf uptake with weak-acid concentration inside the chloroplast where HPPD lives.",
+    },
+    {
+      name: "Quizalofop-P-ethyl (ACCase Ester)",
+      smiles: "CCOC(=O)C(C)Oc1ccc(Oc2cnc3cc(Cl)ccc3n2)cc1",
+      enzyme_pic50: 6.1,
+      plant_ped50: 7.8,
+      mechanism_tag: "Pro-Ester Bioactivation",
+      target_compartment: "chloroplast_stroma",
+      lesson_plain: "Classic grass pro-herbicide: foliar ester penetrates rapidly, then plant carboxylesterases liberate the potent plastidic ACCase inhibitor.",
+    },
+    {
+      name: "Bentazon (Weak Acid PSII)",
+      smiles: "CC(C)N1S(=O)(=O)Nc2ccccc2C1=O",
+      enzyme_pic50: 7.8,
+      plant_ped50: 7.3,
+      mechanism_tag: "Balanced Contact Acid",
+      target_compartment: "chloroplast_stroma",
+      lesson_plain: "Clean metabolic stability and compact polarity allow efficient chloroplast translation.",
+    },
+    {
+      name: "Basic Amine Target Analog (Vacuole Trap)",
+      smiles: "CN(C)CCOc1ccc(-c2nc3ccccc3[nH]2)cc1",
+      enzyme_pic50: 8.1,
+      plant_ped50: 5.2,
+      mechanism_tag: "Vacuolar Base Trap",
+      target_compartment: "chloroplast_stroma",
+      lesson_plain: "Potent on purified enzyme, but its basic amine tail locks >80% inside the acidic plant vacuole waste sac away from the chloroplast.",
+    },
+    {
+      name: "High-LogP Wax-Locked Inhibitor",
+      smiles: "CCCCCCCCOc1ccc(Oc2ccc(C(F)(F)F)cc2Cl)cc1",
+      enzyme_pic50: 8.3,
+      plant_ped50: 5.1,
+      mechanism_tag: "Cuticular Wax Lock-Up",
+      target_compartment: "chloroplast_stroma",
+      lesson_plain: "So greasy (cLogP > 6) that it dissolves permanently into the outer leaf wax and barely enters watery plant cells.",
+    },
+    {
+      name: "GST/UGT-Labile Chloro-Phenol Analog",
+      smiles: "Oc1ccc(Cl)c(NC(=O)CCl)c1",
+      enzyme_pic50: 7.9,
+      plant_ped50: 5.0,
+      mechanism_tag: "Rapid Plant Detox (GST+UGT)",
+      target_compartment: "chloroplast_stroma",
+      lesson_plain: "Unmasked phenol + reactive chloroacetamide trigger both sugar-tagging (UGT) and glutathione (GST) cleanup in <2 hours.",
+    },
+  ],
+
+  analyzePlantTranslationGap: async (): Promise<PlantTranslationGapResponse> =>
+    requireLiveServer("Paired Enzyme vs. Plant Drop-Off Analyzer"),
+
+  simulateCropSelectivity: async (): Promise<CropSelectivityResponse> =>
+    requireLiveServer("Crop vs. Weed Selectivity & Safener Simulator"),
+
+  enumerateProMasks: async (): Promise<ProMaskEnumResponse> =>
+    requireLiveServer("Pro-Herbicide Masking & Vapor Drift Guard"),
+
   downloadDownstreamPack: async (): Promise<void> =>
     requireLiveServer("Downstream CRO / CADD / Regulatory ZIP Pack Export"),
 
@@ -1512,4 +1725,195 @@ export const localMolLabApi = {
 
   speakTts: async (): Promise<Blob> =>
     requireLiveServer("Gemini Studio Voice Narration"),
+
+  optimizeFormulationTankMix: async (): Promise<FormulationTankMixResponse> =>
+    requireLiveServer("Formulation & Tank-Mix Optimizer"),
+
+  simulateResistanceDurability: async (): Promise<ResistanceDurabilityResponse> =>
+    requireLiveServer("Multi-Season Resistance Durability Simulator"),
+
+  simulateSoilColumnLeaching: async (): Promise<SoilLeachingResponse> =>
+    requireLiveServer("Soil Column Leaching & Buffer Simulator"),
+
+  listNotebookEntries: async (params?: {
+    q?: string;
+    category?: string;
+    status?: string;
+    project_id?: number | null;
+    smiles?: string;
+    pinned_only?: boolean;
+    limit?: number;
+  }): Promise<NotebookEntryRecord[]> => {
+    const raw = window.localStorage.getItem("mollab_portable_notebook_v1");
+    let list: NotebookEntryRecord[] = [];
+    if (raw === null) {
+      list = getDefaultDemoNotebookEntries();
+      try {
+        window.localStorage.setItem("mollab_portable_notebook_v1", JSON.stringify(list));
+      } catch {
+        // ignore storage quota errors
+      }
+    } else {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch {
+        list = [];
+      }
+    }
+    const q = (params?.q || "").trim().toLowerCase();
+    const cat = (params?.category || "").trim();
+    const stFilter = (params?.status || "").trim();
+    const smi = (params?.smiles || "").trim();
+    return list
+      .filter((item) => {
+        if (cat && cat !== "all" && item.category !== cat) return false;
+        if (stFilter && stFilter !== "all" && (item.status || "draft") !== stFilter) return false;
+        if (params?.project_id != null && item.project_id !== params.project_id) return false;
+        if (smi && item.active_smiles !== smi && !(item.molecules || []).some((m) => m.smiles === smi)) return false;
+        if (params?.pinned_only && !item.pinned) return false;
+        if (q) {
+          const molHay = (item.molecules || []).map((m) => `${m.name || ""} ${m.smiles}`).join(" ");
+          const hay = `${item.title} ${item.content} ${item.prompt} ${item.active_name} ${item.tags.join(" ")} ${molHay}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated_at.localeCompare(a.updated_at))
+      .slice(0, params?.limit ?? 100);
+  },
+
+  createNotebookEntry: async (payload: {
+    title: string;
+    content: string;
+    category?: string;
+    status?: string;
+    prompt?: string;
+    active_smiles?: string;
+    active_name?: string;
+    model?: string;
+    tags?: string[];
+    molecules?: NotebookMoleculeAttachment[];
+    metrics?: NotebookMetricItem[];
+    pinned?: boolean;
+    project_id?: number | null;
+  }): Promise<NotebookEntryRecord> => {
+    const raw = window.localStorage.getItem("mollab_portable_notebook_v1");
+    let list: NotebookEntryRecord[] = [];
+    try {
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      list = [];
+    }
+    const now = new Date().toISOString();
+    const nextId = list.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
+    const rawMols: NotebookMoleculeAttachment[] =
+      payload.molecules && payload.molecules.length > 0
+        ? payload.molecules.map((m) => {
+            const prof = embedded.profiles?.[m.smiles] || embedded.profiles?.[resolveCanonicalFromPack(m.smiles) || ""];
+            return {
+              ...m,
+              canonical_smiles: m.canonical_smiles || prof?.canonical_smiles || m.smiles,
+              svg: m.svg || prof?.svg || "",
+              formula: m.formula || prof?.formula || "",
+              mw: m.mw ?? prof?.descriptors?.mw ?? null,
+              clogp: m.clogp ?? prof?.descriptors?.clogp ?? null,
+              tpsa: m.tpsa ?? prof?.descriptors?.tpsa ?? null,
+              qed: m.qed ?? prof?.descriptors?.qed ?? null,
+            };
+          })
+        : payload.active_smiles
+        ? [
+            {
+              smiles: payload.active_smiles,
+              name: payload.active_name || payload.active_smiles.slice(0, 24),
+              role: "Lead",
+              canonical_smiles: payload.active_smiles,
+              svg: embedded.profiles?.[payload.active_smiles]?.svg || "",
+            },
+          ]
+        : [];
+    const rec: NotebookEntryRecord = {
+      id: nextId,
+      project_id: payload.project_id ?? null,
+      title: payload.title.trim(),
+      category: payload.category || "agent_answer",
+      status: payload.status || "draft",
+      prompt: payload.prompt || "",
+      content: payload.content.trim(),
+      active_smiles: payload.active_smiles || rawMols[0]?.smiles || "",
+      active_name: payload.active_name || rawMols[0]?.name || "",
+      model: payload.model || "",
+      tags: payload.tags || [],
+      molecules: rawMols,
+      metrics: payload.metrics || [],
+      pinned: Boolean(payload.pinned),
+      created_at: now,
+      updated_at: now,
+    };
+    window.localStorage.setItem("mollab_portable_notebook_v1", JSON.stringify([rec, ...list]));
+    return rec;
+  },
+
+  updateNotebookEntry: async (
+    entryId: number,
+    payload: {
+      title?: string;
+      content?: string;
+      category?: string;
+      status?: string;
+      active_smiles?: string;
+      active_name?: string;
+      tags?: string[];
+      molecules?: NotebookMoleculeAttachment[];
+      metrics?: NotebookMetricItem[];
+      pinned?: boolean;
+      project_id?: number | null;
+    }
+  ): Promise<NotebookEntryRecord> => {
+    const raw = window.localStorage.getItem("mollab_portable_notebook_v1");
+    let list: NotebookEntryRecord[] = [];
+    try {
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      list = [];
+    }
+    const idx = list.findIndex((x) => x.id === entryId);
+    if (idx < 0) throw new Error("Notebook entry not found");
+    const cur = list[idx];
+    const updated: NotebookEntryRecord = {
+      ...cur,
+      title: payload.title !== undefined ? payload.title.trim() : cur.title,
+      content: payload.content !== undefined ? payload.content.trim() : cur.content,
+      category: payload.category !== undefined ? payload.category : cur.category,
+      status: payload.status !== undefined ? payload.status : cur.status || "draft",
+      active_smiles: payload.active_smiles !== undefined ? payload.active_smiles : cur.active_smiles,
+      active_name: payload.active_name !== undefined ? payload.active_name : cur.active_name,
+      tags: payload.tags !== undefined ? payload.tags : cur.tags,
+      molecules: payload.molecules !== undefined ? payload.molecules : cur.molecules || [],
+      metrics: payload.metrics !== undefined ? payload.metrics : cur.metrics || [],
+      pinned: payload.pinned !== undefined ? payload.pinned : cur.pinned,
+      project_id: payload.project_id !== undefined ? payload.project_id : cur.project_id,
+      updated_at: new Date().toISOString(),
+    };
+    list[idx] = updated;
+    window.localStorage.setItem("mollab_portable_notebook_v1", JSON.stringify(list));
+    return updated;
+  },
+
+  deleteNotebookEntry: async (entryId: number): Promise<{ deleted: boolean; id: number }> => {
+    const raw = window.localStorage.getItem("mollab_portable_notebook_v1");
+    let list: NotebookEntryRecord[] = [];
+    try {
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      list = [];
+    }
+    const next = list.filter((x) => x.id !== entryId);
+    window.localStorage.setItem("mollab_portable_notebook_v1", JSON.stringify(next));
+    return { deleted: next.length < list.length, id: entryId };
+  },
 };

@@ -1,6 +1,7 @@
 import React from "react";
 import { Activity, Box, GitCompare, Sparkles } from "lucide-react";
 import { IS_STANDALONE } from "../../api";
+import { AgentMarkdown } from "../../components/AgentMarkdown";
 import { InfoTooltip } from "../../components/InfoTooltip";
 import type { CompoundProfileResponse, MedChemCopilotResponse } from "../../types";
 import { formatElapsed } from "../../useElapsedSeconds";
@@ -152,7 +153,7 @@ export const CopilotOptimizeLens: React.FC<CopilotOptimizeLensProps> = ({
 
         {aiData && (
           <div className="space-y-3">
-            <p className="text-xs text-slate-200 leading-relaxed">{aiData.executive_summary}</p>
+            <AgentMarkdown content={aiData.executive_summary} compact />
             {aiData.key_liabilities.length > 0 && (
               <div className="flex flex-wrap gap-1.5 text-[11px]">
                 {aiData.key_liabilities.map((liab, idx) => (
@@ -178,7 +179,7 @@ export const CopilotOptimizeLens: React.FC<CopilotOptimizeLensProps> = ({
                       <div className="text-[10px] text-slate-400">{prop.modification}</div>
                     </div>
                     <div
-                      className="rounded-lg bg-white p-1.5 border border-slate-700 overflow-hidden"
+                      className="rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden"
                       dangerouslySetInnerHTML={{ __html: prop.svg }}
                     />
                     <div className="flex flex-wrap gap-1 text-[10px]">

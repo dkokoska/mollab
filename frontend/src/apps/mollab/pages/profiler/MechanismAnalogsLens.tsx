@@ -482,7 +482,7 @@ export const MechanismAnalogsLens: React.FC<MechanismAnalogsLensProps> = ({
 
                     <div className="space-y-1">
                       <div
-                        className="rounded-lg bg-white p-1.5 border border-slate-700 overflow-hidden"
+                        className="rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden"
                         dangerouslySetInnerHTML={{ __html: an.mcs_diff_svg }}
                       />
                       <div className="text-[9.5px] text-slate-400">
@@ -660,7 +660,7 @@ export const MechanismAnalogsLens: React.FC<MechanismAnalogsLensProps> = ({
                       </div>
                       <div
                         onClick={() => onRunProfile(an.canonical_smiles, an.name, false)}
-                        className="cursor-pointer bg-white rounded-md p-1.5 h-24 flex items-center justify-center overflow-hidden [&>svg]:max-h-full [&>svg]:max-w-full"
+                        className="cursor-pointer mol-svg-dark border border-slate-700/80 rounded-md p-1.5 h-24 flex items-center justify-center overflow-hidden [&>svg]:max-h-full [&>svg]:max-w-full"
                         dangerouslySetInnerHTML={{ __html: an.svg }}
                       />
                       <div className="flex items-center gap-1.5">

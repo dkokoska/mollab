@@ -29,6 +29,7 @@ interface Props {
   domainProfile: DomainProfileId;
   projects: ProjectRecord[];
   activeProjectId?: number | "";
+  audience?: "dual" | "plain" | "chemist";
   incomingDoc2MolId?: number | null;
   onClearIncomingDoc2Mol?: () => void;
   onOpenProfiler: (smiles: string, name: string) => void;
@@ -52,6 +53,7 @@ export const QsarStudioPanel: React.FC<Props> = ({
   domainProfile,
   projects,
   activeProjectId,
+  audience = "dual",
   incomingDoc2MolId,
   onClearIncomingDoc2Mol,
   onOpenProfiler,
@@ -849,6 +851,7 @@ export const QsarStudioPanel: React.FC<Props> = ({
           modelId={Number(selectedModelId)}
           activeSmiles={activeSmiles}
           activeName={activeName}
+          audience={audience}
           onOpenProfiler={onOpenProfiler}
         />
       )}

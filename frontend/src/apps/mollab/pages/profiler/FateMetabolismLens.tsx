@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Flame, FlaskConical, RefreshCw, ShieldCheck } from "lucide-react";
 import { IS_STANDALONE, mollabApi } from "../../api";
+import { SubTabBar } from "../../../../core/components/AlphaTabs";
 import { InfoTooltip } from "../../components/InfoTooltip";
 import type {
   CompoundProfileResponse,
@@ -136,90 +137,71 @@ export const FateMetabolismLens: React.FC<FateMetabolismLensProps> = ({
 
   return (
     <div className="space-y-4 text-xs">
-      {/* Segmented Sub-Pills */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0d1424] border border-slate-800 rounded-xl px-3 py-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
-            {
-              id: "fate" as const,
-              label: "Soil/Water Fate & Exposure RQ",
-              badge: envFateData ? `GUS ${envFateData.exposure.gus_at_ph}` : null,
-            },
-            {
-              id: "metabolism" as const,
-              label: "Degradate Tree & CYP",
-              badge: envFateData
-                ? envFateData.degradate_trap_count > 0
-                  ? `${envFateData.degradate_trap_count} Trap${envFateData.degradate_trap_count > 1 ? "s" : ""}`
-                  : `${envFateData.degradates.length}`
-                : metabData
-                ? `${metabData.metabolites.length}`
-                : null,
-            },
-            {
-              id: "regulatory" as const,
-              label: "EU / EPA / ANVISA Scorecard",
-              badge: envFateData ? `${envFateData.jurisdictions.length}` : null,
-            },
-            {
-              id: "all" as const,
-              label: "Show All",
-              badge: null,
-            },
-          ].map((sub) => {
-            const active = fateSubTab === sub.id;
-            return (
-              <button
-                key={sub.id}
-                type="button"
-                onClick={() => setFateSubTab(sub.id)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition ${
-                  active
-                    ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-100"
-                    : "bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200"
-                }`}
+      {/* Level-2 Sub-Tabs */}
+      <SubTabBar
+        ariaLabel="Fate and regulatory sections"
+        activeId={fateSubTab}
+        onChange={setFateSubTab}
+        tabs={[
+          {
+            id: "fate",
+            label: "Soil/Water Fate",
+            badge: envFateData ? `GUS ${envFateData.exposure.gus_at_ph}` : null,
+          },
+          {
+            id: "metabolism",
+            label: "Degradates & CYP",
+            badge: envFateData
+              ? envFateData.degradate_trap_count > 0
+                ? `${envFateData.degradate_trap_count} Trap${envFateData.degradate_trap_count > 1 ? "s" : ""}`
+                : envFateData.degradates.length
+              : metabData
+              ? metabData.metabolites.length
+              : null,
+            dot: envFateData && envFateData.degradate_trap_count > 0 ? "rose" : null,
+          },
+          {
+            id: "regulatory",
+            label: "EU / EPA / ANVISA",
+            badge: envFateData ? envFateData.jurisdictions.length : null,
+          },
+          {
+            id: "all",
+            label: "Show All",
+          },
+        ]}
+        rightSlot={
+          <div className="flex items-center gap-2.5">
+            {setEnvUseAnchors && (
+              <label
+                className="inline-flex items-center gap-1.5 text-[11px] text-emerald-200 cursor-pointer"
+                title="Anchor Soil DT50, log Koc, Aquatic EC50 & Bee LD50 with Klimisch 1–2 IUCLID / OECD experimental records when available"
               >
-                <span>{sub.label}</span>
-                {sub.badge && (
-                  <span className="px-1.5 py-0.2 rounded bg-slate-950 border border-slate-800 text-[9.5px] font-mono text-slate-300">
-                    {sub.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex items-center gap-2.5">
-          {setEnvUseAnchors && (
-            <label
-              className="inline-flex items-center gap-1.5 text-[11px] text-emerald-200 cursor-pointer"
-              title="Anchor Soil DT50, log Koc, Aquatic EC50 & Bee LD50 with Klimisch 1–2 IUCLID / OECD experimental records when available"
+                <input
+                  type="checkbox"
+                  checked={envUseAnchors}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setEnvUseAnchors(next);
+                    onRunEnvFate({ useAnchors: next, force: true });
+                  }}
+                  className="rounded border-slate-600 bg-slate-900"
+                />
+                Measured Anchors
+              </label>
+            )}
+            <button
+              type="button"
+              disabled={envFateLoading}
+              onClick={() => onRunEnvFate({ force: true })}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] text-slate-200 disabled:opacity-50"
             >
-              <input
-                type="checkbox"
-                checked={envUseAnchors}
-                onChange={(e) => {
-                  const next = e.target.checked;
-                  setEnvUseAnchors(next);
-                  onRunEnvFate({ useAnchors: next, force: true });
-                }}
-                className="rounded border-slate-600 bg-slate-900"
-              />
-              Measured Anchors
-            </label>
-          )}
-          <button
-            type="button"
-            disabled={envFateLoading}
-            onClick={() => onRunEnvFate({ force: true })}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] text-slate-200 disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3 h-3 ${envFateLoading ? "animate-spin" : ""}`} />
-            Re-run Fate
-          </button>
-        </div>
-      </div>
+              <RefreshCw className={`w-3 h-3 ${envFateLoading ? "animate-spin" : ""}`} />
+              Re-run Fate
+            </button>
+          </div>
+        }
+      />
 
       {/* Section 1: Environmental Fate & Tier-1 Exposure RQ Simulator */}
       {showFate && (
@@ -740,7 +722,7 @@ export const FateMetabolismLens: React.FC<FateMetabolismLensProps> = ({
 
                             <div
                               onClick={() => onRunProfile(dg.canonical_smiles, dg.name, false)}
-                              className="cursor-pointer bg-white rounded-md p-1.5 h-24 flex items-center justify-center overflow-hidden [&>svg]:max-h-full [&>svg]:max-w-full"
+                              className="cursor-pointer mol-svg-dark border border-slate-700/80 rounded-md p-1.5 h-24 flex items-center justify-center overflow-hidden [&>svg]:max-h-full [&>svg]:max-w-full"
                               dangerouslySetInnerHTML={{ __html: dg.svg }}
                             />
 
@@ -935,7 +917,7 @@ export const FateMetabolismLens: React.FC<FateMetabolismLensProps> = ({
                       Parent Soft Spots ({metabData.soft_spot_count} atoms)
                     </div>
                     <div
-                      className="rounded-lg bg-white p-2 border border-slate-700 overflow-hidden"
+                      className="rounded-lg mol-svg-dark p-2 border border-slate-700 overflow-hidden"
                       dangerouslySetInnerHTML={{ __html: metabData.parent_som_svg }}
                     />
                     <div className="text-[10px] text-slate-400">
@@ -992,7 +974,7 @@ export const FateMetabolismLens: React.FC<FateMetabolismLensProps> = ({
                               )}
 
                               <div
-                                className="rounded-lg bg-white p-1 border border-slate-700 overflow-hidden"
+                                className="rounded-lg mol-svg-dark p-1 border border-slate-700 overflow-hidden"
                                 dangerouslySetInnerHTML={{ __html: m.svg }}
                               />
 

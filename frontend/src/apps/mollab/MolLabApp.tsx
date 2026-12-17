@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { Bookmark, Check, ChevronDown, Cpu, Download, FileText, GitCompare, Layers, Pencil, Printer, RotateCcw, Trash2, Upload, X } from "lucide-react";
+import { Bookmark, Bot, Check, ChevronDown, Cpu, Download, FileText, FolderOpen, GitCompare, Layers, Pencil, Printer, RotateCcw, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
 import type { AppShellProps } from "../../core/types";
 import {
   DOMAIN_PROFILES,
@@ -24,29 +24,48 @@ import type {
   WorkingSetItem,
 } from "./types";
 import { LiveWalkthroughPlayer, type WalkthroughStepSpec } from "./components/LiveWalkthroughPlayer";
+import { MiniAgentDrawer } from "./components/MiniAgentDrawer";
 import type { FateSubTab, SafetySubTab, StoryLensId } from "./pages/profiler/shared";
 
 const ComparePage = lazy(() => import("./pages/ComparePage").then((m) => ({ default: m.ComparePage })));
 const DiscoveryPage = lazy(() => import("./pages/DiscoveryPage").then((m) => ({ default: m.DiscoveryPage })));
-const Doc2MolPage = lazy(() => import("./pages/Doc2MolPage").then((m) => ({ default: m.Doc2MolPage })));
 const DockingPage = lazy(() => import("./pages/DockingPage").then((m) => ({ default: m.DockingPage })));
 const HomePage = lazy(() => import("./pages/HomePage").then((m) => ({ default: m.HomePage })));
 const LeadLabPage = lazy(() => import("./pages/LeadLabPage").then((m) => ({ default: m.LeadLabPage })));
 const LearnPage = lazy(() => import("./pages/LearnPage").then((m) => ({ default: m.LearnPage })));
 const LibraryPage = lazy(() => import("./pages/LibraryPage").then((m) => ({ default: m.LibraryPage })));
 const LiteraturePage = lazy(() => import("./pages/LiteraturePage").then((m) => ({ default: m.LiteraturePage })));
+const NotebookPage = lazy(() => import("./pages/NotebookPage").then((m) => ({ default: m.NotebookPage })));
 const PbpkPage = lazy(() => import("./pages/PbpkPage").then((m) => ({ default: m.PbpkPage })));
 const ProfilerPage = lazy(() => import("./pages/ProfilerPage").then((m) => ({ default: m.ProfilerPage })));
+const QsarPage = lazy(() => import("./pages/QsarPage").then((m) => ({ default: m.QsarPage })));
 const AgentPage = lazy(() => import("./pages/AgentPage").then((m) => ({ default: m.AgentPage })));
 
 const COMPOUND_TABS = new Set([
   "mollab_profiler",
   "mollab_docking",
   "mollab_pbpk",
+  "mollab_compare",
   "mollab_leadlab",
   "mollab_agent",
-  "mollab_literature",
 ]);
+
+const LENS_DESCRIPTIONS: Record<DomainProfileId, string> = {
+  agro_herbicide: "Weed control · Plant cuticle/phloem uptake, bee & soil fate",
+  agro_fungicide: "Fungal control · Foliar/xylem delivery, aquatic & soil fate",
+  agro_insecticide: "Pest control · Pollinator/bee safety, aquatic & neuro cut-offs",
+  pharma: "Human medicine · Oral Lipinski rules, BBB & liver/heart PBPK",
+};
+
+const WORKSPACE_SECTION_LABELS: Record<string, string> = {
+  mollab_home: "Workspace Home",
+  mollab_learn: "Learning Center",
+  mollab_literature: "Literature & Patents",
+  mollab_discovery: "Wide-Net Hit Discovery",
+  mollab_qsar: "QSAR & ML Models",
+  mollab_library: "Library & Datasets",
+  mollab_notebook: "Lab Notebook",
+};
 
 const WORKSPACE_STORAGE_KEY = "mollab_workspace_v1";
 
@@ -124,8 +143,9 @@ export const MolLabApp: React.FC<AppShellProps> = ({
     sourceLabel: string;
   } | null>(null);
   const [pendingLibrarySubView, setPendingLibrarySubView] = useState<
-    "library" | "alerts" | "datasets" | "assays" | "iuclid" | "qsar" | null
+    "library" | "alerts" | "datasets" | "iuclid" | null
   >(null);
+  const [pendingQsarSubTab, setPendingQsarSubTab] = useState<"studio" | "wetlab" | null>(null);
   const [pendingQsarDoc2MolId, setPendingQsarDoc2MolId] = useState<number | null>(null);
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
   const [requestedProfilerLens, setRequestedProfilerLens] = useState<{
@@ -134,14 +154,20 @@ export const MolLabApp: React.FC<AppShellProps> = ({
     fateSubTab?: FateSubTab;
     seq: number;
   } | null>(null);
+  const [requestedPbpkEngineMode, setRequestedPbpkEngineMode] = useState<{
+    mode: "plant" | "translation" | "field" | "human";
+    seq: number;
+  } | null>(null);
   const litDossierSeqRef = useRef(0);
   const activeNameRef = useRef(activeName);
   activeNameRef.current = activeName;
   const workspaceFileInputRef = useRef<HTMLInputElement | null>(null);
   const seedsMenuRef = useRef<HTMLDivElement | null>(null);
   const workingMenuRef = useRef<HTMLDivElement | null>(null);
+  const lensMenuRef = useRef<HTMLDivElement | null>(null);
   const [seedsMenuOpen, setSeedsMenuOpen] = useState(false);
   const [workingMenuOpen, setWorkingMenuOpen] = useState(false);
+  const [lensMenuOpen, setLensMenuOpen] = useState(false);
   const [workingBusy, setWorkingBusy] = useState<string | null>(null);
   const [workingNotice, setWorkingNotice] = useState<string | null>(null);
   const [portableNotice, setPortableNotice] = useState<string>("");
@@ -177,7 +203,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   const [activeNameDraft, setActiveNameDraft] = useState("");
 
   useEffect(() => {
-    if (!seedsMenuOpen && !workingMenuOpen) return;
+    if (!seedsMenuOpen && !workingMenuOpen && !lensMenuOpen) return;
     const onDocClick = (e: MouseEvent) => {
       if (seedsMenuOpen && seedsMenuRef.current && !seedsMenuRef.current.contains(e.target as Node)) {
         setSeedsMenuOpen(false);
@@ -185,11 +211,15 @@ export const MolLabApp: React.FC<AppShellProps> = ({
       if (workingMenuOpen && workingMenuRef.current && !workingMenuRef.current.contains(e.target as Node)) {
         setWorkingMenuOpen(false);
       }
+      if (lensMenuOpen && lensMenuRef.current && !lensMenuRef.current.contains(e.target as Node)) {
+        setLensMenuOpen(false);
+      }
     };
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setSeedsMenuOpen(false);
         setWorkingMenuOpen(false);
+        setLensMenuOpen(false);
       }
     };
     document.addEventListener("mousedown", onDocClick);
@@ -198,7 +228,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
       document.removeEventListener("mousedown", onDocClick);
       window.removeEventListener("keydown", onEsc);
     };
-  }, [seedsMenuOpen, workingMenuOpen]);
+  }, [seedsMenuOpen, workingMenuOpen, lensMenuOpen]);
   const portablePack = IS_STANDALONE ? getPortablePackInfo() : null;
   const [compareSeeds, setCompareSeeds] = useState<{ name: string; smiles: string }[]>(() => {
     if (IS_STANDALONE) {
@@ -221,6 +251,8 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   });
   const [pbpkOverlaySeeds, setPbpkOverlaySeeds] = useState<{ name: string; smiles: string }[]>([]);
   const [pendingAgentPrompt, setPendingAgentPrompt] = useState<string | null>(null);
+  const [miniAgentOpen, setMiniAgentOpen] = useState(false);
+  const [miniAgentPendingPrompt, setMiniAgentPendingPrompt] = useState<string | null>(null);
 
   const refreshProjects = useCallback(async () => {
     try {
@@ -337,10 +369,22 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   const handleSelectCompound = (
     smiles: string,
     name: string,
-    targetTab: "profiler" | "pbpk" | "docking" | "leadlab" | "agent" = "profiler"
+    targetTab: "profiler" | "pbpk" | "pbpk_translation" | "pbpk_field" | "docking" | "leadlab" | "agent" = "profiler"
   ) => {
     updateActiveCompound(smiles, name);
-    if (targetTab === "pbpk") {
+    if (targetTab === "pbpk_translation") {
+      setRequestedPbpkEngineMode((prev) => ({
+        mode: "translation",
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+      onNavigateHash("#/mollab/pbpk");
+    } else if (targetTab === "pbpk_field") {
+      setRequestedPbpkEngineMode((prev) => ({
+        mode: "field",
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+      onNavigateHash("#/mollab/pbpk");
+    } else if (targetTab === "pbpk") {
       onNavigateHash("#/mollab/pbpk");
     } else if (targetTab === "docking") {
       onNavigateHash("#/mollab/docking");
@@ -468,21 +512,26 @@ export const MolLabApp: React.FC<AppShellProps> = ({
       setActiveName(name || smiles.slice(0, 20));
       pushRecent(smiles, name || smiles.slice(0, 20));
     }
-    setPendingAgentPrompt(prompt);
-    onNavigateHash("#/mollab/agent");
+    if (activeTab === "mollab_agent") {
+      setPendingAgentPrompt(prompt);
+      return;
+    }
+    setMiniAgentPendingPrompt(prompt);
+    setMiniAgentOpen(true);
   };
 
-  const learnSubTab: "labs" | "playground" | "atlas" = (() => {
+  const learnSubTab: "overview" | "labs" | "playground" | "atlas" = (() => {
     const qIdx = (hash || "").indexOf("?");
     if (qIdx >= 0) {
       const params = new URLSearchParams(hash.slice(qIdx + 1));
       const t = params.get("tab");
-      if (t === "playground" || t === "atlas" || t === "labs") return t;
+      if (t === "overview" || t === "playground" || t === "atlas" || t === "labs") return t;
     }
-    return "labs";
+    return "overview";
   })();
 
-  const isDoc2MolTab = activeTab === "mollab_doc2mol";
+  const isCompoundWorkbench = COMPOUND_TABS.has(activeTab);
+  const isDoc2MolHash = (hash || "").toLowerCase().includes("/doc2mol");
 
   const handleWalkthroughStep = useCallback(
     (step: WalkthroughStepSpec) => {
@@ -495,7 +544,23 @@ export const MolLabApp: React.FC<AppShellProps> = ({
         setDomainProfileExplicit(true);
       }
       if (step.librarySubView) {
+        if (step.librarySubView === "qsar") {
+          setPendingQsarSubTab("studio");
+          onNavigateHash("#/mollab/qsar");
+          return;
+        }
+        if (step.librarySubView === "assays") {
+          setPendingQsarSubTab("wetlab");
+          onNavigateHash("#/mollab/qsar");
+          return;
+        }
         setPendingLibrarySubView(step.librarySubView);
+      }
+      if (step.pbpkEngineMode) {
+        setRequestedPbpkEngineMode((prev) => ({
+          mode: step.pbpkEngineMode!,
+          seq: (prev?.seq ?? 0) + 1,
+        }));
       }
       if (step.profilerLens) {
         setRequestedProfilerLens({
@@ -512,12 +577,24 @@ export const MolLabApp: React.FC<AppShellProps> = ({
 
   return (
     <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto space-y-5">
-      {/* Single-Line Workspace Bar: Active Molecule + Seeds/Trail on Left, Campaign Controls on Right */}
+      {/* Single-Line Workspace Bar: Context-Aware Left Slot, Campaign Controls on Right */}
       <div
         data-tour="global-header"
-        className="bg-gradient-to-r from-emerald-950/60 via-[#101c33] to-cyan-950/50 border border-emerald-500/40 shadow-lg shadow-emerald-950/30 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs"
+        className={`rounded-xl px-4 py-2 flex flex-wrap items-center justify-between gap-2.5 text-xs border ${
+          isCompoundWorkbench
+            ? "bg-gradient-to-r from-emerald-950/50 via-[#101c33] to-cyan-950/40 border-emerald-500/35 shadow-sm"
+            : "bg-[#0d1424] border-slate-800"
+        }`}
       >
         <div className="flex flex-wrap items-center gap-2 min-w-0">
+          {!isCompoundWorkbench ? (
+            <div className="inline-flex items-center gap-2 px-1 py-0.5">
+              <span className="w-2 h-2 rounded-full bg-cyan-400 shrink-0" />
+              <span className="text-[13px] font-semibold text-slate-100 tracking-tight">
+                {WORKSPACE_SECTION_LABELS[activeTab] || "MolLab Workbench"}
+              </span>
+            </div>
+          ) : (
           <div className="flex flex-wrap items-center gap-2 min-w-0">
               {editingActiveName ? (
                 <form
@@ -557,43 +634,39 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                   </button>
                 </form>
               ) : (
+              <div className="relative" ref={seedsMenuRef}>
                 <div
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/60 shadow-sm shadow-emerald-500/20 max-w-[310px]"
-                  title={`${activeName} — ${activeSmiles}`}
+                  className={`inline-flex items-center rounded-lg border transition max-w-[390px] ${
+                    seedsMenuOpen
+                      ? "bg-emerald-500/20 border-emerald-400/70 shadow-sm shadow-emerald-500/20"
+                      : "bg-emerald-500/15 border-emerald-400/50 hover:border-emerald-400/80 shadow-sm shadow-emerald-500/15"
+                  }`}
                 >
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)] shrink-0" />
-                  <span className="text-[10px] uppercase tracking-wider text-emerald-300/85 font-semibold shrink-0">
-                    Active:
-                  </span>
-                  <span className="text-[13px] font-bold text-white tracking-tight truncate">{activeName}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSeedsMenuOpen((v) => !v)}
+                    title={`Switch molecule or inspect starter seeds (${activeName} — ${activeSmiles})`}
+                    className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 text-left min-w-0 flex-1"
+                  >
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)] shrink-0" />
+                    <span className="text-[12.5px] font-bold text-white tracking-tight truncate">
+                      {activeName}
+                    </span>
+                    <ChevronDown className="w-3.5 h-3.5 shrink-0 text-emerald-300/85" />
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
+                      setSeedsMenuOpen(false);
                       setActiveNameDraft(activeName);
                       setEditingActiveName(true);
                     }}
                     title="Rename active molecule"
-                    className="p-0.5 rounded text-slate-400 hover:text-emerald-200 shrink-0"
+                    className="pr-2 pl-1 py-1 text-slate-400 hover:text-emerald-200 shrink-0 border-l border-emerald-500/25"
                   >
                     <Pencil className="w-3 h-3" />
                   </button>
                 </div>
-              )}
-
-              <div className="relative" ref={seedsMenuRef}>
-                <button
-                  type="button"
-                  onClick={() => setSeedsMenuOpen((v) => !v)}
-                  title="Quick-load starter crop actives, drugs, or session trail"
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition ${
-                    seedsMenuOpen
-                      ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-100"
-                      : "bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300"
-                  }`}
-                >
-                  <span>Seeds &amp; Trail</span>
-                  <ChevronDown className="w-3 h-3 shrink-0 text-slate-400" />
-                </button>
 
                 {seedsMenuOpen && (
                   <div className="absolute left-0 mt-1.5 w-80 sm:w-96 max-h-[75vh] overflow-y-auto rounded-xl bg-[#0d1424] border border-slate-700 shadow-2xl p-3 z-40 space-y-3 text-[11px]">
@@ -706,7 +779,9 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                   </div>
                 )}
               </div>
+              )}
             </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -772,42 +847,80 @@ export const MolLabApp: React.FC<AppShellProps> = ({
               />
             </div>
           )}
-          {projects.length > 0 && (
-            <select
-              value={activeProjectId}
-              onChange={(e) => setActiveProjectId(e.target.value ? Number(e.target.value) : "")}
-              title="Active Project for saving compounds, Doc2Mol series, and Discovery hits"
-              className="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-cyan-200 max-w-[165px]"
-            >
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  Project: {p.name}
-                </option>
-              ))}
-            </select>
-          )}
-          {!isDoc2MolTab && (
-            <div className="inline-flex items-center rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-[11px]">
-              {DOMAIN_PROFILES.map((dp) => {
-                const active = domainProfile === dp.id;
-                return (
-                  <button
-                    key={dp.id}
-                    type="button"
-                    onClick={() => handleSelectDomainProfile(dp.id)}
-                    className={`px-2 py-0.5 rounded-md font-semibold transition ${
-                      active
-                        ? dp.id === "pharma"
-                          ? "bg-cyan-500/20 text-cyan-200"
-                          : "bg-emerald-500/25 text-emerald-200"
-                        : "text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    {dp.shortLabel}
-                  </button>
-                );
-              })}
+          {!isDoc2MolHash && (
+            <div className="relative" ref={lensMenuRef}>
+              <button
+                type="button"
+                onClick={() => setLensMenuOpen((v) => !v)}
+                title="Switch the scoring rulebook between Crop Protection (Herbicide/Fungicide/Insecticide) and Pharma"
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                  domainProfile === "pharma"
+                    ? "bg-cyan-500/15 border-cyan-500/45 text-cyan-200"
+                    : "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+                }`}
+              >
+                <SlidersHorizontal className="w-3 h-3 opacity-80" />
+                <span className="text-slate-400 font-medium">Lens:</span>
+                <span>{DOMAIN_PROFILES.find((p) => p.id === domainProfile)?.shortLabel || "Herbicide"}</span>
+                <ChevronDown className="w-3 h-3 opacity-75" />
+              </button>
+
+              {lensMenuOpen && (
+                <div className="absolute right-0 mt-1.5 w-72 rounded-xl bg-[#0d1424] border border-slate-700 shadow-2xl p-2 z-40 space-y-1 text-[11px]">
+                  <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Scoring &amp; Biology Rulebook
+                  </div>
+                  {DOMAIN_PROFILES.map((dp) => {
+                    const active = domainProfile === dp.id;
+                    return (
+                      <button
+                        key={dp.id}
+                        type="button"
+                        onClick={() => {
+                          handleSelectDomainProfile(dp.id);
+                          setLensMenuOpen(false);
+                        }}
+                        className={`w-full text-left px-2.5 py-2 rounded-lg border transition ${
+                          active
+                            ? dp.id === "pharma"
+                              ? "bg-cyan-500/15 border-cyan-500/45 text-cyan-100"
+                              : "bg-emerald-500/15 border-emerald-500/45 text-emerald-100"
+                            : "bg-slate-900/60 hover:bg-slate-800 border-transparent text-slate-200"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between font-semibold">
+                          <span>{dp.shortLabel}</span>
+                          {active && <Check className="w-3.5 h-3.5 text-emerald-300" />}
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5 leading-snug">
+                          {LENS_DESCRIPTIONS[dp.id]}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
+          )}
+          {projects.length > 0 && (
+            <label
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-cyan-200 max-w-[175px]"
+              title="Saved database folder for molecules, patent series, and discovery screens"
+            >
+              <FolderOpen className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              <select
+                aria-label="Active project folder"
+                value={activeProjectId}
+                onChange={(e) => setActiveProjectId(e.target.value ? Number(e.target.value) : "")}
+                className="bg-transparent text-cyan-200 focus:outline-none truncate max-w-[130px] cursor-pointer"
+              >
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id} className="bg-slate-900 text-slate-100">
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
           <div className="relative" ref={workingMenuRef}>
             <button
@@ -823,19 +936,24 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                   ? "bg-slate-900 hover:bg-slate-800 border-cyan-500/40 text-cyan-200"
                   : "bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300"
               }`}
-              title="Persistent compound cohort tray carried across all MolLab pages"
+              title="Temporary tray of molecules carried across pages to compare, overlay, or export together"
             >
               <Layers className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Working Set ({workingSet.length})</span>
+              <span>Compare Tray ({workingSet.length})</span>
               <ChevronDown className="w-3 h-3 opacity-75" />
             </button>
 
             {workingMenuOpen && (
               <div className="absolute right-0 mt-1.5 w-80 sm:w-96 max-h-[78vh] overflow-y-auto rounded-xl bg-[#0d1424] border border-slate-700 shadow-2xl p-3 z-40 space-y-3 text-[11px]">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">
-                    Active Cohort ({workingSet.length}/30)
-                  </span>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+                      Compare Tray ({workingSet.length}/30)
+                    </div>
+                    <div className="text-[10px] text-slate-400">
+                      Temporary cart to compare, overlay curves, or save into a Project folder
+                    </div>
+                  </div>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
@@ -984,7 +1102,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                         Export 3D SDF
                       </button>
                     </div>
-                    {!IS_STANDALONE && (
+                    {!IS_STANDALONE && activeTab !== "mollab_agent" && (
                       <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
                         <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                           Downstream Handoff Packs (.zip)
@@ -1025,6 +1143,21 @@ export const MolLabApp: React.FC<AppShellProps> = ({
               </div>
             )}
           </div>
+          {!IS_STANDALONE && activeTab !== "mollab_agent" && (
+            <button
+              type="button"
+              onClick={() => setMiniAgentOpen((prev) => !prev)}
+              title="Open mini Ask Agent popout over your current workbench"
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                miniAgentOpen
+                  ? "bg-emerald-500/25 border-emerald-400 text-emerald-100"
+                  : "bg-slate-900 hover:bg-slate-800 border-slate-700 text-cyan-200"
+              }`}
+            >
+              <Bot className="w-3 h-3" />
+              <span>Ask Agent</span>
+            </button>
+          )}
           <button
             type="button"
             data-tour="dossier-btn"
@@ -1034,16 +1167,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-50 border border-emerald-500/40 text-[11px] font-semibold text-emerald-200 transition"
           >
             <FileText className="w-3 h-3" />{" "}
-            {dossierBusy ? (
-              "Building..."
-            ) : (
-              <>
-                <span>Dossier PDF</span>
-                <span className="hidden xl:inline text-emerald-300/80 font-normal truncate max-w-[120px]">
-                  &middot; {activeName}
-                </span>
-              </>
-            )}
+            <span>{dossierBusy ? "Building..." : "Dossier PDF"}</span>
           </button>
           {IS_STANDALONE && portableNotice && (
             <span className="text-[11px] text-emerald-300 font-medium">{portableNotice}</span>
@@ -1140,8 +1264,18 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           }}
           onOpenAgentPrompt={handleOpenAgentPrompt}
           onOpenLibraryTab={(subView) => {
-            setPendingLibrarySubView(subView);
-            onNavigateHash("#/mollab/library");
+            if (subView === "qsar") {
+              setPendingQsarSubTab("studio");
+              onNavigateHash("#/mollab/qsar");
+            } else if (subView === "assays") {
+              setPendingQsarSubTab("wetlab");
+              onNavigateHash("#/mollab/qsar");
+            } else if (subView === "notebook") {
+              onNavigateHash("#/mollab/notebook");
+            } else {
+              setPendingLibrarySubView(subView);
+              onNavigateHash("#/mollab/library");
+            }
           }}
           onStartWalkthrough={() => setWalkthroughOpen(true)}
           onNavigateHash={onNavigateHash}
@@ -1186,7 +1320,10 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           activeName={activeName}
           domainProfile={domainProfile}
           learningMode={learningMode}
+          workingSet={compareSeeds}
           onChangeActive={(s, n) => updateActiveCompound(s, n)}
+          onOpenInTranslation={(s, n) => handleSelectCompound(s, n, "pbpk_translation")}
+          onExplainInAgent={handleOpenAgentPrompt}
         />
       )}
 
@@ -1197,8 +1334,21 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           domainProfile={domainProfile}
           learningMode={learningMode}
           initialOverlay={pbpkOverlaySeeds}
+          requestedEngineMode={requestedPbpkEngineMode}
           onClearInitialOverlay={() => setPbpkOverlaySeeds([])}
           onChangeActive={(s, n) => updateActiveCompound(s, n)}
+          onOpenInLeadLab={(s, n, objectiveOverride, sourceLabel) => {
+            if (objectiveOverride) {
+              setPendingLeadLabHandoff({
+                smiles: s,
+                name: n,
+                objective: objectiveOverride,
+                sourceLabel: sourceLabel || "Plant Translation Remediation",
+              });
+            }
+            handleSelectCompound(s, n, "leadlab");
+          }}
+          onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
         />
       )}
 
@@ -1229,8 +1379,8 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           incomingHandOff={pendingDiscoveryHandOff}
           onClearIncomingHandOff={() => setPendingDiscoveryHandOff(null)}
           onOpenQsarStudio={() => {
-            setPendingLibrarySubView("qsar");
-            onNavigateHash("#/mollab/library");
+            setPendingQsarSubTab("studio");
+            onNavigateHash("#/mollab/qsar");
           }}
           onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onOpenInLeadLab={(s, n) => handleSelectCompound(s, n, "leadlab")}
@@ -1270,33 +1420,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           onOpenPbpk={(s, n) => handleSelectCompound(s, n, "pbpk")}
           onOpenLeadLab={(s, n) => handleSelectCompound(s, n, "leadlab")}
           onAddToCompare={handleAddToCompare}
-          onLibraryChanged={refreshProjects}
-        />
-      )}
-
-      {activeTab === "mollab_doc2mol" && (
-        <Doc2MolPage
-          extractRes={litExtractRes}
-          onExtractResChange={setLitExtractRes}
-          incomingUrl={pendingDoc2MolUrl}
-          onClearIncomingUrl={() => setPendingDoc2MolUrl(null)}
-          activeProjectId={activeProjectId}
-          onSendToDiscovery={(opts) => {
-            if (opts.qsarExtractionId && !opts.excludeExtractionId) {
-              setPendingQsarDoc2MolId(opts.qsarExtractionId);
-              setPendingLibrarySubView("qsar");
-              onNavigateHash("#/mollab/library");
-            } else {
-              setPendingDiscoveryHandOff(opts);
-              onNavigateHash("#/mollab/discovery");
-            }
-          }}
-          onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
-          onSendSeriesToCompare={(items) => {
-            setCompareSeeds(items);
-            addToWorkingSet(items);
-            onNavigateHash("#/mollab/compare");
-          }}
+          onOpenNotebook={() => onNavigateHash("#/mollab/notebook")}
           onLibraryChanged={refreshProjects}
         />
       )}
@@ -1308,10 +1432,65 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           domainProfile={domainProfile}
           dossierRes={litDossierRes}
           onDossierResChange={setLitDossierRes}
-          onExtractInDoc2Mol={(url) => {
-            setPendingDoc2MolUrl(url);
-            onNavigateHash("#/mollab/doc2mol");
+          onExtractInDoc2Mol={(url) => setPendingDoc2MolUrl(url)}
+          initialSubTab={isDoc2MolHash || pendingDoc2MolUrl ? "doc2mol" : undefined}
+          doc2molProps={{
+            extractRes: litExtractRes,
+            onExtractResChange: setLitExtractRes,
+            incomingUrl: pendingDoc2MolUrl,
+            onClearIncomingUrl: () => setPendingDoc2MolUrl(null),
+            activeProjectId,
+            onSendToDiscovery: (opts) => {
+              if (opts.qsarExtractionId && !opts.excludeExtractionId) {
+                setPendingQsarDoc2MolId(opts.qsarExtractionId);
+                setPendingQsarSubTab("studio");
+                onNavigateHash("#/mollab/qsar");
+              } else {
+                setPendingDiscoveryHandOff(opts);
+                onNavigateHash("#/mollab/discovery");
+              }
+            },
+            onOpenProfiler: (s, n) => handleSelectCompound(s, n, "profiler"),
+            onSendSeriesToCompare: (items) => {
+              setCompareSeeds(items);
+              addToWorkingSet(items);
+              onNavigateHash("#/mollab/compare");
+            },
+            onLibraryChanged: refreshProjects,
           }}
+        />
+      )}
+
+      {activeTab === "mollab_qsar" && (
+        <QsarPage
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          domainProfile={domainProfile}
+          projects={projects}
+          activeProjectId={activeProjectId}
+          initialSubTab={pendingQsarSubTab}
+          incomingDoc2MolId={pendingQsarDoc2MolId}
+          onClearIncoming={() => {
+            setPendingQsarSubTab(null);
+            setPendingQsarDoc2MolId(null);
+          }}
+          onProjectsChanged={refreshProjects}
+          onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
+          onOpenDiscovery={() => onNavigateHash("#/mollab/discovery")}
+        />
+      )}
+
+      {activeTab === "mollab_notebook" && (
+        <NotebookPage
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          activeProjectId={activeProjectId}
+          projects={projects}
+          workingSet={compareSeeds}
+          onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
+          onOpenDocking={(s, n) => handleSelectCompound(s, n, "docking")}
+          onOpenTranslation={(s, n) => handleSelectCompound(s, n, "pbpk_translation")}
+          onExplainInAgent={handleOpenAgentPrompt}
         />
       )}
 
@@ -1319,20 +1498,14 @@ export const MolLabApp: React.FC<AppShellProps> = ({
         <LibraryPage
           projects={projects}
           activeProjectId={activeProjectId}
-          activeSmiles={activeSmiles}
-          activeName={activeName}
-          domainProfile={domainProfile}
           initialSubView={pendingLibrarySubView}
-          incomingQsarDoc2MolId={pendingQsarDoc2MolId}
           onClearIncomingTab={() => {
             setPendingLibrarySubView(null);
-            setPendingQsarDoc2MolId(null);
           }}
           onProjectsChanged={refreshProjects}
           onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onOpenPbpk={(s, n) => handleSelectCompound(s, n, "pbpk")}
           onOpenDocking={(s, n) => handleSelectCompound(s, n, "docking")}
-          onOpenDiscovery={() => onNavigateHash("#/mollab/discovery")}
           onSendProjectToCompare={(items) => {
             setCompareSeeds(items);
             addToWorkingSet(items);
@@ -1347,6 +1520,34 @@ export const MolLabApp: React.FC<AppShellProps> = ({
         onClose={() => setWalkthroughOpen(false)}
         onNavigateStep={handleWalkthroughStep}
       />
+
+      {!IS_STANDALONE && (
+        <MiniAgentDrawer
+          open={miniAgentOpen}
+          onClose={() => setMiniAgentOpen(false)}
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          activeTab={activeTab}
+          domainProfile={domainProfile}
+          learningMode={learningMode}
+          pendingPrompt={miniAgentPendingPrompt}
+          onClearPendingPrompt={() => setMiniAgentPendingPrompt(null)}
+          onOpenFullAgent={(handoffPrompt) => {
+            setMiniAgentOpen(false);
+            if (handoffPrompt) setPendingAgentPrompt(handoffPrompt);
+            onNavigateHash("#/mollab/agent");
+          }}
+          onOpenNotebook={() => {
+            setMiniAgentOpen(false);
+            onNavigateHash("#/mollab/notebook");
+          }}
+          onOpenProfiler={(s, n) => {
+            setMiniAgentOpen(false);
+            handleSelectCompound(s, n, "profiler");
+          }}
+          onAddToCompare={handleAddToCompare}
+        />
+      )}
     </main>
   );
 };

@@ -23,6 +23,7 @@ from ..agent import (
     delete_agent_thread,
     get_agent_thread,
     list_agent_threads,
+    rename_agent_thread,
     run_agent_chat,
 )
 from ..agro import (
@@ -67,6 +68,7 @@ from ..models import (
     AgentChatRequest,
     AgentChatResponse,
     AgentThreadDetailResponse,
+    AgentThreadRenameRequest,
     AgentThreadSummary,
     BricsHopRequest,
     BricsHopResponse,
@@ -416,6 +418,19 @@ def get_mollab_agent_thread(thread_id: int):
     finally:
         conn.close()
 
+@router.patch("/agent/threads/{thread_id}", response_model=AgentThreadSummary)
+def patch_mollab_agent_thread(thread_id: int, payload: AgentThreadRenameRequest):
+    conn = get_mollab_connection()
+    try:
+        return rename_agent_thread(conn, thread_id, payload.title)
+    except ValueError as exc:
+        msg = str(exc)
+        status = 404 if "not found" in msg.lower() else 400
+        raise HTTPException(status_code=status, detail=msg) from exc
+    finally:
+        conn.close()
+
+
 @router.delete("/agent/threads/{thread_id}")
 def delete_mollab_agent_thread(thread_id: int):
     conn = get_mollab_connection()
@@ -439,6 +454,7 @@ def post_mollab_agent_chat(payload: AgentChatRequest):
             active_name=payload.active_name,
             learning_mode=payload.learning_mode,
             domain_profile=payload.domain_profile,
+            llm_provider=payload.llm_provider,
         )
     except ValueError as exc:
         msg = str(exc)

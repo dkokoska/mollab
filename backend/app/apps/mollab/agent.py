@@ -7,17 +7,24 @@ from typing import Any, Dict, List, Optional
 from ...core.database import get_connection
 from ...core.llm import (
     DEFAULT_GEMINI_MODEL,
+    LOCAL_LLM_SENTINEL,
     call_gemini_tool_turn,
     get_active_gemini_model,
+    get_active_llm_config,
     require_gemini_key,
     require_llm_credentials,
 )
 from .admet import predict_admet, predict_admet_batch
 from .agro import compute_agro_profile, normalize_domain_profile
 from .chem import compute_full_rdkit_profile, morgan_fp_bytes
-from .docking import dock_ligand_cached, run_selectivity_panel
+from .docking import dock_ligand_cached, run_mutant_resistance_docking, run_selectivity_panel
 from .explain import compute_atom_attribution
 from .external import resolve_compound_name, run_read_across
+from .field_agronomy import (
+    optimize_formulation_tank_mix,
+    simulate_resistance_durability,
+    simulate_soil_column_leaching,
+)
 from .iuclid import get_compound_experimental_evidence
 from .literature import build_literature_dossier, start_mollab_deep_research
 from .memory import search_lab_memory
@@ -26,6 +33,8 @@ from .mmp import discover_mmps
 from .oecd_toolbox import assess_with_oecd_toolbox
 from .pbpk import simulate_pbpk
 from .plant_biokinetics import simulate_plant_biokinetics
+from .plant_selectivity import simulate_crop_weed_selectivity
+from .plant_translation import diagnose_in_vitro_to_plant
 from .retrosynthesis import plan_retrosynthesis
 from .triage import triage_analogs_calibrated
 
@@ -293,6 +302,77 @@ AGENT_TOOL_DECLARATIONS: List[Dict[str, Any]] = [
                     "adjuvant": {"type": "STRING", "description": "'none', 'crop_oil', or 'nonionic_surfactant'."},
                 },
                 "required": ["smiles"],
+            },
+        },
+        {
+            "name": "diagnose_plant_translation",
+            "description": "Diagnose the 6 biophysical and metabolic barriers separating in vitro enzyme potency from whole-plant in planta efficacy (crystal dissolution, cuticle entry, xylem/phloem delivery, vacuolar trapping vs chloroplast stroma, plant CYP/GST detox, pro-ester unmasking, and target occupancy).",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "smiles": {"type": "STRING", "description": "Candidate agrochemical SMILES."},
+                    "name": {"type": "STRING", "description": "Optional compound label."},
+                    "enzyme_pic50": {"type": "NUMBER", "description": "In vitro purified enzyme pIC50 (default 7.8)."},
+                    "target_compartment": {"type": "STRING", "description": "'chloroplast_stroma', 'cytosol', or 'mitochondria' (default 'chloroplast_stroma')."},
+                    "target_tissue": {"type": "STRING", "description": "'treated_leaf', 'new_shoot_meristem', or 'root_meristem' (default 'treated_leaf')."},
+                },
+                "required": ["smiles"],
+            },
+        },
+        {
+            "name": "simulate_crop_selectivity",
+            "description": "Compare cash crop safety vs target weed control using differential CYP/GST detoxification, target resistance traits, and optional herbicide safeners (isoxadifen-ethyl, benoxacor, cloquintocet-mexyl, cyprosulfamide).",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "smiles": {"type": "STRING", "description": "Herbicide candidate SMILES."},
+                    "name": {"type": "STRING", "description": "Optional compound label."},
+                    "crop_id": {"type": "STRING", "description": "'corn', 'soybean', 'wheat', or 'rice' (default 'corn')."},
+                    "weed_id": {"type": "STRING", "description": "'palmer_amaranth', 'giant_foxtail', 'waterhemp', or 'blackgrass' (default 'palmer_amaranth')."},
+                    "safener_id": {"type": "STRING", "description": "'none', 'isoxadifen_ethyl', 'benoxacor', 'cloquintocet_mexyl', or 'cyprosulfamide' (default 'none')."},
+                    "spray_rate_g_ha": {"type": "NUMBER", "description": "Nominal spray rate in g/ha (default 100)."},
+                },
+                "required": ["smiles"],
+            },
+        },
+        {
+            "name": "run_field_agronomy_tool",
+            "description": "Run Field Lab simulations across three agronomic modules: 'formulation' (EC/SL/SC/WG formulations, hard water Ca/Mg chelation, AMS/NIS/MSO adjuvants, tank pH), 'resistance' (multi-season TSR vs metabolic NTSR weed resistance durability & partner rotations), or 'soil_leaching' (1D soil retardation, GUS plume, -CF3 TFA breakthrough, and buffer width sizing).",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "module": {"type": "STRING", "description": "'formulation', 'resistance', or 'soil_leaching'."},
+                    "smiles": {"type": "STRING", "description": "Agrochemical SMILES."},
+                    "adjuvant": {"type": "STRING", "description": "For formulation: 'none', 'AMS', 'NIS', 'MSO', 'COC'."},
+                    "water_hardness_ppm": {"type": "NUMBER", "description": "For formulation: Ca2+/Mg2+ water hardness ppm (default 180)."},
+                    "strategy": {"type": "STRING", "description": "For resistance: 'solo', 'tank_mix', or 'rotation'."},
+                    "soil_texture": {"type": "STRING", "description": "For soil_leaching: 'sand', 'sandy_loam', 'loam', 'clay_loam', or 'clay'."},
+                },
+                "required": ["module", "smiles"],
+            },
+        },
+        {
+            "name": "run_tsr_resistance_scan",
+            "description": "Dock a compound into Wild-Type vs in-silico Target-Site-Resistance (TSR) field mutant receptor pockets (e.g. 6J63 HPPD, 1YHY ALS, 1YBH ALS, 1SEZ PPO, 1G6S EPSPS, 2FBW SDHI) to quantify ΔΔG binding loss and fold-resistance risk.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "smiles": {"type": "STRING", "description": "Ligand SMILES."},
+                    "pdb_id": {"type": "STRING", "description": "4-letter target PDB ID (default '6J63')."},
+                },
+                "required": ["smiles", "pdb_id"],
+            },
+        },
+        {
+            "name": "search_lab_notebook",
+            "description": "Search the user's Electronic Lab Notebook entries (decisions, hypotheses, saved agent findings, docked poses, and attached molecules/metrics) by keyword, scientific status, or SMILES.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "query": {"type": "STRING", "description": "Keyword, compound name, or topic (empty string lists recent entries)."},
+                    "status": {"type": "STRING", "description": "Optional status filter: 'draft', 'active_hypothesis', 'validated', 'refuted', or 'decision'."},
+                    "smiles": {"type": "STRING", "description": "Optional SMILES to match linked molecules."},
+                },
             },
         },
 ]
@@ -923,6 +1003,176 @@ def _execute_agent_tool(
             f"(TSCF {drv.get('tscf', '—')}, Kleier {drv.get('kleier_phloem_index', '—')})"
         )
 
+    if tool_name == "diagnose_plant_translation":
+        smi = str(args.get("smiles") or "").strip()
+        nm = str(args.get("name") or "").strip()
+        pic50 = float(args.get("enzyme_pic50") or 7.8)
+        comp = str(args.get("target_compartment") or "chloroplast_stroma").strip()
+        tiss = str(args.get("target_tissue") or "treated_leaf").strip()
+        res = diagnose_in_vitro_to_plant(
+            {
+                "smiles": smi,
+                "name": nm,
+                "enzyme_pic50": pic50,
+                "target_compartment": comp,
+                "target_tissue": tiss,
+            }
+        )
+        prof = compute_full_rdkit_profile(res["canonical_smiles"], conn=conn)
+        prof.pop("mol", None)
+        _upsert_card(
+            cards,
+            _card_from_profile(
+                prof,
+                badge=f"Translation {res['overall_translation_score']}/100",
+            ),
+        )
+        return {
+            "canonical_smiles": res["canonical_smiles"],
+            "overall_translation_score": res["overall_translation_score"],
+            "verdict_label": res["verdict_label"],
+            "primary_bottleneck_label": res["primary_bottleneck_label"],
+            "primary_bottleneck_plain": res["primary_bottleneck_plain"],
+            "barriers": res.get("barriers", []),
+            "subcellular": res.get("subcellular", {}),
+            "plant_metabolism": res.get("plant_metabolism", {}),
+            "occupancy_metrics": res.get("occupancy_metrics", {}),
+            "pro_herbicide_spray": res.get("pro_herbicide_spray", {}),
+            "lead_lab_objective": res.get("lead_lab_objective", ""),
+        }, (
+            f"Plant Translation: {res['overall_translation_score']}/100 ({res['verdict_label']}) · "
+            f"Bottleneck: {res['primary_bottleneck_label']}"
+        )
+
+    if tool_name == "simulate_crop_selectivity":
+        smi = str(args.get("smiles") or "").strip()
+        nm = str(args.get("name") or "").strip()
+        crop_id = str(args.get("crop_id") or "corn").strip()
+        weed_id = str(args.get("weed_id") or "palmer_amaranth").strip()
+        safener_id = str(args.get("safener_id") or "none").strip()
+        rate = float(args.get("spray_rate_g_ha") or 100.0)
+        res = simulate_crop_weed_selectivity(
+            {
+                "smiles": smi,
+                "name": nm,
+                "crop_id": crop_id,
+                "weed_id": weed_id,
+                "safener_id": safener_id,
+                "spray_rate_g_ha": rate,
+            }
+        )
+        return {
+            "canonical_smiles": res.get("canonical_smiles", smi),
+            "crop_label": res.get("crop_label"),
+            "weed_label": res.get("weed_label"),
+            "safener_label": res.get("safener_label"),
+            "selectivity_index": res.get("selectivity_index"),
+            "weed_control_pct": res.get("weed_control_pct"),
+            "crop_injury_pct": res.get("crop_injury_pct"),
+            "verdict_label": res.get("verdict_label"),
+            "primary_driver": res.get("primary_driver"),
+            "layperson_summary": res.get("layperson_summary"),
+            "chemist_summary": res.get("chemist_summary"),
+        }, (
+            f"Crop Selectivity ({res.get('crop_label')} vs {res.get('weed_label')}): "
+            f"SI={res.get('selectivity_index')}x, Weed {res.get('weed_control_pct')}%, Crop Injury {res.get('crop_injury_pct')}%"
+        )
+
+    if tool_name == "run_field_agronomy_tool":
+        mod = str(args.get("module") or "formulation").strip().lower()
+        smi = str(args.get("smiles") or "").strip()
+        if mod == "resistance":
+            res = simulate_resistance_durability(
+                {
+                    "smiles": smi,
+                    "strategy": str(args.get("strategy") or "solo"),
+                }
+            )
+            return res, (
+                f"Resistance Durability ({res.get('strategy')}): "
+                f"{res.get('years_to_50pct_resistance')} yr to 50% R · {res.get('verdict_label')}"
+            )
+        if mod == "soil_leaching":
+            res = simulate_soil_column_leaching(
+                {
+                    "smiles": smi,
+                    "soil_texture": str(args.get("soil_texture") or "loam"),
+                }
+            )
+            return res, (
+                f"Soil Leaching ({res.get('soil_texture')}): "
+                f"GUS {res.get('gus_score')} · Buffer {res.get('recommended_min_buffer_m')}m · {res.get('verdict_label')}"
+            )
+        res = optimize_formulation_tank_mix(
+            {
+                "smiles": smi,
+                "adjuvant": str(args.get("adjuvant") or "none"),
+                "water_hardness_ppm": float(args.get("water_hardness_ppm") or 180.0),
+            }
+        )
+        return res, (
+            f"Tank Mix ({res.get('selected_formulation')} + {res.get('selected_adjuvant')}): "
+            f"{res.get('effective_delivery_pct')}% delivery (best: {res.get('recommended_formulation')} + {res.get('recommended_adjuvant')})"
+        )
+
+    if tool_name == "run_tsr_resistance_scan":
+        smi = str(args.get("smiles") or "").strip()
+        pdb_id = str(args.get("pdb_id") or "6J63").strip().upper()
+        res = run_mutant_resistance_docking(
+            conn,
+            smiles=smi,
+            pdb_id=pdb_id,
+            conformer_count=6,
+            box_size=22.0,
+            force=False,
+        )
+        return res, (
+            f"TSR Scan {pdb_id}: Resilience {res.get('tsr_resilience_score')}/100 · {res.get('summary_verdict')}"
+        )
+
+    if tool_name == "search_lab_notebook":
+        q = str(args.get("query") or "").strip()
+        st = str(args.get("status") or "").strip().lower()
+        smi = str(args.get("smiles") or "").strip()
+        clauses: List[str] = []
+        params: List[Any] = []
+        if q:
+            like = f"%{q}%"
+            clauses.append("(title LIKE ? OR content LIKE ? OR active_name LIKE ? OR tags_json LIKE ? OR molecules_json LIKE ?)")
+            params.extend([like, like, like, like, like])
+        if st:
+            clauses.append("status = ?")
+            params.append(st)
+        if smi:
+            clauses.append("(active_smiles = ? OR molecules_json LIKE ?)")
+            params.extend([smi, f"%{smi}%"])
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = conn.execute(
+            f"SELECT * FROM mollab_notebook_entries {where_sql} ORDER BY pinned DESC, updated_at DESC, id DESC LIMIT 10",
+            params,
+        ).fetchall()
+        hits: List[Dict[str, Any]] = []
+        for r in rows:
+            mols_raw = json.loads(r["molecules_json"] or "[]") if "molecules_json" in r.keys() else []
+            metrics_raw = json.loads(r["metrics_json"] or "[]") if "metrics_json" in r.keys() else []
+            hits.append(
+                {
+                    "id": int(r["id"]),
+                    "title": str(r["title"]),
+                    "status": str(r["status"]) if "status" in r.keys() else "draft",
+                    "category": str(r["category"]),
+                    "tags": json.loads(r["tags_json"] or "[]"),
+                    "molecules": [
+                        {"name": m.get("name"), "role": m.get("role"), "smiles": m.get("canonical_smiles") or m.get("smiles")}
+                        for m in (mols_raw if isinstance(mols_raw, list) else [])[:5]
+                    ],
+                    "metrics": metrics_raw if isinstance(metrics_raw, list) else [],
+                    "excerpt": str(r["content"])[:500],
+                    "updated_at": str(r["updated_at"]),
+                }
+            )
+        return {"count": len(hits), "entries": hits}, f"Found {len(hits)} Lab Notebook entry/entries"
+
     raise ValueError(f"Unknown agent tool '{tool_name}'.")
 
 
@@ -994,6 +1244,31 @@ def delete_agent_thread(conn: sqlite3.Connection, thread_id: int) -> bool:
     return cur.rowcount > 0
 
 
+def rename_agent_thread(conn: sqlite3.Connection, thread_id: int, title: str) -> Dict[str, Any]:
+    clean = (title or "").strip()
+    if not clean:
+        raise ValueError("Thread title cannot be empty.")
+    now = datetime.now(timezone.utc).isoformat()
+    cur = conn.execute(
+        "UPDATE mollab_agent_threads SET title = ?, updated_at = ? WHERE id = ?",
+        (clean[:140], now, thread_id),
+    )
+    conn.commit()
+    if cur.rowcount == 0:
+        raise ValueError("Agent thread not found.")
+    row = conn.execute(
+        """
+        SELECT t.*, COUNT(m.id) AS message_count
+        FROM mollab_agent_threads t
+        LEFT JOIN mollab_agent_messages m ON m.thread_id = t.id
+        WHERE t.id = ?
+        GROUP BY t.id
+        """,
+        (thread_id,),
+    ).fetchone()
+    return _row_to_thread(row)
+
+
 def run_agent_chat(
     conn: sqlite3.Connection,
     message: str,
@@ -1002,14 +1277,25 @@ def run_agent_chat(
     active_name: Optional[str] = None,
     learning_mode: bool = True,
     domain_profile: str = "agro_herbicide",
+    llm_provider: Optional[str] = None,
 ) -> Dict[str, Any]:
     clean_msg = (message or "").strip()
     if not clean_msg:
         raise ValueError("Message cannot be empty.")
 
+    prov_override = (llm_provider or "").strip().lower()
     core_conn = get_connection()
     try:
-        _llm_prov, api_key, active_agent_model = require_llm_credentials(core_conn)
+        if prov_override == "local_openai":
+            cfg = get_active_llm_config(core_conn)
+            api_key = LOCAL_LLM_SENTINEL
+            active_agent_model = f"local:{cfg['local_model']}"
+        elif prov_override == "gemini":
+            cfg = get_active_llm_config(core_conn)
+            api_key = require_gemini_key(core_conn)
+            active_agent_model = cfg["gemini_model"]
+        else:
+            _llm_prov, api_key, active_agent_model = require_llm_credentials(core_conn)
     finally:
         core_conn.close()
 
@@ -1074,14 +1360,15 @@ def run_agent_chat(
     )
     system_instruction = (
         "You are MolLab's autonomous Medicinal Chemistry & DMPK Research Agent.\n"
-        "You have direct tool access to local RDKit, Local GPU ADMET-AI, Atom Attribution, Phase I Metabolites, Rodgers-Rowland PBPK, Agro Plant Biokinetics, PyTorch CUDA Vina Docking, ChEMBL Read-Across, Retrosynthesis, PubMed/OpenAlex Literature, IUCLID .i6z Experimental Evidence, OECD QSAR Toolbox 4.9, and the SQLite Library.\n"
+        "You have direct tool access to local RDKit, Local GPU ADMET-AI, Atom Attribution, Phase I Metabolites, Rodgers-Rowland PBPK, Agro Plant Biokinetics, In Vitro→In Planta 6-Barrier Translation, Crop-vs-Weed Safener Selectivity, Field Lab (Formulation/Resistance/Soil Leaching), PyTorch CUDA Vina Docking & TSR Mutant ΔΔG Scans, ChEMBL Read-Across, Retrosynthesis, PubMed/OpenAlex Literature, IUCLID .i6z Experimental Evidence, OECD QSAR Toolbox 4.9, SQLite Library, and the user's Electronic Lab Notebook (`search_lab_notebook`).\n"
         "Rules:\n"
         "1. NEVER invent or guess molecular descriptors, ADMET probabilities, PBPK numbers, docking scores, experimental study results, or citations — always invoke tools and cite only verified tool outputs.\n"
         "2. Always distinguish authoritative experimental measurements (`[EXPERIMENTAL · IUCLID]`, `[EXPERIMENTAL · OECD DB]`, `[EXPERIMENTAL · Wet-Lab]`) from computational estimates (`[IN SILICO]`) when citing endpoints or regulatory verdicts.\n"
         "3. Whenever you propose new analogs, ALWAYS run them through `compare_analogs_batch` or `profile_molecule` before recommending them, so every analog SMILES is RDKit-validated and scored.\n"
         "4. Avoid E/Z backslash stereochemistry (\\) when generating SMILES strings.\n"
         "5. Chain multiple tools logically when diagnosing or diagnosing/redesigning a lead, then synthesize a clear, well-structured final recommendation.\n"
-        f"6. {teaching_note}"
+        "6. Format your final answer as a crisp executive scientific brief: use clear ## section headings, concise bullet points with **bold lead-ins**, Markdown tables when comparing 2+ compounds or endpoints, and end with a single-sentence '> **Bottom Line:** ...' callout.\n"
+        f"7. {teaching_note}"
         + domain_guidance
     )
 

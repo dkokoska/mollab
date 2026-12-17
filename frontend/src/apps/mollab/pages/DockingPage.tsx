@@ -1,10 +1,37 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, Box, Cpu, Download, FileUp, Layers, Lightbulb, Play, RefreshCw, ShieldAlert, SlidersHorizontal, Sparkles } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Beaker,
+  Bookmark,
+  BookmarkCheck,
+  Bot,
+  Box,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Cpu,
+  Download,
+  FileUp,
+  Ghost,
+  Layers,
+  Lightbulb,
+  Maximize2,
+  Minimize2,
+  Play,
+  RefreshCw,
+  ShieldAlert,
+  SlidersHorizontal,
+  Sparkles,
+} from "lucide-react";
+import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { mollabApi } from "../api";
+import { DockingInteractionMap2D } from "../components/DockingInteractionMap2D";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { PmiTriangleChart } from "../components/PmiTriangleChart";
 import { Viewer3D } from "../components/Viewer3D";
 import { WorkbenchDecisionStrip } from "../components/WorkbenchDecisionStrip";
+import { DockingBatchComparePanel } from "./docking/DockingBatchComparePanel";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   CofoldingJobResponse,
@@ -53,10 +80,65 @@ interface Props {
   activeName: string;
   domainProfile?: DomainProfileId;
   learningMode?: boolean;
+  workingSet?: { name: string; smiles: string }[];
   onChangeActive: (smiles: string, name: string) => void;
+  onOpenInTranslation?: (smiles: string, name: string) => void;
+  onExplainInAgent?: (prompt: string, smiles?: string, name?: string) => void;
 }
 
+type DockingAudience = "dual" | "plain" | "chemist";
+const DOCK_AUDIENCE_KEY = "mollab_docking_audience_v1";
+
+function loadDockAudience(): DockingAudience {
+  try {
+    const v = window.localStorage.getItem(DOCK_AUDIENCE_KEY);
+    if (v === "plain" || v === "chemist" || v === "dual") return v;
+  } catch {
+    // ignore storage errors
+  }
+  return "dual";
+}
+
+const DOCKING_PRESETS: {
+  label: string;
+  name: string;
+  smiles: string;
+  pdbId: string;
+}[] = [
+  {
+    label: "Mesotrione → HPPD Fe²⁺ (6J63)",
+    name: "Mesotrione",
+    smiles: "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+    pdbId: "6J63",
+  },
+  {
+    label: "2,4-D → TIR1 Auxin (2P1Q)",
+    name: "2,4-D",
+    smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+    pdbId: "2P1Q",
+  },
+  {
+    label: "Chlorimuron-ethyl → ALS (1YBH)",
+    name: "Chlorimuron-ethyl",
+    smiles: "CCOC(=O)c1ccccc1S(=O)(=O)NC(=O)Nc1nc(Cl)cc(OC)n1",
+    pdbId: "1YBH",
+  },
+  {
+    label: "Fluxapyroxad → SDHI (5N56)",
+    name: "Fluxapyroxad",
+    smiles: "Cn1cc(C(=O)Nc2ccccc2-c2cc(F)c(F)c(F)c2)c(C(F)F)n1",
+    pdbId: "5N56",
+  },
+  {
+    label: "Celecoxib → COX-2 (3LN1)",
+    name: "Celecoxib",
+    smiles: "Cc1ccc(-c2cc(C(F)(F)F)nn2-c2ccc(S(N)(=O)=O)cc2)cc1",
+    pdbId: "3LN1",
+  },
+];
+
 const INTER_BADGE: Record<string, string> = {
+  "Metal Anchor": "bg-amber-500/25 border-amber-400/60 text-amber-100",
   "H-Bond": "bg-amber-500/20 border-amber-500/45 text-amber-200",
   "Salt Bridge": "bg-fuchsia-500/20 border-fuchsia-500/45 text-fuchsia-200",
   Hydrophobic: "bg-cyan-500/20 border-cyan-500/45 text-cyan-200",
@@ -68,10 +150,17 @@ export const DockingPage: React.FC<Props> = ({
   activeName,
   domainProfile = "agro_herbicide",
   learningMode = false,
+  workingSet = [],
   onChangeActive,
+  onOpenInTranslation,
+  onExplainInAgent,
 }) => {
-  const [mode, setMode] = useState<"docking" | "cofolding">("docking");
-  const [dockLens, setDockLens] = useState<"plif" | "selectivity" | "tsr" | "conformers">("plif");
+  const [mode, setMode] = useState<"docking" | "batch" | "tsr" | "selectivity" | "cofolding">("docking");
+  const [audience, setAudience] = useState<DockingAudience>(() => loadDockAudience());
+  const [dockLens, setDockLens] = useState<"plif" | "conformers">("plif");
+  const [plifView, setPlifView] = useState<"both" | "map2d" | "table">("both");
+  const [setupExpanded, setSetupExpanded] = useState(false);
+  const [expand3D, setExpand3D] = useState(false);
   const [smilesInput, setSmilesInput] = useState(activeSmiles);
   const [nameInput, setNameInput] = useState(activeName);
 
@@ -130,6 +219,9 @@ export const DockingPage: React.FC<Props> = ({
   const [showSurface, setShowSurface] = useState(true);
   const [showPocketSticks, setShowPocketSticks] = useState(true);
   const [showHbonds, setShowHbonds] = useState(true);
+  const [showNativeGhost, setShowNativeGhost] = useState(true);
+  const [savedPoseKey, setSavedPoseKey] = useState<string | null>(null);
+  const [savingPose, setSavingPose] = useState(false);
 
   const confSeqRef = useRef(0);
   const dockSeqRef = useRef(0);
@@ -220,8 +312,13 @@ export const DockingPage: React.FC<Props> = ({
   const effectivePdb = customPdb.trim().toUpperCase() || selectedPdb;
   const activeTarget = targets.find((t) => t.pdb_id === effectivePdb);
 
-  const handleRunDocking = async (pdbOverride?: string, force = false) => {
-    const clean = smilesInput.trim();
+  const handleRunDocking = async (
+    pdbOverride?: string,
+    force = false,
+    ligandOverride?: { smiles: string; name: string }
+  ) => {
+    const clean = (ligandOverride?.smiles ?? smilesInput).trim();
+    const labelName = (ligandOverride?.name ?? nameInput).trim();
     if (!clean) return;
     const seq = ++dockSeqRef.current;
     const pdbToRun = (pdbOverride || effectivePdb).trim().toUpperCase();
@@ -229,8 +326,10 @@ export const DockingPage: React.FC<Props> = ({
       setSelectedPdb(pdbToRun);
       setCustomPdb("");
     }
+    setMode("docking");
     setDockLoading(true);
     setDockErr(null);
+    setSavedPoseKey(null);
     try {
       const res = await mollabApi.runDocking({
         smiles: clean,
@@ -244,9 +343,10 @@ export const DockingPage: React.FC<Props> = ({
       setDockRes(res);
       setSelectedPoseIdx(0);
       setDockLens("plif");
+      setSetupExpanded(false);
       syncedSmiRef.current = res.ligand_smiles;
       const changed = res.ligand_smiles !== activeSmiles;
-      onChangeActive(res.ligand_smiles, nameInput.trim() || res.ligand_smiles.slice(0, 24));
+      onChangeActive(res.ligand_smiles, labelName || res.ligand_smiles.slice(0, 24));
       if (!changed && (!confRes || confRes.canonical_smiles !== res.ligand_smiles)) {
         void loadConformers(res.ligand_smiles);
       }
@@ -277,7 +377,7 @@ export const DockingPage: React.FC<Props> = ({
       });
       if (seq !== selSeqRef.current) return;
       setSelectRes(res);
-      setDockLens("selectivity");
+      setMode("selectivity");
       syncedSmiRef.current = res.ligand_smiles;
       onChangeActive(res.ligand_smiles, nameInput.trim() || res.ligand_smiles.slice(0, 24));
     } catch (e) {
@@ -305,7 +405,7 @@ export const DockingPage: React.FC<Props> = ({
         force,
       });
       setTsrRes(res);
-      setDockLens("tsr");
+      setMode("tsr");
     } catch (e) {
       setTsrErr(e instanceof Error ? e.message : "WT vs. Mutant TSR docking scan failed.");
     } finally {
@@ -413,51 +513,79 @@ export const DockingPage: React.FC<Props> = ({
   };
 
   return (
-    <div className="space-y-5">
-      {/* Target & GPU Docking / Flexible Co-Folding Controls */}
-      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => setMode("docking")}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
-                  mode === "docking"
-                    ? "bg-emerald-500/20 text-emerald-200"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                <Box className="w-3.5 h-3.5" />
-                Rigid Vina Docking
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode("cofolding")}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
-                  mode === "cofolding"
-                    ? "bg-violet-500/20 text-violet-200"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                Flexible Co-Folding (Boltz-2 / AF3)
-              </button>
+    <div className="space-y-4">
+      <PageTabBar
+        ariaLabel="Docking and co-folding modes"
+        activeId={mode}
+        onChange={setMode}
+        tabs={[
+          {
+            id: "docking",
+            label: "Pocket Docking",
+            icon: <Box className="w-3.5 h-3.5" />,
+            badge: dockRes?.poses?.length ?? null,
+          },
+          {
+            id: "batch",
+            label: "Batch Compare",
+            icon: <Layers className="w-3.5 h-3.5" />,
+          },
+          {
+            id: "tsr",
+            label: "TSR Resistance ΔΔG",
+            icon: <AlertTriangle className="w-3.5 h-3.5" />,
+            badge: tsrRes ? `${tsrRes.tsr_resilience_score}/100` : null,
+            dot: tsrRes ? (tsrRes.tsr_resilience_score >= 70 ? "emerald" : "amber") : null,
+          },
+          {
+            id: "selectivity",
+            label: "Selectivity Sweep",
+            icon: <ShieldAlert className="w-3.5 h-3.5" />,
+            badge: selectRes ? `${selectRes.results.length}` : null,
+          },
+          {
+            id: "cofolding",
+            label: "Co-Folding (Boltz-2 / AF3)",
+            icon: <Sparkles className="w-3.5 h-3.5" />,
+            badge: cofoldJobs.length > 0 ? cofoldJobs.length : null,
+          },
+        ]}
+        rightSlot={
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[10.5px]"
+              role="group"
+              aria-label="Docking explanation mode"
+            >
+              {(
+                [
+                  { id: "dual", label: "Dual View" },
+                  { id: "plain", label: "Plain English" },
+                  { id: "chemist", label: "Chemist Detail" },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    setAudience(m.id);
+                    try {
+                      window.localStorage.setItem(DOCK_AUDIENCE_KEY, m.id);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  className={`px-2 py-0.5 rounded font-semibold transition-colors ${
+                    audience === m.id
+                      ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
+                      : "text-slate-400 hover:text-slate-200 border border-transparent"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
             </div>
-            <p className="text-[11px] text-slate-400">
-              {mode === "docking"
-                ? "ETKDGv3 + PyTorch Vina scoring & 6-DOF Adam inside RCSB crystal pockets"
-                : "Induced-fit protein-ligand co-folding prep, Boltz-2 / AF3 export & mmCIF/PDB 3D PLIF viewer"}
-            </p>
-          </div>
-
-          {mode === "docking" && dockRes && (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-[11px] text-emerald-200 font-semibold">
-                <Cpu className="w-3 h-3" />
-                {dockRes.device}
-                {dockRes.cached ? " · Cached" : ` · ${(dockRes.runtime_ms / 1000).toFixed(2)}s`}
-              </span>
+            {mode === "docking" && dockRes && (
               <button
                 type="button"
                 disabled={dockLoading}
@@ -467,9 +595,122 @@ export const DockingPage: React.FC<Props> = ({
                 <RefreshCw className={`w-3 h-3 ${dockLoading ? "animate-spin" : ""}`} />
                 Re-run GPU
               </button>
+            )}
+          </div>
+        }
+      />
+
+      {/* Batch Analog Comparison Mode */}
+      {mode === "batch" && (
+        <DockingBatchComparePanel
+          targets={targets}
+          selectedPdb={selectedPdb}
+          onChangePdb={setSelectedPdb}
+          activeSmiles={smilesInput}
+          activeName={nameInput}
+          workingSet={workingSet}
+          audience={audience}
+          onInspectPose={(s, n, pdbId) => {
+            setMode("docking");
+            setSmilesInput(s);
+            setNameInput(n);
+            setSelectedPdb(pdbId);
+            setTargetFilter("all");
+            onChangeActive(s, n);
+            void handleRunDocking(pdbId, false, { smiles: s, name: n });
+          }}
+        />
+      )}
+
+      {/* Compact Docked Target Bar (auto-collapsed once a pose is loaded) */}
+      {mode === "docking" && dockRes && !setupExpanded && (
+        <div className="bg-[#0d1424] border border-slate-800 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 font-mono font-bold">
+              {dockRes.pdb_id}
+            </span>
+            <span className="font-semibold text-slate-100 truncate max-w-[260px]">
+              {dockRes.target_name}
+            </span>
+            {activeTarget?.moa_code && (
+              <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-[10px] font-semibold text-cyan-200">
+                {activeTarget.moa_code}
+              </span>
+            )}
+            <span className="text-slate-600">·</span>
+            <span className="text-slate-300 truncate max-w-[220px]">
+              Ligand: <strong className="text-white">{nameInput || dockRes.ligand_smiles}</strong>
+            </span>
+            <span className="text-[10.5px] font-mono text-slate-400">
+              ({conformerCount} conf · {boxSize} Å)
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSetupExpanded(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-semibold"
+            >
+              <span>Change Target &amp; Presets</span>
+              <ChevronDown className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={dockLoading}
+              onClick={() => void handleRunDocking()}
+              className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-[11px] disabled:opacity-50"
+            >
+              <Play className="w-3 h-3" />
+              {dockLoading ? `Docking... (${formatElapsed(dockElapsed)})` : "Dock Target"}
+            </button>
+          </div>
+          {dockErr && (
+            <div className="w-full p-2 rounded-lg bg-rose-500/10 border border-rose-500/35 text-rose-300 text-[11px]">
+              {dockErr}
             </div>
           )}
         </div>
+      )}
+
+      {/* Target & GPU Docking / Flexible Co-Folding Controls */}
+      {mode !== "batch" && !(mode === "docking" && dockRes && !setupExpanded) && (
+      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
+        {/* 1-Click Presets */}
+        {mode !== "cofolding" && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold mr-1">
+                Quick Benchmark Presets:
+              </span>
+              {DOCKING_PRESETS.map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  disabled={dockLoading}
+                  onClick={() => {
+                    setSmilesInput(p.smiles);
+                    setNameInput(p.name);
+                    setTargetFilter("all");
+                    void handleRunDocking(p.pdbId, false, { smiles: p.smiles, name: p.name });
+                  }}
+                  className="px-2.5 py-1 rounded-md text-[11px] bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 transition-colors disabled:opacity-50"
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            {mode === "docking" && dockRes && (
+              <button
+                type="button"
+                onClick={() => setSetupExpanded(false)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-semibold shrink-0"
+              >
+                <span>Hide Setup</span>
+                <ChevronUp className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="space-y-2.5">
           {/* Row 1: Ligand Name + SMILES */}
@@ -576,21 +817,11 @@ export const DockingPage: React.FC<Props> = ({
                 <Play className="w-3.5 h-3.5" />
                 {dockLoading ? `Docking... (${formatElapsed(dockElapsed)})` : "Dock Target"}
               </button>
-              <button
-                type="button"
-                disabled={dockLoading || selectLoading}
-                onClick={() => void handleRunSelectivity(false)}
-                title="Dock across all 8 targets (including hERG & CYP3A4 off-targets)"
-                className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/45 text-violet-200 font-semibold whitespace-nowrap disabled:opacity-50"
-              >
-                <ShieldAlert className="w-3.5 h-3.5" />
-                {selectLoading ? `Sweep... (${formatElapsed(selectElapsed)})` : "8-Target"}
-              </button>
             </div>
           </div>
         </div>
 
-        {mode === "docking" ? (
+        {mode !== "cofolding" ? (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
               <div>
@@ -683,16 +914,11 @@ export const DockingPage: React.FC<Props> = ({
                         ))}
                         <button
                           type="button"
-                          disabled={tsrLoading || dockLoading}
-                          onClick={() => void handleRunTsrScan(Boolean(tsrRes))}
-                          className="ml-1 inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-100 text-[10.5px] font-semibold disabled:opacity-50"
+                          onClick={() => setMode("tsr")}
+                          className="ml-1 inline-flex items-center gap-1 text-[10.5px] font-semibold text-amber-300 hover:text-amber-200"
                         >
-                          <Sparkles className={`w-3 h-3 ${tsrLoading ? "animate-pulse" : ""}`} />
-                          {tsrLoading
-                            ? `Scanning TSR (${formatElapsed(tsrElapsed)})`
-                            : tsrRes
-                            ? "Re-run WT vs. Mutant TSR"
-                            : "Run WT vs. Mutant TSR (ΔΔG)"}
+                          <span>Open TSR ΔΔG tab</span>
+                          <ArrowRight className="w-3 h-3" />
                         </button>
                       </>
                     )}
@@ -920,6 +1146,7 @@ export const DockingPage: React.FC<Props> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* Co-Folded 3D Complex & PLIF Viewer */}
       {mode === "cofolding" && activeCofoldJob && (
@@ -1018,49 +1245,185 @@ export const DockingPage: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Decision & Provenance Strip */}
+      {/* Dual-Audience Pocket Primer & Active Docking Readout */}
+      {mode === "docking" && !dockRes && (
+        <div
+          className={`grid gap-3 ${
+            audience === "dual" ? "grid-cols-1 lg:grid-cols-2" : "grid-cols-1"
+          }`}
+        >
+          {(audience === "dual" || audience === "plain") && (
+            <div className="bg-emerald-950/20 border border-emerald-500/30 rounded-xl p-3.5 space-y-1">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                In Plain English · What 3D Docking Tests
+              </div>
+              <p className="text-xs text-slate-200 leading-relaxed">
+                Think of docking as a <strong className="text-white">3D key-in-lock fit test</strong> against the weed or pest enzyme: does this molecule physically nestle into the active pocket, touch the right metal/catalytic anchor without bending unnaturally, and keep fitting even if a weed mutates that pocket?
+              </p>
+            </div>
+          )}
+          {(audience === "dual" || audience === "chemist") && (
+            <div className="bg-slate-900/70 border border-slate-700/80 rounded-xl p-3.5 space-y-1">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-300 flex items-center gap-1.5">
+                <Beaker className="w-3.5 h-3.5" />
+                Chemist Readout · Scoring, Strain &amp; Reference Calibration
+              </div>
+              <p className="text-[11px] font-mono text-slate-200 leading-relaxed">
+                ETKDGv3 conformer ensemble → rigid-receptor GPU Vina scoring → calibrated ΔG vs. co-crystal reference benchmark, estimated Ki, MMFF94 internal strain (flag &gt;5 kcal/mol), Fe²⁺/Heme coordination distance, and TSR mutant ΔΔG.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
       {mode === "docking" && dockRes && activePose && (() => {
         const aff = activePose.affinity_kcal_mol;
         const verdict = aff <= -8.5 ? "go" : aff <= -6.5 ? "caution" : "stop";
         const verdictLabel =
           aff <= -8.5 ? "Strong Binding Pose" : aff <= -6.5 ? "Moderate Affinity" : "Weak Pocket Fit";
+        const kiVal = activePose.estimated_ki_nm;
+        const kiLabel =
+          kiVal != null ? (kiVal < 1000 ? `${kiVal.toFixed(0)} nM` : `${(kiVal / 1000).toFixed(2)} µM`) : "—";
+        const deltaRef = dockRes.delta_vs_reference_kcal_mol;
+        const poseKey = `${dockRes.pdb_id}:${dockRes.ligand_smiles}:${activePose.pose_rank}`;
         return (
-          <WorkbenchDecisionStrip
-            verdict={verdict}
-            verdictLabel={verdictLabel}
-            summary={`${dockRes.pdb_id} · ${dockRes.target_name} pose #${activePose.pose_rank} (${dockRes.device})`}
-            metrics={[
-              {
-                label: "Best Affinity",
-                value: `${aff.toFixed(2)} kcal/mol`,
-                tone: aff <= -8.5 ? "emerald" : aff <= -6.5 ? "amber" : "rose",
-              },
-              { label: "Target PDB", value: dockRes.pdb_id, tone: "cyan" },
-              { label: "Poses", value: `${dockRes.poses.length}`, tone: "slate" },
-              ...(tsrRes
-                ? [
-                    {
-                      label: "TSR Max Shift",
-                      value: `${Math.max(...tsrRes.mutants.map((m) => m.delta_delta_g), 0).toFixed(2)} kcal`,
-                      tone: "amber" as const,
-                    },
-                  ]
-                : []),
-            ]}
-            provenance={{
-              kind: "insilico",
-              label: "IN SILICO · 3D DOCK",
-              detail: `ETKDGv3 + AutoDock Vina / GPU scoring on ${dockRes.device}`,
-            }}
-          />
+          <div className="flex flex-col xl:flex-row xl:items-center gap-2.5">
+            <div className="flex-1 min-w-0">
+              <WorkbenchDecisionStrip
+                verdict={verdict}
+                verdictLabel={verdictLabel}
+                summary={`${dockRes.pdb_id} · ${dockRes.target_name} pose #${activePose.pose_rank}${
+                  deltaRef != null ? ` · Δ vs. Ref ${deltaRef > 0 ? `+${deltaRef}` : deltaRef} kcal/mol` : ""
+                }`}
+                metrics={[
+                  {
+                    label: "Affinity / Est. Ki",
+                    value: `${aff.toFixed(2)} kcal · ~${kiLabel}`,
+                    tone: aff <= -8.5 ? "emerald" : aff <= -6.5 ? "amber" : "rose",
+                  },
+                  {
+                    label: "MMFF Strain",
+                    value: `+${activePose.strain_kcal_mol} kcal`,
+                    tone: activePose.strain_kcal_mol > 5 ? "rose" : activePose.strain_kcal_mol > 3 ? "amber" : "emerald",
+                  },
+                  activePose.metal_anchor_distance_a != null
+                    ? {
+                        label: `${dockRes.metal_present || "Metal"} Anchor`,
+                        value: `${activePose.metal_anchor_distance_a} Å`,
+                        tone: activePose.metal_anchor_distance_a <= 2.8 ? "emerald" : "amber",
+                      }
+                    : {
+                        label: "Native Overlap",
+                        value:
+                          activePose.native_contact_overlap_pct != null
+                            ? `${activePose.native_contact_overlap_pct}%`
+                            : "—",
+                        tone: (activePose.native_contact_overlap_pct ?? 0) >= 50 ? "emerald" : "slate",
+                      },
+                  { label: "H-Bonds / LE", value: `${activePose.hbond_count} HB · LE ${activePose.ligand_efficiency}`, tone: "cyan" },
+                ]}
+                provenance={{
+                  kind: "insilico",
+                  label: "IN SILICO · 3D DOCK",
+                  detail: `ETKDGv3 + PyTorch Vina + MMFF94 Strain + Ref Benchmark (${dockRes.device})`,
+                }}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {onExplainInAgent && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onExplainInAgent(
+                      `Explain the 3D docking result for ${nameInput || dockRes.ligand_smiles} (${dockRes.ligand_smiles}) in ${dockRes.target_name} (${dockRes.pdb_id}): affinity ${aff} kcal/mol (est. Ki ~${kiLabel}), strain +${activePose.strain_kcal_mol} kcal/mol, metal anchor ${activePose.metal_anchor_status || "n/a"}, and top contacts ${activePose.interactions.slice(0, 5).map((i) => `${i.residue} ${i.interaction_type} (${i.distance_angstrom} Å)`).join(", ")}.`,
+                      dockRes.ligand_smiles,
+                      nameInput || dockRes.pdb_id
+                    )
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 text-[11px] font-semibold"
+                >
+                  <Bot className="w-3.5 h-3.5" />
+                  Ask Agent
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={savingPose || savedPoseKey === poseKey}
+                onClick={async () => {
+                  setSavingPose(true);
+                  try {
+                    await mollabApi.createNotebookEntry({
+                      title: `${nameInput || dockRes.ligand_smiles.slice(0, 20)} docked in ${dockRes.pdb_id} (${aff} kcal/mol)`,
+                      category: "lab_note",
+                      status: aff <= -8.5 && activePose.strain_kcal_mol <= 5 ? "validated" : "active_hypothesis",
+                      active_smiles: dockRes.ligand_smiles,
+                      active_name: nameInput || "",
+                      tags: ["docking", dockRes.pdb_id, `est-Ki-${kiLabel}`],
+                      molecules: [
+                        {
+                          smiles: dockRes.ligand_smiles,
+                          name: nameInput || dockRes.ligand_smiles.slice(0, 24),
+                          role: "Lead",
+                        },
+                      ],
+                      metrics: [
+                        { label: "Affinity / Est. Ki", value: `${aff.toFixed(2)} kcal (~${kiLabel})`, tone: aff <= -8.5 ? "emerald" : "amber" },
+                        { label: "MMFF Strain", value: `+${activePose.strain_kcal_mol} kcal`, tone: activePose.strain_kcal_mol > 5 ? "rose" : "emerald" },
+                        { label: "H-Bonds / LE", value: `${activePose.hbond_count} HB · LE ${activePose.ligand_efficiency}`, tone: "cyan" },
+                        ...(activePose.metal_anchor_distance_a != null
+                          ? [{ label: "Metal Anchor", value: `${activePose.metal_anchor_distance_a} Å`, tone: activePose.metal_anchor_distance_a <= 2.8 ? "emerald" : "amber" }]
+                          : []),
+                      ],
+                      content: `## 3D Docking Pose Summary — ${dockRes.target_name} (${dockRes.pdb_id})\n\n- **Affinity:** ${aff} kcal/mol (est. Ki ~${kiLabel}) | **LE:** ${activePose.ligand_efficiency} | **Strain:** +${activePose.strain_kcal_mol} kcal/mol\n- **Reference Benchmark:** ${dockRes.reference_benchmark_kcal_mol ?? "n/a"} kcal/mol\n- **Plain English:** ${dockRes.layperson_summary}\n- **Chemist Readout:** \`${dockRes.chemist_summary}\``,
+                    });
+                    setSavedPoseKey(poseKey);
+                  } finally {
+                    setSavingPose(false);
+                  }
+                }}
+                className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border text-[11px] font-semibold ${
+                  savedPoseKey === poseKey
+                    ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                    : "bg-[#0d1424] hover:bg-amber-500/15 border-slate-700 text-slate-200 hover:text-amber-200"
+                }`}
+              >
+                {savedPoseKey === poseKey ? (
+                  <>
+                    <BookmarkCheck className="w-3.5 h-3.5" />
+                    Saved Note
+                  </>
+                ) : (
+                  <>
+                    <Bookmark className="w-3.5 h-3.5" />
+                    {savingPose ? "Saving..." : "Save Pose"}
+                  </>
+                )}
+              </button>
+              {onOpenInTranslation && (
+                <button
+                  type="button"
+                  onClick={() => onOpenInTranslation(dockRes.ligand_smiles, nameInput || dockRes.ligand_smiles)}
+                  className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 text-[11px] font-semibold"
+                >
+                  <span>In Vitro → Planta</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
         );
       })()}
 
-      {/* Split 3D Pocket Workbench (Sticky Left 3D Pocket + Right 4-Lens Rail) */}
+      {/* Split 3D Pocket Workbench (Hero 3D Pocket + 2-Lens Rail) */}
       {mode === "docking" && (dockRes || selectRes || tsrRes || confRes) && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           {/* Left Sticky 3D Receptor-Ligand Pocket */}
-          <div className="lg:col-span-6 xl:col-span-7 lg:sticky lg:top-4 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+          <div
+            className={`${
+              expand3D ? "lg:col-span-12" : "lg:col-span-7 lg:sticky lg:top-4"
+            } bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3`}
+          >
             {dockRes && activePose ? (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1092,6 +1455,34 @@ export const DockingPage: React.FC<Props> = ({
                         {t.label}
                       </button>
                     ))}
+                    {dockRes.native_ligand_pdb && (
+                      <button
+                        type="button"
+                        onClick={() => setShowNativeGhost((v) => !v)}
+                        title={`Overlay co-crystallized ${dockRes.native_ligand_resname || "reference"} ligand in translucent amber`}
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[10px] font-semibold ${
+                          showNativeGhost
+                            ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                            : "bg-slate-900 border-slate-700 text-slate-400"
+                        }`}
+                      >
+                        <Ghost className="w-3 h-3" />
+                        Ref Ghost
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setExpand3D((v) => !v)}
+                      title={expand3D ? "Return to split 3D + 2D view" : "Expand 3D pocket full width"}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[10px] font-semibold ${
+                        expand3D
+                          ? "bg-emerald-500/20 border-emerald-500/45 text-emerald-200"
+                          : "bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200"
+                      }`}
+                    >
+                      {expand3D ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+                      {expand3D ? "Split View" : "Expand 3D"}
+                    </button>
                     <button
                       type="button"
                       onClick={handleDownloadPoseSdf}
@@ -1106,9 +1497,12 @@ export const DockingPage: React.FC<Props> = ({
                 <Viewer3D
                   receptorPdb={dockRes.receptor_pdb}
                   ligandMolblock={activePose.molblock}
+                  nativeLigandPdb={dockRes.native_ligand_pdb}
+                  showNativeGhost={showNativeGhost}
                   pocketCenter={dockRes.pocket_center}
                   interactions={activePose.interactions}
-                  height={420}
+                  height={expand3D ? 560 : 490}
+                  cameraFocus="pocket"
                   showCartoon={showCartoon}
                   showSurface={showSurface}
                   showPocketSticks={showPocketSticks}
@@ -1163,20 +1557,18 @@ export const DockingPage: React.FC<Props> = ({
           </div>
 
           {/* Right Analytical Lens Column */}
-          <div className="lg:col-span-6 xl:col-span-5 space-y-3">
-            {/* 4-Lens Pocket Bar */}
+          <div className={`${expand3D ? "lg:col-span-12" : "lg:col-span-5"} space-y-3`}>
+            {/* 2-Lens Pocket Bar */}
             <div className="bg-[#080d1a]/95 border border-slate-800 rounded-xl p-1.5 flex flex-wrap items-center gap-1 text-[11px]">
               {[
-                { id: "plif" as const, label: "1 · Contacts & PLIF", badge: activePose ? `${activePose.interactions.length}` : null },
-                { id: "selectivity" as const, label: "2 · 8-Target Selectivity", badge: selectRes ? `${selectRes.results.length}` : null },
-                { id: "tsr" as const, label: "3 · Mutant ΔΔG (TSR)", badge: tsrRes ? `${tsrRes.tsr_resilience_score}/100` : null },
-                { id: "conformers" as const, label: "4 · Conformers & PMI", badge: confRes ? `${confRes.conformers.length}` : null },
+                { id: "plif" as const, label: "2D Map & Contacts", badge: activePose ? `${activePose.interactions.length}` : null },
+                { id: "conformers" as const, label: "3D Conformers & PMI", badge: confRes ? `${confRes.conformers.length}` : null },
               ].map((lt) => (
                 <button
                   key={lt.id}
                   type="button"
                   onClick={() => setDockLens(lt.id)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-semibold transition ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition ${
                     dockLens === lt.id
                       ? "bg-emerald-500/20 border border-emerald-500/45 text-emerald-200"
                       : "border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/70"
@@ -1240,87 +1632,121 @@ export const DockingPage: React.FC<Props> = ({
                       </div>
                     )}
 
-                    <InfoTooltip term="plif" showIcon>
-                      <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                        3D Protein-Ligand Interaction Fingerprint ({activePose.interactions.length})
-                      </h4>
-                    </InfoTooltip>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <InfoTooltip term="plif" showIcon>
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                  Ligand–Pocket Contacts ({activePose.interactions.length})
+                </h4>
+              </InfoTooltip>
+              <div className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[10px]">
+                {(
+                  [
+                    { id: "both", label: "2D Map + Table" },
+                    { id: "map2d", label: "2D Map" },
+                    { id: "table", label: "Table" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setPlifView(opt.id)}
+                    className={`px-2 py-0.5 rounded font-semibold ${
+                      plifView === opt.id
+                        ? "bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
+                        : "text-slate-400 hover:text-slate-200 border border-transparent"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-                    {(() => {
-                      const tsrHits = activePose.interactions
-                        .map((inter) => ({
-                          inter,
-                          site: findMatchingTsrSite(inter.residue, activeTarget?.resistance_sites),
-                        }))
-                        .filter((x) => Boolean(x.site));
-                      if (tsrHits.length === 0) return null;
-                      const uniq = Array.from(new Set(tsrHits.map((x) => x.site!.residue)));
+            {(() => {
+              const tsrHits = activePose.interactions
+                .map((inter) => ({
+                  inter,
+                  site: findMatchingTsrSite(inter.residue, activeTarget?.resistance_sites),
+                }))
+                .filter((x) => Boolean(x.site));
+              if (tsrHits.length === 0) return null;
+              const uniq = Array.from(new Set(tsrHits.map((x) => x.site!.residue)));
+              return (
+                <div className="bg-amber-500/10 border border-amber-500/35 rounded-lg px-2.5 py-1.5 text-[11px] text-amber-200 flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span>
+                    Pose contacts known resistance hotspot{uniq.length > 1 ? "s" : ""}:{" "}
+                    <strong className="font-mono text-amber-100">{uniq.join(", ")}</strong> — check Mutant ΔΔG lens.
+                  </span>
+                </div>
+              );
+            })()}
+
+            {plifView !== "table" && (
+              <DockingInteractionMap2D
+                ligand2d={dockRes.ligand_2d}
+                interactions={activePose.interactions}
+                resistanceSites={activeTarget?.resistance_sites}
+                ligandName={nameInput || dockRes.ligand_smiles}
+                audience={audience}
+              />
+            )}
+
+            {plifView !== "map2d" && (activePose.interactions.length === 0 ? (
+              <div className="text-xs text-slate-400 bg-slate-900/60 border border-slate-800 rounded-lg p-3">
+                No close H-bond, salt-bridge, or hydrophobic contacts detected within 4.5 Å for this pose.
+              </div>
+            ) : (
+              <div className="overflow-x-auto max-h-[380px] overflow-y-auto border border-slate-800 rounded-lg">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-900 text-slate-400 uppercase text-[10px] sticky top-0">
+                    <tr>
+                      <th className="px-2.5 py-2">Residue</th>
+                      <th className="px-2.5 py-2">Type</th>
+                      <th className="px-2.5 py-2">Contacts</th>
+                      <th className="px-2.5 py-2">Dist</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800 tabular-nums">
+                    {activePose.interactions.map((inter, idx) => {
+                      const tsrMatch = findMatchingTsrSite(inter.residue, activeTarget?.resistance_sites);
                       return (
-                        <div className="bg-amber-500/10 border border-amber-500/35 rounded-lg px-2.5 py-1.5 text-[11px] text-amber-200 flex items-center gap-1.5">
-                          <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                          <span>
-                            Pose contacts known resistance hotspot{uniq.length > 1 ? "s" : ""}:{" "}
-                            <strong className="font-mono text-amber-100">{uniq.join(", ")}</strong> — check Mutant ΔΔG lens.
-                          </span>
-                        </div>
+                        <tr key={idx} className="hover:bg-slate-900/50">
+                          <td className="px-2.5 py-2 font-semibold text-slate-100">
+                            <div className="flex items-center gap-1.5">
+                              <span>{inter.residue}</span>
+                              {tsrMatch && (
+                                <span
+                                  title={`${tsrMatch.mutation} (${tsrMatch.risk}) — ${tsrMatch.note}`}
+                                  className={`px-1 py-0.2 rounded border text-[9px] font-bold uppercase cursor-help ${
+                                    TSR_RISK_BADGE[tsrMatch.risk] ?? TSR_RISK_BADGE.Moderate
+                                  }`}
+                                >
+                                  TSR
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-2.5 py-2">
+                            <span
+                              className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
+                                INTER_BADGE[inter.interaction_type] ?? "bg-slate-800 border-slate-700 text-slate-300"
+                              }`}
+                            >
+                              {inter.interaction_type}
+                            </span>
+                          </td>
+                          <td className="px-2.5 py-2 text-[11px] font-mono text-slate-300">
+                            {inter.ligand_atom} ↔ {inter.receptor_atom}
+                          </td>
+                          <td className="px-2.5 py-2 text-cyan-300">{inter.distance_angstrom} Å</td>
+                        </tr>
                       );
-                    })()}
-
-                    {activePose.interactions.length === 0 ? (
-                      <div className="text-xs text-slate-400 bg-slate-900/60 border border-slate-800 rounded-lg p-3">
-                        No close H-bond, salt-bridge, or hydrophobic contacts detected within 4.5 Å for this pose.
-                      </div>
-                    ) : (
-                      <div className="overflow-x-auto max-h-[380px] overflow-y-auto border border-slate-800 rounded-lg">
-                        <table className="w-full text-xs text-left">
-                          <thead className="bg-slate-900 text-slate-400 uppercase text-[10px] sticky top-0">
-                            <tr>
-                              <th className="px-2.5 py-2">Residue</th>
-                              <th className="px-2.5 py-2">Type</th>
-                              <th className="px-2.5 py-2">Contacts</th>
-                              <th className="px-2.5 py-2">Dist</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-800 tabular-nums">
-                            {activePose.interactions.map((inter, idx) => {
-                              const tsrMatch = findMatchingTsrSite(inter.residue, activeTarget?.resistance_sites);
-                              return (
-                                <tr key={idx} className="hover:bg-slate-900/50">
-                                  <td className="px-2.5 py-2 font-semibold text-slate-100">
-                                    <div className="flex items-center gap-1.5">
-                                      <span>{inter.residue}</span>
-                                      {tsrMatch && (
-                                        <span
-                                          title={`${tsrMatch.mutation} (${tsrMatch.risk}) — ${tsrMatch.note}`}
-                                          className={`px-1 py-0.2 rounded border text-[9px] font-bold uppercase cursor-help ${
-                                            TSR_RISK_BADGE[tsrMatch.risk] ?? TSR_RISK_BADGE.Moderate
-                                          }`}
-                                        >
-                                          TSR
-                                        </span>
-                                      )}
-                                    </div>
-                                  </td>
-                                  <td className="px-2.5 py-2">
-                                    <span
-                                      className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
-                                        INTER_BADGE[inter.interaction_type] ?? "bg-slate-800 border-slate-700 text-slate-300"
-                                      }`}
-                                    >
-                                      {inter.interaction_type}
-                                    </span>
-                                  </td>
-                                  <td className="px-2.5 py-2 text-[11px] font-mono text-slate-300">
-                                    {inter.ligand_atom} ↔ {inter.receptor_atom}
-                                  </td>
-                                  <td className="px-2.5 py-2 text-cyan-300">{inter.distance_angstrom} Å</td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ))}
                   </>
                 ) : (
                   <div className="text-xs text-slate-400 py-4 text-center">
@@ -1330,198 +1756,7 @@ export const DockingPage: React.FC<Props> = ({
               </div>
             )}
 
-            {/* Lens 2: 8-Target GPU Selectivity */}
-            {dockLens === "selectivity" && (
-              <div className="bg-[#0d1424] border border-violet-500/35 rounded-xl p-4 space-y-3 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <InfoTooltip term="selectivity_panel" showIcon>
-                      <h3 className="text-sm font-semibold text-slate-100">
-                        8-Target Selectivity &amp; Off-Target Sweep
-                      </h3>
-                    </InfoTooltip>
-                    {selectRes && (
-                      <p className="text-[11px] text-slate-400">
-                        Click any row to swap its docked 3D complex on the left ({selectRes.device} · {(selectRes.runtime_ms / 1000).toFixed(2)}s)
-                      </p>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    disabled={selectLoading}
-                    onClick={() => void handleRunSelectivity(Boolean(selectRes))}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/45 text-violet-200 text-[11px] font-semibold"
-                  >
-                    <RefreshCw className={`w-3 h-3 ${selectLoading ? "animate-spin" : ""}`} />
-                    {selectRes ? "Re-run All" : "Run 8-Target Sweep"}
-                  </button>
-                </div>
-
-                {selectRes ? (
-                  <div className="space-y-2 max-h-[460px] overflow-y-auto pr-0.5">
-                    {selectRes.results.map((r) => {
-                      const aff = r.best_affinity_kcal_mol;
-                      const barPct = aff != null ? Math.min(100, Math.max(8, (-aff / 12.0) * 100)) : 0;
-                      return (
-                        <button
-                          key={r.pdb_id}
-                          type="button"
-                          disabled={aff == null || dockLoading}
-                          onClick={() => void handleRunDocking(r.pdb_id, false)}
-                          className="w-full text-left bg-slate-900/70 hover:bg-slate-900 border border-slate-800 hover:border-cyan-500/45 rounded-lg px-3 py-2 space-y-1 transition disabled:opacity-50"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="font-mono font-bold text-cyan-300">{r.pdb_id}</span>
-                              {r.moa_code && (
-                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-[9px] font-bold text-emerald-200 shrink-0">
-                                  {r.moa_code}
-                                </span>
-                              )}
-                              <span className="font-semibold text-slate-100 truncate">{r.target_name}</span>
-                              {r.is_off_target && (
-                                <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-[9px] font-bold text-rose-200 uppercase shrink-0">
-                                  Off-Target
-                                </span>
-                              )}
-                            </div>
-                            <span
-                              className={`font-bold tabular-nums shrink-0 ${
-                                aff != null && r.is_off_target && aff <= -7.0 ? "text-rose-300" : "text-emerald-300"
-                              }`}
-                            >
-                              {aff != null ? `${aff.toFixed(2)} kcal` : "—"}
-                            </span>
-                          </div>
-                          {aff != null ? (
-                            <div className="h-2 bg-slate-950 border border-slate-800 rounded-full overflow-hidden">
-                              <div
-                                className={`h-full ${
-                                  r.is_off_target && aff <= -7.0
-                                    ? "bg-rose-500"
-                                    : aff <= -7.5
-                                    ? "bg-emerald-400"
-                                    : "bg-cyan-400"
-                                }`}
-                                style={{ width: `${barPct}%` }}
-                              />
-                            </div>
-                          ) : (
-                            <div className="text-[10px] text-rose-300 truncate">{r.error}</div>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="text-xs text-slate-400 py-4 text-center">
-                    Click <strong>Run 8-Target Sweep</strong> to compare on-target potency vs. hERG / CYP3A4 off-target affinity.
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Lens 3: Mutant ΔΔG Resistance (TSR) */}
-            {dockLens === "tsr" && (
-              <div className="bg-[#0d1424] border border-amber-500/30 rounded-xl p-4 space-y-3 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-semibold text-slate-100">
-                      Target-Site Resistance (WT vs. Mutant ΔΔG)
-                    </h3>
-                    <div className="text-[11px] text-slate-400">
-                      Evaluates mutation resilience across field resistance alleles for {effectivePdb}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={tsrLoading || dockLoading}
-                    onClick={() => void handleRunTsrScan(Boolean(tsrRes))}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-100 text-[11px] font-semibold disabled:opacity-50"
-                  >
-                    <Sparkles className={`w-3 h-3 ${tsrLoading ? "animate-pulse" : ""}`} />
-                    {tsrLoading ? `Scanning (${formatElapsed(tsrElapsed)})` : tsrRes ? "Re-run TSR" : "Run TSR Scan"}
-                  </button>
-                </div>
-
-                {tsrRes && tsrRes.pdb_id === effectivePdb ? (
-                  <div className="space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/70 border border-slate-800 rounded-lg px-3 py-2">
-                      <span className="font-semibold text-amber-200">
-                        WT {tsrRes.wt_affinity_kcal_mol} kcal/mol
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-700 font-mono text-[10.5px] text-emerald-200">
-                        Resilience: {tsrRes.tsr_resilience_score}/100
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-300">{tsrRes.summary_verdict}</div>
-                    <div className="overflow-x-auto border border-slate-800 rounded-lg">
-                      <table className="w-full text-[10.5px] text-left">
-                        <thead className="bg-slate-950 text-slate-400 uppercase text-[9.5px]">
-                          <tr>
-                            <th className="px-2 py-1.5">Mutant</th>
-                            <th className="px-2 py-1.5">WT Hit</th>
-                            <th className="px-2 py-1.5">ΔΔG</th>
-                            <th className="px-2 py-1.5">Fold</th>
-                            <th className="px-2 py-1.5">Verdict</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-800">
-                          {tsrRes.mutants.map((m) => (
-                            <tr key={`${m.mutation}-${m.residue}`}>
-                              <td className="px-2 py-1.5 font-mono font-semibold text-slate-100">{m.mutation}</td>
-                              <td className="px-2 py-1.5">
-                                {m.wt_contact_present ? (
-                                  <span className="text-amber-300 font-semibold">Yes</span>
-                                ) : (
-                                  <span className="text-slate-500">No</span>
-                                )}
-                              </td>
-                              <td
-                                className={`px-2 py-1.5 font-mono font-bold ${
-                                  m.delta_delta_g <= 0.5
-                                    ? "text-emerald-300"
-                                    : m.delta_delta_g <= 1.5
-                                    ? "text-amber-300"
-                                    : "text-rose-300"
-                                }`}
-                              >
-                                {m.delta_delta_g > 0 ? `+${m.delta_delta_g}` : m.delta_delta_g}
-                              </td>
-                              <td className="px-2 py-1.5 font-mono text-slate-300">{m.estimated_fold_loss}x</td>
-                              <td className="px-2 py-1.5">
-                                <span
-                                  title={m.note}
-                                  className={`px-1.5 py-0.5 rounded border text-[9.5px] font-semibold ${
-                                    m.verdict === "Resistance-Breaking"
-                                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
-                                      : m.verdict === "Moderate Shift"
-                                      ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
-                                      : m.verdict === "Resistance-Vulnerable"
-                                      ? "bg-rose-500/15 border-rose-500/40 text-rose-200"
-                                      : "bg-slate-900 border-slate-700 text-slate-400"
-                                  }`}
-                                >
-                                  {m.verdict}
-                                </span>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="text-xs text-slate-400 py-4 text-center">
-                    {(activeTarget?.resistance_sites?.length ?? 0) > 0
-                      ? "Click Run TSR Scan to measure mutant binding affinity shifts (ΔΔG)."
-                      : "Select an agro/resistance target with annotated TSR alleles above to run a mutant scan."}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Lens 4: 3D Conformer Ensemble & PMI Shape */}
+            {/* Lens 2: 3D Conformer Ensemble & PMI Shape */}
             {dockLens === "conformers" && (
               <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1610,6 +1845,206 @@ export const DockingPage: React.FC<Props> = ({
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Dual-Audience Narrative Brief (below the 3D Pocket & 2D Map hero) */}
+      {mode === "docking" && dockRes && activePose && (dockRes.layperson_summary || dockRes.chemist_summary) && (
+        <div
+          className={`grid gap-3 ${
+            audience === "dual" ? "grid-cols-1 lg:grid-cols-2" : "grid-cols-1"
+          }`}
+        >
+          {(audience === "dual" || audience === "plain") && dockRes.layperson_summary && (
+            <div className="bg-emerald-950/20 border border-emerald-500/30 rounded-xl p-3.5 space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                In Plain English · Pocket Fit Verdict
+              </div>
+              <p className="text-xs text-slate-200 leading-relaxed">{dockRes.layperson_summary}</p>
+            </div>
+          )}
+
+          {(audience === "dual" || audience === "chemist") && dockRes.chemist_summary && (
+            <div className="bg-slate-900/70 border border-slate-700/80 rounded-xl p-3.5 space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-300 flex items-center gap-1.5">
+                <Beaker className="w-3.5 h-3.5" />
+                Chemist Readout · Scoring &amp; Strain Calibration
+              </div>
+              <p className="text-[11px] font-mono text-slate-200 leading-relaxed break-words">
+                {dockRes.chemist_summary}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Full-Width Standalone TSR Resistance View when top tab 'tsr' is active */}
+      {mode === "tsr" && (
+        <div className="bg-[#0d1424] border border-amber-500/35 rounded-xl p-4 space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-white">
+                Target-Site Resistance (WT vs. Field Mutant ΔΔG) — {activeTarget?.name || effectivePdb}
+              </h3>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                {audience === "plain"
+                  ? "Checks whether common weed genetic mutations in this enzyme pocket block the herbicide from binding."
+                  : "Computes affinity shift (ΔΔG = Mutant − WT) and estimated fold-loss across annotated resistance alleles."}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={tsrLoading || dockLoading}
+              onClick={() => void handleRunTsrScan(Boolean(tsrRes))}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-100 font-semibold disabled:opacity-50"
+            >
+              <Sparkles className={`w-3.5 h-3.5 ${tsrLoading ? "animate-pulse" : ""}`} />
+              {tsrLoading ? `Scanning (${formatElapsed(tsrElapsed)})` : tsrRes ? "Re-run TSR Scan" : "Run TSR Scan"}
+            </button>
+          </div>
+          {tsrRes && tsrRes.pdb_id === effectivePdb ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/70 border border-slate-800 rounded-lg px-3.5 py-2.5">
+                <span className="font-semibold text-amber-200">
+                  Wild-Type Affinity: {tsrRes.wt_affinity_kcal_mol} kcal/mol
+                </span>
+                <span className="text-slate-300">{tsrRes.summary_verdict}</span>
+                <span className="px-2.5 py-0.5 rounded bg-slate-950 border border-slate-700 font-mono text-emerald-200 font-semibold">
+                  TSR Resilience: {tsrRes.tsr_resilience_score}/100
+                </span>
+              </div>
+              <div className="overflow-x-auto border border-slate-800 rounded-lg">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-950 text-slate-400 uppercase text-[10px]">
+                    <tr>
+                      <th className="px-3 py-2">Mutation</th>
+                      <th className="px-3 py-2">Residue</th>
+                      <th className="px-3 py-2">WT Contact</th>
+                      <th className="px-3 py-2">ΔΔG (kcal/mol)</th>
+                      <th className="px-3 py-2">Est. Fold Loss</th>
+                      <th className="px-3 py-2">Verdict</th>
+                      <th className="px-3 py-2">Agronomic Note</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800">
+                    {tsrRes.mutants.map((m) => (
+                      <tr key={`${m.mutation}-${m.residue}`} className="hover:bg-slate-900/40">
+                        <td className="px-3 py-2 font-mono font-semibold text-slate-100">{m.mutation}</td>
+                        <td className="px-3 py-2 font-mono text-slate-300">{m.residue}</td>
+                        <td className="px-3 py-2">{m.wt_contact_present ? "Yes" : "No"}</td>
+                        <td
+                          className={`px-3 py-2 font-mono font-bold ${
+                            m.delta_delta_g <= 0.5
+                              ? "text-emerald-300"
+                              : m.delta_delta_g <= 1.5
+                              ? "text-amber-300"
+                              : "text-rose-300"
+                          }`}
+                        >
+                          {m.delta_delta_g > 0 ? `+${m.delta_delta_g}` : m.delta_delta_g}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-slate-300">{m.estimated_fold_loss}x</td>
+                        <td className="px-3 py-2 font-semibold text-slate-200">{m.verdict}</td>
+                        <td className="px-3 py-2 text-slate-400">{m.note}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : (
+            <div className="py-8 text-center text-slate-400 border border-dashed border-slate-800 rounded-xl">
+              {(activeTarget?.resistance_sites?.length ?? 0) > 0
+                ? "Click Run TSR Scan to measure binding stability against annotated field resistance mutants."
+                : "Select an agro/resistance target with annotated TSR alleles above to run a mutant scan."}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Full-Width Standalone Selectivity Sweep View when top tab 'selectivity' is active */}
+      {mode === "selectivity" && (
+        <div className="bg-[#0d1424] border border-violet-500/35 rounded-xl p-4 space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-white">
+                Multi-Target On-Target vs. Off-Target Selectivity Sweep
+              </h3>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Docks {nameInput || smilesInput} across on-target crop-protection sites alongside human hERG &amp; CYP3A4 off-targets. Click any row to open its 3D pocket pose.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={selectLoading}
+              onClick={() => void handleRunSelectivity(Boolean(selectRes))}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/45 text-violet-100 font-semibold disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${selectLoading ? "animate-spin" : ""}`} />
+              {selectLoading ? `Sweeping (${formatElapsed(selectElapsed)})` : selectRes ? "Re-run Sweep" : "Run 8-Target Sweep"}
+            </button>
+          </div>
+          {selectRes ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {selectRes.results.map((r) => {
+                const aff = r.best_affinity_kcal_mol;
+                const barPct = aff != null ? Math.min(100, Math.max(8, (-aff / 12.0) * 100)) : 0;
+                return (
+                  <button
+                    key={r.pdb_id}
+                    type="button"
+                    disabled={aff == null || dockLoading}
+                    onClick={() => void handleRunDocking(r.pdb_id, false)}
+                    className="w-full text-left bg-slate-900/70 hover:bg-slate-900 border border-slate-800 hover:border-cyan-500/45 rounded-lg px-3.5 py-2.5 space-y-1.5 transition disabled:opacity-50"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-mono font-bold text-cyan-300">{r.pdb_id}</span>
+                        {r.moa_code && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-[9px] font-bold text-emerald-200">
+                            {r.moa_code}
+                          </span>
+                        )}
+                        <span className="font-semibold text-slate-100 truncate">{r.target_name}</span>
+                        {r.is_off_target && (
+                          <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-[9px] font-bold text-rose-200 uppercase">
+                            Off-Target
+                          </span>
+                        )}
+                      </div>
+                      <span className={`font-bold tabular-nums ${aff != null && r.is_off_target && aff <= -7.0 ? "text-rose-300" : "text-emerald-300"}`}>
+                        {aff != null ? `${aff.toFixed(2)} kcal` : "—"}
+                      </span>
+                    </div>
+                    {aff != null && (
+                      <div className="h-2 bg-slate-950 border border-slate-800 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full ${
+                            r.is_off_target && aff <= -7.0
+                              ? "bg-rose-500"
+                              : aff <= -7.5
+                              ? "bg-emerald-400"
+                              : "bg-cyan-400"
+                          }`}
+                          style={{ width: `${barPct}%` }}
+                        />
+                      </div>
+                    )}
+                    {r.top_residues && r.top_residues.length > 0 && (
+                      <div className="text-[10px] text-slate-400">
+                        Key contacts: <span className="font-mono text-slate-300">{r.top_residues.join(", ")}</span>
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="py-8 text-center text-slate-400 border border-dashed border-slate-800 rounded-xl">
+              Click <strong>Run 8-Target Sweep</strong> to compare on-target crop-protection affinity against hERG and CYP3A4 off-target liabilities.
+            </div>
+          )}
         </div>
       )}
     </div>

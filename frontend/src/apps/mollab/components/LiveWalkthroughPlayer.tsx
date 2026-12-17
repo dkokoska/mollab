@@ -27,6 +27,7 @@ export interface WalkthroughStepSpec {
   selector: string;
   ensureSeed?: boolean;
   librarySubView?: "library" | "alerts" | "datasets" | "assays" | "iuclid" | "qsar";
+  pbpkEngineMode?: "plant" | "translation" | "field" | "human";
   profilerLens?: {
     lens: StoryLensId;
     safetySubTab?: SafetySubTab;
@@ -107,7 +108,7 @@ export const WALKTHROUGH_STEPS: WalkthroughStepSpec[] = [
     title: "Custom Structural Alerts (SMARTS)",
     bubbleText:
       "Pick a Quick-Try Template or author custom RDKit SMARTS rules with live highlighted 2D verification—every enabled rule runs automatically in Profiler, Hit Discovery, and the Agent.",
-    nextHint: "Next: Train & benchmark a Scaffold-CV QSAR model",
+    nextHint: "Next: Train & benchmark models in QSAR & ML Studio",
     hash: "#/mollab/library",
     selector: '[data-tour="library-panel"]',
     librarySubView: "alerts",
@@ -115,20 +116,20 @@ export const WALKTHROUGH_STEPS: WalkthroughStepSpec[] = [
   {
     id: "library_qsar",
     stage: "ML / QSAR",
-    title: "QSAR Studio & Scaffold-CV Benchmark",
+    title: "QSAR & ML Models + Dual-Audience Verdict",
     bubbleText:
-      "Select one data source—including auto-loaded Klimisch 1–2 IUCLID/OECD experimental rows—benchmark multiple featurizers under Murcko Scaffold CV, and inspect conformal intervals.",
-    nextHint: "Next: Inspect 3D docking & target-site resistance",
-    hash: "#/mollab/library",
-    selector: '[data-tour="library-panel"]',
+      "Now a dedicated sidebar workbench: load Klimisch 1–2 IUCLID/OECD rows, benchmark featurizers under Murcko Scaffold CV, inspect conformal 90% intervals, and read Plain English or Chemist model health.",
+    nextHint: "Next: Inspect 3D docking, 2D PoseView & Batch Compare",
+    hash: "#/mollab/qsar",
+    selector: "main",
     librarySubView: "qsar",
   },
   {
     id: "docking",
     stage: "3D BINDING",
-    title: "3D Docking & Target-Site Resistance",
+    title: "3D Pocket Zoom, 2D PoseView & Batch Compare",
     bubbleText:
-      "Dock agro actives and therapeutic leads into wild-type and point-mutant crystal pockets (ΔΔG fold-shift scan), or prepare Boltz-2 Target vs. Off-Target co-folding jobs.",
+      "Dock leads with Pocket Zoom 3D active sites, catalytic Fe²⁺ chelation checks, dark-canvas 2D PoseView contact maps, MMFF94 bound-pose strain, 10-analog Batch Compare, TSR ΔΔG scans, and Boltz-2 jobs.",
     nextHint: "Next: Simulate foliar uptake & plant biokinetics",
     hash: "#/mollab/docking",
     selector: "main",
@@ -139,8 +140,40 @@ export const WALKTHROUGH_STEPS: WalkthroughStepSpec[] = [
     title: "PBPK & Agro Plant Biokinetics",
     bubbleText:
       "Compare systemic phloem trapping (Kleier Index), root xylem uptake (Briggs TSCF), and 6h rainfastness curves alongside multi-dose human PBPK—or overlay Top 5 Working Set compounds.",
-    nextHint: "Next: Export Executive Dossier PDF & downstream packs",
+    nextHint: "Next: Diagnose In Vitro → In Planta & Crop Safeners",
     hash: "#/mollab/pbpk",
+    selector: "main",
+    pbpkEngineMode: "plant",
+  },
+  {
+    id: "pbpk_translation",
+    stage: "IN PLANTA",
+    title: "In Vitro → In Planta, Safeners & Field Lab",
+    bubbleText:
+      "Pinpoint the 6 physicochemical, vacuole, and detox barriers blocking greenhouse efficacy, pair crops with safeners, and test Field Lab hard-water AMS conditioning, resistance durability, and TFA plumes.",
+    nextHint: "Next: Track findings in the Computational Lab Notebook",
+    hash: "#/mollab/pbpk",
+    selector: "main",
+    pbpkEngineMode: "translation",
+  },
+  {
+    id: "notebook",
+    stage: "ELN",
+    title: "Computational Lab Notebook (ELN)",
+    bubbleText:
+      "Capture 1-click verdict cards from any workbench with attached dark-canvas 2D structures, track Draft → Validated / Refuted hypotheses, and export Markdown notes or Project Book PDFs.",
+    nextHint: "Next: Recall lab memory with the 23-Tool Discovery Agent",
+    hash: "#/mollab/notebook",
+    selector: "main",
+  },
+  {
+    id: "agent",
+    stage: "AI AGENT",
+    title: "23-Tool Autonomous Discovery Agent",
+    bubbleText:
+      "Run multi-step workflows across RDKit, GPU ADMET-AI, 3D docking, In Planta translation, and Field Lab—plus live search_lab_notebook recall—using Cloud Gemini or Local GPU.",
+    nextHint: "Next: Export Executive Dossier PDF & downstream packs",
+    hash: "#/mollab/agent",
     selector: "main",
   },
   {

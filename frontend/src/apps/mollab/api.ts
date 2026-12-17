@@ -10,6 +10,7 @@ import {
 } from "./standalone/localApi";
 import type {
   AgentChatResponse,
+  AgentLlmProviderChoice,
   AgentThreadDetailResponse,
   AgentThreadSummary,
   AlertScreenResponse,
@@ -30,6 +31,7 @@ import type {
   CompoundRecord,
   ConformersResponse,
   CropHazardDatasetsResponse,
+  CropSelectivityResponse,
   CustomAlertRecord,
   CustomDatasetPreviewResponse,
   CustomDatasetRecord,
@@ -37,6 +39,7 @@ import type {
   CustomDatasetsListResponse,
   DeepResearchJobResponse,
   DiscoveryRunSummary,
+  DockingBatchResponse,
   DockingResistanceScanResponse,
   DockingResponse,
   DockingTargetItem,
@@ -54,6 +57,7 @@ import type {
   ExplainResponse,
   FeaturizerBenchmarkResponse,
   FeaturizersStatusResponse,
+  FormulationTankMixResponse,
   GhsHazardResponse,
   GpuEnginesStatusResponse,
   HazardDatasetsStatusResponse,
@@ -69,6 +73,9 @@ import type {
   MetabolitesResponse,
   MoaDeepResponse,
   MoaGroupItem,
+  NotebookEntryRecord,
+  NotebookMetricItem,
+  NotebookMoleculeAttachment,
   OecdAssessResponse,
   OecdDegradateGenotoxResponse,
   OecdGroupingResponse,
@@ -80,16 +87,22 @@ import type {
   PbpkResponse,
   PlantBiokineticsOverlayResponse,
   PlantBiokineticsResponse,
+  PlantTranslationBenchmarkItem,
+  PlantTranslationDiagnoseResponse,
+  PlantTranslationGapResponse,
+  ProMaskEnumResponse,
   ProjectRecord,
   QsarActivityCliffsResponse,
   QsarBatchPredictResponse,
   QsarModelDetailResponse,
   QsarModelSummary,
   ReadAcrossResponse,
+  ResistanceDurabilityResponse,
   ResolveNameResponse,
   RetrosynthesisResponse,
   SelectivityPanelResponse,
   SketchGraphResponse,
+  SoilLeachingResponse,
   TargetSelectivityResponse,
   TxGemmaConsensusResponse,
   WideNetScreenResponse,
@@ -437,6 +450,19 @@ export const serverMolLabApi = {
       timeoutMs: 120_000,
     }),
 
+  runDockingBatch: (payload: {
+    items: { smiles: string; name?: string }[];
+    pdb_id: string;
+    conformer_count?: number;
+    box_size?: number;
+    force?: boolean;
+  }) =>
+    request<DockingBatchResponse>("/api/mollab/docking/batch", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 180_000,
+    }),
+
   runSelectivityPanel: (payload: {
     smiles: string;
     conformer_count?: number;
@@ -689,6 +715,12 @@ export const serverMolLabApi = {
   getAgentThread: (threadId: number) =>
     request<AgentThreadDetailResponse>(`/api/mollab/agent/threads/${threadId}`),
 
+  renameAgentThread: (threadId: number, title: string) =>
+    request<AgentThreadSummary>(`/api/mollab/agent/threads/${threadId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ title }),
+    }),
+
   deleteAgentThread: (threadId: number) =>
     request<{ deleted: boolean; id: number }>(`/api/mollab/agent/threads/${threadId}`, {
       method: "DELETE",
@@ -701,6 +733,7 @@ export const serverMolLabApi = {
     active_name?: string | null;
     domain_profile?: DomainProfileId;
     learning_mode?: boolean;
+    llm_provider?: AgentLlmProviderChoice | null;
   }) =>
     request<AgentChatResponse>("/api/mollab/agent/chat", {
       method: "POST",
@@ -1329,6 +1362,80 @@ export const serverMolLabApi = {
       timeoutMs: 90_000,
     }),
 
+  diagnosePlantTranslation: (payload: {
+    smiles: string;
+    name?: string;
+    enzyme_ic50_nm?: number;
+    target_compartment?: string;
+    target_tissue?: string;
+    substrate_km_ratio?: number;
+    application_mode?: string;
+    spray_rate_g_ha?: number;
+    adjuvant?: string;
+    rain_event_hr?: number | null;
+    include_pro_ester_comparison?: boolean;
+  }) =>
+    request<PlantTranslationDiagnoseResponse>("/api/mollab/plant/translation-diagnose", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 60_000,
+    }),
+
+  getPlantTranslationBenchmarks: () =>
+    request<PlantTranslationBenchmarkItem[]>("/api/mollab/plant/translation-benchmarks", {
+      timeoutMs: 20_000,
+    }),
+
+  analyzePlantTranslationGap: (payload: {
+    rows: { name?: string; smiles: string; enzyme_pic50: number; plant_ped50: number }[];
+    target_compartment?: string;
+    target_tissue?: string;
+    application_mode?: string;
+  }) =>
+    request<PlantTranslationGapResponse>("/api/mollab/plant/translation-gap", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 90_000,
+    }),
+
+  simulateCropSelectivity: (payload: {
+    smiles: string;
+    name?: string;
+    crop_id?: string;
+    weed_id?: string;
+    safener_id?: string;
+    enzyme_ic50_nm?: number;
+    crop_target_ic50_fold?: number;
+    target_compartment?: string;
+    target_tissue?: string;
+    substrate_km_ratio?: number;
+    application_mode?: string;
+    spray_rate_g_ha?: number;
+    adjuvant?: string;
+  }) =>
+    request<CropSelectivityResponse>("/api/mollab/plant/selectivity", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 60_000,
+    }),
+
+  enumerateProMasks: (payload: {
+    smiles: string;
+    name?: string;
+    enzyme_ic50_nm?: number;
+    target_compartment?: string;
+    target_tissue?: string;
+    substrate_km_ratio?: number;
+    application_mode?: string;
+    spray_rate_g_ha?: number;
+    adjuvant?: string;
+  }) =>
+    request<ProMaskEnumResponse>("/api/mollab/plant/pro-masks", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 90_000,
+    }),
+
   downloadDownstreamPack: async (payload: {
     pack_type: "synthesis" | "cadd_physics" | "regulatory";
     compounds: { name?: string; smiles: string }[];
@@ -1595,6 +1702,129 @@ export const serverMolLabApi = {
       clearTimeout(timer);
     }
   },
+
+  optimizeFormulationTankMix: (payload: {
+    smiles: string;
+    formulation_type?: string;
+    adjuvant?: string;
+    water_hardness_ppm?: number;
+    tank_ph?: number;
+    tank_partner?: string;
+    application_volume_l_ha?: number;
+  }) =>
+    IS_STANDALONE
+      ? localMolLabApi.optimizeFormulationTankMix()
+      : request<FormulationTankMixResponse>("/api/mollab/field/formulation", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }),
+
+  simulateResistanceDurability: (payload: {
+    smiles: string;
+    moa_group?: string;
+    strategy?: string;
+    partner_moa_group?: string;
+    weed_pressure?: string;
+    ntsr_baseline_pct?: number;
+    years?: number;
+  }) =>
+    IS_STANDALONE
+      ? localMolLabApi.simulateResistanceDurability()
+      : request<ResistanceDurabilityResponse>("/api/mollab/field/resistance", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }),
+
+  simulateSoilColumnLeaching: (payload: {
+    smiles: string;
+    soil_texture?: string;
+    soil_ph?: number;
+    rainfall_regime?: string;
+    buffer_width_m?: number;
+    water_table_depth_cm?: number;
+  }) =>
+    IS_STANDALONE
+      ? localMolLabApi.simulateSoilColumnLeaching()
+      : request<SoilLeachingResponse>("/api/mollab/field/soil-leaching", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }),
+
+  listNotebookEntries: (params?: {
+    q?: string;
+    category?: string;
+    status?: string;
+    project_id?: number | null;
+    smiles?: string;
+    pinned_only?: boolean;
+    limit?: number;
+  }) => {
+    if (IS_STANDALONE) {
+      return localMolLabApi.listNotebookEntries(params);
+    }
+    const qs = new URLSearchParams();
+    if (params?.q?.trim()) qs.set("q", params.q.trim());
+    if (params?.category?.trim() && params.category !== "all") qs.set("category", params.category.trim());
+    if (params?.status?.trim() && params.status !== "all") qs.set("status", params.status.trim());
+    if (params?.project_id != null) qs.set("project_id", String(params.project_id));
+    if (params?.smiles?.trim()) qs.set("smiles", params.smiles.trim());
+    if (params?.pinned_only) qs.set("pinned_only", "true");
+    if (params?.limit) qs.set("limit", String(params.limit));
+    const qstr = qs.toString();
+    return request<NotebookEntryRecord[]>(`/api/mollab/notebook${qstr ? `?${qstr}` : ""}`);
+  },
+
+  createNotebookEntry: (payload: {
+    title: string;
+    content: string;
+    category?: string;
+    status?: string;
+    prompt?: string;
+    active_smiles?: string;
+    active_name?: string;
+    model?: string;
+    tags?: string[];
+    molecules?: NotebookMoleculeAttachment[];
+    metrics?: NotebookMetricItem[];
+    pinned?: boolean;
+    project_id?: number | null;
+  }) =>
+    IS_STANDALONE
+      ? localMolLabApi.createNotebookEntry(payload)
+      : request<NotebookEntryRecord>("/api/mollab/notebook", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }),
+
+  updateNotebookEntry: (
+    entryId: number,
+    payload: {
+      title?: string;
+      content?: string;
+      category?: string;
+      status?: string;
+      active_smiles?: string;
+      active_name?: string;
+      tags?: string[];
+      molecules?: NotebookMoleculeAttachment[];
+      metrics?: NotebookMetricItem[];
+      pinned?: boolean;
+      project_id?: number | null;
+    }
+  ) =>
+    IS_STANDALONE
+      ? localMolLabApi.updateNotebookEntry(entryId, payload)
+      : request<NotebookEntryRecord>(`/api/mollab/notebook/${entryId}`, {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        }),
+
+  deleteNotebookEntry: (entryId: number) =>
+    IS_STANDALONE
+      ? localMolLabApi.deleteNotebookEntry(entryId)
+      : request<{ deleted: boolean; id: number }>(`/api/mollab/notebook/${entryId}`, {
+          method: "DELETE",
+        }),
 };
 
 async function downloadBinaryUrl(

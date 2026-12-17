@@ -1095,7 +1095,7 @@ export const Doc2MolPage: React.FC<Props> = ({
                     <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[260px]">
                       {extractRes.markush_core_svg && (
                         <div
-                          className="w-28 h-16 rounded bg-white p-0.5 border border-slate-700 overflow-hidden shrink-0 [&>svg]:w-full [&>svg]:h-full"
+                          className="w-28 h-16 rounded mol-svg-dark p-0.5 border border-slate-700 overflow-hidden shrink-0 [&>svg]:w-full [&>svg]:h-full"
                           dangerouslySetInnerHTML={{ __html: extractRes.markush_core_svg }}
                         />
                       )}
@@ -1394,7 +1394,7 @@ export const Doc2MolPage: React.FC<Props> = ({
                                 <tr key={`edit-${c.canonical_smiles}`} className="bg-slate-900/90">
                                   <td className="px-2.5 py-2 align-top">
                                     <div
-                                      className="w-24 h-16 rounded-md bg-white p-1 border border-slate-700 overflow-hidden [&>svg]:w-full [&>svg]:h-full"
+                                      className="w-24 h-16 rounded-md mol-svg-dark p-1 border border-slate-700 overflow-hidden [&>svg]:w-full [&>svg]:h-full"
                                       dangerouslySetInnerHTML={{ __html: c.svg }}
                                     />
                                   </td>
@@ -1479,7 +1479,7 @@ export const Doc2MolPage: React.FC<Props> = ({
                               <tr key={`${c.compound_id}-${c.canonical_smiles}`} className="hover:bg-slate-900/50">
                                 <td className="px-2.5 py-2 align-top">
                                   <div
-                                    className="w-24 h-16 rounded-md bg-white p-1 border border-slate-700 overflow-hidden [&>svg]:w-full [&>svg]:h-full"
+                                    className="w-24 h-16 rounded-md mol-svg-dark p-1 border border-slate-700 overflow-hidden [&>svg]:w-full [&>svg]:h-full"
                                     dangerouslySetInnerHTML={{ __html: c.svg }}
                                   />
                                 </td>
@@ -1685,7 +1685,7 @@ export const Doc2MolPage: React.FC<Props> = ({
 
                               {/* Structure Box */}
                               <div
-                                className="w-full h-28 rounded-lg bg-white p-1.5 border border-slate-700 overflow-hidden flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
+                                className="w-full h-28 rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
                                 dangerouslySetInnerHTML={{ __html: c.svg }}
                               />
 

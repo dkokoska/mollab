@@ -8,6 +8,8 @@ interface Props {
   ligandMolblock?: string | null;
   receptorPdb?: string | null;
   receptorFormat?: "pdb" | "cif";
+  nativeLigandPdb?: string | null;
+  showNativeGhost?: boolean;
   pocketCenter?: number[] | null;
   interactions?: DockingInteraction[];
   height?: number;
@@ -16,12 +18,15 @@ interface Props {
   showPocketSticks?: boolean;
   showHbonds?: boolean;
   initialSpin?: boolean;
+  cameraFocus?: "pocket" | "protein";
 }
 
 export const Viewer3D: React.FC<Props> = ({
   ligandMolblock,
   receptorPdb,
   receptorFormat = "pdb",
+  nativeLigandPdb,
+  showNativeGhost = true,
   pocketCenter,
   interactions = EMPTY_INTERACTIONS,
   height = 360,
@@ -30,12 +35,20 @@ export const Viewer3D: React.FC<Props> = ({
   showPocketSticks = true,
   showHbonds = true,
   initialSpin = false,
+  cameraFocus = "pocket",
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<any>(null);
+  const ligModelIdRef = useRef<number | null>(null);
+  const recModelRef = useRef<any>(null);
   const [spin, setSpin] = useState(initialSpin);
   const [surfaceOn, setSurfaceOn] = useState(false);
+  const [focusMode, setFocusMode] = useState<"pocket" | "protein">(cameraFocus);
   const [renderErr, setRenderErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFocusMode(cameraFocus);
+  }, [cameraFocus]);
 
   useEffect(() => {
     let cancelled = false;
@@ -57,11 +70,19 @@ export const Viewer3D: React.FC<Props> = ({
 
         if (receptorPdb) {
           const recModel = viewer.addModel(receptorPdb, receptorFormat);
+          recModelRef.current = recModel;
           if (showCartoon) {
-            recModel.setStyle({ hetflag: false }, { cartoon: { color: "spectrum", opacity: 0.85 } });
+            recModel.setStyle(
+              { hetflag: false },
+              { cartoon: { color: "spectrum", opacity: focusMode === "pocket" ? 0.48 : 0.85 } }
+            );
           } else {
             recModel.setStyle({ hetflag: false }, { line: { color: "#334155" } });
           }
+          recModel.setStyle(
+            { elem: ["FE", "MG", "MN", "ZN", "CU"] },
+            { sphere: { scale: 0.48, color: "#f59e0b" } }
+          );
           if (!ligandMolblock) {
             recModel.setStyle(
               { hetflag: true, not: { resn: ["HOH", "DOD", "WAT"] } },
@@ -81,9 +102,13 @@ export const Viewer3D: React.FC<Props> = ({
                 },
               },
               {
-                cartoon: showCartoon ? { color: "spectrum", opacity: 0.7 } : {},
+                cartoon: showCartoon ? { color: "spectrum", opacity: focusMode === "pocket" ? 0.45 : 0.7 } : {},
                 stick: { radius: 0.14, colorscheme: "Jmol" },
               }
+            );
+            recModel.setStyle(
+              { elem: ["FE", "MG", "MN", "ZN", "CU"] },
+              { sphere: { scale: 0.48, color: "#f59e0b" } }
             );
           }
           if (showSurface && pocketCenter && pocketCenter.length === 3) {
@@ -104,8 +129,27 @@ export const Viewer3D: React.FC<Props> = ({
           }
         }
 
+        if (nativeLigandPdb && showNativeGhost) {
+          try {
+            const natModel = viewer.addModel(nativeLigandPdb, "pdb");
+            natModel.setStyle(
+              {},
+              {
+                stick: { radius: 0.12, color: "#f59e0b", opacity: 0.55 },
+              }
+            );
+          } catch {
+            // optional native overlay
+          }
+        }
+
+        ligModelIdRef.current = null;
         if (ligandMolblock) {
           const ligModel = viewer.addModel(ligandMolblock, "sdf");
+          const ligId = typeof ligModel?.getID === "function" ? ligModel.getID() : undefined;
+          if (typeof ligId === "number") {
+            ligModelIdRef.current = ligId;
+          }
           if (receptorPdb) {
             ligModel.setStyle(
               {},
@@ -138,11 +182,18 @@ export const Viewer3D: React.FC<Props> = ({
           if (showHbonds && interactions.length > 0) {
             for (const inter of interactions) {
               if (
-                (inter.interaction_type === "H-Bond" || inter.interaction_type === "Salt Bridge") &&
+                (inter.interaction_type === "H-Bond" ||
+                  inter.interaction_type === "Salt Bridge" ||
+                  inter.interaction_type === "Metal Anchor") &&
                 inter.ligand_coord.length === 3 &&
                 inter.receptor_coord.length === 3
               ) {
-                const color = inter.interaction_type === "H-Bond" ? "#fbbf24" : "#f472b6";
+                const color =
+                  inter.interaction_type === "Salt Bridge"
+                    ? "#f472b6"
+                    : inter.interaction_type === "Metal Anchor"
+                    ? "#f59e0b"
+                    : "#fbbf24";
                 viewer.addCylinder({
                   start: { x: inter.ligand_coord[0], y: inter.ligand_coord[1], z: inter.ligand_coord[2] },
                   end: { x: inter.receptor_coord[0], y: inter.receptor_coord[1], z: inter.receptor_coord[2] },
@@ -156,9 +207,15 @@ export const Viewer3D: React.FC<Props> = ({
             }
           }
 
-          viewer.zoomTo({ model: ligModel }, 450);
-          if (receptorPdb) {
-            viewer.zoom(1.15, 250);
+          const zoomSel =
+            typeof ligModelIdRef.current === "number" ? { model: ligModelIdRef.current } : {};
+          if (focusMode === "pocket" || !receptorPdb) {
+            viewer.zoomTo(zoomSel, 320);
+            if (receptorPdb) {
+              viewer.zoom(0.88, 220);
+            }
+          } else {
+            viewer.zoomTo({}, 320);
           }
         } else if (receptorPdb && !ligandMolblock && pocketCenter && pocketCenter.length === 3) {
           viewer.zoomTo({
@@ -189,6 +246,8 @@ export const Viewer3D: React.FC<Props> = ({
     return () => {
       cancelled = true;
       try {
+        recModelRef.current = null;
+        ligModelIdRef.current = null;
         if (viewerRef.current) {
           viewerRef.current.spin(false);
           viewerRef.current.clear();
@@ -202,6 +261,8 @@ export const Viewer3D: React.FC<Props> = ({
     ligandMolblock,
     receptorPdb,
     receptorFormat,
+    nativeLigandPdb,
+    showNativeGhost,
     pocketCenter,
     interactions,
     showCartoon,
@@ -210,6 +271,40 @@ export const Viewer3D: React.FC<Props> = ({
     showHbonds,
     surfaceOn,
   ]);
+
+  useEffect(() => {
+    try {
+      const viewer = viewerRef.current;
+      if (!viewer) return;
+      if (recModelRef.current && showCartoon) {
+        recModelRef.current.setStyle(
+          { hetflag: false },
+          { cartoon: { color: "spectrum", opacity: focusMode === "pocket" ? 0.48 : 0.85 } }
+        );
+      }
+      if (focusMode === "pocket" && ligandMolblock && typeof ligModelIdRef.current === "number") {
+        viewer.zoomTo({ model: ligModelIdRef.current }, 320);
+        if (receptorPdb) {
+          viewer.zoom(0.88, 220);
+        }
+      } else if (receptorPdb && !ligandMolblock && pocketCenter && pocketCenter.length === 3 && focusMode === "pocket") {
+        viewer.zoomTo(
+          {
+            within: {
+              distance: 12.0,
+              sel: { x: pocketCenter[0], y: pocketCenter[1], z: pocketCenter[2] },
+            },
+          },
+          320
+        );
+      } else {
+        viewer.zoomTo({}, 320);
+      }
+      viewer.render();
+    } catch {
+      // ignore live focus zoom errors
+    }
+  }, [focusMode, showCartoon, ligandMolblock, receptorPdb, pocketCenter]);
 
   useEffect(() => {
     try {
@@ -230,6 +325,32 @@ export const Viewer3D: React.FC<Props> = ({
       <div ref={containerRef} style={{ height: `${height}px`, width: "100%" }} />
 
       <div className="absolute top-2 right-2 z-10 flex items-center gap-1.5">
+        {receptorPdb && ligandMolblock && (
+          <div className="inline-flex items-center rounded border border-slate-700 bg-slate-900/90 backdrop-blur-sm p-0.5 text-[10px]">
+            <button
+              type="button"
+              onClick={() => setFocusMode("pocket")}
+              className={`px-2 py-0.5 rounded font-semibold transition ${
+                focusMode === "pocket"
+                  ? "bg-emerald-500/25 text-emerald-100"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Pocket Zoom
+            </button>
+            <button
+              type="button"
+              onClick={() => setFocusMode("protein")}
+              className={`px-2 py-0.5 rounded font-semibold transition ${
+                focusMode === "protein"
+                  ? "bg-cyan-500/25 text-cyan-100"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Whole Protein
+            </button>
+          </div>
+        )}
         {!receptorPdb && (
           <button
             type="button"

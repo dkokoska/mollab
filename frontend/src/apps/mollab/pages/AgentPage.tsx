@@ -1,10 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
+  ArrowRight,
+  Bookmark,
+  BookmarkCheck,
+  BookMarked,
   Bot,
   Box,
+  Check,
   ChevronDown,
   ChevronRight,
+  Clock,
+  Cloud,
   Cpu,
   FlaskConical,
   GitCompare,
@@ -12,15 +19,19 @@ import {
   Lightbulb,
   MessageSquarePlus,
   Mic,
-  Play,
+  Pencil,
+  Search,
   Send,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import { LiveVoicePanel } from "../../../core/components/LiveVoicePanel";
+import { AgentMarkdown } from "../components/AgentMarkdown";
 import { mollabApi } from "../api";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
+  AgentLlmProviderChoice,
   AgentMessageRecord,
   AgentThreadSummary,
   DomainProfileId,
@@ -38,6 +49,7 @@ interface Props {
   onOpenPbpk: (smiles: string, name: string) => void;
   onOpenLeadLab: (smiles: string, name: string) => void;
   onAddToCompare: (smiles: string, name: string) => void;
+  onOpenNotebook?: () => void;
   onLibraryChanged: () => void;
 }
 
@@ -127,40 +139,58 @@ const SAMPLE_PROMPTS: SamplePromptSpec[] = [
 
 const AGRO_SAMPLE_PROMPTS: SamplePromptSpec[] = [
   {
-    id: "agro_envelope_ecotox",
-    category: "Agro Envelope",
+    id: "agro_translation_gap",
+    category: "In Vitro → In Planta",
     level: "Beginner",
-    title: "Tice Herbicide Rules & Soil / Aquatic Fate",
-    whatYouLearn: "Evaluating Tice agrochemical compliance, xylem/phloem mobility, log Koc leaching, and aquatic BCF.",
+    title: "Diagnose Enzyme-to-Plant Translation & Crop Selectivity",
+    whatYouLearn: "Finding cuticle, vacuolar acid-trap, or CYP/GST barriers plus testing cash-crop safeners.",
     buildPrompt: (name, smiles) =>
-      `Profile ${name || "the active herbicide"} (${smiles}) in agrochemical mode. Explain its Tice herbicide score, cuticular vs xylem/phloem translocation class, soil adsorption (log Koc / leaching risk), and aquatic bioaccumulation (log BCF), and flag the biggest environmental liability.`,
+      `Run a 6-barrier In Vitro → In Planta translation diagnosis for ${name || "the active candidate"} (${smiles}), highlight the #1 bottleneck (cuticle, phloem mobility, vacuolar trap, or plant CYP detox), and test Corn vs. Palmer Amaranth selectivity with Isoxadifen-ethyl.`,
   },
   {
-    id: "agro_mammalian_safety",
-    category: "Operator & Bystander Safety",
+    id: "agro_field_agronomy",
+    category: "Field Lab & Tank Mix",
     level: "Beginner",
-    title: "Mammalian Non-Target Toxicity & PBPK Exposure",
-    whatYouLearn: "Assessing hERG, DILI, AMES, and low-dose human systemic clearance for crop-protection margin of safety.",
+    title: "Hard-Water Tank Mix Rescue & Soil Runoff Buffer Audit",
+    whatYouLearn: "Optimizing formulation/AMS conditioning for hard water plus 1D soil leaching & TFA risk.",
     buildPrompt: (name, smiles) =>
-      `Assess mammalian non-target safety for ${name || "the active agrochemical"} (${smiles}). Profile RDKit reactive/agro alerts and GPU ADMET-AI endpoints (AMES, DILI, hERG, CYP inhibition), run 10 mg oral mammalian PBPK to quantify exposure (Cmax, AUC, t1/2), and summarize operator margin of safety.`,
+      `Evaluate Field Lab behavior for ${name || "the active compound"} (${smiles}): test SL/EC formulation delivery in 600 ppm hard water with vs. without AMS, and check 1D soil column retardation, GUS leaching score, TFA precursor risk, and recommended buffer width.`,
   },
   {
-    id: "agro_crop_docking",
-    category: "3D Target Mode-of-Action",
+    id: "agro_docking_tsr",
+    category: "3D Pocket & TSR ΔΔG",
     level: "Intermediate",
-    title: "Herbicide Target Selectivity Sweep (HPPD / ALS / PPO)",
-    whatYouLearn: "Comparing 3D pocket binding across plant enzymes (6J63 HPPD, 1YHY ALS, 1SEZ PPO) vs human hERG/CYP3A4.",
+    title: "3D Binding Mode, TSR Mutant ΔΔG & Rotation Durability",
+    whatYouLearn: "Quantifying catalytic pocket contacts, field mutation ΔΔG fold-loss, and multi-season tank-mix longevity.",
     buildPrompt: (name, smiles) =>
-      `Run the agrochemical 8-target 3D docking selectivity sweep for ${name || "the active compound"} (${smiles}). Compare affinity at crop targets (6J63 HPPD, 1YHY ALS, 1SEZ PPO, 1G6S EPSPS, 2FBW SDHI) against human off-targets (5VA2 hERG, 1TQN CYP3A4, 3LN1 COX-2) and explain key residue interactions.`,
+      `Dock ${name || "the active compound"} (${smiles}) into its primary crop enzyme pocket (e.g., 6J63 HPPD or 1YBH ALS), inspect metal/H-bond contacts, run a TSR mutant ΔΔG scan, and model 15-season resistance durability solo vs. PPO/HPPD rotation.`,
+  },
+  {
+    id: "agro_envelope_provenance",
+    category: "Safety & Experimental DB",
+    level: "Intermediate",
+    title: "Tice Envelope, IUCLID/OECD Provenance & Regulatory Check",
+    whatYouLearn: "Combining Tice agrochemical compliance, IUCLID/OECD experimental studies, and operator PBPK exposure.",
+    buildPrompt: (name, smiles) =>
+      `Profile ${name || "the active agrochemical"} (${smiles}) in crop-protection mode, retrieve all cached IUCLID/OECD experimental records, run OECD Toolbox profiling, and simulate 10 mg oral mammalian exposure (Cmax, AUC, t1/2) for operator safety.`,
+  },
+  {
+    id: "agro_notebook_recall",
+    category: "ELN Synthesis",
+    level: "Beginner",
+    title: "Search My Lab Notebook & Recommend Next Experiments",
+    whatYouLearn: "Recalling saved hypotheses, docking poses, and decisions from your ELN to plan the next DMTA cycle.",
+    buildPrompt: (name, smiles) =>
+      `Search my Electronic Lab Notebook (search_lab_notebook) for recent decisions and hypotheses${name ? ` (especially related to ${name} / ${smiles})` : ""}, summarize what is already validated vs. refuted, and recommend our highest-leverage next simulation or synthesis experiments.`,
   },
   {
     id: "agro_redesign_route",
     category: "Crop Lead Optimization",
-    level: "Intermediate",
-    title: "Reduce Soil Leaching / Toxicity & Plan Synthesis",
-    whatYouLearn: "Proposing validated agro analogs that preserve foliar uptake while cutting soil leaching and ICH M7 risk.",
+    level: "Advanced",
+    title: "Remediate Bottleneck Analogs & Plan Scalable Synthesis",
+    whatYouLearn: "Proposing 3 clean agro analogs, verifying ADMET/translation trade-offs, and checking synthetic routes.",
     buildPrompt: (name, smiles) =>
-      `Diagnose the #1 environmental or mammalian toxicity liability of ${name || "the active agrochemical"} (${smiles}), propose 3 clean analogs that maintain herbicide properties while reducing soil leaching/ecotox alerts, compare all 3 against parent, and plan a scalable synthesis route for the top analog.`,
+      `Diagnose the #1 environmental, safety, or plant-translation liability of ${name || "the active agrochemical"} (${smiles}), propose 3 clean analogs (no backslash stereochemistry), compare all 3 against parent with GPU ADMET-AI and plant translation, and outline a scalable synthesis route for the top pick.`,
   },
 ];
 
@@ -170,69 +200,16 @@ const LEVEL_BADGE: Record<SamplePromptSpec["level"], string> = {
   Advanced: "bg-violet-500/15 border-violet-500/40 text-violet-200",
 };
 
-function renderInlineFormatted(text: string): React.ReactNode[] {
-  const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
-  return tokens.map((tok, i) => {
-    if (tok.startsWith("**") && tok.endsWith("**") && tok.length > 4) {
-      return (
-        <strong key={i} className="font-semibold text-slate-100">
-          {tok.slice(2, -2)}
-        </strong>
-      );
-    }
-    if (tok.startsWith("`") && tok.endsWith("`") && tok.length > 2) {
-      return (
-        <code
-          key={i}
-          className="px-1 py-0.5 rounded bg-slate-900 border border-slate-700/80 font-mono text-[11px] text-emerald-200 break-all"
-        >
-          {tok.slice(1, -1)}
-        </code>
-      );
-    }
-    return <React.Fragment key={i}>{tok}</React.Fragment>;
-  });
-}
+const AGENT_PROVIDER_KEY = "mollab_agent_provider_choice_v1";
 
-function FormattedAgentText({ content }: { content: string }) {
-  const lines = content.split(/\r?\n/);
-  return (
-    <div className="space-y-1.5 text-xs leading-relaxed text-slate-200">
-      {lines.map((rawLine, idx) => {
-        const line = rawLine.trimEnd();
-        if (!line.trim()) {
-          return <div key={idx} className="h-1" />;
-        }
-        const headingMatch = line.match(/^(#{1,3})\s+(.*)$/);
-        if (headingMatch) {
-          return (
-            <div key={idx} className="font-bold text-emerald-200 pt-1 text-[13px]">
-              {renderInlineFormatted(headingMatch[2])}
-            </div>
-          );
-        }
-        const bulletMatch = line.match(/^\s*[-*]\s+(.*)$/);
-        if (bulletMatch) {
-          return (
-            <div key={idx} className="flex items-start gap-2 pl-1">
-              <span className="text-emerald-400 mt-0.5">•</span>
-              <span className="flex-1">{renderInlineFormatted(bulletMatch[1])}</span>
-            </div>
-          );
-        }
-        const numMatch = line.match(/^\s*(\d+\.)\s+(.*)$/);
-        if (numMatch) {
-          return (
-            <div key={idx} className="flex items-start gap-2 pl-1">
-              <span className="text-cyan-300 font-semibold shrink-0">{numMatch[1]}</span>
-              <span className="flex-1">{renderInlineFormatted(numMatch[2])}</span>
-            </div>
-          );
-        }
-        return <p key={idx}>{renderInlineFormatted(line)}</p>;
-      })}
-    </div>
-  );
+function loadAgentProviderChoice(): AgentLlmProviderChoice {
+  try {
+    const v = window.localStorage.getItem(AGENT_PROVIDER_KEY);
+    if (v === "gemini" || v === "local_openai" || v === "auto") return v;
+  } catch {
+    // ignore storage errors
+  }
+  return "auto";
 }
 
 export const AgentPage: React.FC<Props> = ({
@@ -247,9 +224,13 @@ export const AgentPage: React.FC<Props> = ({
   onOpenPbpk,
   onOpenLeadLab,
   onAddToCompare,
+  onOpenNotebook,
   onLibraryChanged,
 }) => {
   const [threads, setThreads] = useState<AgentThreadSummary[]>([]);
+  const [threadSearch, setThreadSearch] = useState("");
+  const [renamingThreadId, setRenamingThreadId] = useState<number | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
   const [activeThreadId, setActiveThreadId] = useState<number | null>(null);
   const [messages, setMessages] = useState<AgentMessageRecord[]>([]);
   const [draft, setDraft] = useState("");
@@ -263,11 +244,17 @@ export const AgentPage: React.FC<Props> = ({
   const [err, setErr] = useState<string | null>(null);
   const sendElapsed = useElapsedSeconds(sending);
   const [expandedTraces, setExpandedTraces] = useState<Record<number, boolean>>({});
+  const [providerChoice, setProviderChoice] = useState<AgentLlmProviderChoice>(() =>
+    loadAgentProviderChoice()
+  );
+  const [savedMsgIds, setSavedMsgIds] = useState<Record<number, number>>({});
+  const [savingMsgId, setSavingMsgId] = useState<number | null>(null);
   const isAgro = domainProfile.startsWith("agro_");
   const activePrompts = isAgro ? AGRO_SAMPLE_PROMPTS : SAMPLE_PROMPTS;
 
   const reqSeqRef = useRef(0);
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
 
   const refreshThreads = useCallback(async () => {
     setLoadingThreads(true);
@@ -339,6 +326,37 @@ export const AgentPage: React.FC<Props> = ({
     }
   };
 
+  const handleRenameThread = async (tid: number) => {
+    const clean = renameDraft.trim();
+    if (!clean) {
+      setRenamingThreadId(null);
+      return;
+    }
+    try {
+      const updated = await mollabApi.renameAgentThread(tid, clean);
+      setThreads((prev) => prev.map((x) => (x.id === tid ? updated : x)));
+      setRenamingThreadId(null);
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : "Could not rename thread");
+    }
+  };
+
+  const loadIntoComposer = (text: string) => {
+    setDraft(text);
+    setShowPromptDrawer(false);
+    setTimeout(() => composerRef.current?.focus(), 20);
+  };
+
+  const filteredThreads = threads.filter((t) => {
+    const q = threadSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      t.title.toLowerCase().includes(q) ||
+      (t.active_name || "").toLowerCase().includes(q) ||
+      (t.active_smiles || "").toLowerCase().includes(q)
+    );
+  });
+
   const sendPrompt = async (overrideText?: string) => {
     const clean = (overrideText ?? draft).trim();
     if (!clean || sending) return;
@@ -370,6 +388,7 @@ export const AgentPage: React.FC<Props> = ({
         active_name: attachActive ? activeName : null,
         domain_profile: domainProfile,
         learning_mode: learningMode,
+        llm_provider: providerChoice === "auto" ? null : providerChoice,
       });
       if (seq !== reqSeqRef.current) return;
       setActiveThreadId(res.thread.id);
@@ -441,44 +460,128 @@ export const AgentPage: React.FC<Props> = ({
         </div>
 
         <div className="space-y-1.5">
-          <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-400 px-1">
-            Saved Sessions ({threads.length})
+          <div className="flex items-center justify-between px-1">
+            <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-400">
+              Saved Sessions ({filteredThreads.length}
+              {threadSearch.trim() ? `/${threads.length}` : ""})
+            </span>
           </div>
+          {threads.length > 3 && (
+            <div className="relative">
+              <Search className="w-3 h-3 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={threadSearch}
+                onChange={(e) => setThreadSearch(e.target.value)}
+                placeholder="Filter sessions..."
+                className="w-full pl-7 pr-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500/40"
+              />
+            </div>
+          )}
           {loadingThreads && threads.length === 0 ? (
             <div className="text-[11px] text-slate-500 px-1">Loading threads...</div>
-          ) : threads.length === 0 ? (
+          ) : filteredThreads.length === 0 ? (
             <div className="text-[11px] text-slate-500 px-1">
-              No saved threads yet. Pick a sample prompt or ask a question.
+              {threads.length === 0
+                ? "No saved threads yet. Pick a sample prompt or ask a question."
+                : "No sessions match that filter."}
             </div>
           ) : (
             <div className="space-y-1 max-h-[380px] overflow-y-auto pr-0.5">
-              {threads.map((t) => {
+              {filteredThreads.map((t) => {
                 const isSel = t.id === activeThreadId;
+                const isRenaming = renamingThreadId === t.id;
                 return (
                   <div
                     key={t.id}
-                    onClick={() => void handleSelectThread(t.id)}
+                    onClick={() => {
+                      if (!isRenaming) void handleSelectThread(t.id);
+                    }}
                     className={`group flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border cursor-pointer transition ${
                       isSel
                         ? "bg-emerald-500/15 border-emerald-500/45 text-emerald-100"
                         : "bg-slate-900/60 hover:bg-slate-900 border-slate-800 text-slate-300"
                     }`}
                   >
-                    <div className="min-w-0">
-                      <div className="font-medium truncate text-[11.5px]">{t.title}</div>
-                      <div className="text-[9.5px] text-slate-500">
-                        {t.active_name ? `${t.active_name} · ` : ""}
-                        {t.message_count} msgs
-                      </div>
+                    <div className="min-w-0 flex-1">
+                      {isRenaming ? (
+                        <input
+                          autoFocus
+                          type="text"
+                          value={renameDraft}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void handleRenameThread(t.id);
+                            } else if (e.key === "Escape") {
+                              setRenamingThreadId(null);
+                            }
+                          }}
+                          className="w-full px-1.5 py-0.5 rounded bg-slate-950 border border-emerald-500/50 text-[11px] text-slate-100 focus:outline-none"
+                        />
+                      ) : (
+                        <>
+                          <div className="font-medium truncate text-[11.5px]">{t.title}</div>
+                          <div className="text-[9.5px] text-slate-500">
+                            {t.active_name ? `${t.active_name} · ` : ""}
+                            {t.message_count} msgs
+                          </div>
+                        </>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={(e) => void handleDeleteThread(t.id, e)}
-                      className="p-1 rounded text-slate-500 hover:text-rose-300 opacity-70 group-hover:opacity-100"
-                      title="Delete thread"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      {isRenaming ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleRenameThread(t.id);
+                            }}
+                            className="p-1 rounded text-emerald-300 hover:bg-slate-800"
+                            title="Save title"
+                          >
+                            <Check className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRenamingThreadId(null);
+                            }}
+                            className="p-1 rounded text-slate-400 hover:bg-slate-800"
+                            title="Cancel rename"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRenamingThreadId(t.id);
+                              setRenameDraft(t.title);
+                            }}
+                            className="p-1 rounded text-slate-500 hover:text-cyan-300 opacity-0 group-hover:opacity-100 transition-opacity"
+                            title="Rename thread"
+                          >
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => void handleDeleteThread(t.id, e)}
+                            className="p-1 rounded text-slate-500 hover:text-rose-300 opacity-70 group-hover:opacity-100"
+                            title="Delete thread"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -496,9 +599,15 @@ export const AgentPage: React.FC<Props> = ({
               <Bot className="w-4 h-4" />
             </div>
             <div>
-              <div className="font-bold text-slate-100">Autonomous MedChem &amp; DMPK Agent</div>
+              <div className="font-bold text-slate-100">
+                {isAgro
+                  ? "Crop-Protection & Agrochemical Discovery Agent"
+                  : "Autonomous MedChem & DMPK Agent"}
+              </div>
               <div className="text-[10.5px] text-slate-400">
-                Tool-grounded across RDKit, Local GPU ADMET-AI, Atom Occlusion, Metabolism, PBPK, 3D Docking, Retrosynthesis &amp; PubMed
+                {isAgro
+                  ? "Tool-grounded across RDKit, ADMET-AI, Plant Translation, Field Lab, 3D Docking & TSR ΔΔG, OECD/IUCLID & Lab Notebook"
+                  : "Tool-grounded across RDKit, Local GPU ADMET-AI, Atom Occlusion, Metabolism, PBPK, 3D Docking, Retrosynthesis & Lab Notebook"}
               </div>
             </div>
           </div>
@@ -551,9 +660,11 @@ export const AgentPage: React.FC<Props> = ({
         {showPromptDrawer && messages.length > 0 && (
           <div className="p-3 bg-slate-950/90 border-b border-slate-800 grid grid-cols-1 md:grid-cols-3 gap-2 text-xs">
             {activePrompts.map((sp) => (
-              <div
+              <button
                 key={sp.id}
-                className="bg-slate-900/85 border border-slate-800 rounded-lg p-2.5 flex flex-col justify-between gap-2"
+                type="button"
+                onClick={() => loadIntoComposer(sp.buildPrompt(activeName, activeSmiles))}
+                className="text-left bg-slate-900/85 hover:bg-slate-900 border border-slate-800 hover:border-emerald-500/45 rounded-lg p-2.5 flex flex-col justify-between gap-1.5 transition"
               >
                 <div>
                   <div className="flex items-center justify-between gap-1 mb-1">
@@ -563,57 +674,46 @@ export const AgentPage: React.FC<Props> = ({
                     </span>
                   </div>
                   <div className="font-semibold text-slate-100 text-[11.5px]">{sp.title}</div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">{sp.whatYouLearn}</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5 line-clamp-2">{sp.whatYouLearn}</div>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={sending}
-                    onClick={() => void sendPrompt(sp.buildPrompt(activeName, activeSmiles))}
-                    className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 text-[10px] font-semibold"
-                  >
-                    <Play className="w-3 h-3" />
-                    Run
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDraft(sp.buildPrompt(activeName, activeSmiles));
-                      setShowPromptDrawer(false);
-                    }}
-                    className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px]"
-                  >
-                    Edit
-                  </button>
-                </div>
-              </div>
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300 pt-0.5">
+                  Load into composer <ArrowRight className="w-3 h-3" />
+                </span>
+              </button>
             ))}
           </div>
         )}
 
-        {/* Messages / Empty State */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {/* Messages / Centered Empty Stage */}
+        <div className="flex-1 overflow-y-auto p-4 flex flex-col">
           {messages.length === 0 ? (
-            <div className="space-y-3">
-              <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-3 space-y-1 text-xs">
-                <div className="flex items-center gap-2 font-semibold text-emerald-300">
-                  <Lightbulb className="w-4 h-4" />
-                  {isAgro
-                    ? "Guided Crop-Protection & Agrochemical Workflows — Start with a Sample Prompt"
-                    : "Guided MedChem Workflows — Start with a Sample Prompt"}
+            <div className="my-auto space-y-3 py-2">
+              <div className="bg-slate-900/75 border border-slate-800 rounded-xl p-3.5 space-y-1.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-semibold text-emerald-300">
+                    <Lightbulb className="w-4 h-4" />
+                    {isAgro
+                      ? "Crop-Protection Workflows — Click Any Card to Pre-Fill"
+                      : "MedChem Workflows — Click Any Card to Pre-Fill"}
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-slate-950 border border-slate-700 text-[10px] font-mono text-cyan-200">
+                    23 Live Engines · Lab Notebook Recall
+                  </span>
                 </div>
                 <p className="text-slate-400 text-[11px]">
-                  Every prompt below triggers live local calculations (RDKit, Local GPU ADMET-AI, PBPK ODEs, PyTorch GPU Docking, Retrosynthesis) tailored to{" "}
-                  <strong className="text-slate-200">{activeName || "your active molecule"}</strong>. Turn{" "}
-                  <strong className="text-emerald-300">Learning Mode</strong> on in the left sidebar to get plain-English intuition behind every metric.
+                  Select any card to load a tailored prompt for{" "}
+                  <strong className="text-slate-200">{activeName || "your active molecule"}</strong> into the box below, then pick{" "}
+                  <strong className="text-sky-200">Cloud (Gemini)</strong> or <strong className="text-emerald-200">Local (GPU)</strong> before sending.
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 text-xs">
                 {activePrompts.map((sp) => (
-                  <div
+                  <button
                     key={sp.id}
-                    className="bg-slate-900/65 hover:bg-slate-900 border border-slate-800 hover:border-emerald-500/40 rounded-xl p-3 flex flex-col justify-between gap-2 transition"
+                    type="button"
+                    onClick={() => loadIntoComposer(sp.buildPrompt(activeName, activeSmiles))}
+                    className="group text-left bg-slate-900/65 hover:bg-slate-900 border border-slate-800 hover:border-emerald-500/45 rounded-xl p-3.5 flex flex-col justify-between gap-2 transition"
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
@@ -624,36 +724,24 @@ export const AgentPage: React.FC<Props> = ({
                           {sp.level}
                         </span>
                       </div>
-                      <div className="font-bold text-slate-100 text-[13px]">{sp.title}</div>
+                      <div className="font-bold text-slate-100 text-[12.5px] group-hover:text-emerald-200 transition-colors">
+                        {sp.title}
+                      </div>
                       <p className="text-[11px] text-slate-400 leading-snug">
-                        <strong className="text-slate-300">You&apos;ll learn:</strong> {sp.whatYouLearn}
+                        {sp.whatYouLearn}
                       </p>
                     </div>
-
-                    <div className="flex items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        disabled={sending}
-                        onClick={() => void sendPrompt(sp.buildPrompt(activeName, activeSmiles))}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-200 font-semibold text-[11px] disabled:opacity-50"
-                      >
-                        <Play className="w-3.5 h-3.5" />
-                        Run Sample Prompt
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDraft(sp.buildPrompt(activeName, activeSmiles))}
-                        className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px]"
-                      >
-                        Load into Box
-                      </button>
+                    <div className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-emerald-300/90 group-hover:text-emerald-200 pt-1">
+                      <span>Load into composer</span>
+                      <ArrowRight className="w-3 h-3" />
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
           ) : (
-            messages.map((msg) =>
+            <div className="space-y-4">
+              {messages.map((msg, msgIdx) =>
               msg.role === "user" ? (
                 <div key={msg.id} className="flex justify-end">
                   <div className="max-w-[82%] bg-emerald-500/15 border border-emerald-500/40 rounded-xl px-3.5 py-2.5 text-xs text-emerald-50 whitespace-pre-wrap">
@@ -662,6 +750,83 @@ export const AgentPage: React.FC<Props> = ({
                 </div>
               ) : (
                 <div key={msg.id} className="space-y-3 bg-slate-900/65 border border-slate-800 rounded-xl p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-slate-400">
+                    <span className="font-semibold text-emerald-300">
+                      MolLab Discovery Agent {msg.model ? `· ${msg.model}` : ""}
+                    </span>
+                    {msg.id > 0 && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={savingMsgId === msg.id || Boolean(savedMsgIds[msg.id])}
+                          onClick={async () => {
+                            setSavingMsgId(msg.id);
+                            try {
+                              let promptUsed = "";
+                              for (let k = msgIdx - 1; k >= 0; k--) {
+                                if (messages[k].role === "user") {
+                                  promptUsed = messages[k].content;
+                                  break;
+                                }
+                              }
+                              const rawTitle = promptUsed
+                                ? promptUsed.slice(0, 72) + (promptUsed.length > 72 ? "..." : "")
+                                : `${activeName || "Discovery"} · Agent Finding`;
+                              const created = await mollabApi.createNotebookEntry({
+                                title:
+                                  activeName && !rawTitle.toLowerCase().includes(activeName.toLowerCase())
+                                    ? `${activeName}: ${rawTitle}`
+                                    : rawTitle,
+                                content: msg.content,
+                                category: "agent_answer",
+                                status: "active_hypothesis",
+                                prompt: promptUsed,
+                                active_smiles: activeSmiles || "",
+                                active_name: activeName || "",
+                                model: msg.model || "",
+                                tags: msg.tool_steps.map((t) => t.tool).slice(0, 5),
+                                molecules: activeSmiles
+                                  ? [{ smiles: activeSmiles, name: activeName || activeSmiles.slice(0, 24), role: "Lead" }]
+                                  : [],
+                              });
+                              setSavedMsgIds((prev) => ({ ...prev, [msg.id]: created.id }));
+                            } catch (e2) {
+                              setErr(e2 instanceof Error ? e2.message : "Could not save note");
+                            } finally {
+                              setSavingMsgId(null);
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] normal-case font-semibold transition-colors ${
+                            savedMsgIds[msg.id]
+                              ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                              : "bg-slate-950 hover:bg-amber-500/15 border-slate-700 hover:border-amber-500/40 text-slate-300 hover:text-amber-200"
+                          }`}
+                        >
+                          {savedMsgIds[msg.id] ? (
+                            <>
+                              <BookmarkCheck className="w-3 h-3" />
+                              <span>Saved to Notebook</span>
+                            </>
+                          ) : (
+                            <>
+                              <Bookmark className="w-3 h-3" />
+                              <span>{savingMsgId === msg.id ? "Saving..." : "Save to Notebook"}</span>
+                            </>
+                          )}
+                        </button>
+                        {savedMsgIds[msg.id] && onOpenNotebook && (
+                          <button
+                            type="button"
+                            onClick={onOpenNotebook}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[10px] normal-case font-semibold text-amber-300"
+                          >
+                            <BookMarked className="w-3 h-3" />
+                            <span>Open</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                   {/* Expandable Tool Execution Trace */}
                   {msg.tool_steps.length > 0 && (
                     <div className="bg-slate-950/75 border border-slate-800 rounded-lg text-[11px]">
@@ -711,7 +876,7 @@ export const AgentPage: React.FC<Props> = ({
                     </div>
                   )}
 
-                  <FormattedAgentText content={msg.content} />
+                  <AgentMarkdown content={msg.content} />
 
                   {/* Evaluated Molecule Cards */}
                   {msg.molecules.length > 0 && (
@@ -742,7 +907,7 @@ export const AgentPage: React.FC<Props> = ({
 
                               {mol.svg && (
                                 <div
-                                  className="rounded-lg bg-white p-1 border border-slate-700 overflow-hidden [&>svg]:max-h-[120px] [&>svg]:mx-auto"
+                                  className="rounded-lg mol-svg-dark p-1 border border-slate-700 overflow-hidden [&>svg]:max-h-[120px] [&>svg]:mx-auto"
                                   dangerouslySetInnerHTML={{ __html: mol.svg }}
                                 />
                               )}
@@ -842,7 +1007,8 @@ export const AgentPage: React.FC<Props> = ({
                   )}
                 </div>
               )
-            )
+            )}
+            </div>
           )}
 
           {sending && (
@@ -866,29 +1032,84 @@ export const AgentPage: React.FC<Props> = ({
             e.preventDefault();
             void sendPrompt();
           }}
-          className="p-3 border-t border-slate-800 flex items-end gap-2 bg-slate-950/60 rounded-b-xl"
+          className="p-3 border-t border-slate-800 bg-slate-950/60 rounded-b-xl space-y-2"
         >
-          <textarea
-            rows={2}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                void sendPrompt();
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+            <div
+              className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5"
+              role="group"
+              aria-label="Agent LLM execution route"
+            >
+              {(
+                [
+                  { id: "auto", label: "Default Setting", icon: null },
+                  { id: "gemini", label: "Cloud (Gemini)", icon: Cloud },
+                  { id: "local_openai", label: "Local (GPU)", icon: Cpu },
+                ] as const
+              ).map((opt) => {
+                const Icon = opt.icon;
+                const active = providerChoice === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setProviderChoice(opt.id);
+                      try {
+                        window.localStorage.setItem(AGENT_PROVIDER_KEY, opt.id);
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-semibold transition-colors ${
+                      active
+                        ? opt.id === "local_openai"
+                          ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
+                          : opt.id === "gemini"
+                          ? "bg-sky-500/20 text-sky-200 border border-sky-500/40"
+                          : "bg-slate-800 text-white border border-slate-600"
+                        : "text-slate-400 hover:text-slate-200 border border-transparent"
+                    }`}
+                  >
+                    {Icon && <Icon className="w-3 h-3" />}
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <span className="inline-flex items-center gap-1 text-[10.5px] text-amber-300/90">
+              <Clock className="w-3 h-3" />
+              <span>Note: Deep multi-tool agent queries are time-intensive (15–60s; slower on Local GPU).</span>
+            </span>
+          </div>
+          <div className="flex items-end gap-2">
+            <textarea
+              ref={composerRef}
+              rows={2}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void sendPrompt();
+                }
+              }}
+              placeholder={
+                isAgro
+                  ? "Ask the Agrochemical Agent to diagnose plant translation, hard-water tank mix, TSR resistance ΔΔG, soil fate, or search your Lab Notebook..."
+                  : "Ask the MedChem Agent to analyze, troubleshoot, redesign, dock, simulate PBPK, plan synthesis, or search your Lab Notebook..."
               }
-            }}
-            placeholder="Ask the MedChem Agent to analyze, troubleshoot, redesign, dock, simulate PBPK, or plan synthesis..."
-            className="flex-1 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100 placeholder:text-slate-500 resize-none"
-          />
-          <button
-            type="submit"
-            disabled={sending || !draft.trim()}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs disabled:opacity-50"
-          >
-            <Send className="w-3.5 h-3.5" />
-            {sending ? `Thinking... (${formatElapsed(sendElapsed)})` : "Send"}
-          </button>
+              className="flex-1 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100 placeholder:text-slate-500 resize-none"
+            />
+            <button
+              type="submit"
+              disabled={sending || !draft.trim()}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs disabled:opacity-50"
+            >
+              <Send className="w-3.5 h-3.5" />
+              {sending ? `Thinking... (${formatElapsed(sendElapsed)})` : "Send"}
+            </button>
+          </div>
         </form>
       </section>
     </div>

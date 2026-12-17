@@ -556,4 +556,207 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
       "User-defined RDKit SMARTS patterns (such as sulfonylurea carryover motifs, -OCF2- PFAS ethers, or acylhydrazones) screened live across Profiler, Hit Discovery, and the Agent.",
     why: "Captures project-specific regulatory, patent, or chemotype liabilities right alongside built-in PAINS, Brenk, and ICH M7 filters.",
   },
+  invitro_inplanta_gap: {
+    title: "Why In Vitro Potency Fails to Translate In Planta",
+    summary:
+      "A nanomolar enzyme inhibitor in a cell-free buffer frequently fails in whole-plant assays because it must overcome six sequential barriers: (1) spray-surface crystallization/photolysis, (2) cuticular wax trapping or polar exclusion, (3) subcellular organelle mismatch & vacuolar ion-trapping, (4) rapid Phase I–III plant detoxification (NTSR), (5) wrong xylem vs. phloem vascular direction, and (6) high endogenous chloroplast substrate competition or paralog buffering.",
+    ideal: "Balanced foliar entry (LogP 1–3.5), low crystal lattice energy, metabolic stability & target-matched ionization",
+    why: "Optimizing enzyme Ki alone ignores foliar delivery, organelle partitioning, and plant xenobiotic clearance—explaining why potent biochemical hits often show zero greenhouse efficacy.",
+  },
+  surface_crystal_lockup: {
+    title: "1. Surface Loss & Crystal Lattice Lock-Up (Pre-Entry)",
+    summary:
+      "Flat, high-melting-point aromatics (low Fsp3, strong π-stacking) crystallize as spray droplets evaporate and never redissolve into the cuticle. UV photolysis (enones, nitroaromatics, conjugated dienes) or volatilization also removes active before cuticular entry.",
+    ideal: "Lower crystal packing / higher Fsp3, UV-stable chromophores, low volatility",
+    why: "Once an active precipitates as an insoluble crystal on the leaf surface or degrades under sunlight, virtually zero fraction reaches the leaf apoplast regardless of enzyme affinity.",
+  },
+  cuticle_wax_vs_polar: {
+    title: "2. Cuticular Wax Trapping vs. Polar Exclusion",
+    summary:
+      "Too polar (logP < 0, TPSA > 120 Å², or ionized at spray pH ~5.5): excluded by waxy cutin unless formulated as a lipophilic pro-herbicide ester (e.g., 2,4-D ester, halauxifen-methyl, quizalofop-P-ethyl) or carried by a transporter (rare, like glyphosate). Too lipophilic (logP > 4.5): dissolves into epicuticular wax and stays trapped, never desorbing into the aqueous leaf apoplast.",
+    ideal: "Spray-form logP ~1.0–3.5, TPSA < 120 Å², or cleavable pro-herbicide ester",
+    why: "Cuticular penetration is biphasic—compounds must enter lipophilic epicuticular wax and then desorb into the aqueous apoplast.",
+  },
+  organelle_vacuole_trapping: {
+    title: "3. Subcellular Organelle Mismatch & Vacuolar Sequestration",
+    summary:
+      "Many herbicide targets (HPPD, ALS, PPO, EPSPS, ACCase, DXS, PDS) reside inside the chloroplast stroma (pH ≈ 8.0 in light, double envelope) or mitochondrial matrix (pH ≈ 7.8), not the cytosol (pH ≈ 7.2). Weak bases (pKa 6–9) get massively ion-trapped inside the acidic plant vacuole (pH ≈ 5.0–5.5), starving the chloroplast of free drug; weak acids (pKa 3–5.5) concentrate naturally into alkaline phloem sieve tubes and chloroplast stroma (Kleier / Trapp ion-trapping).",
+    ideal: "Weak acids (pKa 3–5.5) for chloroplast/phloem targets; avoid basic vacuole traps (pKa 6–9)",
+    why: "A major blind spot in standard ADME models: bulk leaf concentration can appear high while free inhibitor concentration at the plastidic enzyme is effectively zero.",
+  },
+  plant_ntsr_detox: {
+    title: "4. Rapid Plant Xenobiotic Detoxification (Phase I–III / NTSR)",
+    summary:
+      "Plants express dense networks of CYP450s (CYP81A/71A/72A), Glutathione S-Transferases (GSTs, rapidly conjugating activated aryl halides, sulfonylureas, chloroacetamides), UDP-Glucosyltransferases (UGTs, immediately glucosidating free phenols, acids, and amines), and ABC/MATE transporters that pump conjugates into the vacuole.",
+    ideal: "Protect CYP/GST/UGT soft-spots to maintain in planta t1/2 well above 2 hours",
+    why: "An unprotected metabolic soft-spot can drop in planta t1/2 below 2 hours—never maintaining lethal target occupancy and driving non-target-site resistance (NTSR).",
+  },
+  vascular_tissue_mismatch: {
+    title: "5. Wrong Vascular Direction for the Target Tissue",
+    summary:
+      "Meristematic MoAs (ALS, ACCase, Auxin, EPSPS, HPPD) need phloem mobility to reach growing tips and roots. Strictly xylem-mobile or contact compounds only scorch sprayed mature leaves while weeds regrow from meristems.",
+    ideal: "Phloem-mobile (acid-trapped or ambimobile) for meristematic MoAs",
+    why: "Matching systemic vascular direction to the target tissue anatomy is essential for whole-plant kill rather than cosmetic leaf burn.",
+  },
+  target_biochem_buffering: {
+    title: "6. Target-Site Biochemistry & Cellular Buffering",
+    summary:
+      "High endogenous substrate ([S] ≫ Km): chloroplast substrate pools (pyruvate, shikimate/PEP, HPP, ATP) can be millimolar, requiring much tighter Ki or slow-tight-binding kinetics via the Cheng–Prusoff shift IC50,cell ≈ Ki(1 + [S]/Km). Plants also often carry redundant plastidic/cytosolic isoenzymes (paralogs) or rapidly resynthesize target protein.",
+    ideal: "Sub-nanomolar Ki, slow-tight-binding kinetics, and redundant paralog coverage",
+    why: "Inhibiting one recombinant isoform in low-substrate buffer won't kill the plant if millimolar endogenous substrates outcompete the compound or a second isoform rescues flux.",
+  },
+  pro_herbicide_ester: {
+    title: "Pro-Herbicide Ester (Trojan Horse Strategy)",
+    summary:
+      "Neutralizing a polar carboxylic acid as a methyl, ethyl, or isooctyl ester raises lipophilicity so the spray crosses waxy leaves fast; plant carboxylesterases inside cells then hydrolyze the ester back into the active acid.",
+    ideal: "Spray ester cLogP ~2.0–3.5 cleaving to active acid pKa ~3.0–4.5",
+    why: "Solves the spray paradox: charged acids bounce off leaf wax, whereas pro-esters sneak through the cuticle and unlock phloem + chloroplast ion trapping once inside.",
+  },
+  vacuolar_trapping: {
+    title: "Acidic Vacuole Base Trapping (pH 5.2 Sink)",
+    summary:
+      "Because plant vacuoles make up ~70% of cell volume and sit at acidic pH ~5.2, weak bases (pKa 6–9) protonate inside the vacuole sap and cannot diffuse back out across the tonoplast membrane.",
+    ideal: "Avoid aliphatic basic amines (pKa 6–9) unless the target itself resides in the vacuole",
+    why: "Weak bases often show massive bulk leaf tissue concentrations while delivering near-zero free active inside the chloroplast stroma or cytosol.",
+  },
+  chloroplast_stroma_trapping: {
+    title: "Chloroplast Stroma Acid Trapping (pH 8.0)",
+    summary:
+      "In sunlight, photosynthetic proton pumping raises chloroplast stroma pH to ~8.0. Neutral weak-acid molecules diffuse across the plastid envelope, deprotonate in alkaline stroma, and accumulate several-fold over cytosol/apoplast.",
+    ideal: "Weak acids with pKa ~3.0–5.5 targeting plastidic enzymes (HPPD, ALS, ACCase, EPSPS)",
+    why: "Turns the plant's own photosynthesis pH gradient into an active concentration pump directly around plastidic herbicide targets.",
+  },
+  cheng_prusoff_shift: {
+    title: "Cheng–Prusoff Cellular Shift (IC50,eff = Ki · (1 + [S]/Km))",
+    summary:
+      "Inside living plant organelles, millimolar natural substrates ([S] ≫ Km) compete directly against reversible competitive inhibitors, inflating the effective concentration required to shut down the pathway.",
+    ideal: "Low-nanomolar Ki, slow off-rate (tight-binding), or uncompetitive/allosteric binding mode",
+    why: "Explains why a 20 nM competitive enzyme hit in low-substrate buffer can need micromolar free organelle concentration to halt plant metabolism.",
+  },
+  translation_dropoff_delta: {
+    title: "Enzyme-to-Plant Drop-Off (Δp = pIC50 − pED50)",
+    summary:
+      "Measures the log-unit potency gap between purified target inhibition (enzyme pIC50) and whole-plant greenhouse efficacy (plant pED50). Positive Δp means lost potency in planta; negative Δp signals pro-herbicide bioactivation.",
+    ideal: "Δp ≤ +1.0 across a lead series, or negative Δp for pro-herbicide esters",
+    why: "Correlating Δp against physical/metabolic barrier penalties across a matched analog series pinpoints whether delivery, trapping, or detox is gating whole-plant efficacy.",
+  },
+  crop_weed_selectivity: {
+    title: "Crop vs. Weed Selectivity Index (SI)",
+    summary:
+      "Ratio of effective free inhibitor exposure in target weeds vs. the protected cash crop. True selectivity comes either from much faster crop detoxification (CYP81A/GST/UGT half-life differences) or from target-site enzyme tolerance.",
+    ideal: "SI ≥ 3.5× with >75% weed control and ≤15–18% crop injury",
+    why: "Killing weeds cleanly without bleaching or stunting corn, wheat, soybean, or rice requires a wide biophysical margin across realistic weather and spray overlap rates.",
+  },
+  herbicide_safener: {
+    title: "Herbicide Safener (Crop Detox Inducer)",
+    summary:
+      "Co-formulated chemistry (such as isoxadifen-ethyl, benoxacor, or cloquintocet-mexyl) that selectively turns up CYP450, GST, and UGT detox gene expression inside cereal crops without protecting target weeds.",
+    ideal: "Matched to cereal crop biology (Corn: isoxadifen/benoxacor; Wheat: cloquintocet/mefenpyr; Rice: fenclorim)",
+    why: "Safeners can cut crop injury in half and widen the safe spray rate window 3–5× without sacrificing weed control.",
+  },
+  vapor_pressure_drift: {
+    title: "Vapor Pressure & Off-Target Volatility Drift",
+    summary:
+      "Light short-chain esters (like methyl or ethyl esters) have higher vapor pressure and can evaporate off warm leaves into nearby sensitive broadleaf crops, causing off-target injury.",
+    ideal: "Estimated vapor pressure < 2.0 mPa (e.g., glycol ether or branched low-volatility esters)",
+    why: "Optimizing leaf penetration alone is unsafe if the ester volatilizes after spraying; choosing heavier ether-ester or POM caps solves entry and drift together.",
+  },
+  pro_herbicide_masking: {
+    title: "Automated Pro-Herbicide Masking (-COOH / -OH / -NH2)",
+    summary:
+      "Temporarily capping a polar carboxylic acid, phenol, or aniline with a removable ester, carbonate, or carbamate boosts leaf cuticle entry and blocks premature plant UGT conjugation until intracellular esterases regenerate the active inhibitor.",
+    ideal: "Balanced cLogP 2.0–3.8 pro-form with low vapor drift and clean cleavage",
+    why: "Turns test-tube actives that bounce off waxy leaves into rainfast foliar herbicides with low neighbor drift risk.",
+  },
+  hard_water_chelation: {
+    title: "Hard-Water Chelation & AMS Conditioning",
+    summary:
+      "Dissolved Ca²⁺ and Mg²⁺ ions in hard well water bind negatively charged weak-acid herbicides (glyphosate, 2,4-D, dicamba) in the spray tank, forming poorly absorbed salts on the leaf surface. Adding Ammonium Sulfate (AMS) supplies excess NH₄⁺ to outcompete Ca²⁺/Mg²⁺.",
+    ideal: "Hardness < 150 ppm CaCO₃, or AMS (1–2% w/v) added BEFORE the active ingredient",
+    why: "Saves 20–45% of active ingredient lost before crossing the cuticle without increasing spray rate.",
+  },
+  tank_mix_antagonism: {
+    title: "Tank-Mix Antagonism (Auxin × ACCase Clash)",
+    summary:
+      "Mixing two herbicides in one tank can physically clump solutes or trigger biological antagonism inside the weed. Most famously, synthetic auxins (2,4-D, dicamba) depolarize grass cell membranes and upregulate CYP detox, blunting co-sprayed ACCase grass killers (quizalofop, clethodim).",
+    ideal: "True compatible co-formulation (SL/EC) or 3–7 day split sprays for auxin + graminicide pairs",
+    why: "Prevents expensive herbicide failures where neither tank partner performs as well as when sprayed solo.",
+  },
+  tsr_vs_ntsr_durability: {
+    title: "Multi-Season Durability: TSR vs. NTSR Evolution",
+    summary:
+      "Weeds escape repeated solo spraying either via Target-Site Resistance (TSR: single point mutations that alter the binding pocket) or Non-Target-Site Resistance (NTSR: polygenic upregulation of CYP450/GST/UGT detox or reduced translocation).",
+    ideal: "2-way overlapping MoA tank mixes + cultural seedbank control (>12–15 yr durability)",
+    why: "Solo spraying of high-mutation MoAs (HRAC 1 ACCase, HRAC 2 ALS) can fail in 4–6 seasons; combining orthogonal MoAs multiplies resistance survival odds down.",
+  },
+  soil_retardation_factor: {
+    title: "Soil Retardation Factor (Rf) & Column Leaching",
+    summary:
+      "Rf = 1 + (ρb · Kd / θv) describes how strongly soil organic matter (Kd = Koc · f_oc) slows a herbicide downward relative to rainwater. Compounds with Rf near 1 travel straight down with the wetting front in sandy soils.",
+    ideal: "Moderate Rf (3–25) in loam/clay-loam so root-zone activity stays above the water table",
+    why: "Balances soil residual weed control against drinking-water aquifer contamination under heavy storms.",
+  },
+  tfa_groundwater_leaching: {
+    title: "Trifluoroacetic Acid (-CF₃ → TFA) Leaching Alert",
+    summary:
+      "Trifluoromethyl (-CF₃) substituents often boost potency and crop safety, but soil/photolytic breakdown eventually cleaves off Trifluoroacetic Acid (TFA)—a tiny, non-degrading persistent anion (Rf ≈ 1) that bypasses soil sorption and migrates straight toward groundwater.",
+    ideal: "Replace -CF₃ with -CHF₂, -Cl, or -OCF₃ early if regulatory groundwater PMT limits apply",
+    why: "EU and global regulatory bodies treat TFA as an emerging persistent mobile pollutant even when the parent active itself degrades rapidly.",
+  },
+  poseview_2d_plif: {
+    title: "2D PoseView & Protein-Ligand Interaction Fingerprint (PLIF)",
+    summary:
+      "An annotated flat 2D contact diagram built from a docked 3D pose that draws dashed interaction lines between specific ligand atoms and surrounding active-site residues (H-bonds, hydrophobic π-contacts, and metal chelation).",
+    ideal: "≥ 2 conserved H-bonds or catalytic metal chelation matching the reference inhibitor",
+    why: "Makes 3D docking poses readable in seconds—letting chemists verify which exact atom on a candidate touches key pocket residues.",
+  },
+  bound_pose_strain: {
+    title: "Bound-Pose Strain Energy (MMFF94)",
+    summary:
+      "The internal conformational energy penalty (in kcal/mol) required to twist a molecule from its relaxed unbound 3D shape into its docked enzyme pocket geometry.",
+    ideal: "< 3.0 kcal/mol (Low strain); 3–5 kcal/mol (Moderate); > 5.0 kcal/mol (Severe warning)",
+    why: "A high docking score backed by a >5 kcal/mol twisted geometry often fails in wet-lab assays because real binding affinity pays that strain penalty upfront.",
+  },
+  metal_chelation_anchor: {
+    title: "Catalytic Metal Chelation (Fe²⁺ / Mg²⁺ / Heme)",
+    summary:
+      "Direct coordination bonds between electron-rich oxygen/nitrogen donor atoms on an inhibitor (such as triketone β-diketones) and an essential catalytic metal ion inside an enzyme pocket (like Fe²⁺ in HPPD).",
+    ideal: "1.9–2.6 Å donor-to-metal distance for direct bidentate or monodentate coordination",
+    why: "Bidentate metal chelation anchors slow dissociation rates and underpins the nanomolar potency of many bleached-weed HPPD and azole fungicide classes.",
+  },
+  batch_pocket_sar: {
+    title: "Batch Pocket Compare (3D Series SAR)",
+    summary:
+      "Docking and scoring up to 10 structural analogs side-by-side inside the exact same crystal pocket and grid box, ranking them against a co-crystallized reference benchmark.",
+    ideal: "ΔBest ≤ 0 kcal/mol (beats parent) combined with < 3 kcal/mol MMFF94 strain",
+    why: "Single-molecule docking can mislead via grid bias; side-by-side analog docking reveals which R-group swap actually improves pocket complementarity.",
+  },
+  computational_eln: {
+    title: "Computational Lab Notebook (ELN)",
+    summary:
+      "A persistent workspace ledger where chemists and project teams capture multi-molecule snapshots, quantitative simulation verdicts, Markdown notes, and decision templates linked to active projects.",
+    ideal: "Attach candidate SMILES + key metrics whenever promoting or killing a lead hypothesis",
+    why: "Prevents transient PBPK curves, docking runs, and QSAR models from disappearing between sessions and produces audit-ready Project Books.",
+  },
+  hypothesis_lifecycle: {
+    title: "Scientific Hypothesis Lifecycle",
+    summary:
+      "Explicit research states attached to ELN notebook entries—progressing from Draft → Active Hypothesis → Validated, Refuted, or formal Project Decision.",
+    ideal: "Record both Validated wins and Refuted dead-ends with attached SMILES evidence",
+    why: "Tracking why a scaffold failed (e.g., hard-water chelation or NTSR detox) saves teams from repeating identical dead ends months later.",
+  },
+  ai_notebook_recall: {
+    title: "AI Notebook Recall (search_lab_notebook)",
+    summary:
+      "Direct integration allowing MolLab's Autonomous Discovery Agent to search saved ELN entries across projects, inspect attached SMILES and metric snapshots, and synthesize cross-experiment takeaways.",
+    ideal: "Keep ELN hypotheses updated so new Agent runs inherit institutional project memory",
+    why: "Turns the AI assistant from a stateless calculator into a collaborator that remembers prior docking scores, safener tests, and lab decisions.",
+  },
+  dual_audience_verdict: {
+    title: "Dual-Audience Verdict (Plain English vs. Chemist Detail)",
+    summary:
+      "Simultaneous scientific readouts showing plain-language decision guidance alongside quantitative computational chemistry notation (Ki, MMFF94 strain, Scaffold R², or GUS/Koc).",
+    ideal: "Toggle Dual View when collaborating across synthetic chemistry, biology, and regulatory stakeholders",
+    why: "Bridges communication between computational specialists and non-chemist project leads without sacrificing technical precision.",
+  },
 };

@@ -13,7 +13,9 @@ import {
   Sparkles,
 } from "lucide-react";
 import { IS_STANDALONE } from "../../api";
+import { SubTabBar } from "../../../../core/components/AlphaTabs";
 import { AdmetScorecard } from "../../components/AdmetScorecard";
+import { AgentMarkdown } from "../../components/AgentMarkdown";
 import { InfoTooltip } from "../../components/InfoTooltip";
 import { ExperimentalEvidencePanel } from "./ExperimentalEvidencePanel";
 import { OecdToolboxPanel } from "./OecdToolboxPanel";
@@ -31,11 +33,15 @@ import {
   ADMET_CATS,
   ADMET_CAT_TERM,
   STATUS_BADGE,
+  normalizeSafetySubTab,
+  type ProfilerAudienceMode,
+  type SafetyGroupTab,
   type SafetySubTab,
 } from "./shared";
 
 interface SafetyEcotoxLensProps {
   profile: CompoundProfileResponse;
+  audience?: ProfilerAudienceMode;
   safetySubTab: SafetySubTab;
   setSafetySubTab: (sub: SafetySubTab) => void;
   strictAlerts: boolean;
@@ -84,6 +90,7 @@ interface SafetyEcotoxLensProps {
 
 export const SafetyEcotoxLens: React.FC<SafetyEcotoxLensProps> = ({
   profile,
+  audience = "dual",
   safetySubTab,
   setSafetySubTab,
   strictAlerts,
@@ -127,76 +134,55 @@ export const SafetyEcotoxLens: React.FC<SafetyEcotoxLensProps> = ({
   const flaggedAdmetCount = (profile.admet?.endpoints ?? []).filter(
     (ep) => ep.status === "caution" || ep.status === "moderate"
   ).length;
+  const activeSafetyGroup: SafetyGroupTab = normalizeSafetySubTab(safetySubTab);
 
   return (
     <div className="space-y-4 text-xs">
-      {/* Focused Segmented Sub-Pills */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0d1424] border border-slate-800 rounded-xl px-3 py-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
-            {
-              id: "alerts" as const,
-              label: "Alerts, Cut-Offs & GHS",
-              badge: profile.alerts.length > 0 ? `${profile.alerts.length}` : "Clean",
-            },
-            {
-              id: "ecotox" as const,
-              label: "Pollinator & Aquatic Ecotox",
-              badge:
-                hazardDs?.bee_toxicity.dataset_synced || hazardDs?.epa_ecotox?.dataset_synced
-                  ? hazardDs.epa_ecotox?.aquatic_risk_level?.split(" ")[0] ||
-                    hazardDs.bee_toxicity.risk_level
-                  : null,
-            },
-            {
-              id: "admet" as const,
-              label: "ADMET-AI (44 Endpoints)",
-              badge: flaggedAdmetCount > 0 ? `${flaggedAdmetCount} Flagged` : "44",
-            },
-            {
-              id: "oecd" as const,
-              label: "OECD QSAR Toolbox",
-              badge: "70 Profilers",
-            },
-            {
-              id: "experimental" as const,
-              label: "Experimental & IUCLID",
-              badge: "Provenance",
-            },
-            {
-              id: "gpu_bio" as const,
-              label: "GPU Deep Bio-Models",
-              badge: txData || cellData ? "Ready" : "Tx/CellGemma",
-            },
-          ].map((sub) => {
-            const active = safetySubTab === sub.id;
-            return (
-              <button
-                key={sub.id}
-                type="button"
-                onClick={() => setSafetySubTab(sub.id)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition ${
-                  active
-                    ? "bg-cyan-500/20 border-cyan-500/50 text-cyan-100"
-                    : "bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                <span>{sub.label}</span>
-                {sub.badge && (
-                  <span className="px-1.5 py-0.2 rounded bg-slate-950 border border-slate-800 text-[9.5px] font-mono text-slate-300">
-                    {sub.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      {/* Level-2 Sub-Tabs (3 Spacious Groups) */}
+      <SubTabBar
+        ariaLabel="Safety and ecotox views"
+        activeId={activeSafetyGroup}
+        onChange={setSafetySubTab}
+        tabs={[
+          {
+            id: "hazards",
+            label: "Hazards & Ecotox",
+            badge: profile.alerts.length > 0 ? `${profile.alerts.length} Alerts` : "Clean",
+            dot: profile.alerts.some((a) => a.severity === "high")
+              ? "rose"
+              : hazardDs?.bee_toxicity.risk_level === "High" ||
+                hazardDs?.epa_ecotox?.aquatic_risk_level?.includes("High")
+              ? "amber"
+              : "emerald",
+          },
+          {
+            id: "admet",
+            label: "ADMET & Bio-Models",
+            badge: flaggedAdmetCount > 0 ? `${flaggedAdmetCount} Flagged` : 44,
+          },
+          {
+            id: "evidence",
+            label: "Regulatory Evidence",
+            badge: "IUCLID · OECD",
+          },
+        ]}
+      />
 
-      {/* Sub-view 1: Structural Alerts, EU Cut-Offs, Endocrine & PubChem GHS */}
-      {safetySubTab === "alerts" && (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          {/* Structural Alerts & Remediation */}
+      {audience === "plain" && (
+        <div className="px-3 py-2 rounded-lg bg-emerald-950/20 border border-emerald-500/25 text-[11.5px] text-emerald-100">
+          {activeSafetyGroup === "hazards"
+            ? "Scanning chemical warning fragments, GHS hazard labels, honeybee survival, and aquatic wildlife thresholds."
+            : activeSafetyGroup === "admet"
+            ? "Checking deep-learning models that predict liver toxicity, DNA mutagenicity, heart rhythm (hERG), and cell responses."
+            : "Comparing real published laboratory dossiers (IUCLID 6) side-by-side with official OECD QSAR regulatory rules."}
+        </div>
+      )}
+
+      {/* Group 1: Structural Alerts, GHS & Bee / Aquatic Ecotox */}
+      {activeSafetyGroup === "hazards" && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            {/* Structural Alerts & Remediation */}
           <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -436,12 +422,10 @@ export const SafetyEcotoxLens: React.FC<SafetyEcotoxLensProps> = ({
               )}
             </div>
           </div>
-        </div>
-      )}
+          </div>
 
-      {/* Sub-view 2: Pollinator (ApisTox), EFSA OpenFoodTox & US EPA ECOTOX */}
-      {safetySubTab === "ecotox" && (
-        <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+          {/* Pollinator (ApisTox), EFSA OpenFoodTox & US EPA ECOTOX */}
+          <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 text-amber-400" />
@@ -828,12 +812,15 @@ export const SafetyEcotoxLens: React.FC<SafetyEcotoxLensProps> = ({
               )}
             </div>
           )}
+          </div>
         </div>
       )}
 
-      {/* Sub-view 3: ADMET-AI Deep Learning Predictions (44 Endpoints) */}
-      {safetySubTab === "admet" && profile.admet && (
-        <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3.5">
+      {/* Group 2: ADMET-AI Deep Learning Predictions (44 Endpoints) + GPU Bio-Models */}
+      {activeSafetyGroup === "admet" && (
+        <div className="space-y-4">
+          {profile.admet && (
+            <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <Cpu className="w-4 h-4 text-emerald-400" />
@@ -949,12 +936,11 @@ export const SafetyEcotoxLens: React.FC<SafetyEcotoxLensProps> = ({
               </div>
             </div>
           )}
-        </div>
-      )}
+            </div>
+          )}
 
-      {/* Sub-view 4: GPU Deep Bio-Models (TxGemma & CellGemma) */}
-      {safetySubTab === "gpu_bio" && (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 text-xs">
+          {/* GPU Deep Bio-Models (TxGemma & CellGemma) */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 text-xs">
           {/* TxGemma Consensus ADMET */}
           <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1215,7 +1201,7 @@ export const SafetyEcotoxLens: React.FC<SafetyEcotoxLensProps> = ({
                   </div>
                 )}
 
-                <p className="text-slate-200 leading-relaxed">{cellData.summary}</p>
+                <AgentMarkdown content={cellData.summary} compact />
 
                 {cellData.pathways.length > 0 && (
                   <div className="space-y-1.5">
@@ -1259,24 +1245,23 @@ export const SafetyEcotoxLens: React.FC<SafetyEcotoxLensProps> = ({
               </div>
             )}
           </div>
+          </div>
         </div>
       )}
 
-      {/* Sub-view 5: OECD QSAR Toolbox 4.9 WebAPI + Open Fallback */}
-      {safetySubTab === "oecd" && (
-        <OecdToolboxPanel
-          smiles={profile.canonical_smiles}
-          name={profile.name}
-          onOpenProfiler={(s, n) => onRunProfile(s, n, false)}
-        />
-      )}
-
-      {/* Sub-view 6: Experimental & IUCLID Dossier Provenance */}
-      {safetySubTab === "experimental" && (
-        <ExperimentalEvidencePanel
-          smiles={profile.canonical_smiles}
-          name={profile.name}
-        />
+      {/* Group 3: Regulatory Evidence (IUCLID Experimental Evidence + OECD QSAR Toolbox 4.9) */}
+      {activeSafetyGroup === "evidence" && (
+        <div className="space-y-4">
+          <ExperimentalEvidencePanel
+            smiles={profile.canonical_smiles}
+            name={profile.name}
+          />
+          <OecdToolboxPanel
+            smiles={profile.canonical_smiles}
+            name={profile.name}
+            onOpenProfiler={(s, n) => onRunProfile(s, n, false)}
+          />
+        </div>
       )}
     </div>
   );

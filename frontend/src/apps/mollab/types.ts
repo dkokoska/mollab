@@ -619,9 +619,36 @@ export interface DockingPose {
   affinity_kcal_mol: number;
   ligand_efficiency: number;
   strain_kcal_mol: number;
+  strain_status?: string;
+  estimated_ki_nm?: number | null;
+  native_contact_overlap_pct?: number | null;
+  metal_anchor_distance_a?: number | null;
+  metal_anchor_status?: string | null;
   hbond_count: number;
   molblock: string;
   interactions: DockingInteraction[];
+}
+
+export interface Ligand2DAtom {
+  idx: number;
+  label: string;
+  symbol: string;
+  x: number;
+  y: number;
+  formal_charge?: number;
+  aromatic?: boolean;
+}
+
+export interface Ligand2DBond {
+  a1: number;
+  a2: number;
+  order: number;
+  aromatic?: boolean;
+}
+
+export interface Ligand2DGraph {
+  atoms: Ligand2DAtom[];
+  bonds: Ligand2DBond[];
 }
 
 export interface DockingResponse {
@@ -633,9 +660,57 @@ export interface DockingResponse {
   pocket_center: number[];
   box_size: number;
   receptor_pdb: string;
+  native_ligand_pdb?: string | null;
+  native_ligand_resname?: string | null;
+  reference_benchmark_kcal_mol?: number | null;
+  delta_vs_reference_kcal_mol?: number | null;
+  metal_present?: string | null;
+  layperson_summary?: string;
+  chemist_summary?: string;
   ligand_smiles: string;
+  ligand_2d?: Ligand2DGraph | null;
   cached?: boolean;
   poses: DockingPose[];
+}
+
+export interface DockingBatchItemInput {
+  smiles: string;
+  name?: string;
+}
+
+export interface DockingBatchRow {
+  rank: number;
+  name: string;
+  smiles: string;
+  svg: string;
+  affinity_kcal_mol?: number | null;
+  estimated_ki_nm?: number | null;
+  ligand_efficiency?: number | null;
+  strain_kcal_mol?: number | null;
+  strain_status?: string | null;
+  hbond_count: number;
+  native_contact_overlap_pct?: number | null;
+  metal_anchor_distance_a?: number | null;
+  metal_anchor_status?: string | null;
+  clash_count: number;
+  tsr_hotspot_contacts: string[];
+  top_contacts: string[];
+  delta_vs_reference_kcal_mol?: number | null;
+  delta_vs_best_kcal_mol?: number | null;
+  cached: boolean;
+  error?: string | null;
+}
+
+export interface DockingBatchResponse {
+  pdb_id: string;
+  target_name: string;
+  reference_benchmark_kcal_mol?: number | null;
+  metal_present?: string | null;
+  device: string;
+  runtime_ms: number;
+  layperson_summary: string;
+  chemist_summary: string;
+  rows: DockingBatchRow[];
 }
 
 export interface SelectivityTargetResult {
@@ -2117,6 +2192,395 @@ export interface PlantBiokineticsOverlayResponse {
   errors: string[];
 }
 
+export interface PlantTranslationBarrierItem {
+  id: string;
+  plain_title: string;
+  chemist_title: string;
+  score: number;
+  retention_fraction: number;
+  status: "pass" | "caution" | "bottleneck" | string;
+  plain_english: string;
+  chemist_detail: string;
+  fix_hint: string;
+}
+
+export interface PlantTranslationWaterfallStep {
+  step: string;
+  short_label: string;
+  remaining_pct: number;
+  barrier_score?: number | null;
+  status: string;
+}
+
+export interface PlantSubcellularCompartmentItem {
+  id: string;
+  label: string;
+  plain_label: string;
+  ph: number;
+  enrichment_vs_apoplast: number;
+  cell_mass_pct: number;
+  is_target: boolean;
+  is_trap_sink: boolean;
+  status: string;
+}
+
+export interface PlantSubcellularPartitioningResult {
+  target_compartment: string;
+  target_compartment_label: string;
+  target_enrichment_ratio: number;
+  vacuole_sink_pct: number;
+  target_mass_pct: number;
+  vacuolar_trapping_alert: boolean;
+  chloroplast_accumulation_bonus: boolean;
+  compartments: PlantSubcellularCompartmentItem[];
+  plain_english: string;
+  chemist_note: string;
+}
+
+export interface PlantMetabolismSoftSpotItem {
+  id: string;
+  enzyme_family: string;
+  name: string;
+  severity: "high" | "medium" | "low" | string;
+  count: number;
+  k_contrib_hr: number;
+  plain_english: string;
+  chemist_note: string;
+  fix_hint: string;
+}
+
+export interface PlantProHerbicideInfo {
+  detected: boolean;
+  ester_type: string;
+  cleaved_acid_smiles?: string | null;
+  plain_english: string;
+  chemist_note: string;
+}
+
+export interface PlantMetabolismAssessmentResult {
+  canonical_smiles: string;
+  k_met_plant_hr: number;
+  plant_half_life_hr: number;
+  ntsr_risk_level: string;
+  soft_spots: PlantMetabolismSoftSpotItem[];
+  pro_herbicide: PlantProHerbicideInfo;
+  summary_plain: string;
+  summary_chemist: string;
+}
+
+export interface PlantProEsterComparisonResult {
+  ester_smiles: string;
+  active_acid_smiles: string;
+  ester_cuticle_score: number;
+  acid_cuticle_score: number;
+  ester_occupancy_margin: number;
+  acid_occupancy_margin: number;
+  delivery_gain_fold: number;
+  plain_english: string;
+}
+
+export interface PlantTranslationOccupancyMetrics {
+  ic50_eff_nm: number;
+  c_free_organelle_nm: number;
+  occupancy_margin: number;
+  fu_cell: number;
+}
+
+export interface PlantTranslationLaypersonStory {
+  headline: string;
+  what_happens_summary: string;
+  biggest_blocker_analogy: string;
+  next_step_plain: string;
+}
+
+export interface PlantTranslationRemediationItem {
+  title: string;
+  detail: string;
+}
+
+export interface PlantTranslationDiagnoseResponse {
+  canonical_smiles: string;
+  name: string;
+  target_compartment: string;
+  target_compartment_label: string;
+  target_tissue: string;
+  target_tissue_label: string;
+  enzyme_ic50_nm: number;
+  substrate_km_ratio: number;
+  application_mode: string;
+  spray_rate_g_ha: number;
+  adjuvant: string;
+  rain_event_hr?: number | null;
+  overall_translation_score: number;
+  verdict: "likely_translates" | "borderline" | "translation_bottleneck" | string;
+  verdict_label: string;
+  primary_bottleneck_id: string;
+  primary_bottleneck_label: string;
+  primary_bottleneck_plain: string;
+  barriers: PlantTranslationBarrierItem[];
+  waterfall_steps: PlantTranslationWaterfallStep[];
+  subcellular: PlantSubcellularPartitioningResult;
+  plant_metabolism: PlantMetabolismAssessmentResult;
+  pro_herbicide_spray: PlantProHerbicideInfo;
+  pro_ester_comparison?: PlantProEsterComparisonResult | null;
+  occupancy_metrics: PlantTranslationOccupancyMetrics;
+  layperson_story: PlantTranslationLaypersonStory;
+  chemist_summary: string;
+  remediation_actions: PlantTranslationRemediationItem[];
+  lead_lab_objective: string;
+}
+
+export interface PlantTranslationBenchmarkItem {
+  name: string;
+  smiles: string;
+  enzyme_pic50: number;
+  plant_ped50: number;
+  mechanism_tag: string;
+  target_compartment: string;
+  lesson_plain: string;
+}
+
+export interface PlantTranslationCorrelationItem {
+  barrier_id: string;
+  label: string;
+  plain_label: string;
+  pearson_r: number;
+  mean_score: number;
+  interpretation: string;
+}
+
+export interface PlantTranslationGapRowResult {
+  name: string;
+  canonical_smiles: string;
+  enzyme_pic50: number;
+  plant_ped50: number;
+  dropoff_delta: number;
+  overall_translation_score: number;
+  verdict: string;
+  primary_bottleneck_id: string;
+  primary_bottleneck_label: string;
+  primary_bottleneck_plain: string;
+  clogp: number;
+  plant_half_life_hr: number;
+  vacuole_sink_pct: number;
+  pro_herbicide_detected: boolean;
+  barrier_scores: Record<string, number>;
+}
+
+export interface PlantTranslationGapResponse {
+  n_compounds: number;
+  target_compartment: string;
+  mean_dropoff_delta: number;
+  top_driver_id: string;
+  top_driver_label: string;
+  plain_english_finding: string;
+  chemist_finding: string;
+  barrier_correlations: PlantTranslationCorrelationItem[];
+  rows: PlantTranslationGapRowResult[];
+  errors: string[];
+}
+
+export interface CropSelectivitySpeciesMetrics {
+  k_met_hr: number;
+  half_life_hr: number;
+  exposure_margin: number;
+  cyp_relative: number;
+  gst_relative: number;
+  ugt_relative: number;
+  half_life_unsafened_hr?: number | null;
+  exposure_margin_unsafened?: number | null;
+}
+
+export interface CropSelectivityRatePoint {
+  rate_multiplier: number;
+  rate_g_ha: number;
+  weed_control_pct: number;
+  crop_injury_pct: number;
+  crop_injury_unsafened_pct: number;
+}
+
+export interface CropSelectivityStory {
+  headline: string;
+  why_crop_survives: string;
+  safener_note: string;
+  recommendation_plain: string;
+}
+
+export interface CropSelectivityResponse {
+  canonical_smiles: string;
+  name: string;
+  crop_id: string;
+  crop_label: string;
+  weed_id: string;
+  weed_label: string;
+  safener_id: string;
+  safener_label: string;
+  safener_matched_to_crop: boolean;
+  crop_target_ic50_fold: number;
+  spray_rate_g_ha: number;
+  selectivity_index: number;
+  selectivity_index_unsafened: number;
+  weed_control_pct: number;
+  crop_injury_pct: number;
+  crop_injury_unsafened_pct: number;
+  verdict: "commercial_window" | "narrow_window" | "unsafe_or_ineffective" | string;
+  verdict_label: string;
+  dominant_driver: string;
+  recommended_safener_id?: string | null;
+  recommended_safener_name?: string | null;
+  crop_metrics: CropSelectivitySpeciesMetrics;
+  weed_metrics: CropSelectivitySpeciesMetrics;
+  rate_curve: CropSelectivityRatePoint[];
+  layperson_story: CropSelectivityStory;
+  chemist_summary: string;
+}
+
+export interface ProMaskCandidateItem {
+  id: string;
+  label: string;
+  mask_group: string;
+  smiles: string;
+  mw: number;
+  clogp: number;
+  tpsa: number;
+  overall_translation_score: number;
+  cuticle_score: number;
+  occupancy_margin: number;
+  margin_fold_vs_parent: number;
+  est_vapor_pressure_mpa: number;
+  drift_risk_level: "High" | "Moderate" | "Low" | string;
+  drift_plain_note: string;
+  verdict_tag: string;
+  plain_note: string;
+  composite_rank_score: number;
+}
+
+export interface ProMaskEnumResponse {
+  input_smiles: string;
+  detected_handle: string;
+  re_masked_from_ester: boolean;
+  parent: ProMaskCandidateItem;
+  candidates: ProMaskCandidateItem[];
+  best_candidate?: ProMaskCandidateItem | null;
+  layperson_takeaway: string;
+  chemist_takeaway: string;
+}
+
+export interface FormulationComparisonItem {
+  formulation_type: string;
+  label: string;
+  effective_delivery_pct: number;
+  spray_retention_pct: number;
+  cuticle_penetration_pct: number;
+  hard_water_loss_pct: number;
+  ph_stability_loss_pct: number;
+  partner_antagonism_loss_pct: number;
+  ph_issue: string;
+  partner_issue: string;
+}
+
+export interface FormulationLossStageItem {
+  stage: string;
+  loss_pct: number;
+}
+
+export interface FormulationTankMixResponse {
+  canonical_smiles: string;
+  selected_formulation: string;
+  recommended_formulation: string;
+  recommended_adjuvant: string;
+  recommended_adjuvant_delivery_pct: number;
+  verdict: "go" | "caution" | "stop" | string;
+  verdict_label: string;
+  effective_delivery_pct: number;
+  spray_retention_pct: number;
+  cuticle_penetration_pct: number;
+  hard_water_loss_pct: number;
+  ph_stability_loss_pct: number;
+  partner_antagonism_loss_pct: number;
+  formulation_comparison: FormulationComparisonItem[];
+  loss_breakdown: FormulationLossStageItem[];
+  warnings: string[];
+  recommendations: string[];
+  layperson_summary: string;
+  chemist_summary: string;
+}
+
+export interface ResistanceTrajectoryPoint {
+  year: number;
+  susceptible_pct: number;
+  tsr_pct: number;
+  ntsr_pct: number;
+  total_resistant_pct: number;
+  weed_control_pct: number;
+}
+
+export interface ResistanceStrategyComparisonItem {
+  strategy: string;
+  label: string;
+  years_to_50pct_resistance: number;
+  final_control_pct: number;
+  final_resistant_pct: number;
+  dominant_mode: string;
+  same_moa_warning: boolean;
+}
+
+export interface ResistanceDurabilityResponse {
+  canonical_smiles: string;
+  detected_moa_group: string;
+  strategy: string;
+  partner_moa_group: string;
+  metabolic_risk_score: number;
+  metabolic_ntsr_multiplier: number;
+  years_to_50pct_resistance: number;
+  durability_gain_years: number;
+  final_control_pct: number;
+  dominant_failure_mode: string;
+  verdict: "go" | "caution" | "stop" | string;
+  verdict_label: string;
+  trajectory: ResistanceTrajectoryPoint[];
+  strategy_comparison: ResistanceStrategyComparisonItem[];
+  warnings: string[];
+  recommendations: string[];
+  layperson_summary: string;
+  chemist_summary: string;
+}
+
+export interface SoilDepthPoint {
+  depth_cm: number;
+  parent_residue_pct: number;
+  tfa_degradate_pct: number;
+}
+
+export interface SoilLeachingResponse {
+  canonical_smiles: string;
+  soil_texture: string;
+  soil_ph: number;
+  rainfall_regime: string;
+  buffer_width_m: number;
+  water_table_depth_cm: number;
+  soil_dt50_days: number;
+  log_koc_at_ph: number;
+  gus_score: number;
+  gus_class: string;
+  persistence_class: string;
+  retardation_factor: number;
+  parent_max_depth_cm: number;
+  groundwater_reach_pct: number;
+  tfa_warning: boolean;
+  tfa_max_depth_cm: number;
+  tfa_groundwater_reach_pct: number;
+  runoff_edge_of_field_pct: number;
+  recommended_min_buffer_m: number;
+  risk_tier: string;
+  verdict: "go" | "caution" | "stop" | string;
+  verdict_label: string;
+  depth_profile: SoilDepthPoint[];
+  warnings: string[];
+  layperson_summary: string;
+  chemist_summary: string;
+}
+
 // ---- OECD QSAR Toolbox Local WebAPI Integration ----
 
 export interface OecdSimulatorItem {
@@ -2435,4 +2899,51 @@ export interface ExperimentalQsarExtractResponse {
   wetlab_rows: number;
   labeled_text: string;
   rows: ExperimentalQsarRow[];
+}
+
+export type AgentLlmProviderChoice = "auto" | "gemini" | "local_openai";
+
+export type NotebookStatus =
+  | "draft"
+  | "active_hypothesis"
+  | "validated"
+  | "refuted"
+  | "decision";
+
+export interface NotebookMoleculeAttachment {
+  smiles: string;
+  name?: string;
+  role?: "Lead" | "Parent" | "Analog" | "Reference" | string;
+  canonical_smiles?: string;
+  svg?: string;
+  formula?: string;
+  mw?: number | null;
+  clogp?: number | null;
+  tpsa?: number | null;
+  qed?: number | null;
+}
+
+export interface NotebookMetricItem {
+  label: string;
+  value: string;
+  tone?: "emerald" | "amber" | "rose" | "cyan" | "slate" | string;
+}
+
+export interface NotebookEntryRecord {
+  id: number;
+  project_id?: number | null;
+  title: string;
+  category: "agent_answer" | "lab_note" | "hypothesis" | string;
+  status: NotebookStatus | string;
+  prompt: string;
+  content: string;
+  active_smiles: string;
+  active_name: string;
+  model: string;
+  tags: string[];
+  molecules: NotebookMoleculeAttachment[];
+  metrics: NotebookMetricItem[];
+  pinned: boolean;
+  created_at: string;
+  updated_at: string;
 }

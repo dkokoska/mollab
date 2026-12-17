@@ -475,6 +475,50 @@ def init_mollab_db(db_path: Optional[Path] = None) -> None:
                 "CREATE INDEX IF NOT EXISTS idx_mollab_iuclid_studies_dossier ON mollab_iuclid_studies(dossier_id)"
             )
 
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS mollab_notebook_entries (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project_id INTEGER,
+                    title TEXT NOT NULL,
+                    category TEXT NOT NULL DEFAULT 'agent_answer',
+                    status TEXT NOT NULL DEFAULT 'draft',
+                    prompt TEXT NOT NULL DEFAULT '',
+                    content TEXT NOT NULL,
+                    active_smiles TEXT NOT NULL DEFAULT '',
+                    active_name TEXT NOT NULL DEFAULT '',
+                    model TEXT NOT NULL DEFAULT '',
+                    tags_json TEXT NOT NULL DEFAULT '[]',
+                    molecules_json TEXT NOT NULL DEFAULT '[]',
+                    metrics_json TEXT NOT NULL DEFAULT '[]',
+                    pinned INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_mollab_notebook_updated ON mollab_notebook_entries(pinned DESC, updated_at DESC)"
+            )
+
+            # Safe migrations for existing mollab_notebook_entries tables
+            nb_cols = {
+                str(r["name"])
+                for r in conn.execute("PRAGMA table_info(mollab_notebook_entries)").fetchall()
+            }
+            if "status" not in nb_cols:
+                conn.execute(
+                    "ALTER TABLE mollab_notebook_entries ADD COLUMN status TEXT NOT NULL DEFAULT 'draft'"
+                )
+            if "molecules_json" not in nb_cols:
+                conn.execute(
+                    "ALTER TABLE mollab_notebook_entries ADD COLUMN molecules_json TEXT NOT NULL DEFAULT '[]'"
+                )
+            if "metrics_json" not in nb_cols:
+                conn.execute(
+                    "ALTER TABLE mollab_notebook_entries ADD COLUMN metrics_json TEXT NOT NULL DEFAULT '[]'"
+                )
+
             # Safe migrations for existing mollab_qsar_models tables
             qsar_cols = {
                 str(r["name"])

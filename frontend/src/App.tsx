@@ -1,11 +1,12 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
+  BookMarked,
   BookOpen,
   Bot,
   Box,
+  Brain,
   Database,
-  FileUp,
   FlaskConical,
   GitCompare,
   GraduationCap,
@@ -27,8 +28,7 @@ const MOLLAB_NAV_ITEMS: AppNavItem[] = [
   { id: "mollab_home", label: "Home", hash: "#/mollab/home", icon: <Home className="w-4 h-4" /> },
   { id: "mollab_learn", label: "Learning Center", hash: "#/mollab/learn", icon: <GraduationCap className="w-4 h-4" />, group: "LEARN" },
 
-  { id: "mollab_literature", label: "Literature & Research", hash: "#/mollab/literature", icon: <BookOpen className="w-4 h-4" />, group: "DISCOVER" },
-  { id: "mollab_doc2mol", label: "Patents & Doc2Mol", hash: "#/mollab/doc2mol", icon: <FileUp className="w-4 h-4" />, group: "DISCOVER" },
+  { id: "mollab_literature", label: "Literature & Patents", hash: "#/mollab/literature", icon: <BookOpen className="w-4 h-4" />, group: "DISCOVER" },
   { id: "mollab_discovery", label: "Hit Discovery", hash: "#/mollab/discovery", icon: <Radar className="w-4 h-4" />, group: "DISCOVER" },
 
   { id: "mollab_profiler", label: "Profiler & Safety", hash: "#/mollab/profiler", icon: <FlaskConical className="w-4 h-4" />, group: "PROFILE" },
@@ -36,9 +36,11 @@ const MOLLAB_NAV_ITEMS: AppNavItem[] = [
   { id: "mollab_pbpk", label: "PBPK & Biokinetics", hash: "#/mollab/pbpk", icon: <Activity className="w-4 h-4" />, group: "PROFILE" },
 
   { id: "mollab_compare", label: "Analog Matrix", hash: "#/mollab/compare", icon: <GitCompare className="w-4 h-4" />, group: "OPTIMIZE" },
+  { id: "mollab_qsar", label: "QSAR & ML Models", hash: "#/mollab/qsar", icon: <Brain className="w-4 h-4" />, group: "OPTIMIZE" },
   { id: "mollab_leadlab", label: "Lead Lab & Synthesis", hash: "#/mollab/leadlab", icon: <Sparkles className="w-4 h-4" />, group: "OPTIMIZE" },
 
   { id: "mollab_library", label: "Library & Datasets", hash: "#/mollab/library", icon: <Database className="w-4 h-4" />, group: "WORKSPACE" },
+  { id: "mollab_notebook", label: "Lab Notebook", hash: "#/mollab/notebook", icon: <BookMarked className="w-4 h-4" />, group: "WORKSPACE" },
   { id: "mollab_agent", label: "Discovery Agent", hash: "#/mollab/agent", icon: <Bot className="w-4 h-4" />, group: "WORKSPACE" },
 ];
 
@@ -50,7 +52,9 @@ const STANDALONE_TABS = new Set([
   "mollab_docking",
   "mollab_pbpk",
   "mollab_compare",
+  "mollab_qsar",
   "mollab_library",
+  "mollab_notebook",
 ]);
 
 function resolveRoute(hash: string, visibleNavItems: AppNavItem[]): { isSettings: boolean; tab: string } {
@@ -60,6 +64,9 @@ function resolveRoute(hash: string, visibleNavItems: AppNavItem[]): { isSettings
   }
   if (clean === "" || clean === "#" || clean === "#/mollab") {
     return { isSettings: false, tab: "mollab_home" };
+  }
+  if (clean === "#/mollab/doc2mol" || clean === "#/doc2mol") {
+    return { isSettings: false, tab: "mollab_literature" };
   }
   const exact = visibleNavItems.find((n) => n.hash === clean);
   if (exact) {

@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   Box,
-  Brain,
   Database,
   Download,
   ExternalLink,
@@ -23,10 +22,9 @@ import {
   Upload,
 } from "lucide-react";
 import { IS_STANDALONE, mollabApi } from "../api";
+import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { IuclidImportPanel } from "./library/IuclidImportPanel";
-import { QsarStudioPanel } from "./library/QsarStudioPanel";
-import { WetLabAssayLoopPanel } from "./library/WetLabAssayLoopPanel";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   AlertScreenResponse,
@@ -36,7 +34,6 @@ import type {
   CustomDatasetPreviewResponse,
   CustomDatasetRecord,
   CustomDatasetSearchResponse,
-  DomainProfileId,
   MemorySearchResponse,
   MemoryStatusResponse,
   ProjectRecord,
@@ -47,17 +44,12 @@ import type {
 interface Props {
   projects: ProjectRecord[];
   activeProjectId?: number | "";
-  activeSmiles?: string;
-  activeName?: string;
-  domainProfile?: DomainProfileId;
-  initialSubView?: "library" | "alerts" | "datasets" | "assays" | "iuclid" | "qsar" | null;
-  incomingQsarDoc2MolId?: number | null;
+  initialSubView?: "library" | "alerts" | "datasets" | "iuclid" | null;
   onClearIncomingTab?: () => void;
   onProjectsChanged: () => void;
   onOpenProfiler: (smiles: string, name: string) => void;
   onOpenPbpk: (smiles: string, name: string) => void;
   onOpenDocking: (smiles: string, name: string) => void;
-  onOpenDiscovery?: () => void;
   onSendProjectToCompare: (items: { name: string; smiles: string }[]) => void;
 }
 
@@ -137,17 +129,12 @@ const SMARTS_STARTER_TEMPLATES: SmartsStarterTemplate[] = [
 export const LibraryPage: React.FC<Props> = ({
   projects,
   activeProjectId,
-  activeSmiles = "",
-  activeName = "",
-  domainProfile = "agro_herbicide",
   initialSubView,
-  incomingQsarDoc2MolId,
   onClearIncomingTab,
   onProjectsChanged,
   onOpenProfiler,
   onOpenPbpk,
   onOpenDocking,
-  onOpenDiscovery,
   onSendProjectToCompare,
 }) => {
   const [selectedProjectId, setSelectedProjectId] = useState<number | "all">(
@@ -185,18 +172,14 @@ export const LibraryPage: React.FC<Props> = ({
   const memSyncElapsed = useElapsedSeconds(memSyncLoading);
   const targetElapsed = useElapsedSeconds(targetLoading);
 
-  // Library vs Custom SMARTS Alerts vs External & Custom Datasets vs Wet-Lab Assay Loop vs IUCLID vs QSAR Studio sub-tab
-  const [subView, setSubView] = useState<"library" | "alerts" | "datasets" | "assays" | "iuclid" | "qsar">("library");
-  const [qsarDoc2MolHandOffId, setQsarDoc2MolHandOffId] = useState<number | null>(null);
+  // Library vs Custom SMARTS Alerts vs External & Custom Datasets vs IUCLID Data Hub tabs
+  const [subView, setSubView] = useState<"library" | "alerts" | "datasets" | "iuclid">("library");
 
   useEffect(() => {
     if (!initialSubView) return;
     setSubView(initialSubView);
-    if (incomingQsarDoc2MolId) {
-      setQsarDoc2MolHandOffId(incomingQsarDoc2MolId);
-    }
     onClearIncomingTab?.();
-  }, [initialSubView, incomingQsarDoc2MolId, onClearIncomingTab]);
+  }, [initialSubView, onClearIncomingTab]);
   const [customDatasets, setCustomDatasets] = useState<CustomDatasetRecord[]>([]);
   const [curatedCatalog, setCuratedCatalog] = useState<CuratedCatalogItem[]>([]);
   const [datasetsLoading, setDatasetsLoading] = useState(false);
@@ -715,117 +698,51 @@ export const LibraryPage: React.FC<Props> = ({
       : `/api/mollab/compounds/export.csv?project_id=${selectedProjectId}`;
 
   return (
-    <div data-tour="library-panel" className="space-y-5">
-      {/* Sub-view Switcher: Saved Compounds vs Custom SMARTS Alerts */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0d1424] border border-slate-800 rounded-xl px-4 py-2.5 text-xs">
-        <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5">
-          <button
-            type="button"
-            onClick={() => setSubView("library")}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
-              subView === "library"
-                ? "bg-emerald-500/20 text-emerald-200"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            <Database className="w-3.5 h-3.5" />
-            Compound Library &amp; Semantic Memory
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubView("alerts")}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
-              subView === "alerts"
-                ? "bg-rose-500/20 text-rose-200"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            <ShieldAlert className="w-3.5 h-3.5" />
-            Custom Structural Alerts (SMARTS)
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubView("datasets")}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
-              subView === "datasets"
-                ? "bg-cyan-500/20 text-cyan-200"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            External &amp; Custom Datasets ({customDatasets.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubView("assays")}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
-              subView === "assays"
-                ? "bg-amber-500/20 text-amber-200"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            <FlaskConical className="w-3.5 h-3.5" />
-            Wet-Lab Assay Loop
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubView("iuclid")}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
-              subView === "iuclid"
-                ? "bg-teal-500/20 text-teal-200"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            <FileArchive className="w-3.5 h-3.5" />
-            IUCLID Dossiers (.i6z)
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubView("qsar")}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
-              subView === "qsar"
-                ? "bg-violet-500/20 text-violet-200"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            <Brain className="w-3.5 h-3.5" />
-            QSAR Studio
-          </button>
-        </div>
-        <span className="text-[11px] text-slate-400">
-          {subView === "qsar"
-            ? "Pick a single data source, auto-benchmark featurizers via Scaffold CV, train & inspect QSAR models"
-            : subView === "iuclid"
-            ? "Ingest IUCLID 6 (.i6z) OHT XML dossiers with Klimisch reliability, OECD TG & GLP provenance"
-            : subView === "assays"
-            ? "Ingest experimental CSV/TSV plates, audit predicted vs. measured residuals, and retrain project QSAR"
-            : subView === "datasets"
-            ? "Ingest Zenodo/CSV/SDF resources into local screening pools, QSAR targets & distilled featurizers"
-            : "Custom SMARTS rules run automatically in Profiler, Hit Discovery & MedChem Agent"}
-        </span>
-      </div>
+    <div data-tour="library-panel" className="space-y-4">
+      <PageTabBar
+        ariaLabel="Library and Data Hub tabs"
+        activeId={subView}
+        onChange={setSubView}
+        tabs={[
+          {
+            id: "library",
+            label: "Library & Memory",
+            icon: <Database className="w-3.5 h-3.5" />,
+            badge: compounds.length > 0 ? compounds.length : null,
+          },
+          {
+            id: "datasets",
+            label: "Datasets",
+            icon: <Layers className="w-3.5 h-3.5" />,
+            badge: customDatasets.length > 0 ? customDatasets.length : null,
+          },
+          {
+            id: "iuclid",
+            label: "IUCLID (.i6z)",
+            icon: <FileArchive className="w-3.5 h-3.5" />,
+          },
+          {
+            id: "alerts",
+            label: "SMARTS Alerts",
+            icon: <ShieldAlert className="w-3.5 h-3.5" />,
+            badge: customAlerts.length > 0 ? customAlerts.length : null,
+          },
+        ]}
+        rightSlot={
+          <span className="text-[11px] text-slate-400">
+            {subView === "iuclid"
+              ? "IUCLID 6 (.i6z) OHT XML dossiers & Klimisch provenance"
+              : subView === "datasets"
+              ? "Zenodo/CSV/SDF screening pools & featurizers"
+              : subView === "alerts"
+              ? "Custom SMARTS run in Profiler, Discovery & Agent"
+              : "Saved compounds & Semantic Lab Memory"}
+          </span>
+        }
+      />
 
-      {subView === "qsar" ? (
-        <QsarStudioPanel
-          activeSmiles={activeSmiles}
-          activeName={activeName}
-          domainProfile={domainProfile}
-          projects={projects}
-          activeProjectId={activeProjectId}
-          incomingDoc2MolId={qsarDoc2MolHandOffId}
-          onClearIncomingDoc2Mol={() => setQsarDoc2MolHandOffId(null)}
-          onOpenProfiler={onOpenProfiler}
-          onOpenDiscovery={onOpenDiscovery}
-        />
-      ) : subView === "iuclid" ? (
+      {subView === "iuclid" ? (
         <IuclidImportPanel onOpenProfiler={onOpenProfiler} />
-      ) : subView === "assays" ? (
-        <WetLabAssayLoopPanel
-          projects={projects}
-          activeProjectId={activeProjectId}
-          onProjectsChanged={onProjectsChanged}
-          onOpenProfiler={onOpenProfiler}
-        />
       ) : subView === "datasets" ? (
         <div className="space-y-4 text-xs">
           {IS_STANDALONE && (
@@ -1314,7 +1231,7 @@ export const LibraryPage: React.FC<Props> = ({
                                       </div>
                                       {h.svg && (
                                         <div
-                                          className="bg-slate-950/60 rounded my-1.5 flex items-center justify-center overflow-hidden"
+                                          className="mol-svg-dark border border-slate-700 rounded my-1.5 flex items-center justify-center overflow-hidden"
                                           dangerouslySetInnerHTML={{ __html: h.svg }}
                                         />
                                       )}
@@ -1470,7 +1387,7 @@ export const LibraryPage: React.FC<Props> = ({
               </div>
               {testScreenRes ? (
                 <div
-                  className="rounded-lg bg-white p-2 border border-slate-700 flex items-center justify-center [&>svg]:max-h-44"
+                  className="rounded-lg mol-svg-dark p-2 border border-slate-700 flex items-center justify-center [&>svg]:max-h-44"
                   dangerouslySetInnerHTML={{
                     __html: testScreenRes.test_smarts_svg || testScreenRes.svg_alerts,
                   }}
@@ -1937,7 +1854,7 @@ export const LibraryPage: React.FC<Props> = ({
 
                 {c.svg && (
                   <div
-                    className="rounded-lg bg-white p-1.5 border border-slate-700 flex items-center justify-center overflow-hidden [&>svg]:max-h-36"
+                    className="rounded-lg mol-svg-dark p-1.5 border border-slate-700 flex items-center justify-center overflow-hidden [&>svg]:max-h-36"
                     dangerouslySetInnerHTML={{ __html: c.svg }}
                   />
                 )}

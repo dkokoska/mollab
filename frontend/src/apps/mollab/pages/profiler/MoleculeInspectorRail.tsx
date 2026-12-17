@@ -332,7 +332,7 @@ export const MoleculeInspectorRail: React.FC<MoleculeInspectorRailProps> = ({
       <div className="lg:col-span-12 bg-[#0d1424] border border-slate-800 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2.5 text-xs">
         <div className="flex flex-wrap items-center gap-2.5 min-w-0">
           <div
-            className="w-14 h-9 rounded bg-white p-0.5 border border-slate-700 flex items-center justify-center overflow-hidden shrink-0 [&>svg]:max-h-full [&>svg]:max-w-full"
+            className="w-14 h-9 rounded mol-svg-dark p-0.5 border border-slate-700 flex items-center justify-center overflow-hidden shrink-0 [&>svg]:max-h-full [&>svg]:max-w-full"
             dangerouslySetInnerHTML={{ __html: profile.svg }}
           />
           <div className="min-w-0">
@@ -501,7 +501,7 @@ export const MoleculeInspectorRail: React.FC<MoleculeInspectorRailProps> = ({
             </div>
           )}
           <div
-            className="rounded-lg bg-white p-2 flex items-center justify-center overflow-hidden border border-slate-700 max-h-[235px] [&>svg]:max-h-[215px] [&>svg]:w-auto"
+            className="rounded-lg mol-svg-dark p-2 flex items-center justify-center overflow-hidden border border-slate-700 max-h-[235px] [&>svg]:max-h-[215px] [&>svg]:w-auto"
             dangerouslySetInnerHTML={{
               __html:
                 selectedAlertIdx !== null && profile.alerts[selectedAlertIdx]?.svg
@@ -563,7 +563,7 @@ export const MoleculeInspectorRail: React.FC<MoleculeInspectorRailProps> = ({
             explainData && (
               <div className="space-y-1.5">
                 <div
-                  className="rounded-lg bg-white p-2 flex items-center justify-center overflow-hidden border border-slate-700 max-h-[215px] [&>svg]:max-h-[195px] [&>svg]:w-auto"
+                  className="rounded-lg mol-svg-dark p-2 flex items-center justify-center overflow-hidden border border-slate-700 max-h-[215px] [&>svg]:max-h-[195px] [&>svg]:w-auto"
                   dangerouslySetInnerHTML={{ __html: explainData.svg }}
                 />
                 <div className="text-[10px] text-slate-300">

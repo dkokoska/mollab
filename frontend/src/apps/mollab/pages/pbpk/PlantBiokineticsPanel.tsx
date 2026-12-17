@@ -20,6 +20,7 @@ import {
   YAxis,
 } from "recharts";
 import { IS_STANDALONE, mollabApi } from "../../api";
+import { SubTabBar } from "../../../../core/components/AlphaTabs";
 import { WorkbenchDecisionStrip } from "../../components/WorkbenchDecisionStrip";
 import type {
   PlantBiokineticsOverlayResponse,
@@ -235,34 +236,15 @@ export const PlantBiokineticsPanel: React.FC<Props> = ({
 
       {/* Controls Form */}
       <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5">
-            <button
-              type="button"
-              onClick={() => setMode("single")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
-                mode === "single"
-                  ? "bg-emerald-500/20 text-emerald-200"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <Leaf className="w-3.5 h-3.5" />
-              Single Active Compartments
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode("overlay")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
-                mode === "overlay"
-                  ? "bg-cyan-500/20 text-cyan-200"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              Multi-Compound Translocation Overlay (up to 5)
-            </button>
-          </div>
-        </div>
+        <SubTabBar
+          ariaLabel="Plant translocation simulation mode"
+          activeId={mode}
+          onChange={setMode}
+          tabs={[
+            { id: "single", label: "Single Active Compartments", icon: <Leaf className="w-3.5 h-3.5" /> },
+            { id: "overlay", label: "Cohort Overlay (Up to 5)", icon: <Layers className="w-3.5 h-3.5" /> },
+          ]}
+        />
 
         {mode === "single" ? (
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">

@@ -1,20 +1,44 @@
-import React, { useEffect, useState } from "react";
+import React, { Suspense, lazy, useEffect, useState } from "react";
 import {
   BookOpen,
   Clock,
   ExternalLink,
+  FileUp,
   Globe,
   RefreshCw,
   Search,
 } from "lucide-react";
+import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { mollabApi } from "../api";
+import { AgentMarkdown } from "../components/AgentMarkdown";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { formatElapsed as formatDuration, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   DeepResearchJobResponse,
+  Doc2MolExtractResponse,
   DomainProfileId,
   LiteratureDossierResponse,
 } from "../types";
+
+const Doc2MolPage = lazy(() =>
+  import("./Doc2MolPage").then((m) => ({ default: m.Doc2MolPage }))
+);
+
+interface Doc2MolEmbedProps {
+  extractRes: Doc2MolExtractResponse | null;
+  onExtractResChange: (res: Doc2MolExtractResponse | null) => void;
+  incomingUrl?: string | null;
+  onClearIncomingUrl?: () => void;
+  activeProjectId?: number | "";
+  onSendToDiscovery: (opts: {
+    excludeExtractionId?: number;
+    seedSmiles?: string[];
+    qsarExtractionId?: number;
+  }) => void;
+  onOpenProfiler: (smiles: string, name: string) => void;
+  onSendSeriesToCompare: (items: { name: string; smiles: string }[]) => void;
+  onLibraryChanged: () => void;
+}
 
 interface Props {
   activeSmiles: string;
@@ -23,6 +47,8 @@ interface Props {
   dossierRes: LiteratureDossierResponse | null;
   onDossierResChange: (res: LiteratureDossierResponse | null) => void;
   onExtractInDoc2Mol?: (url: string) => void;
+  initialSubTab?: "dossier" | "doc2mol" | "deep";
+  doc2molProps?: Doc2MolEmbedProps;
 }
 
 function formatLocalTime(iso?: string): string {
@@ -50,8 +76,16 @@ export const LiteraturePage: React.FC<Props> = ({
   dossierRes,
   onDossierResChange: setDossierRes,
   onExtractInDoc2Mol,
+  initialSubTab,
+  doc2molProps,
 }) => {
-  const [tab, setTab] = useState<"dossier" | "deep">("dossier");
+  const [tab, setTab] = useState<"dossier" | "doc2mol" | "deep">(initialSubTab ?? "dossier");
+
+  useEffect(() => {
+    if (initialSubTab) {
+      setTab(initialSubTab);
+    }
+  }, [initialSubTab]);
 
   // Literature Dossier state
   const [queryInput, setQueryInput] = useState(dossierRes?.query || activeName || "Ibuprofen");
@@ -184,44 +218,61 @@ export const LiteraturePage: React.FC<Props> = ({
   };
 
   return (
-    <div className="space-y-5">
-      {/* Mode Switcher */}
-      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => setTab("dossier")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
-                tab === "dossier"
-                  ? "bg-cyan-500/20 text-cyan-200"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              PubMed &amp; OpenAlex Target Dossier
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab("deep")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition ${
-                tab === "deep"
-                  ? "bg-violet-500/20 text-violet-200"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <Globe className="w-3.5 h-3.5" />
-              Deep Research Agent
-            </button>
-          </div>
-
+    <div className="space-y-4">
+      {/* Alpha-style Top Page Tabs */}
+      <PageTabBar
+        ariaLabel="Literature and patent research"
+        activeId={tab}
+        onChange={setTab}
+        tabs={[
+          {
+            id: "dossier",
+            label: "Target Dossier",
+            icon: <BookOpen className="w-3.5 h-3.5" />,
+            badge: dossierRes
+              ? (dossierRes.pubmed_papers?.length ?? 0) + (dossierRes.openalex_works?.length ?? 0)
+              : null,
+          },
+          ...(doc2molProps
+            ? [
+                {
+                  id: "doc2mol" as const,
+                  label: "Patents & Doc2Mol",
+                  icon: <FileUp className="w-3.5 h-3.5" />,
+                  badge: doc2molProps.extractRes?.validated_count ?? null,
+                },
+              ]
+            : []),
+          {
+            id: "deep",
+            label: "Deep Research",
+            icon: <Globe className="w-3.5 h-3.5" />,
+            badge: drJobs.length > 0 ? drJobs.length : null,
+            dot: runningDrJob ? "amber" : null,
+          },
+        ]}
+        rightSlot={
           <InfoTooltip term="literature_dossier" showIcon>
             <span className="text-[11px] text-slate-400">
-              Grounded NCBI PubMed + OpenAlex citations &amp; autonomous Deep Research dossiers
+              PubMed + OpenAlex citations &amp; patent/document SAR extraction
             </span>
           </InfoTooltip>
-        </div>
+        }
+      />
 
+      {tab === "doc2mol" && doc2molProps ? (
+        <Suspense
+          fallback={
+            <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-8 text-center text-xs text-slate-400">
+              Loading Patents &amp; Doc2Mol...
+            </div>
+          }
+        >
+          <Doc2MolPage {...doc2molProps} />
+        </Suspense>
+      ) : (
+      <>
+      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
         {tab === "dossier" && (
           <div className="space-y-2.5 pt-1">
             <div className="flex flex-wrap gap-2">
@@ -253,6 +304,39 @@ export const LiteraturePage: React.FC<Props> = ({
                   ? `Querying PubMed & OpenAlex... (${formatDuration(dossierElapsed)})`
                   : "Build Literature Dossier"}
               </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mr-1">
+                Quick Research Presets:
+              </span>
+              {[
+                {
+                  label: "In Vitro → In Planta Translation",
+                  query: '"in vitro" "in planta" herbicide translocation OR vacuole OR cuticle OR metabolism',
+                },
+                {
+                  label: "Pro-Herbicide Esters",
+                  query: "proherbicide ester hydrolysis carboxylesterase foliar penetration",
+                },
+                {
+                  label: "Plant NTSR Detox (CYP/GST/UGT)",
+                  query: "non-target-site resistance herbicide CYP81A GST UGT metabolism",
+                },
+                {
+                  label: "Chloroplast & Vacuolar Ion Trapping",
+                  query: "herbicide weak acid phloem chloroplast vacuole ion trapping Kleier Trapp",
+                },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => setQueryInput(preset.query)}
+                  className="px-2 py-0.5 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-200 transition"
+                >
+                  {preset.label}
+                </button>
+              ))}
             </div>
 
             <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
@@ -601,8 +685,8 @@ export const LiteraturePage: React.FC<Props> = ({
                 )}
 
                 {selectedDrJob.report_markdown ? (
-                  <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-4 whitespace-pre-wrap leading-relaxed text-slate-200 max-h-[560px] overflow-y-auto">
-                    {selectedDrJob.report_markdown}
+                  <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-4 max-h-[560px] overflow-y-auto">
+                    <AgentMarkdown content={selectedDrJob.report_markdown} />
                   </div>
                 ) : (
                   <div className="text-slate-400 py-8 text-center">
@@ -639,6 +723,8 @@ export const LiteraturePage: React.FC<Props> = ({
             )}
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   );

@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bot, ChevronDown, ChevronUp, Lightbulb } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { DOMAIN_PROFILES, IS_STANDALONE, mollabApi } from "../api";
+import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
 import { WorkbenchDecisionStrip } from "../components/WorkbenchDecisionStrip";
 import { openPrintableDossier } from "../dossierPrint";
 import { useElapsedSeconds } from "../useElapsedSeconds";
@@ -30,11 +32,14 @@ import { EnvelopePhyschemLens } from "./profiler/EnvelopePhyschemLens";
 import { FateMetabolismLens } from "./profiler/FateMetabolismLens";
 import { MechanismAnalogsLens } from "./profiler/MechanismAnalogsLens";
 import { MoleculeInspectorRail } from "./profiler/MoleculeInspectorRail";
+import { ProfilerAudienceBrief } from "./profiler/ProfilerAudienceBrief";
 import { ProfilerCommandBar } from "./profiler/ProfilerCommandBar";
 import { SafetyEcotoxLens } from "./profiler/SafetyEcotoxLens";
 import {
   looksLikeSmiles,
+  normalizeSafetySubTab,
   type FateSubTab,
+  type ProfilerAudienceMode,
   type SafetySubTab,
   type StoryLensId,
   type TriageSummary,
@@ -71,6 +76,7 @@ interface Props {
 }
 
 const BRIEF_COLLAPSED_STORAGE_KEY = "mollab_profiler_brief_collapsed_v1";
+const PROFILER_AUDIENCE_STORAGE_KEY = "mollab_profiler_audience_v1";
 
 function loadBriefCollapsed(): boolean {
   try {
@@ -80,11 +86,20 @@ function loadBriefCollapsed(): boolean {
   }
 }
 
+function loadProfilerAudience(): ProfilerAudienceMode {
+  try {
+    const v = window.localStorage.getItem(PROFILER_AUDIENCE_STORAGE_KEY);
+    if (v === "plain" || v === "chemist" || v === "dual") return v;
+  } catch {
+    // ignore storage errors
+  }
+  return "dual";
+}
+
 export const ProfilerPage: React.FC<Props> = ({
   activeSmiles,
   activeName,
   domainProfile = "agro_herbicide",
-  learningMode = false,
   projects,
   activeProjectId = "",
   onChangeActive,
@@ -108,14 +123,15 @@ export const ProfilerPage: React.FC<Props> = ({
 
   // Split-workbench Story-Arc Lens navigation
   const [storyLens, setStoryLens] = useState<StoryLensId>("envelope");
-  const [safetySubTab, setSafetySubTab] = useState<SafetySubTab>("alerts");
+  const [safetySubTab, setSafetySubTab] = useState<SafetySubTab>("hazards");
   const [fateSubTab, setFateSubTab] = useState<FateSubTab>("fate");
 
   useEffect(() => {
     if (!requestedLens) return;
     setStoryLens(requestedLens.lens);
+    setRailCollapsed(requestedLens.lens !== "envelope");
     if (requestedLens.safetySubTab) {
-      setSafetySubTab(requestedLens.safetySubTab);
+      setSafetySubTab(normalizeSafetySubTab(requestedLens.safetySubTab));
     }
     if (requestedLens.fateSubTab) {
       setFateSubTab(requestedLens.fateSubTab);
@@ -123,6 +139,16 @@ export const ProfilerPage: React.FC<Props> = ({
   }, [requestedLens]);
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [briefCollapsed, setBriefCollapsed] = useState<boolean>(() => loadBriefCollapsed());
+  const [audience, setAudience] = useState<ProfilerAudienceMode>(() => loadProfilerAudience());
+
+  const handleChangeAudience = (next: ProfilerAudienceMode) => {
+    setAudience(next);
+    try {
+      window.localStorage.setItem(PROFILER_AUDIENCE_STORAGE_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const [showAllDescriptors, setShowAllDescriptors] = useState(false);
   const [showPermeationPanel, setShowPermeationPanel] = useState(true);
@@ -787,11 +813,24 @@ export const ProfilerPage: React.FC<Props> = ({
   const d = profile?.descriptors;
   const isAgroMode = domainProfile.startsWith("agro_");
 
+  const handleChangeStoryLens = useCallback((nextLens: StoryLensId) => {
+    setStoryLens(nextLens);
+    setRailCollapsed(nextLens !== "envelope");
+  }, []);
+
   const jumpToLens = useCallback(
     (lens: StoryLensId, sub?: SafetySubTab | FateSubTab) => {
       setStoryLens(lens);
-      if (lens === "safety" && (sub === "alerts" || sub === "ecotox" || sub === "admet" || sub === "gpu_bio")) {
-        setSafetySubTab(sub);
+      setRailCollapsed(lens !== "envelope");
+      if (
+        lens === "safety" &&
+        sub &&
+        sub !== "fate" &&
+        sub !== "metabolism" &&
+        sub !== "regulatory" &&
+        sub !== "all"
+      ) {
+        setSafetySubTab(normalizeSafetySubTab(sub));
       } else if (
         lens === "fate_reg" &&
         (sub === "fate" || sub === "metabolism" || sub === "regulatory" || sub === "all")
@@ -930,349 +969,337 @@ export const ProfilerPage: React.FC<Props> = ({
         saveMsg={saveMsg}
       />
 
-      {/* Split Workbench: Sticky Left Molecule Rail + Right 5-Lens Story-Arc Workspace */}
+      {/* Full-Width Decision Strip + Sticky Alpha Tabs + Contextual Structure Rail */}
       {profile && d && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          <MoleculeInspectorRail
-            profile={profile}
-            domainProfile={domainProfile}
-            triageSummary={triageSummary}
-            hazardDs={hazardDs}
-            ghsData={ghsData}
-            ghsLoading={ghsLoading}
-            qsarModels={qsarModels}
-            selectedQsarId={selectedQsarId}
-            setSelectedQsarId={setSelectedQsarId}
-            qsarPred={qsarPred}
-            qsarPredLoading={qsarPredLoading}
-            structureView={structureView}
-            setStructureView={setStructureView}
-            explainMode={explainMode}
-            setExplainMode={setExplainMode}
-            explainEndpoint={explainEndpoint}
-            setExplainEndpoint={setExplainEndpoint}
-            explainData={explainData}
-            explainLoading={explainLoading}
-            explainErr={explainErr}
-            explainElapsed={explainElapsed}
-            confData={confData}
-            confLoading={confLoading}
-            confErr={confErr}
-            confElapsed={confElapsed}
-            selectedConfIdx={selectedConfIdx}
-            setSelectedConfIdx={setSelectedConfIdx}
-            strictAlerts={strictAlerts}
-            setStrictAlerts={setStrictAlerts}
-            highlightAlerts={highlightAlerts}
-            setHighlightAlerts={setHighlightAlerts}
-            selectedAlertIdx={selectedAlertIdx}
-            setSelectedAlertIdx={setSelectedAlertIdx}
-            onUpdateProfileAlerts={(updated) =>
-              setProfile((prev) =>
-                prev ? { ...updated, admet: prev.admet, agro: updated.agro ?? prev.agro } : updated
-              )
-            }
-            onRunProfile={(s, n, force) => void runProfile(s, n, force)}
-            onOpenInDocking={onOpenInDocking}
-            onAddToCompare={onAddToCompare}
-            onJumpToLens={jumpToLens}
-            railCollapsed={railCollapsed}
-            setRailCollapsed={setRailCollapsed}
-          />
-
-          <section
-            data-tour="profiler-main"
-            className={`${railCollapsed ? "lg:col-span-12" : "lg:col-span-8"} space-y-3.5 min-w-0`}
-          >
-            {/* Collapsible Learning Mode Plain-English Takeaway */}
-            {learningMode && (
-              <div className="bg-[#0d1424] border border-amber-500/35 border-l-4 border-l-amber-400 rounded-xl px-3.5 py-2.5 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-amber-300">
-                    <Lightbulb className="w-3.5 h-3.5" />
-                    <span>Learning Mode · Takeaway</span>
-                    {briefCollapsed && (
-                      <span className="font-normal normal-case text-slate-300 truncate max-w-[340px]">
-                        — {profile.name} (MW {d.mw}, cLogP {d.clogp},{" "}
-                        {domainProfile.startsWith("agro_") && profile.agro
-                          ? profile.agro.mobility_class
-                          : profile.boiled_egg.region}
-                        )
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    {!IS_STANDALONE && onExplainInAgent && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onExplainInAgent(
-                            `Explain ${profile.name} (${profile.canonical_smiles}) to me in plain English: walk through its key descriptors, ${
-                              domainProfile.startsWith("agro_")
-                                ? "plant mobility, soil leaching/fate, MoA, and ecotox alerts"
-                                : "oral/BBB permeation, ADMET flags, and PK profile"
-                            }, and highlight the biggest lesson from this structure.`,
-                            profile.canonical_smiles,
-                            profile.name
-                          )
-                        }
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 font-semibold text-[11px]"
-                      >
-                        <Bot className="w-3 h-3" />
-                        Ask Agent →
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={toggleBriefCollapsed}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10.5px]"
-                    >
-                      {briefCollapsed ? (
-                        <>
-                          Expand <ChevronDown className="w-3 h-3" />
-                        </>
-                      ) : (
-                        <>
-                          Hide <ChevronUp className="w-3 h-3" />
-                        </>
-                      )}
-                    </button>
-                  </div>
+        <div className="space-y-3.5">
+          {/* Full-Width Decision & Provenance Strip */}
+          {(() => {
+            const v = triageSummary?.overallVerdict;
+            const verdict =
+              v === "High Concern" ? "stop" : v === "Caution" ? "caution" : "go";
+            const verdictLabel = v || "Clean Profile";
+            const hasExp =
+              Boolean(envFateData?.measured_anchored) ||
+              Boolean(hazardDs?.epa_ecotox?.exact_match) ||
+              Boolean(hazardDs?.bee_toxicity?.exact_match);
+            const scoreLabel =
+              isAgroMode && profile.agro
+                ? `${profile.agro.herbicide_score}/100`
+                : `${d.qed}`;
+            const dt50Val = envFateData?.soil_dt50_days ?? profile.agro?.soil_dt50_days;
+            return (
+              <div className="flex flex-col xl:flex-row xl:items-center gap-2">
+                <div className="flex-1 min-w-0">
+                  <WorkbenchDecisionStrip
+                    verdict={verdict}
+                    verdictLabel={verdictLabel}
+                    summary={`${profile.name} (${d.mw} Da · cLogP ${d.clogp} · ${
+                      isAgroMode && profile.agro
+                        ? profile.agro.mobility_class.split(" (")[0]
+                        : profile.boiled_egg.region
+                    })`}
+                    metrics={[
+                      {
+                        label: isAgroMode ? "Agro Fit" : "QED",
+                        value: scoreLabel,
+                        tone: isAgroMode && profile.agro && profile.agro.herbicide_score >= 60 ? "emerald" : "cyan",
+                      },
+                      {
+                        label: "Alerts",
+                        value: `${profile.alerts.length}`,
+                        tone: profile.alerts.some((a) => a.severity === "high")
+                          ? "rose"
+                          : profile.alerts.length > 0
+                          ? "amber"
+                          : "emerald",
+                      },
+                      ...(isAgroMode && dt50Val != null
+                        ? [
+                            {
+                              label: "Soil DT50",
+                              value: `${dt50Val}d`,
+                              tone: (dt50Val > 120 ? "rose" : dt50Val > 60 ? "amber" : "emerald") as "rose" | "amber" | "emerald",
+                            },
+                          ]
+                        : [{ label: "LogD7.4", value: `${d.logd_74}`, tone: "cyan" as const }]),
+                      {
+                        label: isAgroMode ? "MoA" : "Lipinski",
+                        value: isAgroMode
+                          ? hazardDs?.moa_prediction?.predicted_code || "Unassigned"
+                          : `${4 - profile.rules.lipinski_violations}/4`,
+                        tone: "slate",
+                      },
+                    ]}
+                    provenance={
+                      hasExp
+                        ? {
+                            kind: "mixed",
+                            label: "MEASURED + IN SILICO",
+                            detail: "Anchored with IUCLID / OECD / Wet-Lab experimental measurements where available",
+                          }
+                        : {
+                            kind: "insilico",
+                            label: "IN SILICO · RDKIT / ADMET",
+                            detail: "RDKit descriptors + GPU ADMET-AI + mechanistic environmental fate",
+                          }
+                    }
+                    action={
+                      v === "High Concern" || v === "Caution"
+                        ? {
+                            label: "Design around liability →",
+                            tone: v === "High Concern" ? "amber" : "cyan",
+                            onClick: () =>
+                              onOpenInLeadLab(
+                                profile.canonical_smiles,
+                                profile.name,
+                                `Address ${profile.name} key liabilities (${
+                                  profile.alerts.map((a) => a.catalog).slice(0, 2).join(", ") ||
+                                  envFateData?.pmt_status ||
+                                  "safety/fate flags"
+                                }) while retaining target activity and plant uptake.`,
+                                "Profiler Decision Strip"
+                              ),
+                          }
+                        : undefined
+                    }
+                  />
                 </div>
-
-                {!briefCollapsed && (
-                  <p className="text-[11.5px] text-slate-300 leading-relaxed mt-1.5">
-                    <strong className="text-slate-100">{profile.name}</strong> (MW {d.mw}, cLogP {d.clogp}, TPSA{" "}
-                    {d.tpsa} Å²) is{" "}
-                    {d.clogp < 1
-                      ? "fairly polar"
-                      : d.clogp <= 3.5
-                      ? "in the balanced lipophilicity sweet spot"
-                      : "quite lipophilic (watch aqueous solubility)"}
-                    .{" "}
-                    {domainProfile.startsWith("agro_") && profile.agro ? (
-                      <>
-                        In plants, its profile sits in the{" "}
-                        <strong className="text-cyan-200">{profile.agro.mobility_class}</strong> envelope (soil GUS{" "}
-                        <strong>{triageSummary?.gusScore != null ? triageSummary.gusScore.toFixed(2) : "—"}</strong>{" "}
-                        {triageSummary?.gusScore != null && triageSummary.gusScore > 2.8
-                          ? "→ potential groundwater leacher"
-                          : triageSummary?.gusScore != null && triageSummary.gusScore >= 1.8
-                          ? "→ transitional soil mobility"
-                          : "→ low leaching risk"}
-                        ).
-                      </>
-                    ) : (
-                      <>
-                        Permeation sits in{" "}
-                        <strong className="text-cyan-200">{profile.boiled_egg.region}</strong> with SA {d.sa_score}/10 (
-                        {d.sa_score <= 4 ? "easy to synthesize" : "moderate–complex synthesis"}).
-                      </>
-                    )}{" "}
-                    {triageSummary && triageSummary.totalAlerts > 0
-                      ? `Flagged ${triageSummary.totalAlerts} structural alert${
-                          triageSummary.totalAlerts === 1 ? "" : "s"
-                        } — use the 2D Explain view to see which functional group triggers risk.`
-                      : "Clean against standard structural alert filters."}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* Consistent Decision & Provenance Strip */}
-            {(() => {
-              const v = triageSummary?.overallVerdict;
-              const verdict =
-                v === "High Concern" ? "stop" : v === "Caution" ? "caution" : "go";
-              const verdictLabel = v || "Clean Profile";
-              const hasExp =
-                Boolean(envFateData?.measured_anchored) ||
-                Boolean(hazardDs?.epa_ecotox?.exact_match) ||
-                Boolean(hazardDs?.bee_toxicity?.exact_match);
-              const scoreLabel =
-                isAgroMode && profile.agro
-                  ? `${profile.agro.herbicide_score}/100`
-                  : `${d.qed}`;
-              const dt50Val = envFateData?.soil_dt50_days ?? profile.agro?.soil_dt50_days;
-              return (
-                <WorkbenchDecisionStrip
-                  verdict={verdict}
-                  verdictLabel={verdictLabel}
-                  summary={`${profile.name} (${d.mw} Da · cLogP ${d.clogp} · ${
-                    isAgroMode && profile.agro
-                      ? profile.agro.mobility_class.split(" (")[0]
-                      : profile.boiled_egg.region
-                  })`}
-                  metrics={[
-                    {
-                      label: isAgroMode ? "Agro Fit" : "QED",
-                      value: scoreLabel,
-                      tone: isAgroMode && profile.agro && profile.agro.herbicide_score >= 60 ? "emerald" : "cyan",
-                    },
-                    {
-                      label: "Alerts",
-                      value: `${profile.alerts.length}`,
-                      tone: profile.alerts.some((a) => a.severity === "high")
-                        ? "rose"
-                        : profile.alerts.length > 0
-                        ? "amber"
-                        : "emerald",
-                    },
-                    ...(isAgroMode && dt50Val != null
-                      ? [
-                          {
-                            label: "Soil DT50",
-                            value: `${dt50Val}d`,
-                            tone: (dt50Val > 120 ? "rose" : dt50Val > 60 ? "amber" : "emerald") as "rose" | "amber" | "emerald",
-                          },
-                        ]
-                      : [{ label: "LogD7.4", value: `${d.logd_74}`, tone: "cyan" as const }]),
-                    {
-                      label: isAgroMode ? "MoA" : "Lipinski",
-                      value: isAgroMode
-                        ? hazardDs?.moa_prediction?.predicted_code || "Unassigned"
-                        : `${4 - profile.rules.lipinski_violations}/4`,
-                      tone: "slate",
-                    },
-                  ]}
-                  provenance={
-                    hasExp
-                      ? {
-                          kind: "mixed",
-                          label: "MEASURED + IN SILICO",
-                          detail: "Anchored with IUCLID / OECD / Wet-Lab experimental measurements where available",
-                        }
-                      : {
-                          kind: "insilico",
-                          label: "IN SILICO · RDKIT / ADMET",
-                          detail: "RDKit descriptors + GPU ADMET-AI + mechanistic environmental fate",
-                        }
-                  }
-                  action={
-                    v === "High Concern" || v === "Caution"
-                      ? {
-                          label: "Design around liability →",
-                          tone: v === "High Concern" ? "amber" : "cyan",
-                          onClick: () =>
-                            onOpenInLeadLab(
-                              profile.canonical_smiles,
-                              profile.name,
-                              `Address ${profile.name} key liabilities (${
-                                profile.alerts.map((a) => a.catalog).slice(0, 2).join(", ") ||
-                                envFateData?.pmt_status ||
-                                "safety/fate flags"
-                              }) while retaining target activity and plant uptake.`,
-                              "Profiler Decision Strip"
-                            ),
-                        }
-                      : undefined
-                  }
+                <SaveToNotebookButton
+                  entryKey={`profiler:${profile.canonical_smiles}:${verdictLabel}:${dt50Val ?? ""}`}
+                  className="shrink-0 py-2 rounded-xl"
+                  buildPayload={() => ({
+                    title: `${profile.name} — Profiler Snapshot (${verdictLabel})`,
+                    category: "lab_note",
+                    status: v === "High Concern" ? "decision" : "validated",
+                    project_id: typeof activeProjectId === "number" ? activeProjectId : null,
+                    active_smiles: profile.canonical_smiles,
+                    active_name: profile.name,
+                    tags: ["profiler", isAgroMode ? "agro" : "pharma", verdictLabel.toLowerCase().replace(/\s+/g, "-")],
+                    molecules: [
+                      {
+                        smiles: profile.canonical_smiles,
+                        name: profile.name,
+                        role: "Lead",
+                      },
+                    ],
+                    metrics: [
+                      {
+                        label: isAgroMode ? "Agro Fit" : "QED",
+                        value: scoreLabel,
+                        tone: "emerald",
+                      },
+                      { label: "Alerts", value: `${profile.alerts.length}`, tone: profile.alerts.length > 0 ? "amber" : "emerald" },
+                      isAgroMode && dt50Val != null
+                        ? { label: "Soil DT50", value: `${dt50Val}d`, tone: dt50Val > 120 ? "rose" : "emerald" }
+                        : { label: "LogD7.4", value: `${d.logd_74}`, tone: "cyan" },
+                      { label: "MW / cLogP", value: `${d.mw} / ${d.clogp}`, tone: "slate" },
+                    ],
+                    content: `## Compound Profile Snapshot — ${profile.name}\n\n- **Formula:** \`${profile.formula}\` · **MW:** ${d.mw} Da · **cLogP:** ${d.clogp} · **TPSA:** ${d.tpsa} Å² · **QED:** ${d.qed}\n- **Overall Verdict:** ${verdictLabel}\n- **Structural Alerts (${profile.alerts.length}):** ${
+                      profile.alerts.map((a) => `${a.catalog}: ${a.description}`).slice(0, 4).join("; ") || "None"
+                    }\n- **Mobility / Distribution:** ${
+                      isAgroMode && profile.agro ? profile.agro.mobility_class : profile.boiled_egg.region
+                    }${envFateData?.pmt_status ? `\n- **Env Fate / PMT:** ${envFateData.pmt_status} (DT50 ${dt50Val ?? "?"}d)` : ""}`,
+                  })}
                 />
-              );
-            })()}
+              </div>
+            );
+          })()}
 
-            {/* Sticky 5-Lens Story-Arc Tabs */}
-            <div
-              ref={tabsSectionRef}
-              role="tablist"
-              aria-label="Profiler analysis lenses"
-              className="sticky top-9 z-20 bg-[#080d1a]/95 backdrop-blur-md border-b border-slate-700/90 pt-1 px-1 flex flex-wrap items-end gap-1 text-[11.5px]"
-            >
-              {[
+          {/* Full-Width Sticky 5-Lens Alpha Story-Arc Tabs + Structure Rail Toggle */}
+          <div
+            ref={tabsSectionRef}
+            className="sticky top-9 z-20 bg-[#0b1120]/95 backdrop-blur-md pt-1"
+          >
+            <PageTabBar
+              ariaLabel="Profiler analysis lenses"
+              activeId={storyLens}
+              onChange={handleChangeStoryLens}
+              tabs={[
                 {
-                  id: "envelope" as const,
-                  label: "1 · Envelope",
+                  id: "envelope",
+                  label: "Overview",
                   title: "Crop Protection Envelope, Physicochemical Grid & BOILED-Egg / pH-LogD",
                   badge: isAgroMode && profile.agro ? `H ${profile.agro.herbicide_score}` : `QED ${d.qed}`,
-                  badgeTone: "text-emerald-300 border-slate-700",
                 },
                 {
-                  id: "mechanism" as const,
-                  label: "2 · MoA & Analogs",
+                  id: "mechanism",
+                  label: "MoA & Analogs",
                   title: "HRAC/FRAC/IRAC Mode of Action, ML/3D Novelty & Experimental Read-Across",
                   badge: hazardDs?.moa_prediction?.predicted_code
                     ? hazardDs.moa_prediction.novel_moa_candidate
                       ? "Novel?"
                       : hazardDs.moa_prediction.predicted_code
                     : raData
-                    ? `${raData.analogs.length}`
+                    ? raData.analogs.length
                     : null,
-                  badgeTone: hazardDs?.moa_prediction?.novel_moa_candidate
-                    ? "text-violet-300 border-violet-500/45"
-                    : "text-cyan-300 border-slate-700",
+                  dot: hazardDs?.moa_prediction?.novel_moa_candidate ? "cyan" : null,
                 },
                 {
-                  id: "safety" as const,
-                  label: "3 · Safety & ADMET",
-                  title: "Structural Alerts, Pollinator/Aquatic Ecotox, ADMET-AI (44) & GPU Bio-Models",
+                  id: "safety",
+                  label: "Safety & Alerts",
+                  title: "Hazards & Ecotox, ADMET-AI & Bio-Models, IUCLID Evidence & OECD Toolbox",
                   badge:
                     triageSummary && triageSummary.badgeCount > 0
-                      ? `${triageSummary.badgeCount}`
-                      : profile.admet?.endpoints.length
-                      ? `${profile.admet.endpoints.length}`
-                      : "Clean",
-                  badgeTone:
+                      ? triageSummary.badgeCount
+                      : profile.admet?.endpoints.length || "Clean",
+                  dot:
                     triageSummary?.overallVerdict === "High Concern"
-                      ? "text-rose-300 border-rose-500/45"
+                      ? "rose"
                       : triageSummary?.overallVerdict === "Caution"
-                      ? "text-amber-200 border-amber-500/45"
-                      : "text-emerald-300 border-emerald-500/40",
+                      ? "amber"
+                      : "emerald",
                 },
                 {
-                  id: "fate_reg" as const,
-                  label: "4 · Fate & Reg",
+                  id: "fate_reg",
+                  label: "Fate & Reg",
                   title: "Soil/Water Fate (PMT/GUS), Degradate Tree, CYP Soft-Spots & EU/EPA/ANVISA Scorecard",
                   badge: envFateData
                     ? envFateData.degradate_trap_count > 0
-                      ? `${envFateData.degradate_trap_count} Trap${
-                          envFateData.degradate_trap_count > 1 ? "s" : ""
-                        }`
+                      ? `${envFateData.degradate_trap_count} Trap${envFateData.degradate_trap_count > 1 ? "s" : ""}`
                       : envFateData.pmt_status !== "Pass"
                       ? envFateData.pmt_status.replace(" Risk (TFA Degradate)", "·TFA")
                       : `GUS ${envFateData.exposure.gus_at_ph}`
                     : null,
-                  badgeTone:
+                  dot:
                     envFateData && (envFateData.pmt_status !== "Pass" || envFateData.degradate_trap_count > 0)
-                      ? "text-rose-300 border-rose-500/45"
+                      ? "rose"
                       : envFateData && envFateData.exposure.gus_at_ph > 2.8
-                      ? "text-amber-200 border-amber-500/45"
-                      : "text-cyan-300 border-slate-700",
+                      ? "amber"
+                      : null,
                 },
                 {
-                  id: "copilot" as const,
-                  label: "5 · Optimize",
+                  id: "copilot",
+                  label: "Optimize",
                   title: "Gemini MedChem Optimization Copilot & Lead Lab / Docking / PBPK Bridges",
-                  badge: aiData ? `${aiData.proposals.length}` : null,
-                  badgeTone: "text-violet-300 border-slate-700",
+                  badge: aiData ? aiData.proposals.length : null,
                 },
-              ].map((tab) => {
-                const active = storyLens === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    title={tab.title}
-                    onClick={() => setStoryLens(tab.id)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-t-lg -mb-px font-semibold whitespace-nowrap shrink-0 transition focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400/70 ${
-                      active
-                        ? "bg-[#0d1424] text-emerald-200 border border-slate-700/90 border-t-2 border-t-emerald-400 border-b-[#0d1424] shadow-sm"
-                        : "bg-slate-900/45 text-slate-400 hover:text-slate-100 hover:bg-slate-800/65 border border-slate-800/75 border-b-transparent"
-                    }`}
+              ]}
+              rightSlot={
+                <div className="flex flex-wrap items-center gap-2">
+                  <div
+                    className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[10.5px]"
+                    role="group"
+                    aria-label="Profiler explanation readability mode"
                   >
-                    <span>{tab.label}</span>
-                    {tab.badge && (
-                      <span
-                        className={`px-1.5 py-0.2 rounded bg-slate-900/90 border text-[10px] font-mono ${tab.badgeTone}`}
+                    {(
+                      [
+                        { id: "dual", label: "Dual View" },
+                        { id: "plain", label: "Plain English" },
+                        { id: "chemist", label: "Chemist Detail" },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => handleChangeAudience(m.id)}
+                        className={`px-2 py-0.5 rounded font-semibold transition-colors ${
+                          audience === m.id
+                            ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
+                            : "text-slate-400 hover:text-slate-200 border border-transparent"
+                        }`}
                       >
-                        {tab.badge}
-                      </span>
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRailCollapsed((prev) => !prev)}
+                    title={
+                      railCollapsed
+                        ? "Show 2D/3D structure sketcher & quick stats beside this workspace"
+                        : "Hide structure panel for full-width view"
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-200 font-semibold text-[11px] transition-colors"
+                  >
+                    {railCollapsed ? (
+                      <>
+                        <PanelLeftOpen className="w-3.5 h-3.5" />
+                        <span>Structure &amp; Sketcher</span>
+                      </>
+                    ) : (
+                      <>
+                        <PanelLeftClose className="w-3.5 h-3.5" />
+                        <span>Hide Structure</span>
+                      </>
                     )}
                   </button>
-                );
-              })}
-            </div>
+                </div>
+              }
+            />
+          </div>
+
+          {/* Contextual Split (Overview or pinned Structure Drawer) vs. Full-Width Flow */}
+          <div className={railCollapsed ? "space-y-4" : "grid grid-cols-1 lg:grid-cols-12 gap-4 items-start"}>
+            {!railCollapsed && (
+              <MoleculeInspectorRail
+                profile={profile}
+                domainProfile={domainProfile}
+                triageSummary={triageSummary}
+                hazardDs={hazardDs}
+                ghsData={ghsData}
+                ghsLoading={ghsLoading}
+                qsarModels={qsarModels}
+                selectedQsarId={selectedQsarId}
+                setSelectedQsarId={setSelectedQsarId}
+                qsarPred={qsarPred}
+                qsarPredLoading={qsarPredLoading}
+                structureView={structureView}
+                setStructureView={setStructureView}
+                explainMode={explainMode}
+                setExplainMode={setExplainMode}
+                explainEndpoint={explainEndpoint}
+                setExplainEndpoint={setExplainEndpoint}
+                explainData={explainData}
+                explainLoading={explainLoading}
+                explainErr={explainErr}
+                explainElapsed={explainElapsed}
+                confData={confData}
+                confLoading={confLoading}
+                confErr={confErr}
+                confElapsed={confElapsed}
+                selectedConfIdx={selectedConfIdx}
+                setSelectedConfIdx={setSelectedConfIdx}
+                strictAlerts={strictAlerts}
+                setStrictAlerts={setStrictAlerts}
+                highlightAlerts={highlightAlerts}
+                setHighlightAlerts={setHighlightAlerts}
+                selectedAlertIdx={selectedAlertIdx}
+                setSelectedAlertIdx={setSelectedAlertIdx}
+                onUpdateProfileAlerts={(updated) =>
+                  setProfile((prev) =>
+                    prev ? { ...updated, admet: prev.admet, agro: updated.agro ?? prev.agro } : updated
+                  )
+                }
+                onRunProfile={(s, n, force) => void runProfile(s, n, force)}
+                onOpenInDocking={onOpenInDocking}
+                onAddToCompare={onAddToCompare}
+                onJumpToLens={jumpToLens}
+                railCollapsed={railCollapsed}
+                setRailCollapsed={setRailCollapsed}
+              />
+            )}
+
+            <section
+              data-tour="profiler-main"
+              className={`${railCollapsed ? "w-full" : "lg:col-span-8"} space-y-4 min-w-0`}
+            >
+              <ProfilerAudienceBrief
+                audience={audience}
+                storyLens={storyLens}
+                safetySubTab={safetySubTab}
+                profile={profile}
+                isAgroMode={isAgroMode}
+                triageSummary={triageSummary}
+                hazardDs={hazardDs}
+                ghsData={ghsData}
+                envFateData={envFateData}
+                raData={raData}
+                aiData={aiData}
+                collapsed={briefCollapsed}
+                onToggleCollapsed={toggleBriefCollapsed}
+                onExplainInAgent={onExplainInAgent}
+              />
 
             {/* Active Story-Arc Lens */}
             {storyLens === "envelope" && (
@@ -1313,6 +1340,7 @@ export const ProfilerPage: React.FC<Props> = ({
             {storyLens === "safety" && (
               <SafetyEcotoxLens
                 profile={profile}
+                audience={audience}
                 safetySubTab={safetySubTab}
                 setSafetySubTab={setSafetySubTab}
                 strictAlerts={strictAlerts}
@@ -1416,7 +1444,8 @@ export const ProfilerPage: React.FC<Props> = ({
                 onAddToCompare={onAddToCompare}
               />
             )}
-          </section>
+            </section>
+          </div>
         </div>
       )}
     </div>
