@@ -1103,6 +1103,15 @@ def _parse_mutation_spec(spec: str, fallback_residue: str = "") -> Optional[Tupl
             target_res = (fallback_residue or f"{wt3}{num}").strip().upper()
             return target_res, mut3, f"{wt3.title()}{num}{mut3.title()}"
 
+    # Alanine-scan fallback for descriptive hotspot sites (e.g. HPPD HIS226 triad / PHE381 pi-clamp)
+    fb = (fallback_residue or "").strip().upper()
+    mfb = re.match(r"^([A-Z]{3})\s*(\d+)$", fb)
+    if mfb and mfb.group(1) in _AA3_SET:
+        wt3 = mfb.group(1)
+        num = mfb.group(2)
+        mut3 = "GLY" if wt3 == "ALA" else "ALA"
+        return f"{wt3}{num}", mut3, f"{wt3.title()}{num}{mut3.title()}"
+
     return None
 
 

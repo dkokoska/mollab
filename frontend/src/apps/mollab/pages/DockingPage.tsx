@@ -422,15 +422,20 @@ export const DockingPage: React.FC<Props> = ({
     }
   };
 
-  const handleRunTsrScan = async (force = false) => {
+  const handleRunTsrScan = async (force = false, pdbOverride?: string) => {
     const clean = smilesInput.trim();
     if (!clean) return;
+    const targetPdb = (pdbOverride ?? effectivePdb).trim().toUpperCase();
+    if (pdbOverride) {
+      setSelectedPdb(targetPdb);
+      setCustomPdb("");
+    }
     setTsrLoading(true);
     setTsrErr(null);
     try {
       const res = await mollabApi.runDockingResistanceScan({
         smiles: clean,
-        pdb_id: effectivePdb,
+        pdb_id: targetPdb,
         conformer_count: Math.min(12, Math.max(4, conformerCount)),
         box_size: boxSize,
         force,
@@ -786,7 +791,12 @@ export const DockingPage: React.FC<Props> = ({
       )}
 
       {/* Target & GPU Docking / Flexible Co-Folding Controls */}
-      {mode !== "batch" && mode !== "pockets" && mode !== "pharmacophore" && !(mode === "docking" && dockRes && !setupExpanded) && (
+      {mode !== "batch" &&
+        mode !== "pockets" &&
+        mode !== "pharmacophore" &&
+        mode !== "tsr" &&
+        mode !== "selectivity" &&
+        !(mode === "docking" && dockRes && !setupExpanded) && (
       <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
         {/* 1-Click Presets */}
         {mode !== "cofolding" && (
@@ -920,17 +930,19 @@ export const DockingPage: React.FC<Props> = ({
               placeholder="PDB ID (4COX)"
               className="w-32 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 font-mono text-cyan-200 uppercase text-center shrink-0"
             />
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                disabled={dockLoading || selectLoading}
-                onClick={() => void handleRunDocking()}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold whitespace-nowrap disabled:opacity-50"
-              >
-                <Play className="w-3.5 h-3.5" />
-                {dockLoading ? `Docking... (${formatElapsed(dockElapsed)})` : "Dock Target"}
-              </button>
-            </div>
+            {mode !== "cofolding" && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={dockLoading || selectLoading}
+                  onClick={() => void handleRunDocking()}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold whitespace-nowrap disabled:opacity-50"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  {dockLoading ? `Docking... (${formatElapsed(dockElapsed)})` : "Dock Target"}
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -2048,6 +2060,98 @@ export const DockingPage: React.FC<Props> = ({
               {tsrLoading ? `Scanning (${formatElapsed(tsrElapsed)})` : tsrRes ? "Re-run TSR Scan" : "Run TSR Scan"}
             </button>
           </div>
+
+          {/* Compact TSR Target Selector & Quick Picks */}
+          <div className="bg-[#09101f] border border-slate-800 rounded-lg p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold shrink-0">
+                Target Protein:
+              </span>
+              <select
+                value={selectedPdb}
+                onChange={(e) => {
+                  setSelectedPdb(e.target.value);
+                  setCustomPdb("");
+                }}
+                className="flex-1 min-w-[230px] px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 text-xs"
+              >
+                {[...targets]
+                  .sort((a, b) => (b.resistance_sites?.length ?? 0) - (a.resistance_sites?.length ?? 0))
+                  .map((t) => (
+                    <option key={t.pdb_id} value={t.pdb_id}>
+                      {t.pdb_id} — {t.name}
+                      {(t.resistance_sites?.length ?? 0) > 0 ? ` (${t.resistance_sites!.length} TSR sites)` : ""}
+                    </option>
+                  ))}
+              </select>
+              <div className="flex flex-wrap items-center gap-1">
+                {[
+                  { pdbId: "6J63", label: "6J63 · HPPD" },
+                  { pdbId: "1YHY", label: "1YHY · ALS" },
+                  { pdbId: "1SEZ", label: "1SEZ · PPO" },
+                  { pdbId: "1G6S", label: "1G6S · EPSPS" },
+                  { pdbId: "1UYR", label: "1UYR · ACCase" },
+                  { pdbId: "2FBW", label: "2FBW · SDHI" },
+                  { pdbId: "1SQB", label: "1SQB · QoI" },
+                  { pdbId: "4WMZ", label: "4WMZ · CYP51" },
+                ].map((q) => (
+                  <button
+                    key={q.pdbId}
+                    type="button"
+                    disabled={tsrLoading || dockLoading}
+                    onClick={() => void handleRunTsrScan(false, q.pdbId)}
+                    className={`px-2 py-1 rounded-md border text-[10.5px] font-semibold transition disabled:opacity-50 ${
+                      effectivePdb === q.pdbId
+                        ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                        : "bg-slate-900 hover:bg-slate-800 border-slate-700/80 text-slate-300"
+                    }`}
+                  >
+                    {q.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {activeTarget && (activeTarget.moa_code || (activeTarget.resistance_sites?.length ?? 0) > 0) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80 text-[11px]">
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeTarget.moa_code && (
+                    <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/45 text-emerald-200 font-bold">
+                      {activeTarget.moa_code}
+                    </span>
+                  )}
+                  {activeTarget.moa_group && (
+                    <span className="text-slate-300">{activeTarget.moa_group}</span>
+                  )}
+                </div>
+                {activeTarget.resistance_sites && activeTarget.resistance_sites.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                      Known TSR Sites:
+                    </span>
+                    {activeTarget.resistance_sites.map((site) => (
+                      <span
+                        key={site.residue}
+                        title={`${site.mutation} (${site.risk} TSR) — ${site.note}`}
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono cursor-help ${
+                          TSR_RISK_BADGE[site.risk] ?? TSR_RISK_BADGE.Moderate
+                        }`}
+                      >
+                        <AlertTriangle className="w-2.5 h-2.5" />
+                        {site.residue}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {tsrErr && (
+            <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-rose-300 text-[11px]">
+              {tsrErr}
+            </div>
+          )}
           {tsrRes && tsrRes.pdb_id === effectivePdb ? (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/70 border border-slate-800 rounded-lg px-3.5 py-2.5">
@@ -2130,6 +2234,11 @@ export const DockingPage: React.FC<Props> = ({
               {selectLoading ? `Sweeping (${formatElapsed(selectElapsed)})` : selectRes ? "Re-run Sweep" : "Run 8-Target Sweep"}
             </button>
           </div>
+          {selectErr && (
+            <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-rose-300 text-[11px]">
+              {selectErr}
+            </div>
+          )}
           {selectRes ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {selectRes.results.map((r) => {
