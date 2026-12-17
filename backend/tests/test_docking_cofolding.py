@@ -646,7 +646,11 @@ def test_openmm_pose_stability_md(mollab_client):
     st_resp = client.get("/api/mollab/docking/md-status")
     assert st_resp.status_code == 200, st_resp.text
     st = st_resp.json()
-    assert st["available"] is True
+    assert isinstance(st["available"], bool)
+    assert "available_platforms" in st
+    if not st["available"]:
+        assert st["active_platform"] is None
+        pytest.skip(f"OpenMM not installed in this environment: {st.get('note', '')}")
     assert st["active_platform"] in ("CUDA", "OpenCL", "CPU", "Reference")
 
     pdb_text = "\n".join(
