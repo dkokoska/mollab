@@ -1567,21 +1567,34 @@ def retrieve_custom_dataset_candidates(
     dataset_ids: Sequence[int],
     *,
     reference_smiles: str = "",
+    reference_smiles_list: Optional[Sequence[str]] = None,
     limit_per_dataset: int = 150,
 ) -> Tuple[List[Dict[str, str]], List[str]]:
-    """Retrieve diverse or reference-similar candidates from selected custom datasets for Hit Discovery."""
+    """Retrieve diverse or reference/MoA-ensemble similar candidates from selected custom datasets for Hit Discovery."""
     candidates: List[Dict[str, str]] = []
     warnings: List[str] = []
     cap = max(10, min(500, int(limit_per_dataset)))
 
-    ref_clean = (reference_smiles or "").strip()
-    ref_valid = False
-    if ref_clean:
+    raw_refs: List[str] = []
+    if reference_smiles_list:
+        raw_refs.extend(str(s or "").strip() for s in reference_smiles_list)
+    if (reference_smiles or "").strip():
+        raw_refs.append(reference_smiles.strip())
+
+    valid_refs: List[str] = []
+    seen_ref_canon: set = set()
+    for r_raw in raw_refs:
+        if not r_raw:
+            continue
         try:
-            standardize_smiles(ref_clean)
-            ref_valid = True
+            _, r_canon, _, _ = standardize_smiles(r_raw)
         except Exception:
-            ref_valid = False
+            continue
+        if r_canon not in seen_ref_canon:
+            seen_ref_canon.add(r_canon)
+            valid_refs.append(r_canon)
+        if len(valid_refs) >= 6:
+            break
 
     for ds_id in dataset_ids:
         try:
@@ -1595,11 +1608,39 @@ def retrieve_custom_dataset_candidates(
         if not compounds:
             continue
 
-        if ref_valid:
+        if len(valid_refs) > 1:
+            per_ref_k = max(30, min(cap, int(cap / len(valid_refs)) + 35))
+            best_by_smi: Dict[str, Tuple[float, Dict[str, str]]] = {}
+            for ref_smi in valid_refs:
+                res = search_custom_dataset(
+                    conn,
+                    dataset_id=int(ds_id),
+                    query_smiles=ref_smi,
+                    mode="hybrid",
+                    top_k=per_ref_k,
+                    render_svg=False,
+                )
+                for h in res["hits"]:
+                    csmi = h["canonical_smiles"]
+                    sc = float(h.get("combined_score") or 0.0)
+                    prev = best_by_smi.get(csmi)
+                    if prev is None or sc > prev[0]:
+                        best_by_smi[csmi] = (
+                            sc,
+                            {
+                                "name": h["name"],
+                                "smiles": csmi,
+                                "source": source_tag,
+                            },
+                        )
+            merged = sorted(best_by_smi.values(), key=lambda x: x[0], reverse=True)
+            for _, row in merged[:cap]:
+                candidates.append(row)
+        elif len(valid_refs) == 1:
             res = search_custom_dataset(
                 conn,
                 dataset_id=int(ds_id),
-                query_smiles=ref_clean,
+                query_smiles=valid_refs[0],
                 mode="hybrid",
                 top_k=cap,
                 render_svg=False,

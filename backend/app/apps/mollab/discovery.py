@@ -586,11 +586,21 @@ def run_wide_net_screen(
     prune_eu_non_approvable: bool = False,
     max_per_scaffold: int = 0,
     reward_scaffold_hops: bool = False,
+    skip_moa_public_harvest: bool = False,
 ) -> Dict[str, Any]:
     """Execute a 3-tier wide-net discovery funnel (multi-source ingest -> CPU RDKit & novelty -> 3D USRCAT + QSAR + GPU ADMET + MoA/Ecotox)."""
     dom = normalize_domain_profile(domain_profile)
     warnings: List[str] = []
     pool: List[Dict[str, str]] = []
+
+    parsed_moa = parse_moa_code_spec(moa_group_code)
+    ref_inputs: List[str] = []
+    if (reference_smiles or "").strip():
+        ref_inputs.append(reference_smiles.strip())
+    if parsed_moa:
+        for ms in get_moa_group_smiles(conn, moa_group_code, limit=5):
+            if ms not in ref_inputs:
+                ref_inputs.append(ms)
 
     if include_starter_library:
         pool.extend(AGRO_NP_STARTER_LIBRARY)
@@ -607,6 +617,7 @@ def run_wide_net_screen(
             conn,
             custom_dataset_ids,
             reference_smiles=reference_smiles,
+            reference_smiles_list=ref_inputs,
             limit_per_dataset=custom_dataset_limit,
         )
         pool.extend(ds_cands)
@@ -616,8 +627,7 @@ def run_wide_net_screen(
         pool.extend(uploaded_candidates)
 
     eff_public_query = (public_query or "").strip()
-    parsed_moa = parse_moa_code_spec(moa_group_code)
-    if not eff_public_query and parsed_moa:
+    if not eff_public_query and parsed_moa and not skip_moa_public_harvest:
         hint = CHEMBL_MOA_TARGET_HINTS.get(parsed_moa)
         eff_public_query = hint[0] if hint else ""
 
@@ -645,14 +655,6 @@ def run_wide_net_screen(
     ref_canon = ""
     ref_fps: List[Any] = []
     ref_usrcat_vecs: List[List[float]] = []
-
-    ref_inputs: List[str] = []
-    if (reference_smiles or "").strip():
-        ref_inputs.append(reference_smiles.strip())
-    if parsed_moa:
-        for ms in get_moa_group_smiles(conn, moa_group_code, limit=5):
-            if ms not in ref_inputs:
-                ref_inputs.append(ms)
 
     for idx_r, r_raw in enumerate(ref_inputs[:6]):
         try:

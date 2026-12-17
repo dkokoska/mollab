@@ -636,6 +636,7 @@ async def execute_wide_net_screen(
     prune_eu_non_approvable: bool = Form(False),
     max_per_scaffold: int = Form(0),
     reward_scaffold_hops: bool = Form(False),
+    skip_moa_public_harvest: bool = Form(False),
 ):
     file_bytes: Optional[bytes] = None
     filename = ""
@@ -673,6 +674,7 @@ async def execute_wide_net_screen(
                 uploaded_candidates=uploaded_cands,
                 public_query=public_query,
                 public_limit=public_limit,
+                skip_moa_public_harvest=skip_moa_public_harvest,
                 brics_seed_smiles=seed_list,
                 brics_max_generated=brics_max_generated,
                 reference_smiles=reference_smiles,

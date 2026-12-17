@@ -1026,6 +1026,7 @@ export const serverMolLabApi = {
     pruneEuNonApprovable?: boolean;
     maxPerScaffold?: number;
     rewardScaffoldHops?: boolean;
+    skipMoaPublicHarvest?: boolean;
   }) => {
     const fd = new FormData();
     if (payload.file) fd.append("file", payload.file);
@@ -1076,6 +1077,9 @@ export const serverMolLabApi = {
     fd.append("prune_eu_non_approvable", payload.pruneEuNonApprovable ? "true" : "false");
     if (payload.maxPerScaffold != null) fd.append("max_per_scaffold", String(payload.maxPerScaffold));
     fd.append("reward_scaffold_hops", payload.rewardScaffoldHops ? "true" : "false");
+    if (payload.skipMoaPublicHarvest != null) {
+      fd.append("skip_moa_public_harvest", payload.skipMoaPublicHarvest ? "true" : "false");
+    }
     return request<WideNetScreenResponse>("/api/mollab/discovery/screen", {
       method: "POST",
       body: fd,

@@ -187,6 +187,7 @@ export const DiscoveryPage: React.FC<Props> = ({
   const [rewardScaffoldHops, setRewardScaffoldHops] = useState(false);
   const [selectedQsarId, setSelectedQsarId] = useState<number | "">("");
   const [excludeDoc2molIds, setExcludeDoc2molIds] = useState<number[]>([]);
+  const [includeChemblHarvest, setIncludeChemblHarvest] = useState(false);
   const [excludeSmilesText, setExcludeSmilesText] = useState("");
   const [filterPatentOverlaps, setFilterPatentOverlaps] = useState(false);
   const [patentCutoff, setPatentCutoff] = useState(0.55);
@@ -331,6 +332,7 @@ export const DiscoveryPage: React.FC<Props> = ({
         rawSmilesText: rawSmilesText.trim(),
         publicQuery: publicQuery.trim(),
         publicLimit: 60,
+        skipMoaPublicHarvest: !includeChemblHarvest && !publicQuery.trim(),
         bricsSeedSmiles: seeds,
         bricsMaxGenerated: bricsMax,
         referenceSmiles: referenceSmiles.trim(),
@@ -648,6 +650,7 @@ export const DiscoveryPage: React.FC<Props> = ({
     setSelectedCustomDatasetIds([]);
     setBricsSeedsText("");
     setPublicQuery("");
+    setIncludeChemblHarvest(false);
     setRawSmilesText("");
     setExcludeDoc2molIds([]);
     setFilterPatentOverlaps(false);
@@ -878,7 +881,6 @@ export const DiscoveryPage: React.FC<Props> = ({
                         setMoaGroupCode(code);
                         const grp = moaGroups.find((g) => g.code_display === code);
                         if (grp) {
-                          setPublicQuery(grp.chembl_query);
                           if (grp.sample_actives[0]?.canonical_smiles) {
                             setReferenceSmiles(grp.sample_actives[0].canonical_smiles);
                           }
@@ -956,9 +958,8 @@ export const DiscoveryPage: React.FC<Props> = ({
                             onClick={() => {
                               setSelectedMoaCode(sel ? "" : moa.code);
                               setMoaGroupCode(sel ? "" : moa.code);
-                              if (!sel) {
-                                setPublicQuery(moa.query);
-                                if (moa.smiles) setReferenceSmiles(moa.smiles);
+                              if (!sel && moa.smiles) {
+                                setReferenceSmiles(moa.smiles);
                               }
                             }}
                             className={`px-2 py-0.5 rounded border transition font-medium ${
@@ -1064,6 +1065,23 @@ export const DiscoveryPage: React.FC<Props> = ({
                     ))}
                   </div>
                 </div>
+              )}
+
+              {moaGroupCode && (
+                <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeChemblHarvest}
+                    onChange={(e) => setIncludeChemblHarvest(e.target.checked)}
+                    className="rounded border-slate-700 bg-slate-950"
+                  />
+                  <span>
+                    Also Harvest Live ChEMBL Actives{" "}
+                    <span className="text-slate-500 text-[10px]">
+                      (off = screen only checked pools)
+                    </span>
+                  </span>
+                </label>
               )}
 
               {/* BRICS Scaffold Hops moved directly into Chemical Space */}
