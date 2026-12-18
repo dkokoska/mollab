@@ -137,6 +137,12 @@ import type {
   WideNetScreenResponse,
   ZenodoInspectResponse,
 } from "../types";
+import {
+  computeBenchRecipeLocal,
+  fitBenchCalibrationLocal,
+  fitBenchKineticsLocal,
+  runBenchTitrationLocal,
+} from "./benchEngine";
 import { simulatePbpkLocal, simulatePbpkOverlayLocal } from "./pbpkEngine";
 
 const STORAGE_KEY = "mollab_portable_state_v1";
@@ -189,6 +195,64 @@ interface EmbeddedPackShape {
   mmps?: MmpTransformItem[];
   alias_to_canon: Record<string, string>;
   quick_picks: { name: string; smiles: string; formula: string; domain_profile: DomainProfileId }[];
+  explore?: {
+    spectra?: {
+      presets?: SpectraPresetsResponse["presets"];
+      sample_datasets?: SpectraPresetsResponse["sample_datasets"];
+      bundles?: Record<string, AnalyticalBundleResponse>;
+      sample_analyses?: Record<string, InstrumentAnalysisResponse>;
+      mystery_puzzles?: MysteryPuzzleItem[];
+      mystery_answers?: Record<
+        string,
+        {
+          name: string;
+          canonical_smiles: string;
+          svg: string;
+          explanation_plain: string;
+          explanation_chemist: string;
+          choices: { name: string; smiles: string }[];
+        }
+      >;
+      quantum_ir?: Record<string, QuantumIrResponse>;
+    };
+    physorg?: {
+      presets?: PhysOrgPresetItem[];
+      overviews?: Record<string, PhysOrgOverviewResponse>;
+      torsions?: Record<string, TorsionScanResponse>;
+      orbitals?: Record<string, QuantumOrbitalsResponse>;
+    };
+    reactions?: {
+      presets?: ReactionPresetItem[];
+      reagents?: ReactionReagentItem[];
+      templates?: ReactionTemplateMeta[];
+      functional_groups?: Record<string, FunctionalGroupsResponse>;
+      simulations?: {
+        preset_id: string;
+        reactant_a: string;
+        reactant_b: string;
+        raw_a: string;
+        raw_b: string;
+        reaction_id: string;
+        result: ReactionSimulateResponse;
+      }[];
+      quizzes?: ReactionQuizItem[];
+      quiz_answers?: Record<
+        string,
+        {
+          answer_name: string;
+          answer_smiles: string;
+          reveal_svg: string;
+          explanation_plain: string;
+          explanation_chemist: string;
+          choices: { name: string; smiles: string }[];
+        }
+      >;
+    };
+    bench?: {
+      presets?: BenchPresetsResponse;
+      titration_seeds?: Record<string, BenchTitrationResponse>;
+    };
+  } | null;
   seed: {
     projects: ProjectRecord[];
     compounds: SeedCompoundEntry[];
@@ -2182,99 +2246,347 @@ export const localMolLabApi = {
   recognizeStructureImage: async (): Promise<StructureOcrResponse> =>
     requireLiveServer("Structure Image OCR (MolScribe / Gemini Vision)"),
 
-  analyzeSpectra: async (): Promise<AnalyticalBundleResponse> =>
-    requireLiveServer("Analytical & Spectra Workbench"),
+  analyzeSpectra: async (smiles: string, name = ""): Promise<AnalyticalBundleResponse> => {
+    const canon = resolveCanonicalFromPack(smiles) || (name ? resolveCanonicalFromPack(name) : null);
+    const bundles = embedded.explore?.spectra?.bundles || {};
+    if (canon && bundles[canon]) {
+      const b = bundles[canon];
+      return name.trim() ? { ...b, name: name.trim() } : b;
+    }
+    const rawMatch = bundles[smiles.trim()];
+    if (rawMatch) return rawMatch;
+    throw new Error(
+      `Structure "${smiles.slice(0, 36)}" is not pre-baked for offline Spectra. Select any of the 8 Spectra Examples or run the local MolLab server for custom SMILES.`
+    );
+  },
 
-  getSpectraHighlightSvg: async (): Promise<{ svg: string }> =>
-    requireLiveServer("Analytical Atom Highlight SVG"),
+  getSpectraHighlightSvg: async (
+    smiles: string,
+    _atom_indices: number[] = [],
+    _color = "cyan"
+  ): Promise<{ svg: string }> => {
+    const canon = resolveCanonicalFromPack(smiles) || smiles.trim();
+    const bundles = embedded.explore?.spectra?.bundles || {};
+    const svg = bundles[canon]?.svg || embedded.profiles?.[canon]?.svg || "";
+    if (svg) return { svg };
+    return requireLiveServer("Analytical Atom Highlight SVG");
+  },
 
-  getCachedQuantumIr: async (): Promise<{ cached: boolean; result: QuantumIrResponse | null }> => ({
-    cached: false,
-    result: null,
-  }),
+  getCachedQuantumIr: async (smiles: string): Promise<{ cached: boolean; result: QuantumIrResponse | null }> => {
+    const canon = resolveCanonicalFromPack(smiles) || smiles.trim();
+    const qir = embedded.explore?.spectra?.quantum_ir?.[canon] || null;
+    return { cached: Boolean(qir), result: qir };
+  },
 
-  runQuantumIr: async (): Promise<QuantumIrResponse> =>
-    requireLiveServer("GFN2-xTB Quantum IR Vibrations"),
+  runQuantumIr: async (smiles: string): Promise<QuantumIrResponse> => {
+    const canon = resolveCanonicalFromPack(smiles) || smiles.trim();
+    const qir = embedded.explore?.spectra?.quantum_ir?.[canon];
+    if (qir) return { ...qir, cached: true };
+    return requireLiveServer("GFN2-xTB Quantum IR Vibrations (embedded demo includes Acetone)");
+  },
 
   getSpectraPresets: async (): Promise<SpectraPresetsResponse> => ({
-    presets: [],
-    sample_datasets: [],
+    presets: embedded.explore?.spectra?.presets || [],
+    sample_datasets: embedded.explore?.spectra?.sample_datasets || [],
   }),
 
-  loadSampleInstrumentDataset: async (): Promise<InstrumentAnalysisResponse> =>
-    requireLiveServer("Instrument Data & Chromatogram Analyzer"),
+  loadSampleInstrumentDataset: async (payload: {
+    dataset_id: string;
+  }): Promise<InstrumentAnalysisResponse> => {
+    const hit = embedded.explore?.spectra?.sample_analyses?.[payload.dataset_id];
+    if (hit) return hit;
+    return requireLiveServer("Instrument Data & Chromatogram Analyzer");
+  },
 
   uploadInstrumentFile: async (): Promise<InstrumentAnalysisResponse> =>
-    requireLiveServer("Instrument File Upload"),
+    requireLiveServer("Instrument File Upload (JCAMP-DX / mzML / MGF / CSV)"),
 
-  getMysteryPuzzles: async (): Promise<{ puzzles: MysteryPuzzleItem[] }> =>
-    requireLiveServer("Mystery Molecule Elucidation Challenge"),
+  getMysteryPuzzles: async (): Promise<{ puzzles: MysteryPuzzleItem[] }> => ({
+    puzzles: embedded.explore?.spectra?.mystery_puzzles || [],
+  }),
 
-  checkMysteryPuzzle: async (): Promise<MysteryCheckResponse> =>
-    requireLiveServer("Mystery Molecule Elucidation Challenge"),
+  checkMysteryPuzzle: async (puzzle_id: string, guess: string): Promise<MysteryCheckResponse> => {
+    const ans = embedded.explore?.spectra?.mystery_answers?.[puzzle_id];
+    if (!ans) {
+      return requireLiveServer("Mystery Molecule Elucidation Challenge");
+    }
+    const rawGuess = (guess || "").trim();
+    if (!rawGuess) throw new Error("Select a structure or enter a SMILES / name guess.");
+    const gLow = rawGuess.toLowerCase();
+    const resolvedGuess =
+      resolveCanonicalFromPack(rawGuess) ||
+      ans.choices.find((c) => c.name.toLowerCase() === gLow)?.smiles ||
+      "";
+    const correct =
+      gLow === ans.name.toLowerCase() ||
+      (Boolean(resolvedGuess) && resolvedGuess === ans.canonical_smiles) ||
+      rawGuess === ans.canonical_smiles;
+    return {
+      puzzle_id,
+      correct,
+      message: correct
+        ? `Solved! It is ${ans.name}.`
+        : "Not quite — compare your guess against the clues (exact answer revealed below).",
+      reveal_name: ans.name,
+      reveal_smiles: ans.canonical_smiles,
+      reveal_svg: ans.svg,
+      explanation_plain: ans.explanation_plain,
+      explanation_chemist: ans.explanation_chemist,
+    };
+  },
 
   getPhysOrgPresets: async (): Promise<{ presets: PhysOrgPresetItem[] }> => ({
-    presets: [],
+    presets: embedded.explore?.physorg?.presets || [],
   }),
 
-  getPhysOrgOverview: async (): Promise<PhysOrgOverviewResponse> =>
-    requireLiveServer("3D Physical Organic Overview"),
+  getPhysOrgOverview: async (smiles: string, name = ""): Promise<PhysOrgOverviewResponse> => {
+    const canon = resolveCanonicalFromPack(smiles) || (name ? resolveCanonicalFromPack(name) : null);
+    const overviews = embedded.explore?.physorg?.overviews || {};
+    if (canon && overviews[canon]) {
+      const ov = overviews[canon];
+      return name.trim() ? { ...ov, name: name.trim() } : ov;
+    }
+    const rawMatch = overviews[smiles.trim()];
+    if (rawMatch) return rawMatch;
+    throw new Error(
+      `Structure "${smiles.slice(0, 36)}" is not pre-baked for offline 3D Physical Organic overview. Pick one of the curated Physical Organic examples or run the local MolLab server.`
+    );
+  },
 
-  getCachedQuantumOrbitals: async (): Promise<{ cached: boolean; result: QuantumOrbitalsResponse | null }> => ({
-    cached: false,
-    result: null,
-  }),
+  getCachedQuantumOrbitals: async (
+    smiles: string
+  ): Promise<{ cached: boolean; result: QuantumOrbitalsResponse | null }> => {
+    const canon = resolveCanonicalFromPack(smiles) || smiles.trim();
+    const orb = embedded.explore?.physorg?.orbitals?.[canon] || null;
+    return { cached: Boolean(orb), result: orb };
+  },
 
-  runQuantumOrbitals: async (): Promise<QuantumOrbitalsResponse> =>
-    requireLiveServer("GFN2-xTB 3D Molecular Orbitals"),
+  runQuantumOrbitals: async (smiles: string): Promise<QuantumOrbitalsResponse> => {
+    const canon = resolveCanonicalFromPack(smiles) || smiles.trim();
+    const orb = embedded.explore?.physorg?.orbitals?.[canon];
+    if (orb) return { ...orb, cached: true };
+    return requireLiveServer("GFN2-xTB 3D Molecular Orbitals (embedded demo includes 1,3-Butadiene)");
+  },
 
-  runTorsionScan: async (): Promise<TorsionScanResponse> =>
-    requireLiveServer("0–360° Dihedral Torsion Scanner"),
+  runTorsionScan: async (payload: { smiles: string }): Promise<TorsionScanResponse> => {
+    const canon = resolveCanonicalFromPack(payload.smiles) || payload.smiles.trim();
+    const tor = embedded.explore?.physorg?.torsions?.[canon];
+    if (tor) return { ...tor, cached: true };
+    return requireLiveServer("0–360° Dihedral Torsion Scanner (embedded demo includes Butane & 2,2'-Dichlorobiphenyl)");
+  },
 
-  attachCompoundExperimental: async (): Promise<CompoundRecord> =>
-    requireLiveServer("Library Experimental Write-Back"),
+  attachCompoundExperimental: async (payload: {
+    project_id?: number | null;
+    smiles: string;
+    name?: string;
+    experimental: Record<string, unknown>;
+    tags?: string[];
+    notes?: string;
+  }): Promise<CompoundRecord> => {
+    const st = loadState();
+    const canon = resolveCanonicalFromPack(payload.smiles) || payload.smiles.trim();
+    let entry = st.compounds.find((c) => c.canonical_smiles === canon);
+    const nowIso = new Date().toISOString();
+    if (!entry) {
+      const prof = embedded.profiles?.[canon];
+      const proj =
+        st.projects.find((p) => p.id === payload.project_id) || st.projects[0] || { id: 1, name: "Demo Workspace" };
+      entry = {
+        id: st.nextId++,
+        project_id: proj.id,
+        project_name: proj.name,
+        name: payload.name || prof?.name || canon,
+        smiles: payload.smiles,
+        canonical_smiles: canon,
+        inchikey: prof?.inchikey || "",
+        formula: prof?.formula || "",
+        mw: prof?.descriptors?.mw ?? null,
+        clogp: prof?.descriptors?.clogp ?? null,
+        tpsa: prof?.descriptors?.tpsa ?? null,
+        qed: prof?.descriptors?.qed ?? null,
+        sa_score: prof?.descriptors?.sa_score ?? null,
+        pains_count: prof ? prof.alerts.filter((a) => a.catalog === "PAINS").length : 0,
+        pbpk_summary: {},
+        experimental: { ...(payload.experimental as Record<string, any>) },
+        notes: payload.notes || "",
+        tags: payload.tags || [],
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+      st.compounds.unshift(entry);
+      proj.compound_count = st.compounds.filter((c) => c.project_id === proj.id).length;
+    } else {
+      entry.experimental = { ...(entry.experimental || {}), ...(payload.experimental as Record<string, any>) };
+      if (payload.notes) entry.notes = payload.notes;
+      if (payload.tags && payload.tags.length > 0) {
+        entry.tags = Array.from(new Set([...(entry.tags || []), ...payload.tags]));
+      }
+      entry.updated_at = nowIso;
+    }
+    saveState(st);
+    return hydrateCompoundRecord(entry);
+  },
 
   getReactionPresets: async (): Promise<{
     presets: ReactionPresetItem[];
     reagents: ReactionReagentItem[];
     templates: ReactionTemplateMeta[];
   }> => ({
-    presets: [],
-    reagents: [],
-    templates: [],
+    presets: embedded.explore?.reactions?.presets || [],
+    reagents: embedded.explore?.reactions?.reagents || [],
+    templates: embedded.explore?.reactions?.templates || [],
   }),
 
-  analyzeFunctionalGroups: async (): Promise<FunctionalGroupsResponse> =>
-    requireLiveServer("Ertl Functional Group Anatomy"),
+  analyzeFunctionalGroups: async (smiles: string, name = ""): Promise<FunctionalGroupsResponse> => {
+    const canon = resolveCanonicalFromPack(smiles) || (name ? resolveCanonicalFromPack(name) : null);
+    const map = embedded.explore?.reactions?.functional_groups || {};
+    if (canon && map[canon]) {
+      const hit = map[canon];
+      return name.trim() ? { ...hit, name: name.trim() } : hit;
+    }
+    const rawMatch = map[smiles.trim()];
+    if (rawMatch) return rawMatch;
+    return requireLiveServer("Ertl Functional Group Anatomy (custom SMILES)");
+  },
 
-  simulateReaction: async (): Promise<ReactionSimulateResponse> =>
-    requireLiveServer("Mix-Two-Reactants Simulator"),
+  simulateReaction: async (payload: {
+    reactant_a: string;
+    reactant_b?: string;
+    name_a?: string;
+    name_b?: string;
+    reaction_id?: string;
+  }): Promise<ReactionSimulateResponse> => {
+    const sims = embedded.explore?.reactions?.simulations || [];
+    const ca = resolveCanonicalFromPack(payload.reactant_a) || payload.reactant_a.trim();
+    const cb = payload.reactant_b ? resolveCanonicalFromPack(payload.reactant_b) || payload.reactant_b.trim() : "";
+    const rid = payload.reaction_id || "auto";
+    const found = sims.find(
+      (s) =>
+        (s.reactant_a === ca || s.raw_a === payload.reactant_a.trim()) &&
+        (s.reactant_b === cb || s.raw_b === (payload.reactant_b || "").trim()) &&
+        (rid === "auto" || s.reaction_id === rid)
+    );
+    if (found) return found.result;
+    return requireLiveServer(
+      "Custom Reactant SMARTS Simulation (select any of the 20 curated Reaction Demos above in offline mode)"
+    );
+  },
 
   matchFukuiReactivity: async (): Promise<FukuiMatchResponse> =>
-    requireLiveServer("Quantum Fukui Matchmaker"),
+    requireLiveServer("Quantum Fukui Matchmaker (requires live GFN2-xTB / RDKit backend)"),
 
-  getReactionQuizzes: async (): Promise<{ quizzes: ReactionQuizItem[] }> =>
-    requireLiveServer("Predict the Product Reaction Quiz"),
-
-  checkReactionQuiz: async (): Promise<ReactionQuizCheckResponse> =>
-    requireLiveServer("Predict the Product Reaction Quiz"),
-
-  getBenchPresets: async (): Promise<BenchPresetsResponse> => ({
-    titration: [],
-    calibration: [],
-    kinetics: [],
-    buffers: [],
+  getReactionQuizzes: async (): Promise<{ quizzes: ReactionQuizItem[] }> => ({
+    quizzes: embedded.explore?.reactions?.quizzes || [],
   }),
 
-  runBenchTitration: async (): Promise<BenchTitrationResponse> =>
-    requireLiveServer("pH 0–14 Microspecies Titration"),
+  checkReactionQuiz: async (quiz_id: string, guess: string): Promise<ReactionQuizCheckResponse> => {
+    const ans = embedded.explore?.reactions?.quiz_answers?.[quiz_id];
+    if (!ans) {
+      return requireLiveServer("Predict the Product Reaction Quiz");
+    }
+    const rawGuess = (guess || "").trim();
+    if (!rawGuess) throw new Error("Pick a product card or enter a SMILES / IUPAC name.");
+    const gLow = rawGuess.toLowerCase();
+    const resolvedGuess =
+      resolveCanonicalFromPack(rawGuess) ||
+      ans.choices.find((c) => c.name.toLowerCase() === gLow)?.smiles ||
+      "";
+    const correct =
+      gLow === ans.answer_name.toLowerCase() ||
+      (Boolean(resolvedGuess) && resolvedGuess === ans.answer_smiles) ||
+      rawGuess === ans.answer_smiles;
+    return {
+      quiz_id,
+      correct,
+      message: correct
+        ? `Correct! Product is ${ans.answer_name}.`
+        : `Not quite — compare the reactive bonds below (major product: ${ans.answer_name}).`,
+      reveal_name: ans.answer_name,
+      reveal_smiles: ans.answer_smiles,
+      reveal_svg: ans.reveal_svg,
+      explanation_plain: ans.explanation_plain,
+      explanation_chemist: ans.explanation_chemist,
+    };
+  },
 
-  fitBenchCalibration: async (): Promise<BenchCalibrationResponse> =>
-    requireLiveServer("Analytical Calibration & LOD/LOQ Fitter"),
+  getBenchPresets: async (): Promise<BenchPresetsResponse> =>
+    embedded.explore?.bench?.presets || {
+      titration: [],
+      calibration: [],
+      kinetics: [],
+      buffers: [],
+    },
 
-  fitBenchKinetics: async (): Promise<BenchKineticsResponse> =>
-    requireLiveServer("Nonlinear Kinetics & 4PL IC50 Fitter"),
+  runBenchTitration: async (payload: {
+    smiles: string;
+    name?: string;
+    target_ph?: number;
+    override_pka?: number[];
+  }): Promise<BenchTitrationResponse> => {
+    const seeds = embedded.explore?.bench?.titration_seeds || {};
+    const canon =
+      resolveCanonicalFromPack(payload.smiles) ||
+      (payload.name ? resolveCanonicalFromPack(payload.name) : null) ||
+      payload.smiles.trim();
+    const seed = seeds[canon];
+    if (!seed) {
+      throw new Error(
+        `Titration seed for "${payload.smiles.slice(0, 32)}" is not pre-baked in this offline demo. Pick one of the 6 Titration Presets or run the local MolLab server for arbitrary SMILES.`
+      );
+    }
+    const namedSeed = payload.name?.trim() ? { ...seed, name: payload.name.trim() } : seed;
+    return runBenchTitrationLocal(namedSeed, payload.target_ph ?? 7.4, payload.override_pka);
+  },
 
-  computeBenchRecipe: async (): Promise<BenchStockRecipeResponse | BenchBufferRecipeResponse> =>
-    requireLiveServer("MW-Aware Stock & Buffer Calculator"),
+  fitBenchCalibration: async (payload: {
+    csv_text: string;
+    weighting?: "none" | "1/x" | "1/x2";
+    conc_unit?: string;
+    signal_unit?: string;
+    unknown_signals?: number[];
+  }): Promise<BenchCalibrationResponse> => fitBenchCalibrationLocal(payload),
+
+  fitBenchKinetics: async (payload: {
+    model_type: "ic50_4pl" | "michaelis_menten" | "arrhenius";
+    csv_text: string;
+    x_unit?: string;
+    y_unit?: string;
+  }): Promise<BenchKineticsResponse> => fitBenchKineticsLocal(payload),
+
+  computeBenchRecipe: async (payload: {
+    mode: "stock" | "buffer";
+    smiles?: string;
+    name?: string;
+    mw_g_mol?: number;
+    target_conc?: number;
+    conc_unit?: string;
+    target_volume?: number;
+    volume_unit?: string;
+    purity_pct?: number;
+    salt_factor?: number;
+    stock_solvent?: string;
+    top_assay_conc_um?: number;
+    dilution_factor?: number;
+    dilution_steps?: number;
+    well_volume_ul?: number;
+    buffer_id?: string;
+    buffer_ph?: number;
+    buffer_molarity_mm?: number;
+    buffer_volume_ml?: number;
+  }): Promise<BenchStockRecipeResponse | BenchBufferRecipeResponse> => {
+    const buffers = embedded.explore?.bench?.presets?.buffers || [];
+    const canon = payload.smiles
+      ? resolveCanonicalFromPack(payload.smiles) || (payload.name ? resolveCanonicalFromPack(payload.name) : null)
+      : payload.name
+      ? resolveCanonicalFromPack(payload.name)
+      : null;
+    const prof = canon ? embedded.profiles?.[canon] : undefined;
+    const titSeed = canon ? embedded.explore?.bench?.titration_seeds?.[canon] : undefined;
+    const resolved = prof
+      ? { name: prof.name, canonical_smiles: prof.canonical_smiles, formula: prof.formula, mw: prof.descriptors.mw }
+      : titSeed
+      ? { name: titSeed.name, canonical_smiles: titSeed.canonical_smiles, formula: titSeed.formula, mw: titSeed.mw }
+      : null;
+    return computeBenchRecipeLocal(payload, buffers, resolved);
+  },
 };

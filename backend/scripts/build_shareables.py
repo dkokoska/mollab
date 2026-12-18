@@ -109,6 +109,8 @@ def main() -> int:
                     demo_only=True,
                     max_compounds=args.max_compounds,
                     fetch_ghs=args.fetch_ghs,
+                    include_explore=True,
+                    include_explore_quantum=True,
                 )
             finally:
                 conn.close()

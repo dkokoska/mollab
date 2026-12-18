@@ -57,6 +57,10 @@ const MOLLAB_NAV_ITEMS: AppNavItem[] = [
 const STANDALONE_TABS = new Set([
   "mollab_home",
   "mollab_learn",
+  "mollab_spectra",
+  "mollab_physorg",
+  "mollab_reactions",
+  "mollab_bench",
   "mollab_discovery",
   "mollab_profiler",
   "mollab_docking",

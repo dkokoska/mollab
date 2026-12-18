@@ -13,7 +13,7 @@ from rdkit import DataStructs
 from .admet import get_engine_status, predict_admet
 from .agro import AGRO_REFERENCE_ACTIVES, compute_agro_profile
 from .alerts import list_custom_alerts
-from .chem import compute_full_rdkit_profile, compute_morgan_and_maccs, standardize_smiles
+from .chem import compute_full_rdkit_profile, compute_morgan_and_maccs, render_svg, standardize_smiles
 from .db import load_cache
 from .discovery import get_discovery_run, list_discovery_runs
 from .env_fate import assess_environmental_fate
@@ -118,6 +118,336 @@ def _infer_domain_for_entry(name: str, target_name: str, smiles: str) -> str:
     return "agro_herbicide"
 
 
+def _build_explore_demo_bundle(
+    conn: sqlite3.Connection,
+    profiles: Dict[str, Dict[str, Any]],
+    alias_to_canon: Dict[str, str],
+    *,
+    include_quantum: bool = False,
+) -> Dict[str, Any]:
+    """Build self-contained showcase datasets for the 4 Explore Chemistry Labs in the standalone demo."""
+    from .bench import BENCH_PRESETS, compute_ph_titration
+    from .instrument_io import SAMPLE_INSTRUMENT_DATASETS, load_sample_instrument_dataset
+    from .physorg import (
+        PHYSORG_PRESETS,
+        compute_physorg_overview,
+        compute_quantum_orbitals,
+        compute_torsion_scan,
+        get_cached_quantum_orbitals,
+    )
+    from .reactions import (
+        BUILDING_BLOCK_REAGENTS,
+        REACTION_PRESETS,
+        REACTION_TEMPLATES,
+        _REACTION_QUIZZES,
+        analyze_functional_groups,
+        list_reaction_quizzes,
+        simulate_reaction,
+    )
+    from .spectra import (
+        SPECTRA_PRESETS,
+        _MYSTERY_DEFINITIONS,
+        compute_analytical_bundle,
+        compute_quantum_ir,
+        get_cached_quantum_ir,
+        list_mystery_puzzles,
+    )
+
+    def _register_alias(raw_smi: str, canon_smi: str, label: str = "") -> None:
+        if raw_smi and raw_smi.strip():
+            alias_to_canon[raw_smi.strip()] = canon_smi
+        alias_to_canon[canon_smi] = canon_smi
+        if label and label.strip():
+            alias_to_canon.setdefault(label.strip().lower(), canon_smi)
+
+    # 1. Analytical & Spectra bundles
+    spec_bundles: Dict[str, Dict[str, Any]] = {}
+    spec_candidates: List[Tuple[str, str]] = [
+        (p["smiles"], p["name"]) for p in SPECTRA_PRESETS
+    ] + [
+        (canon, p.get("name", "")) for canon, p in profiles.items()
+    ]
+    for smi, nm in spec_candidates:
+        try:
+            _, canon, _, _ = standardize_smiles(smi)
+        except Exception:
+            continue
+        _register_alias(smi, canon, nm)
+        if canon not in spec_bundles:
+            try:
+                spec_bundles[canon] = compute_analytical_bundle(canon, name=nm or canon)
+            except Exception:
+                pass
+
+    sample_analyses: Dict[str, Dict[str, Any]] = {}
+    for ds in SAMPLE_INSTRUMENT_DATASETS:
+        try:
+            sample_analyses[ds["id"]] = load_sample_instrument_dataset(
+                ds["id"],
+                baseline_correct=True,
+                prominence_pct=5.0,
+                compare_smiles=ds.get("compare_smiles") or None,
+            )
+        except Exception:
+            pass
+
+    mystery_answers: Dict[str, Dict[str, Any]] = {}
+    for item in _MYSTERY_DEFINITIONS:
+        try:
+            tmol, tcanon, _, _ = standardize_smiles(item["smiles"])
+            choices_map: List[Dict[str, str]] = []
+            for ch in item.get("choices", []):
+                try:
+                    _, ch_c, _, _ = standardize_smiles(ch["smiles"])
+                    choices_map.append({"name": ch["name"], "smiles": ch_c})
+                except Exception:
+                    pass
+            mystery_answers[item["id"]] = {
+                "name": item["name"],
+                "canonical_smiles": tcanon,
+                "svg": render_svg(tmol, width=360, height=230),
+                "explanation_plain": item["explanation_plain"],
+                "explanation_chemist": item["explanation_chemist"],
+                "choices": choices_map,
+            }
+        except Exception:
+            pass
+
+    quantum_ir_map: Dict[str, Dict[str, Any]] = {}
+    if include_quantum:
+        try:
+            qir = get_cached_quantum_ir(conn, "CC(=O)C") or compute_quantum_ir(conn, "CC(=O)C", force=False)
+            if isinstance(qir, dict) and qir.get("modes"):
+                quantum_ir_map[qir.get("canonical_smiles") or "CC(C)=O"] = qir
+        except Exception:
+            pass
+
+    # 2. 3D Physical Organic overviews, torsions & orbitals
+    phys_overviews: Dict[str, Dict[str, Any]] = {}
+    phys_candidates: List[Tuple[str, str]] = [
+        (p["smiles"], p["name"]) for p in PHYSORG_PRESETS
+    ] + [
+        (canon, p.get("name", "")) for canon, p in profiles.items()
+    ]
+    for smi, nm in phys_candidates:
+        try:
+            _, canon, _, _ = standardize_smiles(smi)
+        except Exception:
+            continue
+        _register_alias(smi, canon, nm)
+        if canon not in phys_overviews:
+            try:
+                phys_overviews[canon] = compute_physorg_overview(canon, name=nm or canon)
+            except Exception:
+                pass
+
+    torsions_map: Dict[str, Dict[str, Any]] = {}
+    for tors_smi, prefer_biaryl in (("CCCC", False), ("Clc1ccccc1-c1ccccc1Cl", True)):
+        try:
+            ov = phys_overviews.get(tors_smi) or compute_physorg_overview(tors_smi)
+            canon = ov["canonical_smiles"]
+            phys_overviews.setdefault(canon, ov)
+            bonds = ov.get("rotatable_bonds") or []
+            picked = (
+                next((b for b in bonds if b.get("is_biaryl")), bonds[0] if bonds else None)
+                if prefer_biaryl
+                else (bonds[0] if bonds else None)
+            )
+            if picked and picked.get("dihedral_atoms"):
+                torsions_map[canon] = compute_torsion_scan(
+                    conn,
+                    canon,
+                    picked["dihedral_atoms"],
+                    refine_xtb=False,
+                )
+        except Exception:
+            pass
+
+    orbitals_map: Dict[str, Dict[str, Any]] = {}
+    if include_quantum:
+        try:
+            orb = get_cached_quantum_orbitals(conn, "C=CC=C") or compute_quantum_orbitals(conn, "C=CC=C", force=False)
+            if isinstance(orb, dict) and orb.get("orbitals"):
+                orbitals_map[orb.get("canonical_smiles") or "C=CC=C"] = orb
+        except Exception:
+            pass
+
+    # 3. Reactions & Reactivity IFGs, 20 demos & 14 quizzes
+    ifg_map: Dict[str, Dict[str, Any]] = {}
+    ifg_candidates: List[Tuple[str, str]] = [
+        (canon, p.get("name", "")) for canon, p in profiles.items()
+    ] + [
+        (p["reactant_a"], p.get("name_a", "")) for p in REACTION_PRESETS
+    ]
+    for smi, nm in ifg_candidates:
+        try:
+            _, canon, _, _ = standardize_smiles(smi)
+        except Exception:
+            continue
+        _register_alias(smi, canon, nm)
+        if canon not in ifg_map:
+            try:
+                ifg_map[canon] = analyze_functional_groups(canon, name=nm or canon)
+            except Exception:
+                pass
+
+    rxn_sims: List[Dict[str, Any]] = []
+    for pre in REACTION_PRESETS:
+        try:
+            _, c_a, _, _ = standardize_smiles(pre["reactant_a"])
+            _register_alias(pre["reactant_a"], c_a, pre.get("name_a", ""))
+            c_b = ""
+            if pre.get("reactant_b"):
+                _, c_b, _, _ = standardize_smiles(pre["reactant_b"])
+                _register_alias(pre["reactant_b"], c_b, pre.get("name_b", ""))
+            sim_res = simulate_reaction(
+                conn,
+                reactant_a=pre["reactant_a"],
+                reactant_b=pre.get("reactant_b", ""),
+                name_a=pre.get("name_a", ""),
+                name_b=pre.get("name_b", ""),
+                reaction_id=pre.get("reaction_id", "auto"),
+            )
+            rxn_sims.append(
+                {
+                    "preset_id": pre.get("id") or pre.get("title") or f"rxn_{len(rxn_sims)}",
+                    "reactant_a": c_a,
+                    "reactant_b": c_b,
+                    "raw_a": pre["reactant_a"],
+                    "raw_b": pre.get("reactant_b", ""),
+                    "reaction_id": pre.get("reaction_id", "auto"),
+                    "result": sim_res,
+                }
+            )
+        except Exception:
+            pass
+    for t in REACTION_TEMPLATES:
+        try:
+            _, c_a, _, _ = standardize_smiles(t.example_a)
+            _register_alias(t.example_a, c_a, t.example_name_a)
+            c_b = ""
+            if t.example_b:
+                _, c_b, _, _ = standardize_smiles(t.example_b)
+                _register_alias(t.example_b, c_b, t.example_name_b)
+            sim_res = simulate_reaction(
+                conn,
+                reactant_a=t.example_a,
+                reactant_b=t.example_b,
+                name_a=t.example_name_a,
+                name_b=t.example_name_b,
+                reaction_id=t.id,
+            )
+            rxn_sims.append(
+                {
+                    "preset_id": f"tpl_{t.id}",
+                    "reactant_a": c_a,
+                    "reactant_b": c_b,
+                    "raw_a": t.example_a,
+                    "raw_b": t.example_b,
+                    "reaction_id": t.id,
+                    "result": sim_res,
+                }
+            )
+        except Exception:
+            pass
+
+    quiz_answers: Dict[str, Dict[str, Any]] = {}
+    for q in _REACTION_QUIZZES:
+        try:
+            tmol, tcanon, _, _ = standardize_smiles(q["answer_smiles"])
+            choices_map = []
+            for ch in q.get("choices", []):
+                try:
+                    _, ch_c, _, _ = standardize_smiles(ch["smiles"])
+                    choices_map.append({"name": ch["name"], "smiles": ch_c})
+                except Exception:
+                    pass
+            quiz_answers[q["id"]] = {
+                "answer_name": q["answer_name"],
+                "answer_smiles": tcanon,
+                "reveal_svg": render_svg(tmol, width=320, height=200),
+                "explanation_plain": q["plain"],
+                "explanation_chemist": q["chemist"],
+                "choices": choices_map,
+            }
+        except Exception:
+            pass
+
+    rxn_templates = [
+        {
+            "id": t.id,
+            "name": t.name,
+            "category": t.category,
+            "arity": t.arity,
+            "conditions": t.conditions,
+            "byproduct_label": t.byproduct_label,
+            "plain_english": t.plain,
+            "chemist_detail": t.chemist,
+            "example_a": t.example_a,
+            "example_name_a": t.example_name_a,
+            "example_b": t.example_b,
+            "example_name_b": t.example_name_b,
+        }
+        for t in REACTION_TEMPLATES
+    ]
+
+    # 4. Bench & Equilibria titration seeds + presets
+    titration_seeds: Dict[str, Dict[str, Any]] = {}
+    bench_candidates: List[Tuple[str, str, Optional[List[float]]]] = [
+        (p["smiles"], p["name"], p.get("default_pka_overrides"))
+        for p in BENCH_PRESETS.get("titration", [])
+    ] + [
+        (canon, p.get("name", ""), None) for canon, p in profiles.items()
+    ]
+    for smi, nm, ovr in bench_candidates:
+        try:
+            _, canon, _, _ = standardize_smiles(smi)
+        except Exception:
+            continue
+        _register_alias(smi, canon, nm)
+        if canon not in titration_seeds:
+            try:
+                titration_seeds[canon] = compute_ph_titration(
+                    canon,
+                    name=nm or canon,
+                    target_ph=7.4,
+                    override_pka=ovr,
+                )
+            except Exception:
+                pass
+
+    return {
+        "spectra": {
+            "presets": SPECTRA_PRESETS,
+            "sample_datasets": SAMPLE_INSTRUMENT_DATASETS,
+            "bundles": spec_bundles,
+            "sample_analyses": sample_analyses,
+            "mystery_puzzles": list_mystery_puzzles(),
+            "mystery_answers": mystery_answers,
+            "quantum_ir": quantum_ir_map,
+        },
+        "physorg": {
+            "presets": PHYSORG_PRESETS,
+            "overviews": phys_overviews,
+            "torsions": torsions_map,
+            "orbitals": orbitals_map,
+        },
+        "reactions": {
+            "presets": REACTION_PRESETS,
+            "reagents": BUILDING_BLOCK_REAGENTS,
+            "templates": rxn_templates,
+            "functional_groups": ifg_map,
+            "simulations": rxn_sims,
+            "quizzes": list_reaction_quizzes(),
+            "quiz_answers": quiz_answers,
+        },
+        "bench": {
+            "presets": BENCH_PRESETS,
+            "titration_seeds": titration_seeds,
+        },
+    }
+
+
 def build_portable_pack_data(
     conn: sqlite3.Connection,
     *,
@@ -126,6 +456,8 @@ def build_portable_pack_data(
     max_compounds: int = 24,
     fetch_ghs: bool = False,
     pack_title: Optional[str] = None,
+    include_explore: bool = True,
+    include_explore_quantum: bool = False,
 ) -> Dict[str, Any]:
     """Build a self-contained portable dossier & series snapshot from SQLite or clean demo fixtures."""
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -601,6 +933,17 @@ def build_portable_pack_data(
         )
     )
 
+    explore_bundle = (
+        _build_explore_demo_bundle(
+            conn,
+            profiles,
+            alias_to_canon,
+            include_quantum=include_explore_quantum,
+        )
+        if include_explore
+        else None
+    )
+
     return {
         "meta": {
             "title": resolved_title,
@@ -630,6 +973,7 @@ def build_portable_pack_data(
         "tanimoto_matrix": tanimoto_matrix,
         "mmps": mmps,
         "alias_to_canon": alias_to_canon,
+        "explore": explore_bundle,
         "quick_picks": [
             {
                 "name": profiles[c]["name"],
