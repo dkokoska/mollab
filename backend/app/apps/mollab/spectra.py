@@ -1150,9 +1150,7 @@ def get_cached_quantum_ir(conn, smiles: str) -> Optional[Dict[str, Any]]:
         _, canon, _, _ = standardize_smiles(smiles)
     except Exception:
         return None
-    xtb_bin = find_xtb_executable()
-    ver = "xtb68" if xtb_bin else "unavailable"
-    key = f"spec_ir:{_QUANTUM_IR_CACHE_VER}:{ver}:{canon}"
+    key = f"spec_ir:{_QUANTUM_IR_CACHE_VER}:xtb68:{canon}"
     cached = load_cache(conn, key, ttl_seconds=0)
     if isinstance(cached, dict) and cached.get("modes"):
         return {**cached, "cached": True}
