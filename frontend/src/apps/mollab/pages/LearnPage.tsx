@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Search,
   Sparkles,
+  Target,
 } from "lucide-react";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { IS_STANDALONE, mollabApi } from "../api";
@@ -23,6 +24,7 @@ import { MOLLAB_GLOSSARY } from "../glossary";
 import { ATLAS_CATEGORIES, GUIDED_LABS, PLATFORM_CAPABILITY_STAGES, PLAYGROUND_SEEDS } from "../learnData";
 import type { LabActionSpec } from "../learnData";
 import { PATHWAY_MOA_MAP } from "../pathwayData";
+import { DiscoveryConnectionTab } from "./learn/DiscoveryConnectionTab";
 import { PathwayMapTab } from "./learn/PathwayMapTab";
 import { PlatformMapTab } from "./learn/PlatformMapTab";
 import type { LearnAudience } from "./learn/PlatformMapTab";
@@ -50,8 +52,10 @@ const ORDERED_GUIDED_LABS = [...GUIDED_LABS].sort(
   (a, b) => (DIFFICULTY_RANK[a.level] ?? 99) - (DIFFICULTY_RANK[b.level] ?? 99)
 );
 
+type LearnSubTab = "connection" | "capabilities" | "pathways" | "labs" | "playground" | "atlas";
+
 interface Props {
-  initialSubTab?: "overview" | "pathways" | "labs" | "playground" | "atlas";
+  initialSubTab?: LearnSubTab;
   domainProfile: DomainProfileId;
   onChangeDomainProfile: (profile: DomainProfileId) => void;
   onOpenMolecule: (
@@ -93,7 +97,7 @@ function fmtSigned(val: number | null | undefined, digits = 2, suffix = ""): str
 }
 
 export const LearnPage: React.FC<Props> = ({
-  initialSubTab = "overview",
+  initialSubTab = "connection",
   domainProfile,
   onChangeDomainProfile,
   onOpenMolecule,
@@ -105,10 +109,11 @@ export const LearnPage: React.FC<Props> = ({
   onStartWalkthrough,
   onNavigateHash,
 }) => {
-  const [subTab, setSubTab] = useState<"overview" | "pathways" | "labs" | "playground" | "atlas">(initialSubTab);
+  const [subTab, setSubTab] = useState<LearnSubTab>(initialSubTab);
+  const [focusStageId, setFocusStageId] = useState<string | null>(null);
   const [audience, setAudience] = useState<LearnAudience>(() => loadLearnAudience());
 
-  // Sync sub-tab when navigated via URL query (?tab=overview|labs|playground|atlas)
+  // Sync sub-tab when navigated via URL query (?tab=connection|capabilities|pathways|labs|playground|atlas)
   useEffect(() => {
     setSubTab(initialSubTab);
   }, [initialSubTab]);
@@ -388,10 +393,21 @@ export const LearnPage: React.FC<Props> = ({
           ariaLabel="Learning center sections"
           activeId={subTab}
           onChange={setSubTab}
+          wrap
+          compact
           tabs={[
             {
-              id: "overview",
-              label: "At a Glance",
+              id: "connection",
+              label: "Connection",
+              title: "How Discovery Connects: 6-step Molecule → Protein → MoA mental model & Agro vs. Pharma differences",
+              icon: <Target className="w-3.5 h-3.5" />,
+              badge: 6,
+              dot: "emerald",
+            },
+            {
+              id: "capabilities",
+              label: "Capabilities",
+              title: "MolLab Capability Atlas — all 7 stages and 27 workbenches",
               icon: <LayoutGrid className="w-3.5 h-3.5" />,
               badge: TOTAL_CAPABILITIES,
               dot: "cyan",
@@ -399,6 +415,7 @@ export const LearnPage: React.FC<Props> = ({
             {
               id: "pathways",
               label: "Pathways & Symptoms",
+              title: "Reference Pathway & Symptom Map (15 Agro + 17 Pharma MoAs)",
               icon: <GitBranch className="w-3.5 h-3.5" />,
               badge: PATHWAY_MOA_MAP.length,
               dot: "emerald",
@@ -406,6 +423,7 @@ export const LearnPage: React.FC<Props> = ({
             {
               id: "labs",
               label: "Guided Labs",
+              title: "Hands-on step-by-step Guided Labs",
               icon: <Compass className="w-3.5 h-3.5" />,
               badge: `${totalDone}/${totalSteps}`,
               dot: totalDone > 0 ? "emerald" : null,
@@ -413,18 +431,20 @@ export const LearnPage: React.FC<Props> = ({
             {
               id: "playground",
               label: "Mutate & Learn",
+              title: "Interactive R-group Mutate & Learn Playground",
               icon: <Sparkles className="w-3.5 h-3.5" />,
               badge: PLAYGROUND_SEEDS.length,
             },
             {
               id: "atlas",
               label: "Concept Atlas",
+              title: "Plain-English & Chemist Concept Glossary",
               icon: <BookOpen className="w-3.5 h-3.5" />,
               badge: Object.keys(MOLLAB_GLOSSARY).length,
             },
           ]}
           rightSlot={
-            subTab === "overview" || subTab === "pathways" ? (
+            subTab === "connection" || subTab === "capabilities" || subTab === "pathways" ? (
               <div className="inline-flex items-center gap-0.5 rounded-lg bg-[#0d1424] border border-slate-800 p-0.5 text-[11px] mb-1">
                 {(
                   [
@@ -459,17 +479,34 @@ export const LearnPage: React.FC<Props> = ({
         />
       </div>
 
-      {/* ── TAB 0: AT A GLANCE (PLATFORM CAPABILITY MAP) ────────────────── */}
-      {subTab === "overview" && (
+      {/* ── TAB 0A: CONNECTION (MOLECULE → PROTEIN → MOA MENTAL MODEL) ────── */}
+      {subTab === "connection" && (
+        <DiscoveryConnectionTab
+          audience={audience}
+          domainProfile={domainProfile}
+          totalCapabilities={TOTAL_CAPABILITIES}
+          onLaunchAction={(action) => handleLaunchAction(action)}
+          onJumpToStage={(stageId) => {
+            setFocusStageId(stageId);
+            setSubTab("capabilities");
+          }}
+          onOpenCapabilities={() => setSubTab("capabilities")}
+          onOpenPathways={() => setSubTab("pathways")}
+        />
+      )}
+
+      {/* ── TAB 0B: CAPABILITIES (PLATFORM CAPABILITY ATLAS) ──────────────── */}
+      {subTab === "capabilities" && (
         <PlatformMapTab
           audience={audience}
           domainProfile={domainProfile}
+          focusStageId={focusStageId}
+          onClearFocusStage={() => setFocusStageId(null)}
           onLaunchAction={(action) => handleLaunchAction(action)}
           onOpenLab={(labId) => {
             setActiveLabId(labId);
             setSubTab("labs");
           }}
-          onOpenPathways={() => setSubTab("pathways")}
           onStartWalkthrough={onStartWalkthrough}
         />
       )}

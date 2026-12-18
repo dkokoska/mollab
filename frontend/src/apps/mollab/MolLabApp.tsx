@@ -693,14 +693,15 @@ export const MolLabApp: React.FC<AppShellProps> = ({
     setMiniAgentOpen(true);
   };
 
-  const learnSubTab: "overview" | "pathways" | "labs" | "playground" | "atlas" = (() => {
+  const learnSubTab: "connection" | "capabilities" | "pathways" | "labs" | "playground" | "atlas" = (() => {
     const qIdx = (hash || "").indexOf("?");
     if (qIdx >= 0) {
       const params = new URLSearchParams(hash.slice(qIdx + 1));
       const t = params.get("tab");
-      if (t === "overview" || t === "pathways" || t === "playground" || t === "atlas" || t === "labs") return t;
+      if (t === "overview") return "capabilities";
+      if (t === "connection" || t === "capabilities" || t === "pathways" || t === "playground" || t === "atlas" || t === "labs") return t;
     }
-    return "overview";
+    return "connection";
   })();
 
   const isCompoundWorkbench = COMPOUND_TABS.has(activeTab);
