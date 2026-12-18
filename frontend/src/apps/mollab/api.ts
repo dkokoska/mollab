@@ -16,6 +16,12 @@ import type {
   AlertScreenResponse,
   AnalyticalBundleResponse,
   AssayFeedbackImportResponse,
+  BenchBufferRecipeResponse,
+  BenchPresetsResponse,
+  BenchStockRecipeResponse,
+  BenchTitrationResponse,
+  BenchCalibrationResponse,
+  BenchKineticsResponse,
   BricsHopResponse,
   CacheClearResponse,
   CachedPanelsResponse,
@@ -2177,6 +2183,68 @@ export const serverMolLabApi = {
     request<ReactionQuizCheckResponse>("/api/mollab/reactions/quiz/check", {
       method: "POST",
       body: JSON.stringify({ quiz_id, guess }),
+    }),
+
+  getBenchPresets: () => request<BenchPresetsResponse>("/api/mollab/bench/presets"),
+
+  runBenchTitration: (payload: {
+    smiles: string;
+    name?: string;
+    target_ph?: number;
+    override_pka?: number[];
+  }) =>
+    request<BenchTitrationResponse>("/api/mollab/bench/titration", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  fitBenchCalibration: (payload: {
+    csv_text: string;
+    weighting?: "none" | "1/x" | "1/x2";
+    conc_unit?: string;
+    signal_unit?: string;
+    unknown_signals?: number[];
+  }) =>
+    request<BenchCalibrationResponse>("/api/mollab/bench/calibration", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  fitBenchKinetics: (payload: {
+    model_type: "ic50_4pl" | "michaelis_menten" | "arrhenius";
+    csv_text: string;
+    x_unit?: string;
+    y_unit?: string;
+  }) =>
+    request<BenchKineticsResponse>("/api/mollab/bench/kinetics", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  computeBenchRecipe: (payload: {
+    mode: "stock" | "buffer";
+    smiles?: string;
+    name?: string;
+    mw_g_mol?: number;
+    target_conc?: number;
+    conc_unit?: string;
+    target_volume?: number;
+    volume_unit?: string;
+    purity_pct?: number;
+    salt_factor?: number;
+    stock_solvent?: string;
+    top_assay_conc_um?: number;
+    dilution_factor?: number;
+    dilution_steps?: number;
+    well_volume_ul?: number;
+    buffer_id?: string;
+    buffer_ph?: number;
+    buffer_molarity_mm?: number;
+    buffer_volume_ml?: number;
+  }) =>
+    request<BenchStockRecipeResponse | BenchBufferRecipeResponse>("/api/mollab/bench/recipe", {
+      method: "POST",
+      body: JSON.stringify(payload),
     }),
 };
 

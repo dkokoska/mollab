@@ -6,6 +6,12 @@ import type {
   AlertScreenResponse,
   AnalyticalBundleResponse,
   AssayFeedbackImportResponse,
+  BenchBufferRecipeResponse,
+  BenchCalibrationResponse,
+  BenchKineticsResponse,
+  BenchPresetsResponse,
+  BenchStockRecipeResponse,
+  BenchTitrationResponse,
   BricsHopResponse,
   CacheClearResponse,
   CachedPanelsResponse,
@@ -2204,4 +2210,23 @@ export const localMolLabApi = {
 
   checkReactionQuiz: async (): Promise<ReactionQuizCheckResponse> =>
     requireLiveServer("Predict the Product Reaction Quiz"),
+
+  getBenchPresets: async (): Promise<BenchPresetsResponse> => ({
+    titration: [],
+    calibration: [],
+    kinetics: [],
+    buffers: [],
+  }),
+
+  runBenchTitration: async (): Promise<BenchTitrationResponse> =>
+    requireLiveServer("pH 0–14 Microspecies Titration"),
+
+  fitBenchCalibration: async (): Promise<BenchCalibrationResponse> =>
+    requireLiveServer("Analytical Calibration & LOD/LOQ Fitter"),
+
+  fitBenchKinetics: async (): Promise<BenchKineticsResponse> =>
+    requireLiveServer("Nonlinear Kinetics & 4PL IC50 Fitter"),
+
+  computeBenchRecipe: async (): Promise<BenchStockRecipeResponse | BenchBufferRecipeResponse> =>
+    requireLiveServer("MW-Aware Stock & Buffer Calculator"),
 };

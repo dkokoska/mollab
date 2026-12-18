@@ -48,11 +48,13 @@ const QsarPage = lazy(() => import("./pages/QsarPage").then((m) => ({ default: m
 const ReactionsPage = lazy(() => import("./pages/ReactionsPage").then((m) => ({ default: m.ReactionsPage })));
 const SpectraPage = lazy(() => import("./pages/SpectraPage").then((m) => ({ default: m.SpectraPage })));
 const AgentPage = lazy(() => import("./pages/AgentPage").then((m) => ({ default: m.AgentPage })));
+const BenchPage = lazy(() => import("./pages/BenchPage").then((m) => ({ default: m.BenchPage })));
 
 const COMPOUND_TABS = new Set([
   "mollab_spectra",
   "mollab_physorg",
   "mollab_reactions",
+  "mollab_bench",
   "mollab_profiler",
   "mollab_docking",
   "mollab_pbpk",
@@ -522,7 +524,8 @@ export const MolLabApp: React.FC<AppShellProps> = ({
       | "agent"
       | "spectra"
       | "physorg"
-      | "reactions" = "profiler"
+      | "reactions"
+      | "bench" = "profiler"
   ) => {
     updateActiveCompound(smiles, name);
     if (targetTab === "pbpk_translation") {
@@ -551,6 +554,8 @@ export const MolLabApp: React.FC<AppShellProps> = ({
       onNavigateHash("#/mollab/physorg");
     } else if (targetTab === "reactions") {
       onNavigateHash("#/mollab/reactions");
+    } else if (targetTab === "bench") {
+      onNavigateHash("#/mollab/bench");
     } else {
       onNavigateHash("#/mollab/profiler");
     }
@@ -1806,6 +1811,19 @@ export const MolLabApp: React.FC<AppShellProps> = ({
         />
       )}
 
+      {activeTab === "mollab_bench" && (
+        <BenchPage
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          activeProjectId={activeProjectId}
+          onChangeActive={(s, n) => updateActiveCompound(s, n)}
+          onOpenInProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
+          onOpenInSpectra={(s, n) => handleSelectCompound(s, n, "spectra")}
+          onOpenInReactions={(s, n) => handleSelectCompound(s, n, "reactions")}
+          onLibraryChanged={refreshProjects}
+        />
+      )}
+
       {activeTab === "mollab_profiler" && (
         <ProfilerPage
           activeSmiles={activeSmiles}
@@ -2035,6 +2053,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           onOpenSpectra={(s, n) => handleSelectCompound(s, n, "spectra")}
           onOpenPhysOrg={(s, n) => handleSelectCompound(s, n, "physorg")}
           onOpenReactions={(s, n) => handleSelectCompound(s, n, "reactions")}
+          onOpenBench={(s, n) => handleSelectCompound(s, n, "bench")}
           onExplainInAgent={handleOpenAgentPrompt}
         />
       )}
@@ -2056,6 +2075,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           onOpenSpectra={(s, n) => handleSelectCompound(s, n, "spectra")}
           onOpenPhysOrg={(s, n) => handleSelectCompound(s, n, "physorg")}
           onOpenReactions={(s, n) => handleSelectCompound(s, n, "reactions")}
+          onOpenBench={(s, n) => handleSelectCompound(s, n, "bench")}
           onSendProjectToCompare={(items) => {
             setCompareSeeds(items);
             addToWorkingSet(items);

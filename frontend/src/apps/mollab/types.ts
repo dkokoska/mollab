@@ -3510,6 +3510,206 @@ export interface MysteryCheckResponse {
   explanation_chemist: string;
 }
 
+export interface BenchTitrationSite {
+  atom_idx: number;
+  symbol: string;
+  kind: "acid" | "base";
+  label: string;
+  pka: number;
+  overridden?: boolean;
+}
+
+export interface BenchTitrationSpecies {
+  index: number;
+  key: string;
+  label: string;
+  charge: number;
+  is_zwitterion: boolean;
+  canonical_smiles: string;
+  formula: string;
+  svg: string;
+  fraction_at_target_pct: number;
+  is_dominant_at_target: boolean;
+}
+
+export interface BenchTitrationResponse {
+  name: string;
+  canonical_smiles: string;
+  formula: string;
+  mw: number;
+  clogp: number;
+  esol_s0_mg_ml: number;
+  target_ph: number;
+  target_summary: {
+    dominant_index: number;
+    dominant_label: string;
+    dominant_pct: number;
+    net_charge: number;
+    logd: number;
+    sol_factor: number;
+    sol_mg_ml: number;
+  };
+  isoelectric_pi: number | null;
+  sites: BenchTitrationSite[];
+  species: BenchTitrationSpecies[];
+  curve: Record<string, number>[];
+  compartments: {
+    id: string;
+    label: string;
+    ph: number;
+    dominant_label: string;
+    dominant_pct: number;
+    net_charge: number;
+  }[];
+  plain_english: string;
+  chemist_detail: string;
+}
+
+export interface BenchCalibrationResponse {
+  weighting: string;
+  conc_unit: string;
+  signal_unit: string;
+  n_points: number;
+  slope: number;
+  slope_se: number;
+  intercept: number;
+  intercept_se: number;
+  r_squared: number;
+  adj_r_squared: number;
+  s_yx: number;
+  sigma_source: string;
+  lod: number;
+  loq: number;
+  uloq: number;
+  points: {
+    label: string;
+    conc: number;
+    signal: number;
+    y_fit: number;
+    residual: number;
+    recovery_pct: number | null;
+  }[];
+  curve_points: {
+    x: number;
+    y_fit: number;
+    ci_low: number;
+    ci_high: number;
+  }[];
+  unknowns: {
+    sample: string;
+    signal: number;
+    calc_conc: number;
+    ci_95: number;
+    status: string;
+  }[];
+  plain_english: string;
+  chemist_detail: string;
+}
+
+export interface BenchKineticsResponse {
+  model_type: "ic50_4pl" | "michaelis_menten" | "arrhenius";
+  x_unit: string;
+  y_unit: string;
+  n_points: number;
+  r_squared: number;
+  rmse: number;
+  params: Record<string, number | null>;
+  secondary_label: string;
+  points: Record<string, number>[];
+  curve_points: Record<string, number>[];
+  lineweaver_burk?: { inv_s: number; inv_v: number; fit_inv_v: number }[];
+  warnings: string[];
+  library_writeback: { ic50_nm?: number | null; pic50?: number | null; hill_slope?: number; km_um?: number; vmax?: number } | null;
+  plain_english: string;
+  chemist_detail: string;
+}
+
+export interface BenchStockRecipeResponse {
+  mode: "stock";
+  name: string;
+  canonical_smiles: string;
+  formula: string;
+  mw: number;
+  exact_mw: number | null;
+  effective_mw: number;
+  purity_pct: number;
+  salt_factor: number;
+  target_conc: number;
+  conc_unit: string;
+  target_volume: number;
+  volume_unit: string;
+  stock_solvent: string;
+  moles_mmol: number;
+  mass_mg: number;
+  mass_g: number;
+  top_dmso_pct: number;
+  serial_dilutions: {
+    step: number;
+    label: string;
+    conc_um: number;
+    source: string;
+    final_well_ul: number;
+  }[];
+  warnings: string[];
+  plain_english: string;
+  chemist_detail: string;
+}
+
+export interface BenchBufferSystem {
+  id: string;
+  name: string;
+  pka: number;
+  recommended_range: number[];
+  acid_name: string;
+  acid_mw: number;
+  base_name: string;
+  base_mw: number;
+  notes: string;
+}
+
+export interface BenchBufferRecipeResponse {
+  mode: "buffer";
+  buffer: BenchBufferSystem;
+  target_ph: number;
+  molarity_mm: number;
+  volume_ml: number;
+  ratio_base_to_acid: number;
+  frac_acid_pct: number;
+  frac_base_pct: number;
+  acid_grams: number;
+  acid_mg: number;
+  base_grams: number;
+  base_mg: number;
+  buffer_capacity_mm: number;
+  in_optimal_range: boolean;
+  warning: string;
+  plain_english: string;
+  chemist_detail: string;
+}
+
+export interface BenchPresetsResponse {
+  titration: { id: string; name: string; smiles: string; note: string; default_pka_overrides?: number[] }[];
+  calibration: {
+    id: string;
+    name: string;
+    conc_unit: string;
+    signal_unit: string;
+    weighting: "none" | "1/x" | "1/x2";
+    unknown_signals: number[];
+    csv_text: string;
+  }[];
+  kinetics: {
+    id: string;
+    name: string;
+    model_type: "ic50_4pl" | "michaelis_menten" | "arrhenius";
+    x_unit: string;
+    y_unit: string;
+    compound_hint: string;
+    csv_text: string;
+  }[];
+  buffers: BenchBufferSystem[];
+}
+
 export interface StereochemCenter {
   atom_idx: number;
   atom_label: string;
@@ -3766,4 +3966,204 @@ export interface ReactionQuizCheckResponse {
   reveal_svg: string;
   explanation_plain: string;
   explanation_chemist: string;
+}
+
+export interface BenchTitrationSite {
+  atom_idx: number;
+  symbol: string;
+  kind: "acid" | "base";
+  label: string;
+  pka: number;
+  overridden?: boolean;
+}
+
+export interface BenchTitrationSpecies {
+  index: number;
+  key: string;
+  label: string;
+  charge: number;
+  is_zwitterion: boolean;
+  canonical_smiles: string;
+  formula: string;
+  svg: string;
+  fraction_at_target_pct: number;
+  is_dominant_at_target: boolean;
+}
+
+export interface BenchTitrationResponse {
+  name: string;
+  canonical_smiles: string;
+  formula: string;
+  mw: number;
+  clogp: number;
+  esol_s0_mg_ml: number;
+  target_ph: number;
+  target_summary: {
+    dominant_index: number;
+    dominant_label: string;
+    dominant_pct: number;
+    net_charge: number;
+    logd: number;
+    sol_factor: number;
+    sol_mg_ml: number;
+  };
+  isoelectric_pi: number | null;
+  sites: BenchTitrationSite[];
+  species: BenchTitrationSpecies[];
+  curve: Record<string, number>[];
+  compartments: {
+    id: string;
+    label: string;
+    ph: number;
+    dominant_label: string;
+    dominant_pct: number;
+    net_charge: number;
+  }[];
+  plain_english: string;
+  chemist_detail: string;
+}
+
+export interface BenchCalibrationResponse {
+  weighting: string;
+  conc_unit: string;
+  signal_unit: string;
+  n_points: number;
+  slope: number;
+  slope_se: number;
+  intercept: number;
+  intercept_se: number;
+  r_squared: number;
+  adj_r_squared: number;
+  s_yx: number;
+  sigma_source: string;
+  lod: number;
+  loq: number;
+  uloq: number;
+  points: {
+    label: string;
+    conc: number;
+    signal: number;
+    y_fit: number;
+    residual: number;
+    recovery_pct: number | null;
+  }[];
+  curve_points: {
+    x: number;
+    y_fit: number;
+    ci_low: number;
+    ci_high: number;
+  }[];
+  unknowns: {
+    sample: string;
+    signal: number;
+    calc_conc: number;
+    ci_95: number;
+    status: string;
+  }[];
+  plain_english: string;
+  chemist_detail: string;
+}
+
+export interface BenchKineticsResponse {
+  model_type: "ic50_4pl" | "michaelis_menten" | "arrhenius";
+  x_unit: string;
+  y_unit: string;
+  n_points: number;
+  r_squared: number;
+  rmse: number;
+  params: Record<string, number | null>;
+  secondary_label: string;
+  points: Record<string, number>[];
+  curve_points: Record<string, number>[];
+  lineweaver_burk?: { inv_s: number; inv_v: number; fit_inv_v: number }[];
+  warnings: string[];
+  library_writeback: { ic50_nm?: number | null; pic50?: number | null; hill_slope?: number; km_um?: number; vmax?: number } | null;
+  plain_english: string;
+  chemist_detail: string;
+}
+
+export interface BenchStockRecipeResponse {
+  mode: "stock";
+  name: string;
+  canonical_smiles: string;
+  formula: string;
+  mw: number;
+  exact_mw: number | null;
+  effective_mw: number;
+  purity_pct: number;
+  salt_factor: number;
+  target_conc: number;
+  conc_unit: string;
+  target_volume: number;
+  volume_unit: string;
+  stock_solvent: string;
+  moles_mmol: number;
+  mass_mg: number;
+  mass_g: number;
+  top_dmso_pct: number;
+  serial_dilutions: {
+    step: number;
+    label: string;
+    conc_um: number;
+    source: string;
+    final_well_ul: number;
+  }[];
+  warnings: string[];
+  plain_english: string;
+  chemist_detail: string;
+}
+
+export interface BenchBufferSystem {
+  id: string;
+  name: string;
+  pka: number;
+  recommended_range: number[];
+  acid_name: string;
+  acid_mw: number;
+  base_name: string;
+  base_mw: number;
+  notes: string;
+}
+
+export interface BenchBufferRecipeResponse {
+  mode: "buffer";
+  buffer: BenchBufferSystem;
+  target_ph: number;
+  molarity_mm: number;
+  volume_ml: number;
+  ratio_base_to_acid: number;
+  frac_acid_pct: number;
+  frac_base_pct: number;
+  acid_grams: number;
+  acid_mg: number;
+  base_grams: number;
+  base_mg: number;
+  buffer_capacity_mm: number;
+  in_optimal_range: boolean;
+  warning: string;
+  plain_english: string;
+  chemist_detail: string;
+}
+
+export interface BenchPresetsResponse {
+  titration: { id: string; name: string; smiles: string; note: string; default_pka_overrides?: number[] }[];
+  calibration: {
+    id: string;
+    name: string;
+    conc_unit: string;
+    signal_unit: string;
+    weighting: "none" | "1/x" | "1/x2";
+    unknown_signals: number[];
+    csv_text: string;
+  }[];
+  kinetics: {
+    id: string;
+    name: string;
+    model_type: "ic50_4pl" | "michaelis_menten" | "arrhenius";
+    x_unit: string;
+    y_unit: string;
+    compound_hint: string;
+    csv_text: string;
+  }[];
+  buffers: BenchBufferSystem[];
 }

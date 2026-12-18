@@ -170,6 +170,18 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
         relatedLabId: "lab_reactions_explore",
       },
       {
+        id: "cap_bench_lab",
+        title: "Bench & Equilibria Lab (pH Titration · Calibration · 4PL IC50 · Buffers)",
+        badge: "New",
+        domains: ["agro", "pharma"],
+        plainQuestion: "What ionization form dominates in stomach vs. soil vs. plant sap—and what are my assay's LOD/LOQ and IC50?",
+        plainOutcome: "Charts live pH 0–14 microspecies & LogD morphing, fits calibration LOD/LOQ and 4PL/Michaelis–Menten/Arrhenius curves, and builds MW-aware stock & buffer recipes.",
+        chemistEngine: "RDKit Henderson–Hasselbalch microspecies + ICH Q2(R1) weighted OLS LOD/LOQ + SciPy TRF 4PL/MM/Arrhenius curve fitting + 8-system buffer builder.",
+        highlights: ["pH 0–14 Microspecies", "ICH LOD/LOQ & 4PL IC50", "MW Stock & Buffer Builder"],
+        openAction: { label: "Open Bench & Equilibria", type: "hash", hash: "#/mollab/bench" },
+        relatedLabId: "lab_bench_explore",
+      },
+      {
         id: "cap_hit_discovery",
         title: "Wide-Net Hit Discovery Funnel",
         badge: "Upgraded",
@@ -516,13 +528,13 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
       },
       {
         id: "cap_discovery_agent",
-        title: "29-Tool Autonomous Discovery Agent",
+        title: "30-Tool Autonomous Discovery Agent",
         badge: "Upgraded",
         domains: ["agro", "pharma"],
         plainQuestion: "Can an AI assistant run real calculations across these engines and remember what our team already logged in the notebook?",
         plainOutcome: "Plans multi-step chemistry analyses using real local tools, searches your saved ELN entries, and explains every trade-off clearly.",
-        chemistEngine: "29 live tools (RDKit, ADMET-AI, Docking, TSR ΔΔG, In Planta, Safeners, Field Lab, Spectra, PhysOrg CIP/UV-Vis, Reactions/IFG, OPSIN IUPAC, MolScribe OCR, Retrosynthesis & search_lab_notebook) + Cloud/Local GPU.",
-        highlights: ["29 Live Tools", "ELN Memory Recall", "Cloud or Local GPU"],
+        chemistEngine: "30 live tools (RDKit, ADMET-AI, Docking, TSR ΔΔG, In Planta, Safeners, Field Lab, Spectra, PhysOrg CIP/UV-Vis, Reactions/IFG, Bench pH/Stock, OPSIN IUPAC, MolScribe OCR, Retrosynthesis & search_lab_notebook) + Cloud/Local GPU.",
+        highlights: ["30 Live Tools", "ELN Memory Recall", "Cloud or Local GPU"],
         openAction: {
           label: "Open Discovery Agent",
           type: "agent",
@@ -1283,7 +1295,7 @@ export const GUIDED_LABS: GuidedLab[] = [
     domainTag: "Workspace · ELN & Autonomous Agent",
     duration: "5 min",
     summary:
-      "Turn transient calculations into institutional memory: record structured hypotheses with attached molecule cards in the Computational ELN, export a Project Book PDF, and ask the 29-tool Agent to recall prior findings.",
+      "Turn transient calculations into institutional memory: record structured hypotheses with attached molecule cards in the Computational ELN, export a Project Book PDF, and ask the 30-tool Agent to recall prior findings.",
     seedName: "2,4-D",
     seedSmiles: "O=C(O)COc1ccc(Cl)cc1Cl",
     steps: [
@@ -1321,7 +1333,7 @@ export const GUIDED_LABS: GuidedLab[] = [
         instruction:
           "Open Discovery Agent with the pre-filled ELN recall prompt (and pick Cloud Gemini or Local GPU before sending) to watch search_lab_notebook pull saved project decisions into a fresh analysis.",
         takeaway:
-          "The 29-tool Discovery Agent connects directly to your saved ELN entries—synthesizing past docking, plant translation, and field agronomy runs before proposing next analogs.",
+          "The 30-tool Discovery Agent connects directly to your saved ELN entries—synthesizing past docking, plant translation, and field agronomy runs before proposing next analogs.",
         action: {
           label: "Run ELN Recall in Discovery Agent",
           type: "agent",
@@ -1466,6 +1478,37 @@ export const GUIDED_LABS: GuidedLab[] = [
           "Click Save to Project Library on the simulated product card (then check Library & Datasets to see its AE % badge) or log the multi-molecule reaction in Lab Notebook.",
         takeaway:
           "Products and analytical measurements sync bi-directionally between Explore workbenches, your Project Library, and Computational ELN cards.",
+        action: { label: "Open Project Library", type: "library", librarySubView: "library" },
+      },
+    ],
+  },
+  {
+    id: "lab_bench_explore",
+    title: "pH Microspecies Morphing, 4PL IC50 Fitting & Library Write-Back",
+    level: "Beginner",
+    domainTag: "Explore · Wet-Lab Bench & Equilibria",
+    duration: "5 min",
+    summary:
+      "Slide across pH 0–14 to watch zwitterionic microspecies morph live, fit an ALS herbicide 4PL IC50 curve with 95% confidence bounds, and write the measured IC50 directly to your Project Library.",
+    seedName: "Ciprofloxacin",
+    seedSmiles: "O=C(O)c1cn(C2CC2)c2cc(N3CCNCC3)c(F)cc2c1=O",
+    steps: [
+      {
+        id: "bench_1",
+        title: "Explore pH 0–14 Microspecies & Compartment Absorption",
+        instruction:
+          "Open Bench & Equilibria, load the Ciprofloxacin preset, and drag the pH slider between Gastric Fluid (pH 1.5), Blood (pH 7.4), and Phloem Sap (pH 8.0).",
+        takeaway:
+          "At pH 7.4 Ciprofloxacin is >90% zwitterionic, explaining its balanced aqueous solubility and minimum LogD near its isoelectric point pI 7.4.",
+        action: { label: "Open Bench & Equilibria", type: "hash", hash: "#/mollab/bench" },
+      },
+      {
+        id: "bench_2",
+        title: "Fit 4PL IC50 and Save potency to Project Library",
+        instruction:
+          "Switch to Kinetics & IC50, run the ALS Herbicide 4PL preset, and click Write IC50 to Project Library to attach measured potency to your compound card.",
+        takeaway:
+          "Measured IC50, Km, and pKa values feed directly back into Project Library cards for QSAR training and Lab Notebook audit trails.",
         action: { label: "Open Project Library", type: "library", librarySubView: "library" },
       },
     ],
@@ -2021,6 +2064,24 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       label: "Inspect Aspirin",
       smiles: "CC(=O)Oc1ccccc1C(=O)O",
       name: "Aspirin",
+      target: "profiler",
+    },
+  },
+  {
+    id: "bench_equilibria",
+    label: "Bench Equilibria, Calibration & Assay Kinetics",
+    description:
+      "Henderson–Hasselbalch microspecies titration, ICH Q2(R1) LOD/LOQ calibration fitting, 4PL dose–response IC50, Michaelis–Menten & Arrhenius stability kinetics.",
+    keys: [
+      "henderson_hasselbalch_microspecies",
+      "ich_lod_loq",
+      "four_pl_hill_ic50",
+      "michaelis_menten_arrhenius",
+    ],
+    example: {
+      label: "Titrate Ciprofloxacin",
+      smiles: "O=C(O)c1cn(C2CC2)c2cc(N3CCNCC3)c(F)cc2c1=O",
+      name: "Ciprofloxacin",
       target: "profiler",
     },
   },

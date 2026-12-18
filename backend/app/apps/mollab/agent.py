@@ -16,6 +16,7 @@ from ...core.llm import (
 )
 from .admet import predict_admet, predict_admet_batch
 from .agro import compute_agro_profile, normalize_domain_profile
+from .bench import compute_bench_recipe, compute_ph_titration
 from .chem import compute_full_rdkit_profile, morgan_fp_bytes
 from .docking import dock_ligand_cached, run_mutant_resistance_docking, run_selectivity_panel
 from .explain import compute_atom_attribution
@@ -454,6 +455,20 @@ AGENT_TOOL_DECLARATIONS: List[Dict[str, Any]] = [
                     "smiles_b": {"type": "STRING", "description": "Optional partner Reactant B SMILES for two-component coupling simulation."},
                 },
                 "required": ["smiles_a"],
+            },
+        },
+        {
+            "name": "analyze_ph_speciation_and_bench",
+            "description": "Compute Henderson-Hasselbalch microspecies pH 0-14 titration curves, dominant ionization state, LogD(pH), isoelectric point pI, solubility factor, and MW-aware 10 mM stock preparation mass for any SMILES.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "smiles": {"type": "STRING", "description": "Canonical or input SMILES string."},
+                    "target_ph": {"type": "NUMBER", "description": "Target pH between 0 and 14 (default 7.4)."},
+                    "stock_conc_mm": {"type": "NUMBER", "description": "Desired stock concentration in mM (default 10.0)."},
+                    "stock_vol_ml": {"type": "NUMBER", "description": "Desired stock volume in mL (default 1.0)."},
+                },
+                "required": ["smiles"],
             },
         },
 ]
@@ -1423,6 +1438,39 @@ def _execute_agent_tool(
                 for r in (rxn_out["matched_reactions"][:4] if rxn_out else [])
             ],
         }, f"Reactions/IFG ({fg['name']}): {len(fg['groups'])} groups" + (f", {rxn_out['matched_count']} matched rxns" if rxn_out else "")
+
+    if tool_name == "analyze_ph_speciation_and_bench":
+        smi = str(args.get("smiles") or "").strip()
+        target_ph = float(args.get("target_ph") if args.get("target_ph") is not None else 7.4)
+        conc_mm = float(args.get("stock_conc_mm") if args.get("stock_conc_mm") is not None else 10.0)
+        vol_ml = float(args.get("stock_vol_ml") if args.get("stock_vol_ml") is not None else 1.0)
+        tit = compute_ph_titration(smi, target_ph=target_ph)
+        rec = compute_bench_recipe(
+            mode="stock",
+            smiles=smi,
+            target_conc=conc_mm,
+            conc_unit="mM",
+            target_volume=vol_ml,
+            volume_unit="mL",
+        )
+        return {
+            "name": tit["name"],
+            "canonical_smiles": tit["canonical_smiles"],
+            "target_ph": tit["target_ph"],
+            "isoelectric_pi": tit["isoelectric_pi"],
+            "sites": [{"label": s["label"], "kind": s["kind"], "pka": s["pka"]} for s in tit["sites"]],
+            "target_summary": tit["target_summary"],
+            "stock_recipe": {
+                "conc_mm": conc_mm,
+                "volume_ml": vol_ml,
+                "mass_mg": rec["mass_mg"],
+                "mw": rec["mw"],
+            },
+        }, (
+            f"Bench/Equilibria ({tit['name']} @ pH {tit['target_ph']}): "
+            f"{tit['target_summary']['dominant_label']} ({tit['target_summary']['dominant_pct']}%), "
+            f"LogD={tit['target_summary']['logd']}, {conc_mm:g} mM ({vol_ml:g} mL)={rec['mass_mg']} mg"
+        )
 
     raise ValueError(f"Unknown agent tool '{tool_name}'.")
 

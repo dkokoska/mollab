@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from .routers import (
+    bench,
     discovery_qsar,
     library,
     notebook,
@@ -22,3 +23,4 @@ router.include_router(regulatory.router)
 router.include_router(spectra.router)
 router.include_router(physorg.router)
 router.include_router(reactions.router)
+router.include_router(bench.router)

@@ -1,0 +1,219 @@
+import React, { useEffect, useState } from "react";
+import { Activity, Beaker, FlaskConical, LineChart as LineChartIcon, Scale, Sliders, Waves, Zap } from "lucide-react";
+import { PageTabBar } from "../../../core/components/AlphaTabs";
+import { mollabApi } from "../api";
+import type { BenchPresetsResponse } from "../types";
+import { CalibrationTab } from "./bench/CalibrationTab";
+import { KineticsTab } from "./bench/KineticsTab";
+import { RecipeTab } from "./bench/RecipeTab";
+import { TitrationTab } from "./bench/TitrationTab";
+
+type BenchTabId = "titration" | "calibration" | "kinetics" | "recipes";
+type AudienceMode = "dual" | "plain" | "chemist";
+
+const BENCH_AUDIENCE_KEY = "mollab_bench_audience_v1";
+
+interface Props {
+  activeSmiles: string;
+  activeName: string;
+  activeProjectId?: number | "";
+  onChangeActive: (smiles: string, name: string) => void;
+  onOpenInProfiler: (smiles: string, name: string) => void;
+  onOpenInSpectra: (smiles: string, name: string) => void;
+  onOpenInReactions: (smiles: string, name: string) => void;
+  onLibraryChanged?: () => void;
+}
+
+export const BenchPage: React.FC<Props> = ({
+  activeSmiles,
+  activeName,
+  activeProjectId,
+  onChangeActive,
+  onOpenInProfiler,
+  onOpenInSpectra,
+  onOpenInReactions,
+  onLibraryChanged,
+}) => {
+  const [subTab, setSubTab] = useState<BenchTabId>("titration");
+  const [audience, setAudience] = useState<AudienceMode>(() => {
+    try {
+      const saved = window.localStorage.getItem(BENCH_AUDIENCE_KEY);
+      if (saved === "dual" || saved === "plain" || saved === "chemist") return saved;
+    } catch {
+      // ignore
+    }
+    return "dual";
+  });
+  const [presets, setPresets] = useState<BenchPresetsResponse>({
+    titration: [],
+    calibration: [],
+    kinetics: [],
+    buffers: [],
+  });
+
+  useEffect(() => {
+    mollabApi
+      .getBenchPresets()
+      .then((res) => setPresets(res))
+      .catch(() => {});
+  }, []);
+
+  const setAudienceSafe = (mode: AudienceMode) => {
+    setAudience(mode);
+    try {
+      window.localStorage.setItem(BENCH_AUDIENCE_KEY, mode);
+    } catch {
+      // ignore
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Scale className="w-5 h-5 text-sky-400" />
+            <h1 className="text-base font-bold text-white">Bench &amp; Equilibria Lab</h1>
+            <span className="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-[10.5px] font-semibold text-sky-200">
+              Wet-Lab Equilibria · Calibration · Kinetics
+            </span>
+          </div>
+          <p className="text-[11.5px] text-slate-400">
+            Live pH 0–14 microspecies morphing, ICH Q2(R1) LOD/LOQ calibration fitting, 4PL IC50 / Michaelis–Menten / Arrhenius kinetics, and MW-aware buffer &amp; serial dilution prep.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg bg-slate-950 border border-slate-800 p-0.5 text-[11px]">
+            {(
+              [
+                { id: "dual", label: "Dual View" },
+                { id: "plain", label: "Plain English" },
+                { id: "chemist", label: "Chemist Detail" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setAudienceSafe(opt.id)}
+                className={`px-2.5 py-1 rounded-md font-semibold transition ${
+                  audience === opt.id
+                    ? "bg-sky-500 text-slate-950"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onOpenInProfiler(activeSmiles, activeName)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 text-[11px] font-semibold whitespace-nowrap shrink-0"
+          >
+            <FlaskConical className="w-3.5 h-3.5" />
+            <span>Profile &amp; ADMET</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenInSpectra(activeSmiles, activeName)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 text-[11px] font-semibold whitespace-nowrap shrink-0"
+          >
+            <Waves className="w-3.5 h-3.5" />
+            <span>Spectra</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenInReactions(activeSmiles, activeName)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-[11px] font-semibold whitespace-nowrap shrink-0"
+          >
+            <Zap className="w-3.5 h-3.5" />
+            <span>Reactions</span>
+          </button>
+        </div>
+      </div>
+
+      <PageTabBar
+        ariaLabel="Bench & Equilibria sections"
+        activeId={subTab}
+        onChange={(id) => setSubTab(id as BenchTabId)}
+        wrap
+        compact
+        tabs={[
+          {
+            id: "titration",
+            label: "pH 0–14 Titration",
+            title: "Henderson–Hasselbalch microspecies abundance, LogD(pH), and compartment speciation",
+            icon: <Sliders className="w-3.5 h-3.5" />,
+            dot: "cyan",
+          },
+          {
+            id: "calibration",
+            label: "Calibration & LOD/LOQ",
+            title: "Weighted or unweighted OLS standard curves with ICH Q2(R1) LOD/LOQ",
+            icon: <LineChartIcon className="w-3.5 h-3.5" />,
+            dot: "emerald",
+          },
+          {
+            id: "kinetics",
+            label: "Kinetics & 4PL IC50",
+            title: "4PL dose-response IC50, Michaelis–Menten saturation, and Arrhenius stability fitting",
+            icon: <Activity className="w-3.5 h-3.5" />,
+            dot: "amber",
+          },
+          {
+            id: "recipes",
+            label: "Stock & Buffer Builder",
+            title: "MW-aware serial dilution plate planner and Henderson–Hasselbalch lab buffers",
+            icon: <Beaker className="w-3.5 h-3.5" />,
+            dot: "rose",
+          },
+        ]}
+      />
+
+      {subTab === "titration" && (
+        <TitrationTab
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          activeProjectId={activeProjectId}
+          audience={audience}
+          presets={presets.titration}
+          onChangeActive={onChangeActive}
+          onLibraryChanged={onLibraryChanged}
+        />
+      )}
+
+      {subTab === "calibration" && (
+        <CalibrationTab
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          activeProjectId={activeProjectId}
+          audience={audience}
+          presets={presets.calibration}
+        />
+      )}
+
+      {subTab === "kinetics" && (
+        <KineticsTab
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          activeProjectId={activeProjectId}
+          audience={audience}
+          presets={presets.kinetics}
+          onLibraryChanged={onLibraryChanged}
+        />
+      )}
+
+      {subTab === "recipes" && (
+        <RecipeTab
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          activeProjectId={activeProjectId}
+          audience={audience}
+          buffers={presets.buffers}
+        />
+      )}
+    </div>
+  );
+};

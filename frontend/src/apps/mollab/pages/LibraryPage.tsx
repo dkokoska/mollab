@@ -14,6 +14,7 @@ import {
   Layers,
   Network,
   RefreshCw,
+  Scale,
   Search,
   ShieldAlert,
   Sparkles,
@@ -59,6 +60,7 @@ interface Props {
   onOpenSpectra?: (smiles: string, name: string) => void;
   onOpenPhysOrg?: (smiles: string, name: string) => void;
   onOpenReactions?: (smiles: string, name: string) => void;
+  onOpenBench?: (smiles: string, name: string) => void;
   onSendProjectToCompare: (items: { name: string; smiles: string }[]) => void;
 }
 
@@ -149,6 +151,7 @@ export const LibraryPage: React.FC<Props> = ({
   onOpenSpectra,
   onOpenPhysOrg,
   onOpenReactions,
+  onOpenBench,
   onSendProjectToCompare,
 }) => {
   const [selectedProjectId, setSelectedProjectId] = useState<number | "all">(
@@ -2156,13 +2159,13 @@ export const LibraryPage: React.FC<Props> = ({
                   ChEMBL
                 </button>
               </div>
-              {(onOpenSpectra || onOpenPhysOrg || onOpenReactions) && (
-                <div className="grid grid-cols-3 gap-1.5">
+              {(onOpenSpectra || onOpenPhysOrg || onOpenReactions || onOpenBench) && (
+                <div className="grid grid-cols-4 gap-1.5">
                   {onOpenSpectra && (
                     <button
                       type="button"
                       onClick={() => onOpenSpectra(c.canonical_smiles, c.name)}
-                      className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-cyan-500/15 border border-slate-800 hover:border-cyan-500/40 text-cyan-200 text-[10.5px] font-semibold whitespace-nowrap shrink-0"
+                      className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded-lg bg-slate-900 hover:bg-cyan-500/15 border border-slate-800 hover:border-cyan-500/40 text-cyan-200 text-[10.5px] font-semibold whitespace-nowrap shrink-0"
                     >
                       <Waves className="w-3 h-3 shrink-0" />
                       <span>Spectra</span>
@@ -2172,7 +2175,7 @@ export const LibraryPage: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => onOpenPhysOrg(c.canonical_smiles, c.name)}
-                      className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-violet-500/15 border border-slate-800 hover:border-violet-500/40 text-violet-200 text-[10.5px] font-semibold whitespace-nowrap shrink-0"
+                      className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded-lg bg-slate-900 hover:bg-violet-500/15 border border-slate-800 hover:border-violet-500/40 text-violet-200 text-[10.5px] font-semibold whitespace-nowrap shrink-0"
                     >
                       <Orbit className="w-3 h-3 shrink-0" />
                       <span>3D Lab</span>
@@ -2182,10 +2185,20 @@ export const LibraryPage: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => onOpenReactions(c.canonical_smiles, c.name)}
-                      className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-amber-500/15 border border-slate-800 hover:border-amber-500/40 text-amber-200 text-[10.5px] font-semibold whitespace-nowrap shrink-0"
+                      className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded-lg bg-slate-900 hover:bg-amber-500/15 border border-slate-800 hover:border-amber-500/40 text-amber-200 text-[10.5px] font-semibold whitespace-nowrap shrink-0"
                     >
                       <Zap className="w-3 h-3 shrink-0" />
                       <span>React</span>
+                    </button>
+                  )}
+                  {onOpenBench && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenBench(c.canonical_smiles, c.name)}
+                      className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded-lg bg-slate-900 hover:bg-sky-500/15 border border-slate-800 hover:border-sky-500/40 text-sky-200 text-[10.5px] font-semibold whitespace-nowrap shrink-0"
+                    >
+                      <Scale className="w-3 h-3 shrink-0" />
+                      <span>Bench</span>
                     </button>
                   )}
                 </div>

@@ -18,6 +18,7 @@ import {
   Pin,
   Plus,
   Printer,
+  Scale,
   Search,
   Sparkles,
   Tag,
@@ -49,6 +50,7 @@ interface Props {
   onOpenSpectra?: (smiles: string, name: string) => void;
   onOpenPhysOrg?: (smiles: string, name: string) => void;
   onOpenReactions?: (smiles: string, name: string) => void;
+  onOpenBench?: (smiles: string, name: string) => void;
   onExplainInAgent?: (prompt: string, smiles?: string, name?: string) => void;
 }
 
@@ -208,6 +210,7 @@ export const LabNotebookPanel: React.FC<Props> = ({
   onOpenSpectra,
   onOpenPhysOrg,
   onOpenReactions,
+  onOpenBench,
   onExplainInAgent,
 }) => {
   const [entries, setEntries] = useState<NotebookEntryRecord[]>([]);
@@ -268,8 +271,18 @@ export const LabNotebookPanel: React.FC<Props> = ({
         setExportMenuOpen(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setNewMenuOpen(false);
+        setExportMenuOpen(false);
+      }
+    };
     document.addEventListener("mousedown", onDocClick);
-    return () => document.removeEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [newMenuOpen, exportMenuOpen]);
 
   const projectNameById = useMemo(() => {
@@ -1401,6 +1414,16 @@ export const LabNotebookPanel: React.FC<Props> = ({
                             >
                               <Zap className="w-2.5 h-2.5 shrink-0" />
                               <span>React</span>
+                            </button>
+                          )}
+                          {onOpenBench && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenBench(targetSmiles, targetName)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-sky-500/15 border border-slate-700 text-sky-200 text-[10px] font-semibold whitespace-nowrap shrink-0"
+                            >
+                              <Scale className="w-2.5 h-2.5 shrink-0" />
+                              <span>Bench</span>
                             </button>
                           )}
                         </div>

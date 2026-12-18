@@ -16,6 +16,7 @@ interface Props {
   onOpenSpectra?: (smiles: string, name: string) => void;
   onOpenPhysOrg?: (smiles: string, name: string) => void;
   onOpenReactions?: (smiles: string, name: string) => void;
+  onOpenBench?: (smiles: string, name: string) => void;
   onExplainInAgent?: (prompt: string, smiles?: string, name?: string) => void;
 }
 
@@ -31,6 +32,7 @@ export const NotebookPage: React.FC<Props> = ({
   onOpenSpectra,
   onOpenPhysOrg,
   onOpenReactions,
+  onOpenBench,
   onExplainInAgent,
 }) => {
   return (
@@ -65,6 +67,7 @@ export const NotebookPage: React.FC<Props> = ({
         onOpenSpectra={onOpenSpectra}
         onOpenPhysOrg={onOpenPhysOrg}
         onOpenReactions={onOpenReactions}
+        onOpenBench={onOpenBench}
         onExplainInAgent={onExplainInAgent}
       />
     </div>

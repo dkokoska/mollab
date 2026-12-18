@@ -518,6 +518,20 @@ def get_local_gpu_engines_status() -> Dict[str, Any]:
         }
     )
 
+    engines.append(
+        {
+            "id": "bench_equilibria",
+            "name": "Bench Equilibria, Titration & Nonlinear Kinetics",
+            "category": "Wet-Lab Equilibria",
+            "ready": True,
+            "mode": "RDKit + SciPy TRF + ICH Q2(R1)",
+            "license": "BSD (RDKit / SciPy)",
+            "model_ref": "Henderson-Hasselbalch · 4PL/MM/Arrhenius",
+            "reason": "pH 0-14 microspecies titration, LOD/LOQ calibration fitting, 4PL IC50 / Michaelis-Menten / Arrhenius curve fitting, and MW-aware buffer/stock recipes ready.",
+            "setup_command": "",
+        }
+    )
+
     op_st = ocr_st.get("opsin") or {}
     engines.append(
         {

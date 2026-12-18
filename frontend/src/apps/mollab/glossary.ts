@@ -595,6 +595,30 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
       "Formalizes bond-making and bond-breaking patterns in cheminformatics so mixtures of two reactants can be virtually coupled, sanitized, and checked for competing side-isomers.",
     why: "Enables rapid mix-and-test reaction exploration and 1-click saving of synthetic products directly into a Project Library.",
   },
+  henderson_hasselbalch_microspecies: {
+    title: "Henderson–Hasselbalch Microspecies Titration (pH 0–14)",
+    summary:
+      "Computes how acidic and basic groups gain or lose protons as pH changes, tracking zwitterionic species, net charge, LogD(pH), and pH-dependent aqueous solubility.",
+    why: "Determines absorption across stomach (pH 1.5), rhizosphere (pH 5.5), blood (pH 7.4), and alkaline plant phloem (pH 8.0).",
+  },
+  ich_lod_loq: {
+    title: "ICH Q2(R1) Analytical Calibration, LOD & LOQ",
+    summary:
+      "Fits ordinary or weighted (1/x, 1/x²) standard curves to compute Limit of Detection (LOD = 3.3σ/S), Limit of Quantification (LOQ = 10σ/S), and 95% confidence bounds for unknown samples.",
+    why: "Prevents trusting trace peaks that fall below noise or instrument quantification limits.",
+  },
+  four_pl_hill_ic50: {
+    title: "4-Parameter Logistic (4PL) Dose–Response & IC50",
+    summary:
+      "Fits Top, Bottom, IC50/EC50, and Hill slope to concentration–response curves with 95% confidence intervals and pIC50 conversion.",
+    why: "Writes validated wet-lab potency straight into Project Library cards to guide QSAR retraining.",
+  },
+  michaelis_menten_arrhenius: {
+    title: "Michaelis–Menten Enzyme Saturation & Arrhenius Stability",
+    summary:
+      "Models enzyme velocity saturation (Vmax, Km, Lineweaver–Burk) and temperature-accelerated degradation (activation energy Ea and half-life t½ at 25 °C vs 37 °C).",
+    why: "Connects raw bench assay tables directly to metabolic clearance and shelf-life stability decisions.",
+  },
   literature_dossier: {
     title: "PubMed & OpenAlex Literature Dossier",
     summary: "Queries NCBI PubMed and OpenAlex in real time for peer-reviewed papers, citations, and open-access PDFs, then cross-references published class liabilities against your compound's ADMET profile.",
