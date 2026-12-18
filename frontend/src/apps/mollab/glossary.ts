@@ -511,6 +511,12 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
       "Instant local browser over MolLab's indexed reference libraries (HRAC/FRAC/IRAC pesticides, ApisTox, EFSA/ECOTOX, ChemDiv, and ChEMBL agro/pharma slices) with class filtering, search, and balanced Surprise Me sampling.",
     why: "Works 100% offline with zero external API latency so you can jump straight into profiling, comparison, or Hit Discovery from realistic reference scaffolds.",
   },
+  case_studies: {
+    title: "Real-World Case Studies (Pharma, Agro & Classics)",
+    summary:
+      "Curated discovery narratives spanning kinase resistance (Imatinib, Osimertinib), oral peptidomimetic pruning (Nirmatrelvir), cryptic pockets & atropisomerism (Sotorasib), bRo5 PPI drugs (Venetoclax), agro optimization (Azoxystrobin, Mesotrione, Chlorantraniliprole), and stereochemical/mechanistic classics (Thalidomide/Lenalidomide, Aspirin).",
+    why: "Pairs Dual View (Plain English + Chemist Mechanism) storytelling with 1-click MolLab launches so concepts can be tested immediately against real structures.",
+  },
   ir_spectroscopy: {
     title: "Infrared (IR) & GFN2-xTB Vibrational Spectroscopy",
     summary:

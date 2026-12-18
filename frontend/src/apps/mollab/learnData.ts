@@ -8,12 +8,16 @@ export interface LabActionSpec {
     | "pbpk_translation"
     | "pbpk_field"
     | "docking"
+    | "leadlab"
+    | "spectra"
+    | "physorg"
+    | "reactions"
+    | "bench"
     | "compare"
     | "discovery"
     | "playground"
     | "agent"
     | "library"
-    | "leadlab"
     | "ocr"
     | "starter_deck"
     | "hash";
@@ -2035,6 +2039,7 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       "structure_ocr",
       "public_harvest",
       "starter_deck",
+      "case_studies",
       "literature_dossier",
       "chemistry_pulse",
     ],

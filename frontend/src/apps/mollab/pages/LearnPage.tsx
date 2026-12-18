@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
+  BookMarked,
   BookOpen,
   Bot,
   CheckCircle2,
@@ -20,10 +21,12 @@ import {
 } from "lucide-react";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { IS_STANDALONE, mollabApi } from "../api";
+import { REAL_WORLD_CASE_STUDIES } from "../caseStudiesData";
 import { MOLLAB_GLOSSARY } from "../glossary";
 import { ATLAS_CATEGORIES, GUIDED_LABS, PLATFORM_CAPABILITY_STAGES, PLAYGROUND_SEEDS } from "../learnData";
 import type { LabActionSpec } from "../learnData";
 import { PATHWAY_MOA_MAP } from "../pathwayData";
+import { CaseStudiesTab } from "./learn/CaseStudiesTab";
 import { DiscoveryConnectionTab } from "./learn/DiscoveryConnectionTab";
 import { PathwayMapTab } from "./learn/PathwayMapTab";
 import { PlatformMapTab } from "./learn/PlatformMapTab";
@@ -52,7 +55,7 @@ const ORDERED_GUIDED_LABS = [...GUIDED_LABS].sort(
   (a, b) => (DIFFICULTY_RANK[a.level] ?? 99) - (DIFFICULTY_RANK[b.level] ?? 99)
 );
 
-type LearnSubTab = "connection" | "capabilities" | "pathways" | "labs" | "playground" | "atlas";
+type LearnSubTab = "connection" | "capabilities" | "cases" | "pathways" | "labs" | "playground" | "atlas";
 
 interface Props {
   initialSubTab?: LearnSubTab;
@@ -320,6 +323,14 @@ export const LearnPage: React.FC<Props> = ({
           ? "docking"
           : action.type === "leadlab"
           ? "leadlab"
+          : action.type === "spectra"
+          ? "spectra"
+          : action.type === "physorg"
+          ? "physorg"
+          : action.type === "reactions"
+          ? "reactions"
+          : action.type === "bench"
+          ? "bench"
           : "profiler";
       onOpenMolecule(action.smiles, action.name || "Molecule", tab);
     }
@@ -413,6 +424,14 @@ export const LearnPage: React.FC<Props> = ({
               dot: "cyan",
             },
             {
+              id: "cases",
+              label: "Case Studies",
+              title: "Real-world Pharma, Agro & Classic Chemistry stories with 1-click MolLab launches",
+              icon: <BookMarked className="w-3.5 h-3.5" />,
+              badge: REAL_WORLD_CASE_STUDIES.length,
+              dot: "amber",
+            },
+            {
               id: "pathways",
               label: "Pathways & Symptoms",
               title: "Reference Pathway & Symptom Map (15 Agro + 17 Pharma MoAs)",
@@ -444,7 +463,7 @@ export const LearnPage: React.FC<Props> = ({
             },
           ]}
           rightSlot={
-            subTab === "connection" || subTab === "capabilities" || subTab === "pathways" ? (
+            subTab === "connection" || subTab === "capabilities" || subTab === "cases" || subTab === "pathways" ? (
               <div className="inline-flex items-center gap-0.5 rounded-lg bg-[#0d1424] border border-slate-800 p-0.5 text-[11px] mb-1">
                 {(
                   [
@@ -508,6 +527,19 @@ export const LearnPage: React.FC<Props> = ({
             setSubTab("labs");
           }}
           onStartWalkthrough={onStartWalkthrough}
+        />
+      )}
+
+      {/* ── TAB 0C: REAL-WORLD CASE STUDIES ───────────────────────────────── */}
+      {subTab === "cases" && (
+        <CaseStudiesTab
+          audience={audience}
+          onLaunchAction={(action) => handleLaunchAction(action)}
+          onOpenLab={(labId) => {
+            setActiveLabId(labId);
+            setSubTab("labs");
+          }}
+          onOpenPulse={!IS_STANDALONE ? () => onNavigateHash("#/mollab/literature") : undefined}
         />
       )}
 
