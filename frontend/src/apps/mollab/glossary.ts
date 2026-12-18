@@ -434,6 +434,16 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
     title: "Therapeutic Window (MEC to MTC)",
     summary: "Concentration zone above Minimum Effective Concentration (MEC) and below Minimum Toxic Concentration (MTC). Time-in-window measures how long plasma stays safe and efficacious.",
   },
+  pharma_fih_dose: {
+    title: "FIH Dose Estimation & Target Occupancy",
+    summary: "Combines steady-state unbound concentration (Cu = C × fup, adjusted by BBB Kp,uu in brain) with target IC50/Ki to estimate human QD/BID doses, hERG Redfern 30× margin, DILI Rule of Two, and FDA BSA-scaled MRSD starting doses.",
+    why: "Translates potency measured in vitro directly into human clinical dosing feasibility and safety headroom.",
+  },
+  virtual_pop_pk: {
+    title: "Virtual Patient Cohort & Special Populations",
+    summary: "Monte Carlo inter-individual variability simulation (N=100) sampling realistic CV% on clearance, volume, bioavailability, and body weight alongside a 7-phenotype fold-change matrix (Pediatric, Elderly, Obese, CYP PM, Child-Pugh B, CKD).",
+    why: "Reveals what percentage of real patients stay inside the therapeutic window and flags subgroups needing dose adjustment.",
+  },
   som_metabolism: {
     title: "CYP450 Metabolic Soft Spots (Phase I)",
     summary: "Identifies metabolically labile C–H, N–CH3, O–CH3, ester, and aromatic sites attacked by liver CYP enzymes, generating putative metabolites and predicting their toxicity.",

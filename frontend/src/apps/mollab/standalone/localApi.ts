@@ -94,6 +94,8 @@ import type {
   OecdWorkflowRunResponse,
   PbpkOverlayResponse,
   PbpkResponse,
+  PharmaPopulationsResponse,
+  PharmaTranslationResponse,
   PharmacophoreExtractResponse,
   PharmacophoreScreenResponse,
   PhysOrgOverviewResponse,
@@ -147,7 +149,12 @@ import {
   fitBenchKineticsLocal,
   runBenchTitrationLocal,
 } from "./benchEngine";
-import { simulatePbpkLocal, simulatePbpkOverlayLocal } from "./pbpkEngine";
+import {
+  diagnosePharmaTranslationLocal,
+  simulatePbpkLocal,
+  simulatePbpkOverlayLocal,
+  simulatePharmaPopulationsLocal,
+} from "./pbpkEngine";
 
 const STORAGE_KEY = "mollab_portable_state_v1";
 
@@ -1737,6 +1744,39 @@ export const localMolLabApi = {
 
   simulatePlantBiokinetics: async (): Promise<PlantBiokineticsResponse> =>
     requireLiveServer("Agro Plant Phloem/Xylem Biokinetics"),
+
+  diagnosePharmaTranslation: async (payload: {
+    smiles: string;
+    name?: string;
+    ic50_nm?: number;
+    target_organ?: string;
+    regimen?: string;
+    route?: string;
+    target_occupancy_pct?: number;
+    herg_ic50_um?: number | null;
+    rat_noael_mg_kg?: number;
+    safety_factor?: number;
+    use_admet_priors?: boolean;
+  }): Promise<PharmaTranslationResponse> => {
+    const prof = requirePackedProfile(payload.smiles, payload.name);
+    return diagnosePharmaTranslationLocal(prof, payload);
+  },
+
+  simulatePharmaPopulations: async (payload: {
+    smiles: string;
+    name?: string;
+    dose_mg?: number;
+    route?: string;
+    regimen?: string;
+    sim_hours?: number;
+    cohort_size?: number;
+    mec_ng_ml?: number | null;
+    mtc_ng_ml?: number | null;
+    use_admet_priors?: boolean;
+  }): Promise<PharmaPopulationsResponse> => {
+    const prof = requirePackedProfile(payload.smiles, payload.name);
+    return simulatePharmaPopulationsLocal(prof, payload);
+  },
 
   simulatePlantBiokineticsOverlay: async (): Promise<PlantBiokineticsOverlayResponse> =>
     requireLiveServer("Agro Plant Biokinetics Cohort Overlay"),

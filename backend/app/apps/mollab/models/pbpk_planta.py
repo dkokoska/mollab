@@ -7,7 +7,7 @@ class PbpkRequest(BaseModel):
     smiles: str
     name: Optional[str] = None
     dose_mg: float = Field(100.0, gt=0.0, le=5000.0)
-    route: str = "oral"  # "oral" | "iv_bolus" | "iv_infusion"
+    route: str = "oral"  # "oral" | "iv_bolus" | "iv_infusion" | "sc_depot" | "im_depot"
     infusion_hours: float = Field(1.0, gt=0.0, le=48.0)
     interval_hours: float = Field(24.0, gt=0.5, le=168.0)
     num_doses: int = Field(1, ge=1, le=28)
@@ -679,3 +679,35 @@ class SoilLeachingResponse(BaseModel):
     warnings: List[str] = Field(default_factory=list)
     layperson_summary: str
     chemist_summary: str
+
+
+class PharmaTranslationRequest(BaseModel):
+    smiles: str
+    name: Optional[str] = None
+    ic50_nm: float = Field(50.0, gt=0.0, le=50000.0)
+    target_organ: str = "plasma"  # "plasma" | "brain" | "liver" | "lung"
+    regimen: str = "qd"  # "qd" | "bid"
+    route: str = "oral"  # "oral" | "sc_depot" | "im_depot" | "iv_bolus"
+    target_occupancy_pct: float = Field(80.0, ge=25.0, le=95.0)
+    herg_ic50_um: Optional[float] = Field(None, gt=0.0, le=1000.0)
+    rat_noael_mg_kg: float = Field(30.0, gt=0.0, le=1000.0)
+    safety_factor: float = Field(10.0, ge=1.0, le=100.0)
+    use_admet_priors: bool = True
+    fup: Optional[float] = Field(None, ge=0.001, le=1.0)
+    cl_int_ul_min_mg: Optional[float] = Field(None, ge=0.05, le=2000.0)
+    fa: Optional[float] = Field(None, ge=0.01, le=1.0)
+
+
+class PharmaPopulationsRequest(BaseModel):
+    smiles: str
+    name: Optional[str] = None
+    dose_mg: float = Field(100.0, gt=0.0, le=5000.0)
+    route: str = "oral"  # "oral" | "iv_bolus" | "iv_infusion" | "sc_depot" | "im_depot"
+    regimen: str = "single"  # "single" | "qd" | "bid"
+    sim_hours: float = Field(24.0, gt=1.0, le=240.0)
+    cohort_size: int = Field(100, ge=25, le=250)
+    mec_ng_ml: Optional[float] = Field(None, ge=0.0)
+    mtc_ng_ml: Optional[float] = Field(None, ge=0.0)
+    use_admet_priors: bool = True
+    fup: Optional[float] = Field(None, ge=0.001, le=1.0)
+    cl_int_ul_min_mg: Optional[float] = Field(None, ge=0.05, le=2000.0)

@@ -116,7 +116,7 @@ def simulate_pbpk(
 
     dose_mg = float(params.get("dose_mg", 100.0))
     route = str(params.get("route", "oral")).strip().lower()
-    if route not in ("oral", "iv_bolus", "iv_infusion"):
+    if route not in ("oral", "iv_bolus", "iv_infusion", "sc_depot", "im_depot"):
         route = "oral"
     infusion_hr = max(0.05, float(params.get("infusion_hours", 1.0)))
     interval_hr = max(0.5, float(params.get("interval_hours", 24.0)))
@@ -284,6 +284,17 @@ def simulate_pbpk(
 
     other_non_portal = ["heart", "brain", "muscle", "adipose", "skin", "rest"]
 
+    is_depot = route in ("sc_depot", "im_depot")
+    if route == "sc_depot":
+        ka_eff = min(ka * 0.25, 0.22)
+        f_depot = 0.78
+    elif route == "im_depot":
+        ka_eff = min(ka * 0.55, 0.55)
+        f_depot = 0.88
+    else:
+        ka_eff = ka
+        f_depot = 1.0
+
     def make_rhs(inf_rate_mg_hr: float):
         def rhs(_t: float, y: np.ndarray) -> np.ndarray:
             dy = np.zeros_like(y)
@@ -291,8 +302,8 @@ def simulate_pbpk(
             c_art = y[2] / v_art
             c_lung_out = (y[idx["lung"]] / v_lung) / kp_lung
 
-            # Gut lumen -> Gut tissue (first-order oral absorption)
-            abs_rate = ka * y[0]
+            # Depot (SC/IM) absorbs into venous blood bypassing portal first-pass; Oral enters Gut tissue
+            abs_rate = ka_eff * y[0]
             dy[0] = -abs_rate
 
             # Lung receives all venous return + delivers to arterial
@@ -300,7 +311,7 @@ def simulate_pbpk(
 
             # Gut & Spleen drain into portal vein
             c_gut_out = (y[idx["gut"]] / vols["gut"]) / kp_blood["gut"]
-            dy[idx["gut"]] = q_gut * (c_art - c_gut_out) + abs_rate
+            dy[idx["gut"]] = q_gut * (c_art - c_gut_out) + (0.0 if is_depot else abs_rate)
 
             c_spleen_out = (y[idx["spleen"]] / vols["spleen"]) / kp_blood["spleen"]
             dy[idx["spleen"]] = q_spleen * (c_art - c_spleen_out)
@@ -329,7 +340,7 @@ def simulate_pbpk(
                 arterial_out += q_t
 
             dy[2] = q_lung * c_lung_out - arterial_out * c_art
-            dy[1] = ven_return - q_lung * c_ven + inf_rate_mg_hr
+            dy[1] = ven_return - q_lung * c_ven + inf_rate_mg_hr + (abs_rate if is_depot else 0.0)
             return dy
 
         return rhs
@@ -359,6 +370,8 @@ def simulate_pbpk(
         if any(abs(t0 - td) < 1e-6 for td in dose_times):
             if route == "oral":
                 y_curr[0] += dose_mg * fa
+            elif is_depot:
+                y_curr[0] += dose_mg * f_depot
             elif route == "iv_bolus":
                 y_curr[1] += dose_mg
 
@@ -460,6 +473,10 @@ def simulate_pbpk(
 
     if route == "oral":
         bioavail_pct = round(100.0 * fa * (1.0 - er_hepatic), 1)
+    elif route == "sc_depot":
+        bioavail_pct = 78.0
+    elif route == "im_depot":
+        bioavail_pct = 88.0
     else:
         bioavail_pct = 100.0
 

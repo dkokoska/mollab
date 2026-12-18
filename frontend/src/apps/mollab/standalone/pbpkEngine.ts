@@ -6,6 +6,8 @@ import type {
   PbpkOverlaySeries,
   PbpkResponse,
   PbpkTissueKp,
+  PharmaPopulationsResponse,
+  PharmaTranslationResponse,
   TherapeuticWindowMetrics,
 } from "../types";
 
@@ -254,7 +256,13 @@ export function simulatePbpkLocal(
 
   const doseMg = Number(params.dose_mg ?? 100.0);
   let route = String(params.route ?? "oral").trim().toLowerCase();
-  if (route !== "oral" && route !== "iv_bolus" && route !== "iv_infusion") {
+  if (
+    route !== "oral" &&
+    route !== "iv_bolus" &&
+    route !== "iv_infusion" &&
+    route !== "sc_depot" &&
+    route !== "im_depot"
+  ) {
     route = "oral";
   }
   const infusionHr = Math.max(0.05, Number(params.infusion_hours ?? 1.0));
@@ -401,9 +409,21 @@ export function simulatePbpkLocal(
     cOutDenom[tid] = vols[tid] * kpBlood[tid];
   }
 
-  // Gut lumen absorption (state 0)
-  M[0][0] = -ka;
-  M[idx.gut][0] = ka;
+  // Absorption compartment (state 0): Oral -> Gut tissue; SC/IM Depot -> Venous blood bypassing first-pass
+  const isDepot = route === "sc_depot" || route === "im_depot";
+  const kaEff =
+    route === "sc_depot"
+      ? Math.min(ka * 0.25, 0.22)
+      : route === "im_depot"
+      ? Math.min(ka * 0.55, 0.55)
+      : ka;
+  const fDepot = route === "sc_depot" ? 0.78 : route === "im_depot" ? 0.88 : 1.0;
+  M[0][0] = -kaEff;
+  if (isDepot) {
+    M[1][0] = kaEff;
+  } else {
+    M[idx.gut][0] = kaEff;
+  }
 
   // Lung (flows.lung * (c_ven - c_lung_out))
   const qLung = flows.lung;
@@ -496,6 +516,8 @@ export function simulatePbpkLocal(
     if (impulseAtT0) {
       if (route === "oral") {
         yCurr[0] += doseMg * fa;
+      } else if (isDepot) {
+        yCurr[0] += doseMg * fDepot;
       } else if (route === "iv_bolus") {
         yCurr[1] += doseMg;
       }
@@ -629,7 +651,14 @@ export function simulatePbpkLocal(
     halfLifeHr = roundN((0.693 * vssL) / clTotalLHr, 2);
   }
 
-  const bioavailPct = route === "oral" ? roundN(100.0 * fa * (1.0 - erHep), 1) : 100.0;
+  const bioavailPct =
+    route === "oral"
+      ? roundN(100.0 * fa * (1.0 - erHep), 1)
+      : route === "sc_depot"
+      ? 78.0
+      : route === "im_depot"
+      ? 88.0
+      : 100.0;
   const clMlMinKg = (clTotalLHr * 1000.0) / 60.0 / bw;
 
   let therapeuticWindow: TherapeuticWindowMetrics | null = null;
@@ -773,5 +802,320 @@ export function simulatePbpkOverlayLocal(
     sim_hours: simHr,
     time_hr: commonT.map((t) => roundN(t, 3)),
     series,
+  };
+}
+
+function getAdmetProb(prof: CompoundProfileResponse, key: string, fallback: number): number {
+  const eps = (prof.admet as any)?.endpoints;
+  if (Array.isArray(eps)) {
+    const match = eps.find((e: any) => String(e?.key || e?.id || "") === key);
+    if (match && Number.isFinite(Number(match.raw_value))) return Number(match.raw_value);
+  }
+  const preds = (prof.admet as any)?.predictions;
+  if (preds && Number.isFinite(Number(preds[key]))) return Number(preds[key]);
+  return fallback;
+}
+
+export function diagnosePharmaTranslationLocal(
+  prof: CompoundProfileResponse,
+  params: Record<string, any>
+): PharmaTranslationResponse {
+  const d = prof.descriptors;
+  const priors = prof.admet?.pbpk_priors ?? {};
+  const mw = Math.max(50, Number(d.mw ?? 350));
+  const clogp = Number(d.clogp ?? 2.5);
+  const tpsa = Number(d.tpsa ?? 65);
+  const hbd = Number(d.hbd ?? 1);
+  const fup = clamp(Number(params.fup ?? priors.fup ?? 0.25), 0.002, 1.0);
+  const fa = clamp(Number(params.fa ?? priors.fa ?? 0.82), 0.05, 1.0);
+  const clInt = clamp(Number(params.cl_int_ul_min_mg ?? priors.cl_int_ul_min_mg ?? 14.0), 0.05, 1500);
+  const pgpProb = clamp(getAdmetProb(prof, "Pgp_Broccatelli", tpsa > 80 || hbd >= 3 ? 0.30 : 0.18), 0.01, 0.99);
+  const bbbProb = clamp(getAdmetProb(prof, "BBB_Martins", tpsa < 70 && hbd <= 2 ? 0.82 : 0.28), 0.01, 0.99);
+  const hergProb = clamp(getAdmetProb(prof, "hERG", 0.20), 0.01, 0.99);
+
+  let kpuu = 0.85 * (0.35 + 0.65 * bbbProb);
+  if (tpsa > 75) kpuu *= Math.exp(-0.022 * (tpsa - 75));
+  if (hbd >= 2) kpuu *= Math.pow(0.72, hbd - 1);
+  if (pgpProb > 0.45) kpuu *= Math.max(0.12, 1 - 0.85 * (pgpProb - 0.35));
+  if (clogp > 5) kpuu *= 0.8;
+  kpuu = roundN(clamp(kpuu, 0.02, 1.35), 3);
+
+  const ic50Nm = clamp(Number(params.ic50_nm ?? 50), 0.1, 50000);
+  const targetOrgan = ["plasma", "brain", "liver", "lung"].includes(String(params.target_organ))
+    ? String(params.target_organ)
+    : "plasma";
+  const regimen = String(params.regimen) === "bid" ? "bid" : "qd";
+  const route = ["oral", "sc_depot", "im_depot", "iv_bolus"].includes(String(params.route))
+    ? String(params.route)
+    : "oral";
+  const targetOcc = clamp(Number(params.target_occupancy_pct ?? 80), 25, 95);
+  const ratNoael = clamp(Number(params.rat_noael_mg_kg ?? 30), 0.5, 1000);
+  const sf = clamp(Number(params.safety_factor ?? 10), 1, 100);
+
+  const intervalHr = regimen === "qd" ? 24 : 12;
+  const nDoses = regimen === "qd" ? 5 : 8;
+  const simHours = intervalHr * nDoses;
+  const refDose = 100;
+  const baseRes = simulatePbpkLocal(
+    { dose_mg: refDose, route, interval_hours: intervalHr, num_doses: nDoses, sim_hours: simHours, fup, cl_int_ul_min_mg: clInt, fa },
+    prof,
+    priors
+  );
+  const er = Number(baseRes.nca.extraction_ratio);
+  const clLHr = Math.max(0.05, baseRes.nca.cl_hepatic_l_hr + baseRes.nca.cl_renal_l_hr);
+  const vssL = Math.max(1, baseRes.nca.vss_l_kg * 70);
+  const halfLifeHr = Number(baseRes.nca.half_life_hr ?? (0.693 * vssL) / clLHr);
+
+  const lastStart = simHours - intervalHr;
+  const idxs: number[] = [];
+  baseRes.time_hr.forEach((t, i) => {
+    if (t >= lastStart - 1e-6) idxs.push(i);
+  });
+  const kpOrg = baseRes.kp_table.find((k) => k.tissue === targetOrgan)?.kp ?? 1;
+  const cuFactor =
+    targetOrgan === "plasma" ? fup : targetOrgan === "brain" ? fup * kpuu : fup / Math.max(0.5, Math.pow(kpOrg, 0.35));
+  const rawArr =
+    targetOrgan === "plasma" || targetOrgan === "brain"
+      ? baseRes.plasma_ng_ml
+      : baseRes.organ_ng_ml[targetOrgan] ?? baseRes.plasma_ng_ml;
+  const cuRef = idxs.map((i) => rawArr[i] * cuFactor * 1000 / mw);
+  const targetCuTrough = ic50Nm * (targetOcc / Math.max(1, 100 - targetOcc));
+  const refCtrough = Math.max(0.05, Math.min(...cuRef));
+  const predictedDoseMg = roundN(clamp((refDose * targetCuTrough) / refCtrough, 1, 2000), 1);
+  const scale = predictedDoseMg / refDose;
+  const tSS = idxs.map((i) => baseRes.time_hr[i] - lastStart);
+  const cuNm = cuRef.map((v) => v * scale);
+  const occPct = cuNm.map((v) => (100 * v) / (v + ic50Nm));
+  const cmaxFreeNm = Math.max(...cuNm);
+  const ctroughFreeNm = Math.min(...cuNm);
+  let tAbove50 = 0;
+  let tAbove90 = 0;
+  for (let i = 0; i < tSS.length - 1; i++) {
+    const dt = tSS[i + 1] - tSS[i];
+    const mid = 0.5 * (cuNm[i] + cuNm[i + 1]);
+    if (mid >= ic50Nm) tAbove50 += dt;
+    if (mid >= 9 * ic50Nm) tAbove90 += dt;
+  }
+  const hergIn = Number(params.herg_ic50_um);
+  const hergIc50Nm = hergIn > 0 ? hergIn * 1000 : hergProb >= 0.7 ? 1000 : hergProb >= 0.45 ? 4500 : 18000;
+  const plasmaFreeCmax = Math.max(...idxs.map((i) => baseRes.plasma_ng_ml[i])) * scale * fup * 1000 / mw;
+  const hergMargin = roundN(hergIc50Nm / Math.max(0.01, plasmaFreeCmax), 1);
+  const dailyDoseMg = predictedDoseMg * (regimen === "bid" ? 2 : 1);
+  const diliFlag = dailyDoseMg >= 100 && clogp >= 3.0;
+
+  const statusOf = (s: number) => (s >= 70 ? "Pass" : s >= 45 ? "Watch" : "Bottleneck");
+  const barriers = [
+    { id: "bcs_solubility", label: "BCS Solubility & Dissolution", score: roundN(clamp(95 - Math.max(0, clogp - 2.2) * 18 - Math.max(0, mw - 420) * 0.08, 12, 96), 1), metric: `cLogP ${clogp.toFixed(2)} · MW ${mw.toFixed(0)}`, plain: "Measures whether a pill dissolves fast enough in gut fluid to enter the bloodstream.", chemist: "cLogP > 3.5 or MW > 450 raises dissolution risk (BCS Class II/IV)." },
+    { id: "gut_permeability", label: "Gut Membrane Permeability", score: roundN(clamp(fa * 100 - Math.max(0, tpsa - 90) * 0.55 - Math.max(0, hbd - 2) * 9, 10, 98), 1), metric: `fa ${fa.toFixed(2)} · TPSA ${tpsa.toFixed(0)} · HBD ${hbd}`, plain: "Checks how easily the molecule crosses the intestinal wall.", chemist: "HBD <= 3 and TPSA < 90 A^2 favor passive permeation." },
+    { id: "pgp_efflux", label: "P-gp Active Efflux Pump", score: roundN(clamp((1 - pgpProb) * 100, 8, 96), 1), metric: `P(P-gp) ${Math.round(pgpProb * 100)}%`, plain: "Flags whether cellular pumps kick drug back out of gut or brain.", chemist: "High P-gp likelihood limits oral uptake and CNS exposure." },
+    { id: "first_pass_hepatic", label: "First-Pass Liver Extraction", score: roundN(clamp((1 - er) * 100, 8, 96), 1), metric: `ER ${(er * 100).toFixed(1)}% · F ${baseRes.nca.bioavailability_pct.toFixed(0)}%`, plain: "Estimates how much oral dose survives first pass through the liver.", chemist: "ER > 50% erodes oral F%; SC/IM depot bypasses portal first-pass." },
+    { id: "free_fraction_fup", label: "Plasma Protein Binding (fup)", score: roundN(clamp(20 + 78 * Math.min(1, Math.log10(fup * 1000) / 3), 10, 96), 1), metric: `fup ${fup.toFixed(3)}`, plain: "Only unbound drug engages the target protein.", chemist: "Very low fup (<0.01) compresses free Cmax/Ctrough and raises dose." },
+    { id: "cns_bbb_kpuu", label: "CNS Barrier (BBB Kp,uu)", score: roundN(clamp(kpuu * 115, 8, 96), 1), metric: `Kp,uu ${kpuu.toFixed(2)}`, plain: "Compares free drug level in brain versus blood plasma.", chemist: "Target Kp,uu >= 0.30 for CNS programs." },
+  ].map((b) => ({ ...b, status: statusOf(b.score) }));
+  const weakest = barriers.reduce((a, b) => (b.score < a.score ? b : a), barriers[0]);
+  const allometry = (
+    [
+      ["Mouse", 0.02, 12.3],
+      ["Rat", 0.25, 6.2],
+      ["Dog", 10.0, 1.8],
+      ["Human", 70.0, 1.0],
+    ] as const
+  ).map(([species, wt, km]) => {
+    const cl = clLHr * Math.pow(wt / 70, 0.75);
+    const vss = vssL * (wt / 70);
+    return {
+      species,
+      weight_kg: wt,
+      cl_l_hr: roundN(cl, wt < 1 ? 4 : 2),
+      cl_ml_min_kg: roundN((cl * 1000 / 60) / wt, 2),
+      vss_l: roundN(vss, wt < 1 ? 3 : 1),
+      half_life_hr: roundN((0.693 * vss) / Math.max(1e-5, cl), 2),
+      hed_factor: roundN(1 / km, 3),
+    };
+  });
+  const hedMgKg = ratNoael * (6 / 37);
+  const mrsdMg = (hedMgKg * 70) / sf;
+  return {
+    name: prof.name,
+    canonical_smiles: prof.canonical_smiles,
+    route,
+    regimen,
+    target_organ: targetOrgan,
+    ic50_nm: roundN(ic50Nm, 2),
+    target_occupancy_pct: roundN(targetOcc, 1),
+    kp_uu_brain: kpuu,
+    fup_used: roundN(fup, 4),
+    bioavailability_pct: roundN(baseRes.nca.bioavailability_pct, 1),
+    predicted_dose_mg: predictedDoseMg,
+    daily_dose_mg: roundN(dailyDoseMg, 1),
+    cmax_free_nm: roundN(cmaxFreeNm, 2),
+    ctrough_free_nm: roundN(ctroughFreeNm, 2),
+    time_above_ic50_hr: roundN(tAbove50, 2),
+    time_above_ic90_hr: roundN(tAbove90, 2),
+    interval_hours: intervalHr,
+    herg_ic50_nm: Math.round(hergIc50Nm),
+    herg_source: hergIn > 0 ? "User IC50" : "ADMET-AI Est.",
+    herg_margin_fold: hergMargin,
+    herg_redfern_pass: hergMargin >= 30,
+    dili_rule_of_two_flag: diliFlag,
+    weakest_barrier: weakest.label,
+    plain_summary: `Estimated ${regimen.toUpperCase()} ${route.replace("_", " ").toUpperCase()} dose is ${predictedDoseMg.toFixed(0)} mg for ${targetOcc.toFixed(0)}% trough ${targetOrgan} occupancy. Top bottleneck: ${weakest.label} (${weakest.status}).`,
+    chemist_summary: `Free Cmax ${cmaxFreeNm.toFixed(1)} nM / Ctrough ${ctroughFreeNm.toFixed(1)} nM (T>IC50 ${tAbove50.toFixed(1)} h), hERG ${hergMargin.toFixed(1)}x, DILI Rule-of-2: ${diliFlag ? "FLAG" : "Pass"}.`,
+    barriers,
+    curve: tSS.map((t, i) => ({ time_hr: roundN(t, 2), cu_nm: roundN(cuNm[i], 2), occupancy_pct: roundN(occPct[i], 1) })),
+    allometry,
+    fih: {
+      rat_noael_mg_kg: roundN(ratNoael, 2),
+      safety_factor: roundN(sf, 1),
+      hed_mg_kg: roundN(hedMgKg, 2),
+      mrsd_mg: roundN(mrsdMg, 1),
+      human_half_life_hr: roundN(halfLifeHr, 2),
+      mrsd_to_eff_ratio: roundN(mrsdMg / Math.max(0.1, predictedDoseMg), 2),
+    },
+  };
+}
+
+export function simulatePharmaPopulationsLocal(
+  prof: CompoundProfileResponse,
+  params: Record<string, any>
+): PharmaPopulationsResponse {
+  const priors = prof.admet?.pbpk_priors ?? {};
+  const doseMg = clamp(Number(params.dose_mg ?? 100), 1, 5000);
+  const route = ["oral", "iv_bolus", "iv_infusion", "sc_depot", "im_depot"].includes(String(params.route))
+    ? String(params.route)
+    : "oral";
+  const regimen = ["single", "qd", "bid"].includes(String(params.regimen)) ? String(params.regimen) : "single";
+  const intervalHr = regimen === "bid" ? 12 : 24;
+  const numDoses = regimen === "single" ? 1 : regimen === "qd" ? 5 : 6;
+  const simHr = regimen === "single" ? clamp(Number(params.sim_hours ?? 24), 6, 168) : regimen === "qd" ? 120 : 72;
+  const nVirtual = clamp(Math.round(Number(params.cohort_size ?? 100)), 25, 250);
+  const baseParams: LocalPbpkParams = { dose_mg: doseMg, route, interval_hours: intervalHr, num_doses: numDoses, sim_hours: simHr, body_weight_kg: 70, _skip_baseline: true };
+  const baseRes = simulatePbpkLocal(baseParams, prof, priors);
+  const baseCmax = Math.max(1e-3, baseRes.nca.cmax_ng_ml);
+  const baseAuc = Math.max(1e-3, baseRes.nca.auc_0_t_ng_hr_ml);
+  const tGrid = Array.from({ length: 80 }, (_, i) => (i / 79) * simHr);
+  const cAnchor = linearInterp(tGrid, baseRes.time_hr, baseRes.plasma_ng_ml);
+
+  // Deterministic Box-Muller LCG for standalone reproducible cohort ribbons
+  let seed = 42;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return (seed + 1) / 4294967297;
+  };
+  const norm = () => Math.sqrt(-2 * Math.log(rand())) * Math.cos(2 * Math.PI * rand());
+
+  const mat: number[][] = [];
+  for (let i = 0; i < nVirtual; i++) {
+    const fE = Math.exp(0.15 * norm());
+    const clE = Math.exp(0.34 * norm());
+    const vE = Math.exp(0.22 * norm());
+    const bwE = Math.exp(0.16 * norm());
+    const stretch = clE / vE;
+    const amp = fE / (vE * bwE);
+    const warped = tGrid.map((t) => t * stretch);
+    const row = linearInterp(warped, baseRes.time_hr, baseRes.plasma_ng_ml).map((v) => v * amp);
+    mat.push(row);
+  }
+  const pct = (arr: number[], p: number) => {
+    const s = [...arr].sort((a, b) => a - b);
+    const pos = ((s.length - 1) * p) / 100;
+    const lo = Math.floor(pos);
+    return s[lo] + (s[Math.min(s.length - 1, lo + 1)] - s[lo]) * (pos - lo);
+  };
+  const curve = tGrid.map((t, j) => {
+    const col = mat.map((r) => r[j]);
+    const med = pct(col, 50);
+    const fix = med > 1e-6 ? cAnchor[j] / med : 1;
+    return {
+      time_hr: roundN(t, 2),
+      p5: roundN(pct(col, 5) * fix, 2),
+      p25: roundN(pct(col, 25) * fix, 2),
+      p50: roundN(cAnchor[j], 2),
+      p75: roundN(pct(col, 75) * fix, 2),
+      p95: roundN(pct(col, 95) * fix, 2),
+    };
+  });
+  const cmaxArr = mat.map((r) => Math.max(...r));
+  const aucArr = mat.map((r) => trapezoid(r, tGrid));
+  const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+  const std = (a: number[]) => {
+    const m = mean(a);
+    return Math.sqrt(mean(a.map((v) => (v - m) ** 2)));
+  };
+  const mec = Number(params.mec_ng_ml) > 0 ? Number(params.mec_ng_ml) : roundN(baseCmax * 0.2, 1);
+  const mtc = Number(params.mtc_ng_ml) > 0 ? Number(params.mtc_ng_ml) : roundN(baseCmax * 1.45, 1);
+  let inWin = 0;
+  let sub = 0;
+  let supra = 0;
+  for (let i = 0; i < nVirtual; i++) {
+    const cavg = aucArr[i] / Math.max(1e-6, simHr);
+    if (cavg < mec) sub++;
+    if (cmaxArr[i] > mtc) supra++;
+    if (cavg >= mec && cmaxArr[i] <= mtc) inWin++;
+  }
+  const popSpecs: [string, string, string, Partial<LocalPbpkParams>][] = [
+    ["healthy", "Healthy Adult (70 kg)", "Reference", {}],
+    ["pediatric", "Pediatric (~7 yr, 25 kg)", "Age", { body_weight_kg: 25 }],
+    ["elderly", "Elderly (75 yr)", "Age", { body_weight_kg: 66, renal_impairment: "mild", cl_int_ul_min_mg: Number(baseRes.inputs_used.cl_int_ul_min_mg) * 0.8 }],
+    ["obese", "Obese (110 kg)", "Body Size", { body_weight_kg: 110 }],
+    ["cyp_pm", "CYP2D6 / 3A4 Poor Metabolizer", "Pharmacogenomics", { ddi_mode: "cyp_strong_inhibitor" }],
+    ["child_pugh_b", "Child-Pugh B (Mod. Hepatic)", "Organ Impairment", { hepatic_impairment: "child_pugh_b" }],
+    ["ckd_3_4", "CKD Stage 3–4 (Mod.–Sev. Renal)", "Organ Impairment", { renal_impairment: "severe" }],
+  ];
+  const populations = popSpecs.map(([id, label, category, ov]) => {
+    const r = Object.keys(ov).length === 0 ? baseRes : simulatePbpkLocal({ ...baseParams, ...ov }, prof, priors);
+    const aucFold = r.nca.auc_0_t_ng_hr_ml / baseAuc;
+    const cmaxFold = r.nca.cmax_ng_ml / baseCmax;
+    let risk = "Normal";
+    let guidance = "Standard labeled dose";
+    if (id !== "healthy") {
+      if (aucFold >= 2 || cmaxFold >= 2) {
+        risk = "High Exposure";
+        guidance = `Reduce dose ~${Math.round(doseMg / Math.max(1.5, aucFold))} mg or extend interval`;
+      } else if (aucFold >= 1.35) {
+        risk = "Caution";
+        guidance = `Monitor toxicity; consider ~${Math.round(doseMg / aucFold)} mg`;
+      } else if (aucFold <= 0.65) {
+        risk = "Low Exposure";
+        guidance = `May under-expose; evaluate ~${Math.round(doseMg / Math.max(0.35, aucFold))} mg`;
+      } else {
+        guidance = "No major adjustment expected";
+      }
+    }
+    return {
+      id,
+      label,
+      category,
+      cmax_ng_ml: roundN(r.nca.cmax_ng_ml, 1),
+      auc_ng_hr_ml: roundN(r.nca.auc_0_t_ng_hr_ml, 1),
+      t_half_hr: r.nca.half_life_hr,
+      auc_fold: roundN(aucFold, 2),
+      cmax_fold: roundN(cmaxFold, 2),
+      risk_flag: risk,
+      dose_guidance: guidance,
+    };
+  });
+  const aucCv = (100 * std(aucArr)) / Math.max(1e-6, mean(aucArr));
+  const cmaxCv = (100 * std(cmaxArr)) / Math.max(1e-6, mean(cmaxArr));
+  const top = populations.reduce((a, b) => (b.auc_fold > a.auc_fold ? b : a), populations[0]);
+  return {
+    name: prof.name,
+    canonical_smiles: prof.canonical_smiles,
+    route,
+    regimen,
+    dose_mg: roundN(doseMg, 1),
+    sim_hours: roundN(simHr, 1),
+    cohort_size: nVirtual,
+    cmax_cv_pct: roundN(cmaxCv, 1),
+    auc_cv_pct: roundN(aucCv, 1),
+    mec_ng_ml: roundN(mec, 1),
+    mtc_ng_ml: roundN(mtc, 1),
+    pct_in_window: roundN((100 * inWin) / nVirtual, 1),
+    pct_subtherapeutic: roundN((100 * sub) / nVirtual, 1),
+    pct_supratherapeutic: roundN((100 * supra) / nVirtual, 1),
+    cohort_curve: curve,
+    populations,
+    plain_summary: `Across ${nVirtual} simulated patients at ${doseMg.toFixed(0)} mg ${route.replace("_", " ").toUpperCase()}, ${roundN((100 * inWin) / nVirtual, 1)}% stay within ${mec.toFixed(1)}–${mtc.toFixed(1)} ng/mL.`,
+    chemist_summary: `Inter-individual variability: AUC CV ${aucCv.toFixed(1)}%, Cmax CV ${cmaxCv.toFixed(1)}%. Highest shift: ${top.label} (${top.auc_fold}x AUC).`,
   };
 }

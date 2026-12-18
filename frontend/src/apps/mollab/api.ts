@@ -99,6 +99,8 @@ import type {
   OecdWorkflowRunResponse,
   PbpkOverlayResponse,
   PbpkResponse,
+  PharmaPopulationsResponse,
+  PharmaTranslationResponse,
   PharmacophoreExtractResponse,
   PharmacophoreFeatureItem,
   PharmacophoreScreenResponse,
@@ -1511,6 +1513,43 @@ export const serverMolLabApi = {
     sim_hours?: number;
   }) =>
     request<PlantBiokineticsResponse>("/api/mollab/pbpk/plant", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 60_000,
+    }),
+
+  diagnosePharmaTranslation: (payload: {
+    smiles: string;
+    name?: string;
+    ic50_nm?: number;
+    target_organ?: string;
+    regimen?: string;
+    route?: string;
+    target_occupancy_pct?: number;
+    herg_ic50_um?: number | null;
+    rat_noael_mg_kg?: number;
+    safety_factor?: number;
+    use_admet_priors?: boolean;
+  }) =>
+    request<PharmaTranslationResponse>("/api/mollab/pbpk/pharma-translation", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 60_000,
+    }),
+
+  simulatePharmaPopulations: (payload: {
+    smiles: string;
+    name?: string;
+    dose_mg?: number;
+    route?: string;
+    regimen?: string;
+    sim_hours?: number;
+    cohort_size?: number;
+    mec_ng_ml?: number | null;
+    mtc_ng_ml?: number | null;
+    use_admet_priors?: boolean;
+  }) =>
+    request<PharmaPopulationsResponse>("/api/mollab/pbpk/pharma-populations", {
       method: "POST",
       body: JSON.stringify(payload),
       timeoutMs: 60_000,

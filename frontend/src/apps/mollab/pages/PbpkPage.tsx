@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, Layers, Lightbulb, Play, SlidersHorizontal, Sprout, Tractor } from "lucide-react";
+import { Activity, Layers, Lightbulb, Play, SlidersHorizontal, Sprout, Stethoscope, Tractor, Users } from "lucide-react";
 import { PageTabBar, SubTabBar } from "../../../core/components/AlphaTabs";
 import {
   CartesianGrid,
@@ -17,6 +17,8 @@ import { EXAMPLE_AGRO_ACTIVES, EXAMPLE_DRUGS, mollabApi } from "../api";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { WorkbenchDecisionStrip } from "../components/WorkbenchDecisionStrip";
 import { FieldLabPanel } from "./pbpk/FieldLabPanel";
+import { PharmaPopulationsPanel } from "./pbpk/PharmaPopulationsPanel";
+import { PharmaTranslationPanel } from "./pbpk/PharmaTranslationPanel";
 import { PlantBiokineticsPanel } from "./pbpk/PlantBiokineticsPanel";
 import { PlantTranslationPanel } from "./pbpk/PlantTranslationPanel";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
@@ -28,7 +30,10 @@ interface Props {
   domainProfile?: DomainProfileId;
   learningMode?: boolean;
   initialOverlay: { name: string; smiles: string }[];
-  requestedEngineMode?: { mode: "plant" | "translation" | "field" | "human"; seq: number } | null;
+  requestedEngineMode?: {
+    mode: "plant" | "translation" | "field" | "human" | "pharma_translation" | "pharma_pop";
+    seq: number;
+  } | null;
   onClearInitialOverlay: () => void;
   onChangeActive: (smiles: string, name: string) => void;
   onOpenInLeadLab?: (
@@ -82,7 +87,7 @@ export const PbpkPage: React.FC<Props> = ({
   );
 
   const [doseMg, setDoseMg] = useState(100);
-  const [route, setRoute] = useState<"oral" | "iv_bolus" | "iv_infusion">("oral");
+  const [route, setRoute] = useState<"oral" | "iv_bolus" | "iv_infusion" | "sc_depot" | "im_depot">("oral");
   const [infusionHours, setInfusionHours] = useState(1.0);
   const [regimen, setRegimen] = useState<"single" | "qd" | "bid" | "tid">("single");
   const [numDoses, setNumDoses] = useState(1);
@@ -107,6 +112,7 @@ export const PbpkPage: React.FC<Props> = ({
 
   const [logScale, setLogScale] = useState(false);
   const [unit, setUnit] = useState<"ng_ml" | "uM">("ng_ml");
+  const [concBasis, setConcBasis] = useState<"total" | "unbound">("total");
   const [visibleCurves, setVisibleCurves] = useState<string[]>([
     "plasma",
     "liver",
@@ -153,9 +159,9 @@ export const PbpkPage: React.FC<Props> = ({
     });
   }, [isAgro, initialOverlay.length, defaultAgroOverlay, defaultPharmaOverlay]);
 
-  const [engineMode, setEngineMode] = useState<"plant" | "translation" | "field" | "human">(
-    requestedEngineMode?.mode || (isAgro ? "plant" : "human")
-  );
+  const [engineMode, setEngineMode] = useState<
+    "plant" | "translation" | "field" | "human" | "pharma_translation" | "pharma_pop"
+  >(requestedEngineMode?.mode || (isAgro ? "plant" : "human"));
   useEffect(() => {
     setEngineMode(isAgro ? "plant" : "human");
   }, [isAgro]);
@@ -302,13 +308,15 @@ export const PbpkPage: React.FC<Props> = ({
 
   const singleChartData = useMemo(() => {
     if (!result) return [];
-    const factor = unit === "uM" ? 1 / result.mw : 1;
+    const fupMult = concBasis === "unbound" ? Number(result.inputs_used?.fup ?? 1) : 1;
+    const factor = (unit === "uM" ? 1 / result.mw : 1) * fupMult;
     const logFloor = unit === "uM" ? 1e-4 : 0.01;
     return result.time_hr.map((t, idx) => {
       const row: Record<string, number> = { time: Number(t.toFixed(2)) };
-      const pVal = unit === "uM" ? result.plasma_uM[idx] : result.plasma_ng_ml[idx];
-      if (pVal != null) {
-        row.plasma = logScale ? Math.max(logFloor, pVal) : pVal;
+      const rawP = unit === "uM" ? result.plasma_uM[idx] : result.plasma_ng_ml[idx];
+      if (rawP != null) {
+        const pVal = rawP * fupMult;
+        row.plasma = logScale ? Math.max(logFloor, pVal) : Number(pVal.toFixed(4));
       }
       if (result.baseline_comparison) {
         const bArr =
@@ -316,7 +324,8 @@ export const PbpkPage: React.FC<Props> = ({
             ? result.baseline_comparison.baseline_plasma_uM
             : result.baseline_comparison.baseline_plasma_ng_ml;
         if (bArr && idx < bArr.length) {
-          row.baseline = logScale ? Math.max(logFloor, bArr[idx]) : bArr[idx];
+          const bVal = bArr[idx] * fupMult;
+          row.baseline = logScale ? Math.max(logFloor, bVal) : Number(bVal.toFixed(4));
         }
       }
       for (const org of ORGAN_SERIES) {
@@ -329,7 +338,7 @@ export const PbpkPage: React.FC<Props> = ({
       }
       return row;
     });
-  }, [result, unit, logScale]);
+  }, [result, unit, logScale, concBasis]);
 
   const overlayChartData = useMemo(() => {
     if (!overlayRes) return [];
@@ -365,38 +374,58 @@ export const PbpkPage: React.FC<Props> = ({
     return ticks;
   }, [mode, singleChartData, overlayChartData, simHours]);
 
+  const pharmaTabs = [
+    {
+      id: "human" as const,
+      label: "Human 8-Organ PBPK",
+      icon: <Activity className="w-3.5 h-3.5" />,
+    },
+    {
+      id: "pharma_translation" as const,
+      label: "In Vitro → Clinical",
+      icon: <Stethoscope className="w-3.5 h-3.5" />,
+      badge: "3 Tools",
+      dot: "cyan" as const,
+    },
+    {
+      id: "pharma_pop" as const,
+      label: "Clinical Populations",
+      icon: <Users className="w-3.5 h-3.5" />,
+      badge: "N=100",
+      dot: "emerald" as const,
+    },
+  ];
+  const agroTabs = [
+    {
+      id: "plant" as const,
+      label: "Plant Translocation",
+      icon: <Layers className="w-3.5 h-3.5" />,
+    },
+    {
+      id: "translation" as const,
+      label: "In Vitro → In Planta",
+      icon: <Sprout className="w-3.5 h-3.5" />,
+      badge: "4 Tools",
+      dot: "amber" as const,
+    },
+    {
+      id: "field" as const,
+      label: "Field Lab",
+      icon: <Tractor className="w-3.5 h-3.5" />,
+      badge: "3 Tools",
+      dot: "emerald" as const,
+    },
+  ];
+
   return (
     <div className="space-y-4">
       <PageTabBar
         ariaLabel="PBPK and plant biokinetics modules"
         activeId={engineMode}
         onChange={setEngineMode}
-        tabs={[
-          {
-            id: "plant",
-            label: "Plant Translocation",
-            icon: <Layers className="w-3.5 h-3.5" />,
-          },
-          {
-            id: "translation",
-            label: "In Vitro → In Planta",
-            icon: <Sprout className="w-3.5 h-3.5" />,
-            badge: "4 Tools",
-            dot: "amber",
-          },
-          {
-            id: "field",
-            label: "Field Lab",
-            icon: <Tractor className="w-3.5 h-3.5" />,
-            badge: "3 Tools",
-            dot: "emerald",
-          },
-          {
-            id: "human",
-            label: "Human 8-Organ PBPK",
-            icon: <Activity className="w-3.5 h-3.5" />,
-          },
-        ]}
+        wrap
+        compact
+        tabs={isAgro ? [...agroTabs, ...pharmaTabs] : [...pharmaTabs, ...agroTabs]}
         rightSlot={
           <span className="text-[11px] text-slate-400">
             {engineMode === "plant"
@@ -405,9 +434,13 @@ export const PbpkPage: React.FC<Props> = ({
               ? "6-barrier bottleneck, crop selectivity, pro-masks & gap stats"
               : engineMode === "field"
               ? "Tank-mix chelation/antagonism, multi-year TSR/NTSR resistance & soil column leaching"
+              : engineMode === "pharma_translation"
+              ? "6-barrier oral/CNS diagnostic, target-occupancy dose & FDA FIH allometry"
+              : engineMode === "pharma_pop"
+              ? "Monte Carlo virtual patient cohort (N=100) & 7-phenotype PGx exposure matrix"
               : isAgro
               ? "Operator / bystander systemic plasma & organ Margin of Safety"
-              : "Mechanistic 8-organ human PK powered by ADMET-AI priors"}
+              : "Mechanistic 8-organ human PK (Oral, IV, SC/IM depot & Unbound Cu)"}
           </span>
         }
       />
@@ -432,6 +465,17 @@ export const PbpkPage: React.FC<Props> = ({
           activeSmiles={activeSmiles}
           activeName={activeName}
           onChangeActive={onChangeActive}
+        />
+      ) : engineMode === "pharma_translation" ? (
+        <PharmaTranslationPanel
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          onChangeActive={onChangeActive}
+        />
+      ) : engineMode === "pharma_pop" ? (
+        <PharmaPopulationsPanel
+          activeSmiles={activeSmiles}
+          activeName={activeName}
         />
       ) : (
         <>
@@ -523,6 +567,8 @@ export const PbpkPage: React.FC<Props> = ({
               className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200"
             >
               <option value="oral">Oral (PO)</option>
+              <option value="sc_depot">Subcutaneous (SC Depot)</option>
+              <option value="im_depot">Intramuscular (IM Depot)</option>
               <option value="iv_bolus">IV Bolus</option>
               <option value="iv_infusion">IV Infusion</option>
             </select>
@@ -910,10 +956,30 @@ export const PbpkPage: React.FC<Props> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-slate-200">
               {mode === "single"
-                ? `Whole-Body PBPK Concentration–Time Profile (${result?.name})`
+                ? `Whole-Body PBPK ${
+                    concBasis === "unbound" ? `Unbound (Cu, fup ${result?.inputs_used?.fup ?? "—"})` : "Total"
+                  } Profile (${result?.name})`
                 : "Plasma Concentration Overlay Across Compounds"}
             </span>
             <div className="flex flex-wrap items-center gap-2">
+              {mode === "single" && (
+                <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setConcBasis("total")}
+                    className={`px-2 py-0.5 rounded ${concBasis === "total" ? "bg-emerald-500/25 text-emerald-200 font-semibold" : "text-slate-400"}`}
+                  >
+                    Total
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConcBasis("unbound")}
+                    className={`px-2 py-0.5 rounded ${concBasis === "unbound" ? "bg-cyan-500/25 text-cyan-200 font-semibold" : "text-slate-400"}`}
+                  >
+                    Unbound (Cu)
+                  </button>
+                </div>
+              )}
               <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-[11px]">
                 <button
                   type="button"

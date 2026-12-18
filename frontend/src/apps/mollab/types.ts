@@ -241,6 +241,114 @@ export interface PbpkResponse {
   run_id?: number | null;
 }
 
+export interface PharmaBarrierItem {
+  id: string;
+  label: string;
+  score: number;
+  status: "Pass" | "Watch" | "Bottleneck" | string;
+  metric: string;
+  plain: string;
+  chemist: string;
+}
+
+export interface PharmaTranslationCurvePoint {
+  time_hr: number;
+  cu_nm: number;
+  occupancy_pct: number;
+}
+
+export interface PharmaAllometryRow {
+  species: string;
+  weight_kg: number;
+  cl_l_hr: number;
+  cl_ml_min_kg: number;
+  vss_l: number;
+  half_life_hr: number;
+  hed_factor: number;
+}
+
+export interface PharmaTranslationResponse {
+  name: string;
+  canonical_smiles: string;
+  route: string;
+  regimen: string;
+  target_organ: string;
+  ic50_nm: number;
+  target_occupancy_pct: number;
+  kp_uu_brain: number;
+  fup_used: number;
+  bioavailability_pct: number;
+  predicted_dose_mg: number;
+  daily_dose_mg: number;
+  cmax_free_nm: number;
+  ctrough_free_nm: number;
+  time_above_ic50_hr: number;
+  time_above_ic90_hr: number;
+  interval_hours: number;
+  herg_ic50_nm: number;
+  herg_source: string;
+  herg_margin_fold: number;
+  herg_redfern_pass: boolean;
+  dili_rule_of_two_flag: boolean;
+  weakest_barrier: string;
+  plain_summary: string;
+  chemist_summary: string;
+  barriers: PharmaBarrierItem[];
+  curve: PharmaTranslationCurvePoint[];
+  allometry: PharmaAllometryRow[];
+  fih: {
+    rat_noael_mg_kg: number;
+    safety_factor: number;
+    hed_mg_kg: number;
+    mrsd_mg: number;
+    human_half_life_hr: number;
+    mrsd_to_eff_ratio: number;
+  };
+}
+
+export interface PharmaPopulationCohortPoint {
+  time_hr: number;
+  p5: number;
+  p25: number;
+  p50: number;
+  p75: number;
+  p95: number;
+}
+
+export interface PharmaSpecialPopulationRow {
+  id: string;
+  label: string;
+  category: string;
+  cmax_ng_ml: number;
+  auc_ng_hr_ml: number;
+  t_half_hr?: number | null;
+  auc_fold: number;
+  cmax_fold: number;
+  risk_flag: "Normal" | "Caution" | "High Exposure" | "Low Exposure" | string;
+  dose_guidance: string;
+}
+
+export interface PharmaPopulationsResponse {
+  name: string;
+  canonical_smiles: string;
+  route: string;
+  regimen: string;
+  dose_mg: number;
+  sim_hours: number;
+  cohort_size: number;
+  cmax_cv_pct: number;
+  auc_cv_pct: number;
+  mec_ng_ml: number;
+  mtc_ng_ml: number;
+  pct_in_window: number;
+  pct_subtherapeutic: number;
+  pct_supratherapeutic: number;
+  cohort_curve: PharmaPopulationCohortPoint[];
+  populations: PharmaSpecialPopulationRow[];
+  plain_summary: string;
+  chemist_summary: string;
+}
+
 export interface PbpkOverlaySeries {
   name: string;
   canonical_smiles: string;

@@ -89,6 +89,8 @@ from ..models import (
     ProMaskEnumResponse,
     ResistanceDurabilityRequest,
     ResistanceDurabilityResponse,
+    PharmaPopulationsRequest,
+    PharmaTranslationRequest,
     SelectivityPanelRequest,
     SelectivityPanelResponse,
     SoilLeachingRequest,
@@ -102,6 +104,10 @@ from ..field_agronomy import (
 from ..pbpk import (
     simulate_pbpk,
     simulate_pbpk_overlay,
+)
+from ..pharma_pk import (
+    diagnose_pharma_clinical_translation,
+    simulate_pharma_populations,
 )
 from ..plant_biokinetics import (
     simulate_plant_biokinetics,
@@ -412,6 +418,50 @@ async def docking_resistance_scan_endpoint(payload: DockingResistanceScanRequest
 async def simulate_plant_biokinetics_endpoint(payload: PlantBiokineticsRequest):
     try:
         return await run_in_threadpool(simulate_plant_biokinetics, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/pbpk/pharma-translation")
+async def pharma_clinical_translation_endpoint(payload: PharmaTranslationRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            prof = compute_full_rdkit_profile(payload.smiles, name=payload.name)
+            prof.pop("mol", None)
+            admet_res = (
+                predict_admet(conn, prof["canonical_smiles"], prof, force=False)
+                if payload.use_admet_priors
+                else None
+            )
+            return diagnose_pharma_clinical_translation(prof, admet_res, payload.model_dump())
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/pbpk/pharma-populations")
+async def pharma_populations_endpoint(payload: PharmaPopulationsRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            prof = compute_full_rdkit_profile(payload.smiles, name=payload.name)
+            prof.pop("mol", None)
+            admet_res = (
+                predict_admet(conn, prof["canonical_smiles"], prof, force=False)
+                if payload.use_admet_priors
+                else None
+            )
+            return simulate_pharma_populations(prof, admet_res, payload.model_dump())
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

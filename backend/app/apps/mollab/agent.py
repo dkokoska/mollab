@@ -34,6 +34,7 @@ from .metabolism import predict_metabolites
 from .mmp import discover_mmps
 from .oecd_toolbox import assess_with_oecd_toolbox
 from .pbpk import simulate_pbpk
+from .pharma_pk import diagnose_pharma_clinical_translation, simulate_pharma_populations
 from .plant_biokinetics import simulate_plant_biokinetics
 from .plant_selectivity import simulate_crop_weed_selectivity
 from .plant_translation import diagnose_in_vitro_to_plant
@@ -223,6 +224,27 @@ AGENT_TOOL_DECLARATIONS: List[Dict[str, Any]] = [
                 "query": {"type": "STRING", "description": "Optional keyword filter (e.g. 'KRAS', 'PROTAC', 'fungicide')."},
                 "limit": {"type": "INTEGER", "description": "Maximum items to return (1-30, default 10)."},
             },
+        },
+    },
+    {
+        "name": "simulate_pharma_clinical_pk",
+        "description": (
+            "Run Pharma clinical PK translation (6-barrier oral/CNS diagnostic, target-occupancy human dose, "
+            "hERG Redfern 30x margin, DILI Rule of Two, and FIH allometric scaling) OR virtual patient cohort "
+            "Monte Carlo + 7-phenotype Special Populations & PGx matrix."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "smiles": {"type": "STRING", "description": "Compound SMILES."},
+                "mode": {"type": "STRING", "description": "'translation' (default) or 'populations'."},
+                "name": {"type": "STRING", "description": "Optional compound name."},
+                "ic50_nm": {"type": "NUMBER", "description": "Target IC50/Ki in nM (default 50)."},
+                "target_organ": {"type": "STRING", "description": "'plasma', 'brain', 'liver', or 'lung'."},
+                "dose_mg": {"type": "NUMBER", "description": "Dose in mg for populations mode (default 100)."},
+                "route": {"type": "STRING", "description": "'oral', 'sc_depot', 'im_depot', or 'iv_bolus'."},
+            },
+            "required": ["smiles"],
         },
     },
     {
@@ -880,6 +902,43 @@ def _execute_agent_tool(
                 for it in (res.get("items") or [])[:lim]
             ],
         }, f"Retrieved {res.get('count', 0)} Chemistry Pulse items (offline_fallback={res.get('offline_fallback')})"
+
+    if tool_name == "simulate_pharma_clinical_pk":
+        smi = str(args.get("smiles") or "").strip()
+        mode = str(args.get("mode") or "translation").strip().lower()
+        name = str(args.get("name") or "").strip() or None
+        prof = compute_full_rdkit_profile(smi, name=name)
+        prof.pop("mol", None)
+        admet_blk = predict_admet(conn, prof["canonical_smiles"], prof, force=False) if conn is not None else None
+        if mode == "populations":
+            res = simulate_pharma_populations(prof, admet_blk, {
+                "dose_mg": float(args.get("dose_mg") or 100.0),
+                "route": str(args.get("route") or "oral"),
+            })
+            return {
+                "pct_in_window": res["pct_in_window"],
+                "auc_cv_pct": res["auc_cv_pct"],
+                "plain_summary": res["plain_summary"],
+                "chemist_summary": res["chemist_summary"],
+                "populations": [
+                    {"label": r["label"], "auc_fold": r["auc_fold"], "risk_flag": r["risk_flag"], "dose_guidance": r["dose_guidance"]}
+                    for r in res["populations"]
+                ],
+            }, f"Simulated {res['cohort_size']} virtual patients ({res['pct_in_window']}% in window)"
+        res = diagnose_pharma_clinical_translation(prof, admet_blk, {
+            "ic50_nm": float(args.get("ic50_nm") or 50.0),
+            "target_organ": str(args.get("target_organ") or "plasma"),
+            "route": str(args.get("route") or "oral"),
+        })
+        return {
+            "predicted_dose_mg": res["predicted_dose_mg"],
+            "weakest_barrier": res["weakest_barrier"],
+            "herg_margin_fold": res["herg_margin_fold"],
+            "dili_rule_of_two_flag": res["dili_rule_of_two_flag"],
+            "fih": res["fih"],
+            "plain_summary": res["plain_summary"],
+            "chemist_summary": res["chemist_summary"],
+        }, f"Predicted {res['predicted_dose_mg']} mg {res['regimen'].upper()} ({res['weakest_barrier']} bottleneck)"
 
     if tool_name == "library_action":
         act = str(args.get("action") or "").strip().lower()

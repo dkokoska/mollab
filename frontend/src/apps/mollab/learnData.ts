@@ -298,9 +298,9 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
         title: "Plant & Human PBPK Simulation",
         domains: ["agro", "pharma"],
         plainQuestion: "Does a sprayed herbicide move down into weed roots—or in medicine, reach the right organ safely?",
-        plainOutcome: "Plots hour-by-hour uptake, 6h rain wash-off survival, phloem vs. xylem routing, or multi-dose human organ curves.",
-        chemistEngine: "Kleier Phloem Index + Briggs Xylem TSCF + cuticle/rainfastness ODEs + 8-compartment human PBPK & CYP DDI.",
-        highlights: ["Phloem vs. Xylem", "Rainfastness", "8-Organ Human PBPK"],
+        plainOutcome: "Plots hour-by-hour uptake, 6h rain wash-off survival, phloem vs. xylem routing, or multi-dose human organ curves, SC/IM depot dosing, FIH dose estimation, and virtual patient cohorts.",
+        chemistEngine: "Kleier Phloem Index + Briggs Xylem TSCF + cuticle/rainfastness ODEs + 8-organ human PBPK (Oral/IV/SC/IM, Unbound Cu), 6-barrier In Vitro → Clinical, and Monte Carlo N=100 populations.",
+        highlights: ["SC/IM & Unbound Cu", "FIH Clinical Dose", "Virtual Cohorts"],
         openAction: {
           label: "Open PBPK Studio",
           type: "pbpk",
@@ -2064,6 +2064,8 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       "briggs_tscf",
       "kleier_phloem",
       "rainfastness",
+      "pharma_fih_dose",
+      "virtual_pop_pk",
       "custom_smarts",
     ],
     example: {
