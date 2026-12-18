@@ -53,6 +53,7 @@ interface Props {
   activeName: string;
   activeProjectId?: number | "";
   onChangeActive: (smiles: string, name: string) => void;
+  onLibraryChanged?: () => void;
 }
 
 interface HighlightSelection {
@@ -68,6 +69,7 @@ export const SpectraPage: React.FC<Props> = ({
   activeName,
   activeProjectId,
   onChangeActive,
+  onLibraryChanged,
 }) => {
   const [subTab, setSubTab] = useState<SpectraTabId>("ir");
   const [audience, setAudience] = useState<AudienceMode>(() => {
@@ -1085,8 +1087,10 @@ export const SpectraPage: React.FC<Props> = ({
         <InstrumentTab
           activeSmiles={bundle?.canonical_smiles || activeSmiles}
           activeName={activeName || bundle?.name || ""}
+          activeProjectId={activeProjectId}
           audience={audience}
           sampleDatasets={sampleDatasets}
+          onLibraryChanged={onLibraryChanged}
         />
       )}
 

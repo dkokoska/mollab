@@ -14,6 +14,7 @@ import {
   FileText,
   FlaskConical,
   Layers,
+  Orbit,
   Pin,
   Plus,
   Printer,
@@ -21,7 +22,9 @@ import {
   Sparkles,
   Tag,
   Trash2,
+  Waves,
   X,
+  Zap,
 } from "lucide-react";
 import { mollabApi } from "../../api";
 import { AgentMarkdown } from "../../components/AgentMarkdown";
@@ -43,6 +46,9 @@ interface Props {
   onOpenProfiler: (smiles: string, name: string) => void;
   onOpenDocking?: (smiles: string, name: string) => void;
   onOpenTranslation?: (smiles: string, name: string) => void;
+  onOpenSpectra?: (smiles: string, name: string) => void;
+  onOpenPhysOrg?: (smiles: string, name: string) => void;
+  onOpenReactions?: (smiles: string, name: string) => void;
   onExplainInAgent?: (prompt: string, smiles?: string, name?: string) => void;
 }
 
@@ -161,6 +167,33 @@ const NOTE_TEMPLATES: NoteTemplate[] = [
     tags: ["qsar", "wet-lab"],
     body: "## Model Validation Snapshot\n- **Endpoint & Sample Size (n):** \n- **Random CV vs. Murcko Scaffold CV:** \n- **Top Feature Drivers:** \n\n## Residual Outliers & Domain Gaps\n- \n\n## Retraining Plan\n- [ ] Ingest next plate batch and verify applicability domain",
   },
+  {
+    id: "reaction_procedure",
+    label: "Reaction Procedure & Mechanism",
+    category: "lab_note",
+    status: "active_hypothesis",
+    titlePrefix: "Synthesis Procedure & Atom Economy",
+    tags: ["reactions", "synthesis"],
+    body: "## Reaction Scheme\n- **Nucleophile / Reactant A:** \n- **Electrophile / Reactant B:** \n- **Reagents & Conditions:** \n\n## Reactivity & Green Chemistry\n- **Atom Economy (%):** \n- **Fukui / Functional Group Notes:** \n- **Byproduct / Selectivity Watch:** \n\n## Workup & Purification\n- [ ] Confirm product structure in Spectra & save to Project Library",
+  },
+  {
+    id: "analytical_confirm",
+    label: "Analytical Spectra & Purity Confirmation",
+    category: "lab_note",
+    status: "validated",
+    titlePrefix: "Spectral & HPLC Purity Confirmation",
+    tags: ["spectra", "analytical", "qc"],
+    body: "## Identity Verification\n- **Exact Mass & MS Envelope ([M+H]+ / M+2):** \n- **Diagnostic IR Stretches (cm⁻¹):** \n- **¹H / ¹³C NMR Confirmations:** \n\n## Chromatographic Purity\n- **HPLC / GC Method:** \n- **Major Peak Area % & Resolution (Rs):** \n\n## QC Sign-Off\n- [ ] Attach purity % & cosine match onto Library compound card",
+  },
+  {
+    id: "bench_assay_fit",
+    label: "Bench Calibration & Assay Fit",
+    category: "lab_note",
+    status: "validated",
+    titlePrefix: "Bench Equilibria & Nonlinear Fit",
+    tags: ["bench", "equilibria", "assay"],
+    body: "## Assay Setup\n- **Assay Type (Titration / Calibration / 4PL IC50 / Kinetics):** \n- **Buffer & pH Conditions:** \n\n## Fitted Parameters\n- **R² / Goodness of Fit:** \n- **LOD / LOQ or Fitted IC50 / Km / pKa:** \n\n## Next Bench Run\n- [ ] Write verified endpoint back to Project Library experimental record",
+  },
 ];
 
 export const LabNotebookPanel: React.FC<Props> = ({
@@ -172,6 +205,9 @@ export const LabNotebookPanel: React.FC<Props> = ({
   onOpenProfiler,
   onOpenDocking,
   onOpenTranslation,
+  onOpenSpectra,
+  onOpenPhysOrg,
+  onOpenReactions,
   onExplainInAgent,
 }) => {
   const [entries, setEntries] = useState<NotebookEntryRecord[]>([]);
@@ -1331,10 +1367,40 @@ export const LabNotebookPanel: React.FC<Props> = ({
                             <button
                               type="button"
                               onClick={() => onOpenTranslation(targetSmiles, targetName)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[10px] font-semibold"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[10px] font-semibold whitespace-nowrap shrink-0"
                             >
                               <span>Planta</span>
                               <ArrowRight className="w-2.5 h-2.5" />
+                            </button>
+                          )}
+                          {onOpenSpectra && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenSpectra(targetSmiles, targetName)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-cyan-500/15 border border-slate-700 text-cyan-200 text-[10px] font-semibold whitespace-nowrap shrink-0"
+                            >
+                              <Waves className="w-2.5 h-2.5 shrink-0" />
+                              <span>Spectra</span>
+                            </button>
+                          )}
+                          {onOpenPhysOrg && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenPhysOrg(targetSmiles, targetName)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-violet-500/15 border border-slate-700 text-violet-200 text-[10px] font-semibold whitespace-nowrap shrink-0"
+                            >
+                              <Orbit className="w-2.5 h-2.5 shrink-0" />
+                              <span>3D Lab</span>
+                            </button>
+                          )}
+                          {onOpenReactions && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenReactions(targetSmiles, targetName)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-amber-500/15 border border-slate-700 text-amber-200 text-[10px] font-semibold whitespace-nowrap shrink-0"
+                            >
+                              <Zap className="w-2.5 h-2.5 shrink-0" />
+                              <span>React</span>
                             </button>
                           )}
                         </div>

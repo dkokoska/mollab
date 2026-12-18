@@ -571,6 +571,30 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
       "Longer conjugated π-electron chains (and donor–acceptor push–pull substituents) shrink the HOMO–LUMO energy gap, shifting light absorption from UV into the visible spectrum and giving the eye its complementary transmitted color.",
     why: "Explains visually why Aspirin is white/colorless, β-Carotene is orange, Curcumin is yellow, and Indigo is deep blue.",
   },
+  ertl_ifg: {
+    title: "Ertl Functional Group Identification (IFG)",
+    summary:
+      "Peter Ertl's unbiased graph algorithm automatically detects every reactive heteroatom island and multiple bond in a molecule without relying on a rigid checklist.",
+    why: "Pinpoints nucleophilic, electrophilic, and acidic functional handles along with protecting-group conflicts before synthesis.",
+  },
+  atom_economy: {
+    title: "Green Chemistry Atom Economy (%)",
+    summary:
+      "Measures what percentage of the total molecular weight of all starting materials actually ends up inside the desired product: (MW_product / Σ MW_reactants) × 100%.",
+    why: "100% Atom Economy additions (Diels–Alder, CuAAC Click, Urea addition) generate zero stoichiometric salt or water waste.",
+  },
+  fukui_frontier_match: {
+    title: "Quantum Fukui Nucleophile / Electrophile Matchmaker",
+    summary:
+      "Compares frontier orbital energy gaps (|HOMO_nuc − LUMO_elec|) across two reactants and pinpoints the exact nucleophilic atom (max Fukui f⁻) and electrophilic atom (max Fukui f⁺).",
+    why: "Explains from first principles which reactant donates electrons, which accepts them, and which specific bond forms first.",
+  },
+  reaction_smarts: {
+    title: "SMARTS Reaction Templates & Regioselectivity",
+    summary:
+      "Formalizes bond-making and bond-breaking patterns in cheminformatics so mixtures of two reactants can be virtually coupled, sanitized, and checked for competing side-isomers.",
+    why: "Enables rapid mix-and-test reaction exploration and 1-click saving of synthetic products directly into a Project Library.",
+  },
   literature_dossier: {
     title: "PubMed & OpenAlex Literature Dossier",
     summary: "Queries NCBI PubMed and OpenAlex in real time for peer-reviewed papers, citations, and open-access PDFs, then cross-references published class liabilities against your compound's ADMET profile.",

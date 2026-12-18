@@ -3635,3 +3635,135 @@ export interface PhysOrgPresetItem {
   tag: string;
   highlight: string;
 }
+
+export interface FunctionalGroupItem {
+  group_name: string;
+  ifg_smiles: string;
+  electronic_role: string;
+  pka_note: string;
+  atom_indices: number[];
+  plain_english: string;
+  chemist_detail: string;
+}
+
+export interface FunctionalGroupsResponse {
+  name: string;
+  canonical_smiles: string;
+  inchikey: string;
+  formula: string;
+  svg: string;
+  ifg_count: number;
+  groups: FunctionalGroupItem[];
+  primary_roles: string[];
+  protecting_group_warnings: string[];
+}
+
+export interface ReactionProductItem {
+  canonical_smiles: string;
+  formula: string;
+  mw: number;
+  heavy_atoms: number;
+  svg: string;
+}
+
+export interface ReactionMatchItem {
+  reaction_id: string;
+  name: string;
+  category: string;
+  arity: number;
+  conditions: string;
+  atom_economy_pct: number;
+  green_grade: string;
+  byproduct_label: string;
+  selectivity_warning?: string | null;
+  products: ReactionProductItem[];
+  plain_english: string;
+  chemist_detail: string;
+}
+
+export interface ReactionSimulateResponse {
+  reactant_a: {
+    name: string;
+    canonical_smiles: string;
+    formula: string;
+    mw: number;
+    svg: string;
+  };
+  reactant_b?: {
+    name: string;
+    canonical_smiles: string;
+    formula: string;
+    mw: number;
+    svg: string;
+  } | null;
+  matched_count: number;
+  matched_reactions: ReactionMatchItem[];
+  unmatched_note?: string | null;
+}
+
+export interface FukuiMatchParticipant {
+  name: string;
+  canonical_smiles: string;
+  homo_ev: number;
+  lumo_ev: number;
+  svg: string;
+  hotspots: {
+    atom: string;
+    f_minus?: number;
+    f_plus?: number;
+    charge: number;
+  }[];
+}
+
+export interface FukuiMatchResponse {
+  engine_label: string;
+  favored_direction: string;
+  favored_gap_ev: number;
+  reverse_gap_ev: number;
+  nucleophile: FukuiMatchParticipant;
+  electrophile: FukuiMatchParticipant;
+  plain_summary: string;
+  chemist_summary: string;
+}
+
+export interface ReactionPresetItem {
+  title: string;
+  reactant_a: string;
+  name_a: string;
+  reactant_b: string;
+  name_b: string;
+  highlight: string;
+}
+
+export interface ReactionTemplateMeta {
+  id: string;
+  name: string;
+  category: string;
+  arity: number;
+  conditions: string;
+  byproduct_label: string;
+  plain_english: string;
+  chemist_detail: string;
+}
+
+export interface ReactionQuizItem {
+  id: string;
+  title: string;
+  difficulty: string;
+  reactant_a: { name: string; smiles: string; svg: string };
+  reactant_b: { name: string; smiles: string; svg: string };
+  conditions: string;
+  hints: string[];
+  choices: { name: string; smiles: string; svg: string }[];
+}
+
+export interface ReactionQuizCheckResponse {
+  quiz_id: string;
+  correct: boolean;
+  message: string;
+  reveal_name: string;
+  reveal_smiles: string;
+  reveal_svg: string;
+  explanation_plain: string;
+  explanation_chemist: string;
+}

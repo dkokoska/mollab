@@ -23,6 +23,7 @@ from fastapi import (
 )
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
+from pydantic import BaseModel, Field
 
 
 from ..admet import predict_admet
@@ -468,6 +469,112 @@ def update_compound(compound_id: int, payload: CompoundUpdateRequest):
             (compound_id,),
         ).fetchone()
         return _row_to_compound(updated)
+    finally:
+        conn.close()
+
+
+class AttachExperimentalRequest(BaseModel):
+    project_id: Optional[int] = None
+    smiles: str = Field(..., min_length=1)
+    name: str = ""
+    experimental: Dict[str, Any] = Field(default_factory=dict)
+    tags: List[str] = Field(default_factory=list)
+    notes: str = ""
+
+
+@router.post("/compounds/attach-experimental", response_model=CompoundRecord)
+def attach_compound_experimental(payload: AttachExperimentalRequest):
+    """Merge measured/explored metrics into experimental_json (updating or creating the compound in Project Library)."""
+    conn = get_mollab_connection()
+    try:
+        proj_id = payload.project_id
+        if proj_id is None:
+            first = conn.execute("SELECT id FROM mollab_projects ORDER BY id ASC LIMIT 1").fetchone()
+            if not first:
+                raise HTTPException(status_code=404, detail="No projects available.")
+            proj_id = int(first["id"])
+        else:
+            exists = conn.execute("SELECT 1 FROM mollab_projects WHERE id = ?", (proj_id,)).fetchone()
+            if not exists:
+                raise HTTPException(status_code=404, detail="Target project not found.")
+
+        _, canon, _, formula = standardize_smiles(payload.smiles)
+        existing = conn.execute(
+            "SELECT * FROM mollab_compounds WHERE project_id = ? AND canonical_smiles = ?",
+            (proj_id, canon),
+        ).fetchone()
+        now = datetime.now(timezone.utc).isoformat()
+
+        if existing:
+            cur_exp = _safe_json(existing["experimental_json"], {})
+            merged_exp = {**cur_exp, **{k: v for k, v in (payload.experimental or {}).items() if v not in (None, "")}}
+            cur_tags = _safe_json(existing["tags_json"], [])
+            merged_tags = list(dict.fromkeys([*cur_tags, *[t.strip() for t in (payload.tags or []) if t.strip()]]))
+            cur_notes = str(existing["notes"] or "")
+            new_notes = cur_notes
+            if payload.notes.strip():
+                new_notes = f"{cur_notes}\n{payload.notes.strip()}".strip() if cur_notes else payload.notes.strip()
+            conn.execute(
+                "UPDATE mollab_compounds SET experimental_json = ?, tags_json = ?, notes = ?, updated_at = ? WHERE id = ?",
+                (json.dumps(merged_exp), json.dumps(merged_tags), new_notes, now, int(existing["id"])),
+            )
+            conn.commit()
+        else:
+            prof = compute_full_rdkit_profile(canon, name=(payload.name or "").strip() or None)
+            mol = prof.pop("mol")
+            fp_blob = morgan_fp_bytes(mol)
+            d = prof["descriptors"]
+            pains_cnt = sum(1 for a in prof["alerts"] if a["catalog"] == "PAINS")
+            clean_tags = [t.strip() for t in (payload.tags or []) if t.strip()]
+            clean_exp = {k: v for k, v in (payload.experimental or {}).items() if v not in (None, "")}
+            conn.execute(
+                """
+                INSERT INTO mollab_compounds (
+                    project_id, name, smiles, canonical_smiles, inchikey, formula,
+                    mw, clogp, tpsa, qed, sa_score, pains_count, morgan_fp,
+                    profile_json, admet_json, pbpk_summary_json, experimental_json,
+                    notes, tags_json, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    proj_id,
+                    prof["name"] or formula,
+                    canon,
+                    prof["canonical_smiles"],
+                    prof["inchikey"],
+                    prof["formula"],
+                    d["mw"],
+                    d["clogp"],
+                    d["tpsa"],
+                    d["qed"],
+                    d["sa_score"],
+                    pains_cnt,
+                    fp_blob,
+                    json.dumps(prof),
+                    "{}",
+                    "{}",
+                    json.dumps(clean_exp),
+                    payload.notes.strip(),
+                    json.dumps(clean_tags),
+                    now,
+                    now,
+                ),
+            )
+            conn.commit()
+
+        updated = conn.execute(
+            """
+            SELECT c.*, p.name AS project_name
+            FROM mollab_compounds c
+            JOIN mollab_projects p ON p.id = c.project_id
+            WHERE c.project_id = ? AND c.canonical_smiles = ?
+            """,
+            (proj_id, canon),
+        ).fetchone()
+        return _row_to_compound(updated)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     finally:
         conn.close()
 

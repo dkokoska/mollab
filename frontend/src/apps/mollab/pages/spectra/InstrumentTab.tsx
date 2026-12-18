@@ -1,6 +1,8 @@
 import React, { useMemo, useRef, useState } from "react";
 import {
   Activity,
+  Check,
+  Database,
   Download,
   FileSpreadsheet,
   FlaskConical,
@@ -30,15 +32,19 @@ import type {
 interface Props {
   activeSmiles: string;
   activeName: string;
+  activeProjectId?: number | "";
   audience: "dual" | "plain" | "chemist";
   sampleDatasets: SampleInstrumentDatasetMeta[];
+  onLibraryChanged?: () => void;
 }
 
 export const InstrumentTab: React.FC<Props> = ({
   activeSmiles,
   activeName,
+  activeProjectId,
   audience,
   sampleDatasets,
+  onLibraryChanged,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [data, setData] = useState<InstrumentAnalysisResponse | null>(null);
@@ -51,6 +57,8 @@ export const InstrumentTab: React.FC<Props> = ({
   const [loading, setLoading] = useState<boolean>(false);
   const [err, setErr] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState<boolean>(false);
+  const [attaching, setAttaching] = useState<boolean>(false);
+  const [attachedNote, setAttachedNote] = useState<string | null>(null);
 
   const runSample = async (
     datasetId: string,
@@ -97,6 +105,44 @@ export const InstrumentTab: React.FC<Props> = ({
       setErr(e instanceof Error ? e.message : "Failed to parse instrument file.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const attachToProjectLibrary = async () => {
+    if (!data || !activeSmiles) return;
+    setAttaching(true);
+    setAttachedNote(null);
+    setErr(null);
+    try {
+      const exp: Record<string, unknown> = {};
+      if (data.modality === "CHROMATOGRAM" && data.peaks.length > 0) {
+        const topArea = Math.max(...data.peaks.map((p) => p.area_pct));
+        exp.hplc_purity_pct = Number(topArea.toFixed(1));
+      }
+      if (data.comparison?.cosine_similarity_pct != null) {
+        if (data.modality === "IR") {
+          exp.ir_cosine_match_pct = data.comparison.cosine_similarity_pct;
+        } else {
+          exp.ms_match_pct = data.comparison.cosine_similarity_pct;
+        }
+      }
+      if (Object.keys(exp).length === 0) {
+        exp.instrument_peaks = data.peak_count;
+      }
+      const saved = await mollabApi.attachCompoundExperimental({
+        project_id: activeProjectId ? Number(activeProjectId) : undefined,
+        smiles: activeSmiles,
+        name: activeName,
+        experimental: exp,
+        tags: [data.modality.toLowerCase(), "instrument"],
+        notes: `Verified via ${data.format} (${data.title})`,
+      });
+      setAttachedNote(`Attached to ${saved.name} in ${saved.project_name}`);
+      onLibraryChanged?.();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not attach experimental data to Library.");
+    } finally {
+      setAttaching(false);
     }
   };
 
@@ -358,14 +404,27 @@ export const InstrumentTab: React.FC<Props> = ({
         </div>
 
         {data && data.peaks.length > 0 && (
-          <button
-            type="button"
-            onClick={exportPeaksCsv}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-200 whitespace-nowrap shrink-0"
-          >
-            <Download className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-            <span>Export Peak Table CSV</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {activeSmiles && (
+              <button
+                type="button"
+                disabled={attaching}
+                onClick={() => void attachToProjectLibrary()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] font-semibold text-cyan-200 whitespace-nowrap shrink-0"
+              >
+                {attachedNote ? <Check className="w-3.5 h-3.5 text-emerald-300 shrink-0" /> : <Database className="w-3.5 h-3.5 shrink-0" />}
+                <span>{attachedNote || (attaching ? "Saving..." : "Attach Purity / Match to Library")}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={exportPeaksCsv}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-200 whitespace-nowrap shrink-0"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+              <span>Export Peak Table CSV</span>
+            </button>
+          </div>
         )}
       </div>
 

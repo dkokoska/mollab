@@ -6,6 +6,7 @@ from .routers import (
     notebook,
     physorg,
     profiler,
+    reactions,
     regulatory,
     simulation,
     spectra,
@@ -20,3 +21,4 @@ router.include_router(notebook.router)
 router.include_router(regulatory.router)
 router.include_router(spectra.router)
 router.include_router(physorg.router)
+router.include_router(reactions.router)

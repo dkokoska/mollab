@@ -158,6 +158,18 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
         relatedLabId: "lab_physorg_explore",
       },
       {
+        id: "cap_reactions_lab",
+        title: "Reactions & Reactivity Lab (Mix Reactants · Ertl IFG · Fukui)",
+        badge: "New",
+        domains: ["agro", "pharma"],
+        plainQuestion: "What happens if I mix these two molecules together—and which atom actually attacks which?",
+        plainOutcome: "Simulates feasible organic couplings with Atom Economy % scores, decomposes Ertl functional groups, runs quantum Fukui matchmaker, and saves products straight to your Library & ELN.",
+        chemistEngine: "16 RDKit ReactionSMARTS templates + Ertl IFG algorithm + GFN2-xTB Klopman–Salem Fukui f⁻/f⁺ matchmaker + two-way Library/ELN write-back.",
+        highlights: ["Mix Two Reactants", "Ertl IFG & Atom Economy", "Save to Library & ELN"],
+        openAction: { label: "Open Reactions Lab", type: "hash", hash: "#/mollab/reactions" },
+        relatedLabId: "lab_reactions_explore",
+      },
+      {
         id: "cap_hit_discovery",
         title: "Wide-Net Hit Discovery Funnel",
         badge: "Upgraded",
@@ -504,13 +516,13 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
       },
       {
         id: "cap_discovery_agent",
-        title: "28-Tool Autonomous Discovery Agent",
+        title: "29-Tool Autonomous Discovery Agent",
         badge: "Upgraded",
         domains: ["agro", "pharma"],
         plainQuestion: "Can an AI assistant run real calculations across these engines and remember what our team already logged in the notebook?",
         plainOutcome: "Plans multi-step chemistry analyses using real local tools, searches your saved ELN entries, and explains every trade-off clearly.",
-        chemistEngine: "28 live tools (RDKit, ADMET-AI, Docking, TSR ΔΔG, In Planta, Safeners, Field Lab, Spectra, PhysOrg CIP/UV-Vis, OPSIN IUPAC, MolScribe OCR, Retrosynthesis & search_lab_notebook) + Cloud/Local GPU.",
-        highlights: ["28 Live Tools", "ELN Memory Recall", "Cloud or Local GPU"],
+        chemistEngine: "29 live tools (RDKit, ADMET-AI, Docking, TSR ΔΔG, In Planta, Safeners, Field Lab, Spectra, PhysOrg CIP/UV-Vis, Reactions/IFG, OPSIN IUPAC, MolScribe OCR, Retrosynthesis & search_lab_notebook) + Cloud/Local GPU.",
+        highlights: ["29 Live Tools", "ELN Memory Recall", "Cloud or Local GPU"],
         openAction: {
           label: "Open Discovery Agent",
           type: "agent",
@@ -1271,7 +1283,7 @@ export const GUIDED_LABS: GuidedLab[] = [
     domainTag: "Workspace · ELN & Autonomous Agent",
     duration: "5 min",
     summary:
-      "Turn transient calculations into institutional memory: record structured hypotheses with attached molecule cards in the Computational ELN, export a Project Book PDF, and ask the 28-tool Agent to recall prior findings.",
+      "Turn transient calculations into institutional memory: record structured hypotheses with attached molecule cards in the Computational ELN, export a Project Book PDF, and ask the 29-tool Agent to recall prior findings.",
     seedName: "2,4-D",
     seedSmiles: "O=C(O)COc1ccc(Cl)cc1Cl",
     steps: [
@@ -1309,7 +1321,7 @@ export const GUIDED_LABS: GuidedLab[] = [
         instruction:
           "Open Discovery Agent with the pre-filled ELN recall prompt (and pick Cloud Gemini or Local GPU before sending) to watch search_lab_notebook pull saved project decisions into a fresh analysis.",
         takeaway:
-          "The 28-tool Discovery Agent connects directly to your saved ELN entries—synthesizing past docking, plant translation, and field agronomy runs before proposing next analogs.",
+          "The 29-tool Discovery Agent connects directly to your saved ELN entries—synthesizing past docking, plant translation, and field agronomy runs before proposing next analogs.",
         action: {
           label: "Run ELN Recall in Discovery Agent",
           type: "agent",
@@ -1424,6 +1436,37 @@ export const GUIDED_LABS: GuidedLab[] = [
         takeaway:
           "Extending conjugated π chains pushes λmax from UV (<350 nm, white/colorless) into blue/orange visible light, causing the eye to see its complementary color.",
         action: { label: "Explore Chromophores", type: "hash", hash: "#/mollab/physorg" },
+      },
+    ],
+  },
+  {
+    id: "lab_reactions_explore",
+    title: "Mix Two Reactants, Fukui Hotspots & Library/ELN Capture",
+    level: "Beginner",
+    domainTag: "Explore · Reactions & Synthesis",
+    duration: "5 min",
+    summary:
+      "Inspect a molecule's Ertl functional groups, mix two reactants to predict feasible couplings with Green Chemistry Atom Economy %, run the Quantum Fukui Matchmaker, and save products directly into your Active Project Library and Lab Notebook.",
+    seedName: "Salicylic Acid",
+    seedSmiles: "O=C(O)c1ccccc1O",
+    steps: [
+      {
+        id: "rxn_1",
+        title: "Mix Salicylic Acid + Acetyl Chloride to Make Aspirin",
+        instruction:
+          "Open Reactions & Reactivity, load the Aspirin Synthesis preset, click Simulate Reaction, and inspect the Atom Economy % and byproduct readout.",
+        takeaway:
+          "Schotten–Baumann acylation selectively targets the phenolic –OH rather than the carboxylic acid, generating Aspirin cleanly.",
+        action: { label: "Open Reactions Lab", type: "hash", hash: "#/mollab/reactions" },
+      },
+      {
+        id: "rxn_2",
+        title: "Save Product Straight to Your Active Project & ELN",
+        instruction:
+          "Click Save to Project Library on the simulated product card (then check Library & Datasets to see its AE % badge) or log the multi-molecule reaction in Lab Notebook.",
+        takeaway:
+          "Products and analytical measurements sync bi-directionally between Explore workbenches, your Project Library, and Computational ELN cards.",
+        action: { label: "Open Project Library", type: "library", librarySubView: "library" },
       },
     ],
   },
@@ -1960,6 +2003,24 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       label: "Profile (S)-Ibuprofen",
       smiles: "CC(C)Cc1ccc([C@@H](C)C(=O)O)cc1",
       name: "Ibuprofen",
+      target: "profiler",
+    },
+  },
+  {
+    id: "reactions_reactivity",
+    label: "Reactions, Ertl IFG & Green Chemistry",
+    description:
+      "Ertl functional group identification, ReactionSMARTS simulation, Atom Economy %, and quantum Fukui nucleophile/electrophile matching.",
+    keys: [
+      "ertl_ifg",
+      "atom_economy",
+      "fukui_frontier_match",
+      "reaction_smarts",
+    ],
+    example: {
+      label: "Inspect Aspirin",
+      smiles: "CC(=O)Oc1ccccc1C(=O)O",
+      name: "Aspirin",
       target: "profiler",
     },
   },

@@ -15,6 +15,7 @@ import {
   Radar,
   Sparkles,
   Waves,
+  Zap,
 } from "lucide-react";
 import { IS_STANDALONE } from "./apps/mollab/api";
 import { MolLabApp } from "./apps/mollab/MolLabApp";
@@ -33,6 +34,7 @@ const MOLLAB_NAV_ITEMS: AppNavItem[] = [
 
   { id: "mollab_spectra", label: "Analytical & Spectra", hash: "#/mollab/spectra", icon: <Waves className="w-4 h-4" />, group: "EXPLORE" },
   { id: "mollab_physorg", label: "3D Physical Organic", hash: "#/mollab/physorg", icon: <Orbit className="w-4 h-4" />, group: "EXPLORE" },
+  { id: "mollab_reactions", label: "Reactions & Reactivity", hash: "#/mollab/reactions", icon: <Zap className="w-4 h-4" />, group: "EXPLORE" },
 
   { id: "mollab_literature", label: "Literature & Patents", hash: "#/mollab/literature", icon: <BookOpen className="w-4 h-4" />, group: "DISCOVER" },
   { id: "mollab_discovery", label: "Hit Discovery", hash: "#/mollab/discovery", icon: <Radar className="w-4 h-4" />, group: "DISCOVER" },

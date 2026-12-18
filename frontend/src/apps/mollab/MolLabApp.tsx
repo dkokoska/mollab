@@ -45,12 +45,14 @@ const PbpkPage = lazy(() => import("./pages/PbpkPage").then((m) => ({ default: m
 const PhysOrgPage = lazy(() => import("./pages/PhysOrgPage").then((m) => ({ default: m.PhysOrgPage })));
 const ProfilerPage = lazy(() => import("./pages/ProfilerPage").then((m) => ({ default: m.ProfilerPage })));
 const QsarPage = lazy(() => import("./pages/QsarPage").then((m) => ({ default: m.QsarPage })));
+const ReactionsPage = lazy(() => import("./pages/ReactionsPage").then((m) => ({ default: m.ReactionsPage })));
 const SpectraPage = lazy(() => import("./pages/SpectraPage").then((m) => ({ default: m.SpectraPage })));
 const AgentPage = lazy(() => import("./pages/AgentPage").then((m) => ({ default: m.AgentPage })));
 
 const COMPOUND_TABS = new Set([
   "mollab_spectra",
   "mollab_physorg",
+  "mollab_reactions",
   "mollab_profiler",
   "mollab_docking",
   "mollab_pbpk",
@@ -510,7 +512,17 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   const handleSelectCompound = (
     smiles: string,
     name: string,
-    targetTab: "profiler" | "pbpk" | "pbpk_translation" | "pbpk_field" | "docking" | "leadlab" | "agent" = "profiler"
+    targetTab:
+      | "profiler"
+      | "pbpk"
+      | "pbpk_translation"
+      | "pbpk_field"
+      | "docking"
+      | "leadlab"
+      | "agent"
+      | "spectra"
+      | "physorg"
+      | "reactions" = "profiler"
   ) => {
     updateActiveCompound(smiles, name);
     if (targetTab === "pbpk_translation") {
@@ -533,6 +545,12 @@ export const MolLabApp: React.FC<AppShellProps> = ({
       onNavigateHash("#/mollab/leadlab");
     } else if (targetTab === "agent") {
       onNavigateHash("#/mollab/agent");
+    } else if (targetTab === "spectra") {
+      onNavigateHash("#/mollab/spectra");
+    } else if (targetTab === "physorg") {
+      onNavigateHash("#/mollab/physorg");
+    } else if (targetTab === "reactions") {
+      onNavigateHash("#/mollab/reactions");
     } else {
       onNavigateHash("#/mollab/profiler");
     }
@@ -1762,6 +1780,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           activeName={activeName}
           activeProjectId={activeProjectId}
           onChangeActive={(s, n) => updateActiveCompound(s, n)}
+          onLibraryChanged={refreshProjects}
         />
       )}
 
@@ -1771,6 +1790,19 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           activeName={activeName}
           activeProjectId={activeProjectId}
           onChangeActive={(s, n) => updateActiveCompound(s, n)}
+        />
+      )}
+
+      {activeTab === "mollab_reactions" && (
+        <ReactionsPage
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          activeProjectId={activeProjectId}
+          onChangeActive={(s, n) => updateActiveCompound(s, n)}
+          onOpenInSpectra={(s, n) => handleSelectCompound(s, n, "spectra")}
+          onOpenInPhysOrg={(s, n) => handleSelectCompound(s, n, "physorg")}
+          onOpenInProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
+          onLibraryChanged={refreshProjects}
         />
       )}
 
@@ -2000,6 +2032,9 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onOpenDocking={(s, n) => handleSelectCompound(s, n, "docking")}
           onOpenTranslation={(s, n) => handleSelectCompound(s, n, "pbpk_translation")}
+          onOpenSpectra={(s, n) => handleSelectCompound(s, n, "spectra")}
+          onOpenPhysOrg={(s, n) => handleSelectCompound(s, n, "physorg")}
+          onOpenReactions={(s, n) => handleSelectCompound(s, n, "reactions")}
           onExplainInAgent={handleOpenAgentPrompt}
         />
       )}
@@ -2018,6 +2053,9 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onOpenPbpk={(s, n) => handleSelectCompound(s, n, "pbpk")}
           onOpenDocking={(s, n) => handleSelectCompound(s, n, "docking")}
+          onOpenSpectra={(s, n) => handleSelectCompound(s, n, "spectra")}
+          onOpenPhysOrg={(s, n) => handleSelectCompound(s, n, "physorg")}
+          onOpenReactions={(s, n) => handleSelectCompound(s, n, "reactions")}
           onSendProjectToCompare={(items) => {
             setCompareSeeds(items);
             addToWorkingSet(items);

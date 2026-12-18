@@ -50,6 +50,8 @@ import type {
   FeaturizerBenchmarkResponse,
   FeaturizersStatusResponse,
   FormulationTankMixResponse,
+  FukuiMatchResponse,
+  FunctionalGroupsResponse,
   GhsHazardResponse,
   GpuEnginesStatusResponse,
   HazardDatasetsStatusResponse,
@@ -105,6 +107,11 @@ import type {
   QsarBatchPredictResponse,
   QsarModelDetailResponse,
   QsarModelSummary,
+  ReactionPresetItem,
+  ReactionQuizCheckResponse,
+  ReactionQuizItem,
+  ReactionSimulateResponse,
+  ReactionTemplateMeta,
   ReadAcrossResponse,
   ResistanceDurabilityResponse,
   ResolveNameResponse,
@@ -2171,4 +2178,30 @@ export const localMolLabApi = {
 
   runTorsionScan: async (): Promise<TorsionScanResponse> =>
     requireLiveServer("0–360° Dihedral Torsion Scanner"),
+
+  attachCompoundExperimental: async (): Promise<CompoundRecord> =>
+    requireLiveServer("Library Experimental Write-Back"),
+
+  getReactionPresets: async (): Promise<{
+    presets: ReactionPresetItem[];
+    templates: ReactionTemplateMeta[];
+  }> => ({
+    presets: [],
+    templates: [],
+  }),
+
+  analyzeFunctionalGroups: async (): Promise<FunctionalGroupsResponse> =>
+    requireLiveServer("Ertl Functional Group Anatomy"),
+
+  simulateReaction: async (): Promise<ReactionSimulateResponse> =>
+    requireLiveServer("Mix-Two-Reactants Simulator"),
+
+  matchFukuiReactivity: async (): Promise<FukuiMatchResponse> =>
+    requireLiveServer("Quantum Fukui Matchmaker"),
+
+  getReactionQuizzes: async (): Promise<{ quizzes: ReactionQuizItem[] }> =>
+    requireLiveServer("Predict the Product Reaction Quiz"),
+
+  checkReactionQuiz: async (): Promise<ReactionQuizCheckResponse> =>
+    requireLiveServer("Predict the Product Reaction Quiz"),
 };

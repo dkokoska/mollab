@@ -39,6 +39,7 @@ from .plant_translation import diagnose_in_vitro_to_plant
 from .pocket_finder import detect_protein_pockets
 from .quantum import compute_quantum_profile
 from .physorg import compute_physorg_overview
+from .reactions import analyze_functional_groups, simulate_reaction
 from .retrosynthesis import plan_retrosynthesis
 from .spectra import compute_analytical_bundle
 from .triage import triage_analogs_calibrated
@@ -441,6 +442,18 @@ AGENT_TOOL_DECLARATIONS: List[Dict[str, Any]] = [
                     "name": {"type": "STRING", "description": "Optional display name."},
                 },
                 "required": ["smiles"],
+            },
+        },
+        {
+            "name": "analyze_functional_groups_and_reactions",
+            "description": "Run Ertl IFG functional group decomposition on a SMILES string, and optionally mix with a second reactant SMILES to simulate feasible organic reactions and Atom Economy %.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "smiles_a": {"type": "STRING", "description": "Primary molecule / Reactant A SMILES."},
+                    "smiles_b": {"type": "STRING", "description": "Optional partner Reactant B SMILES for two-component coupling simulation."},
+                },
+                "required": ["smiles_a"],
             },
         },
 ]
@@ -1389,6 +1402,27 @@ def _execute_agent_tool(
             "absorbed_band": uv["absorbed_band_name"],
             "chromophore_motif": uv["chromophore_motif"],
         }, f"PhysOrg ({po['name']}): {st['classification']} | UV-Vis {uv['lambda_max_nm']} nm ({uv['perceived_color_name']})"
+
+    if tool_name == "analyze_functional_groups_and_reactions":
+        smi_a = str(args.get("smiles_a") or "").strip()
+        smi_b = str(args.get("smiles_b") or "").strip()
+        fg = analyze_functional_groups(smi_a)
+        rxn_out = simulate_reaction(conn, reactant_a=smi_a, reactant_b=smi_b) if smi_b else None
+        return {
+            "name": fg["name"],
+            "canonical_smiles": fg["canonical_smiles"],
+            "functional_groups": [{"group": g["group_name"], "role": g["electronic_role"], "pka": g["pka_note"]} for g in fg["groups"]],
+            "protecting_group_warnings": fg["protecting_group_warnings"],
+            "simulated_reactions": [
+                {
+                    "reaction": r["name"],
+                    "atom_economy_pct": r["atom_economy_pct"],
+                    "conditions": r["conditions"],
+                    "major_product": r["products"][0]["canonical_smiles"] if r["products"] else None,
+                }
+                for r in (rxn_out["matched_reactions"][:4] if rxn_out else [])
+            ],
+        }, f"Reactions/IFG ({fg['name']}): {len(fg['groups'])} groups" + (f", {rxn_out['matched_count']} matched rxns" if rxn_out else "")
 
     raise ValueError(f"Unknown agent tool '{tool_name}'.")
 

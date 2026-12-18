@@ -13,6 +13,9 @@ interface Props {
   onOpenProfiler: (smiles: string, name: string) => void;
   onOpenDocking?: (smiles: string, name: string) => void;
   onOpenTranslation?: (smiles: string, name: string) => void;
+  onOpenSpectra?: (smiles: string, name: string) => void;
+  onOpenPhysOrg?: (smiles: string, name: string) => void;
+  onOpenReactions?: (smiles: string, name: string) => void;
   onExplainInAgent?: (prompt: string, smiles?: string, name?: string) => void;
 }
 
@@ -25,6 +28,9 @@ export const NotebookPage: React.FC<Props> = ({
   onOpenProfiler,
   onOpenDocking,
   onOpenTranslation,
+  onOpenSpectra,
+  onOpenPhysOrg,
+  onOpenReactions,
   onExplainInAgent,
 }) => {
   return (
@@ -56,6 +62,9 @@ export const NotebookPage: React.FC<Props> = ({
         onOpenProfiler={onOpenProfiler}
         onOpenDocking={onOpenDocking}
         onOpenTranslation={onOpenTranslation}
+        onOpenSpectra={onOpenSpectra}
+        onOpenPhysOrg={onOpenPhysOrg}
+        onOpenReactions={onOpenReactions}
         onExplainInAgent={onExplainInAgent}
       />
     </div>

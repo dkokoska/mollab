@@ -59,6 +59,8 @@ import type {
   FeaturizerBenchmarkResponse,
   FeaturizersStatusResponse,
   FormulationTankMixResponse,
+  FukuiMatchResponse,
+  FunctionalGroupsResponse,
   GhsHazardResponse,
   GpuEnginesStatusResponse,
   HazardDatasetsStatusResponse,
@@ -111,6 +113,11 @@ import type {
   QuantumIrResponse,
   QuantumOrbitalsResponse,
   QuantumProfileResponse,
+  ReactionPresetItem,
+  ReactionQuizCheckResponse,
+  ReactionQuizItem,
+  ReactionSimulateResponse,
+  ReactionTemplateMeta,
   ReadAcrossResponse,
   ResistanceDurabilityResponse,
   ResolveNameResponse,
@@ -2114,6 +2121,62 @@ export const serverMolLabApi = {
       body: JSON.stringify(payload),
       timeoutMs: 140_000,
       signal,
+    }),
+
+  attachCompoundExperimental: (payload: {
+    project_id?: number | null;
+    smiles: string;
+    name?: string;
+    experimental: Record<string, unknown>;
+    tags?: string[];
+    notes?: string;
+  }) =>
+    request<CompoundRecord>("/api/mollab/compounds/attach-experimental", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getReactionPresets: () =>
+    request<{ presets: ReactionPresetItem[]; templates: ReactionTemplateMeta[] }>(
+      "/api/mollab/reactions/presets"
+    ),
+
+  analyzeFunctionalGroups: (smiles: string, name = "") =>
+    request<FunctionalGroupsResponse>("/api/mollab/reactions/functional-groups", {
+      method: "POST",
+      body: JSON.stringify({ smiles, name }),
+    }),
+
+  simulateReaction: (payload: {
+    reactant_a: string;
+    reactant_b?: string;
+    name_a?: string;
+    name_b?: string;
+    reaction_id?: string;
+  }) =>
+    request<ReactionSimulateResponse>("/api/mollab/reactions/simulate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  matchFukuiReactivity: (
+    payload: { smiles_a: string; smiles_b: string; name_a?: string; name_b?: string },
+    signal?: AbortSignal
+  ) =>
+    request<FukuiMatchResponse>("/api/mollab/reactions/fukui-match", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 120_000,
+      signal,
+    }),
+
+  getReactionQuizzes: () =>
+    request<{ quizzes: ReactionQuizItem[] }>("/api/mollab/reactions/quiz"),
+
+  checkReactionQuiz: (quiz_id: string, guess: string) =>
+    request<ReactionQuizCheckResponse>("/api/mollab/reactions/quiz/check", {
+      method: "POST",
+      body: JSON.stringify({ quiz_id, guess }),
     }),
 };
 

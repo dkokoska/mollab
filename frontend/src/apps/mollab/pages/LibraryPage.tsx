@@ -20,6 +20,9 @@ import {
   Tag,
   Trash2,
   Upload,
+  Waves,
+  Zap,
+  Orbit,
 } from "lucide-react";
 import { IS_STANDALONE, mollabApi } from "../api";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
@@ -53,6 +56,9 @@ interface Props {
   onOpenProfiler: (smiles: string, name: string) => void;
   onOpenPbpk: (smiles: string, name: string) => void;
   onOpenDocking: (smiles: string, name: string) => void;
+  onOpenSpectra?: (smiles: string, name: string) => void;
+  onOpenPhysOrg?: (smiles: string, name: string) => void;
+  onOpenReactions?: (smiles: string, name: string) => void;
   onSendProjectToCompare: (items: { name: string; smiles: string }[]) => void;
 }
 
@@ -140,6 +146,9 @@ export const LibraryPage: React.FC<Props> = ({
   onOpenProfiler,
   onOpenPbpk,
   onOpenDocking,
+  onOpenSpectra,
+  onOpenPhysOrg,
+  onOpenReactions,
   onSendProjectToCompare,
 }) => {
   const [selectedProjectId, setSelectedProjectId] = useState<number | "all">(
@@ -1941,7 +1950,13 @@ export const LibraryPage: React.FC<Props> = ({
                 {(c.tags.length > 0 ||
                   c.experimental?.ic50_nm ||
                   c.experimental?.sol_um ||
-                  c.experimental?.clint) && (
+                  c.experimental?.clint ||
+                  c.experimental?.hplc_purity_pct != null ||
+                  c.experimental?.ir_cosine_match_pct != null ||
+                  c.experimental?.atom_economy_pct != null ||
+                  c.experimental?.synthesis_reaction ||
+                  c.experimental?.pka_measured != null ||
+                  c.experimental?.km_um != null) && (
                   <div className="flex flex-wrap gap-1 text-[10px]">
                     {c.tags.map((tag) => (
                       <span
@@ -1970,6 +1985,36 @@ export const LibraryPage: React.FC<Props> = ({
                     {c.experimental?.clint && (
                       <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-200">
                         CLint {c.experimental.clint}
+                      </span>
+                    )}
+                    {c.experimental?.hplc_purity_pct != null && (
+                      <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-cyan-200">
+                        HPLC {c.experimental.hplc_purity_pct}%
+                      </span>
+                    )}
+                    {c.experimental?.ir_cosine_match_pct != null && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-200">
+                        IR Match {c.experimental.ir_cosine_match_pct}%
+                      </span>
+                    )}
+                    {c.experimental?.atom_economy_pct != null && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-200">
+                        AE {c.experimental.atom_economy_pct}%
+                      </span>
+                    )}
+                    {c.experimental?.synthesis_reaction && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-200">
+                        Via {String(c.experimental.synthesis_reaction)}
+                      </span>
+                    )}
+                    {c.experimental?.pka_measured != null && (
+                      <span className="px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-500/35 text-violet-200">
+                        pKa {c.experimental.pka_measured}
+                      </span>
+                    )}
+                    {c.experimental?.km_um != null && (
+                      <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-sky-200">
+                        Km {c.experimental.km_um} uM
                       </span>
                     )}
                   </div>
@@ -2111,6 +2156,40 @@ export const LibraryPage: React.FC<Props> = ({
                   ChEMBL
                 </button>
               </div>
+              {(onOpenSpectra || onOpenPhysOrg || onOpenReactions) && (
+                <div className="grid grid-cols-3 gap-1.5">
+                  {onOpenSpectra && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenSpectra(c.canonical_smiles, c.name)}
+                      className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-cyan-500/15 border border-slate-800 hover:border-cyan-500/40 text-cyan-200 text-[10.5px] font-semibold whitespace-nowrap shrink-0"
+                    >
+                      <Waves className="w-3 h-3 shrink-0" />
+                      <span>Spectra</span>
+                    </button>
+                  )}
+                  {onOpenPhysOrg && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPhysOrg(c.canonical_smiles, c.name)}
+                      className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-violet-500/15 border border-slate-800 hover:border-violet-500/40 text-violet-200 text-[10.5px] font-semibold whitespace-nowrap shrink-0"
+                    >
+                      <Orbit className="w-3 h-3 shrink-0" />
+                      <span>3D Lab</span>
+                    </button>
+                  )}
+                  {onOpenReactions && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenReactions(c.canonical_smiles, c.name)}
+                      className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-amber-500/15 border border-slate-800 hover:border-amber-500/40 text-amber-200 text-[10.5px] font-semibold whitespace-nowrap shrink-0"
+                    >
+                      <Zap className="w-3 h-3 shrink-0" />
+                      <span>React</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}
