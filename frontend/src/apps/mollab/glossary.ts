@@ -961,4 +961,43 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
     ideal: "Vina #1 and 3D-CNN #1 agree (Strong Consensus) with Consensus ≥ 75/100",
     why: "When physics scoring and 3D convolutional rescoring agree on the same pose, false-positive docking artifacts drop sharply.",
   },
+  gatekeeper_mutation: {
+    title: "Kinase Gatekeeper Resistance (T315I / T790M)",
+    summary:
+      "A single bulky residue substitution at the entrance to a kinase's hydrophobic back pocket (e.g., BCR-ABL1 Thr315Ile or EGFR Thr790Met) that severs a critical hinge H-bond or sterically blocks 1st-generation inhibitors.",
+    ideal: "ΔΔG ≤ +0.8 kcal/mol across gatekeeper mutant vs. wild-type in Docking TSR Scan",
+    why: "Explains clinical relapse on drugs like Imatinib and Erlotinib and guides 3rd-generation allosteric or triple-bond alkyne scaffolds.",
+  },
+  cox2_selectivity_pocket: {
+    title: "COX-2 Side-Pocket Selectivity (Val523 vs. Ile523)",
+    summary:
+      "Inducible COX-2 swaps bulky Ile523 (found in constitutive stomach-protecting COX-1) for smaller Val523, opening a secondary pocket accommodating bulky sulfonamide or methylsulfone coxib warheads.",
+    why: "A textbook case where a single amino-acid difference confers an anti-inflammatory safety window over GI ulceration.",
+  },
+  hdac_zinc_chelation: {
+    title: "Zn²⁺ Metalloenzyme Cap–Linker–ZBG Pharmacophore",
+    summary:
+      "Histone deacetylase inhibitors follow a classic 3-part architecture: a surface-recognition Cap, a hydrophobic channel Linker, and a Zn²⁺-binding group (ZBG, such as hydroxamate in Vorinostat) anchoring catalytic Zn²⁺.",
+    why: "Directly parallels Zn²⁺/Fe²⁺ metalloenzyme chelation motifs seen in both oncology (HDAC2) and agrochemistry (HPPD).",
+  },
+  bro5_oncology_space: {
+    title: "Beyond Rule of 5 (bRo5) Targeted Oncology Space",
+    summary:
+      "Modern targeted kinase, PARP, and epigenetic drugs frequently exceed classic Lipinski MW 500 Da yet achieve strong oral exposure when H-bond donors (HBD ≤ 4) and intramolecular shielding are controlled.",
+    ideal: "MW 220–650 Da, cLogP ≤ 5.5, TPSA ≤ 150 Å², HBD ≤ 4",
+    why: "Prevents Lipinski filters from wrongly rejecting valid clinical scaffolds like Imatinib (MW 493.6) or Olaparib.",
+  },
+  amr_target_selectivity: {
+    title: "Anti-Infective & AMR Mutant Selectivity",
+    summary:
+      "Evaluates pathogen target affinity (e.g., Bacterial DHFR Phe98Tyr or HIV-1 Protease Val82Ala) against human orthologues and clinical escape mutations.",
+    why: "Measures both therapeutic window over human host enzymes and susceptibility to evolved antimicrobial drug resistance.",
+  },
+  herg_safety_margin: {
+    title: "Clinical hERG & CYP3A4 Therapeutic Index",
+    summary:
+      "Compares on-target primary docking potency and ADMET probabilities against cardiac hERG K+ channel block (QT arrhythmia risk) and hepatic CYP3A4 drug–drug interaction liability.",
+    ideal: "hERG Prob < 0.30 and favorable ΔG margin vs. 5VA2 (hERG) / 1TQN (CYP3A4)",
+    why: "Catching hERG cation-π liability early (e.g., lowering basic pKa or shielding lipophilic amines) prevents late-stage cardiac attrition.",
+  },
 };

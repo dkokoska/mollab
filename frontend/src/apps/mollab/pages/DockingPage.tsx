@@ -157,6 +157,13 @@ const INTER_BADGE: Record<string, string> = {
   Clash: "bg-rose-500/20 border-rose-500/45 text-rose-200",
 };
 
+function defaultPdbForDomain(dp: DomainProfileId | string): string {
+  if (dp === "pharma_cns") return "4EY7";
+  if (dp === "pharma_oncology") return "1IEP";
+  if (dp.startsWith("pharma")) return "3LN1";
+  return "6J63";
+}
+
 export const DockingPage: React.FC<Props> = ({
   activeSmiles,
   activeName,
@@ -197,9 +204,7 @@ export const DockingPage: React.FC<Props> = ({
 
   const [targets, setTargets] = useState<DockingTargetItem[]>([]);
   const [targetFilter, setTargetFilter] = useState<"all" | "hrac" | "frac" | "irac" | "pharma">("all");
-  const [selectedPdb, setSelectedPdb] = useState(() =>
-    domainProfile.startsWith("agro_") ? "6J63" : "3LN1"
-  );
+  const [selectedPdb, setSelectedPdb] = useState(() => defaultPdbForDomain(domainProfile));
   const [customPdb, setCustomPdb] = useState("");
   const [boxSize, setBoxSize] = useState(22);
   const [conformerCount, setConformerCount] = useState(12);
@@ -269,7 +274,7 @@ export const DockingPage: React.FC<Props> = ({
   useEffect(() => {
     if (prevDomainRef.current !== domainProfile) {
       prevDomainRef.current = domainProfile;
-      setSelectedPdb(domainProfile.startsWith("agro_") ? "6J63" : "3LN1");
+      setSelectedPdb(defaultPdbForDomain(domainProfile));
       setCustomPdb("");
     }
   }, [domainProfile]);
@@ -969,12 +974,12 @@ export const DockingPage: React.FC<Props> = ({
                 </optgroup>
               )}
               {filteredTargets.some((t) => t.domain !== "agro") && (
-                <optgroup label="Human / Mammalian &amp; Off-Targets">
+                <optgroup label="Pharma · Human Targets, Clinical Resistance &amp; Off-Targets">
                   {filteredTargets
                     .filter((t) => t.domain !== "agro")
                     .map((t) => (
                       <option key={t.pdb_id} value={t.pdb_id}>
-                        {t.pdb_id} — {t.name}
+                        {t.pdb_id} — {t.name}{t.therapeutic_area ? ` [${t.therapeutic_area}]` : ""}
                       </option>
                     ))}
                 </optgroup>

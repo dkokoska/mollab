@@ -1650,7 +1650,15 @@ def run_agent_chat(
         f"\n6. ACTIVE DOMAIN MODE IS '{dom}': prioritize crop-protection criteria returned in `profile_molecule.agro` "
         "(Tice Herbicide/Fungicide/Insecticide rules, Briggs phloem/xylem plant translocation mobility, soil log Koc leaching vs persistence, aquatic log BCF, and mammalian safety via LD50_Zhu/AMES/DILI/hERG) instead of human oral drug-likeness rules."
         if dom.startswith("agro_")
-        else ""
+        else (
+            f"\n6. ACTIVE DOMAIN MODE IS '{dom}': prioritize CNS drug criteria (Pfizer CNS MPO >= 4.0, BBB_Martins permeability, low Pgp_Broccatelli efflux, TPSA <= 75-90, and hERG/DILI cardiac/hepatic safety)."
+            if dom == "pharma_cns"
+            else (
+                f"\n6. ACTIVE DOMAIN MODE IS '{dom}': evaluate targeted oncology beyond-Rule-of-5 space (MW <= 650, TPSA <= 150, HBD <= 4), clinical gatekeeper resistance (1IEP T315I / 1M17 T790M), and hERG/CYP3A4 therapeutic index."
+                if dom == "pharma_oncology"
+                else ""
+            )
+        )
     )
     teaching_note = (
         "The user is learning medicinal chemistry & DMPK: briefly explain *why* key metrics (like TPSA, cLogP, hERG, DILI, F%, CLint, Vss, or ICH M7 alerts) matter in 1 short sentence alongside the exact numbers."

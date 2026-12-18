@@ -74,6 +74,8 @@ const LENS_DESCRIPTIONS: Record<DomainProfileId, string> = {
   agro_fungicide: "Fungal control · Foliar/xylem delivery, aquatic & soil fate",
   agro_insecticide: "Pest control · Pollinator/bee safety, aquatic & neuro cut-offs",
   pharma: "Human medicine · Oral Lipinski rules, BBB & liver/heart PBPK",
+  pharma_cns: "CNS / BBB · Pfizer CNS MPO, low P-gp efflux & AChE/MAO-B docking",
+  pharma_oncology: "Oncology / bRo5 · Kinase/HDAC/PARP space & clinical mutant resistance",
 };
 
 const WORKSPACE_SECTION_LABELS: Record<string, string> = {
@@ -655,7 +657,14 @@ export const MolLabApp: React.FC<AppShellProps> = ({
         pack_type: packType,
         compounds: workingSet,
         domain_profile: domainProfile,
-        pdb_id: domainProfile === "pharma" ? "3LN1" : "6J63",
+        pdb_id:
+          domainProfile === "pharma_cns"
+            ? "4EY7"
+            : domainProfile === "pharma_oncology"
+            ? "1IEP"
+            : domainProfile === "pharma"
+            ? "3LN1"
+            : "6J63",
       });
       setWorkingNotice(`Downloaded ${packType} ZIP bundle (${workingSet.length} compounds).`);
     } catch (e) {
@@ -1232,7 +1241,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                         }}
                         className={`w-full text-left px-2.5 py-2 rounded-lg border transition ${
                           active
-                            ? dp.id === "pharma"
+                            ? dp.id.startsWith("pharma")
                               ? "bg-cyan-500/15 border-cyan-500/45 text-cyan-100"
                               : "bg-emerald-500/15 border-emerald-500/45 text-emerald-100"
                             : "bg-slate-900/60 hover:bg-slate-800 border-transparent text-slate-200"

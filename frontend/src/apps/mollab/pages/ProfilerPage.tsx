@@ -1010,7 +1010,14 @@ export const ProfilerPage: React.FC<Props> = ({
               pack_type: packType,
               compounds: [{ name: profile.name, smiles: profile.canonical_smiles }],
               domain_profile: domainProfile,
-              pdb_id: domainProfile === "pharma" ? "3LN1" : "6J63",
+              pdb_id:
+                domainProfile === "pharma_cns"
+                  ? "4EY7"
+                  : domainProfile === "pharma_oncology"
+                  ? "1IEP"
+                  : domainProfile.startsWith("pharma")
+                  ? "3LN1"
+                  : "6J63",
             });
           } catch (e) {
             setErr(e instanceof Error ? e.message : "Downstream pack export failed");

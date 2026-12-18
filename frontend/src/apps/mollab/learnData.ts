@@ -376,7 +376,7 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
         domains: ["agro", "pharma"],
         plainQuestion: "Does this molecule actually snap cleanly into the target enzyme pocket—and does a 3D neural network confirm it's a real fit?",
         plainOutcome: "Combines Vina fit with Gnina-style 3D-CNN pose confidence, highlights metal anchors, and maps exact residue contacts in 2D.",
-        chemistEngine: "19-target crystal library + PyTorch RTX 5090 Vina + Gnina-style Conv3d pose rescorer (Pose Confidence % & pKd) + MMFF94 strain + 2D PoseView.",
+        chemistEngine: "28-target crystal library + PyTorch RTX 5090 Vina + Gnina-style Conv3d pose rescorer (Pose Confidence % & pKd) + MMFF94 strain + 2D PoseView.",
         highlights: ["Gnina 3D-CNN", "Consensus Rank", "2D PoseView SVG"],
         openAction: {
           label: "Open Pocket Docking",
@@ -1522,6 +1522,120 @@ export const GUIDED_LABS: GuidedLab[] = [
       },
     ],
   },
+  {
+    id: "lab_pharma_kinase_resistance",
+    title: "Pharma Oncology: BCR-ABL1 Gatekeeper T315I & bRo5 Profiling",
+    level: "Intermediate",
+    domainTag: "Oncology · Kinase Resistance",
+    duration: "6 min",
+    summary:
+      "Profile Imatinib under the Pharma · Oncology / bRo5 lens, dock it into BCR-ABL1 (1IEP), and run the clinical gatekeeper T315I mutant ΔΔG resistance scan.",
+    seedName: "Imatinib",
+    seedSmiles: "Cc1ccc(NC(=O)c2ccc(CN3CCN(C)CC3)cc2)cc1Nc1nccc(-c2cccnc2)n1",
+    steps: [
+      {
+        id: "ph_kin_1",
+        title: "Profile Imatinib under Pharma Oncology / bRo5 Lens",
+        instruction:
+          "Switch the top-bar Domain Lens to Pharma · Oncology / bRo5 and inspect how Imatinib passes bRo5 space while checking hERG/CYP3A4 flags.",
+        takeaway:
+          "Dedicated Oncology bRo5 scoring prevents naive Ro5 filters from penalizing clinically proven kinase and epigenetic drugs.",
+        action: {
+          label: "Profile Imatinib",
+          type: "profiler",
+          smiles: "Cc1ccc(NC(=O)c2ccc(CN3CCN(C)CC3)cc2)cc1Nc1nccc(-c2cccnc2)n1",
+          name: "Imatinib",
+          domain: "pharma_oncology",
+        },
+      },
+      {
+        id: "ph_kin_2",
+        title: "Dock into BCR-ABL1 (1IEP) & Scan T315I Resistance",
+        instruction:
+          "Open Docking & Co-Fold, select BCR-ABL1 (1IEP), dock Imatinib, and run Mutant Resistance ΔΔG to inspect Thr315Ile steric escape.",
+        takeaway:
+          "Clinical kinase relapse often stems from a single gatekeeper residue swap (ABL1 T315I or EGFR T790M) quantified directly by TSR ΔΔG.",
+        action: {
+          label: "Dock Imatinib in 1IEP",
+          type: "docking",
+          smiles: "Cc1ccc(NC(=O)c2ccc(CN3CCN(C)CC3)cc2)cc1Nc1nccc(-c2cccnc2)n1",
+          name: "Imatinib",
+          domain: "pharma_oncology",
+        },
+      },
+    ],
+  },
+  {
+    id: "lab_pharma_cns_bbb",
+    title: "CNS Drug Discovery: Donepezil BBB Penetration & Human AChE",
+    level: "Intermediate",
+    domainTag: "Pharmacokinetics · CNS & BBB",
+    duration: "5 min",
+    summary:
+      "Evaluate Donepezil with Pfizer CNS MPO, BOILED-Egg brain penetration, and Human Acetylcholinesterase (4EY7) docking vs. Drosophila insect AChE selectivity.",
+    seedName: "Donepezil",
+    seedSmiles: "COc1cc2c(cc1OC)C(=O)C(CC1CCN(Cc3ccccc3)CC1)C2",
+    steps: [
+      {
+        id: "ph_cns_1",
+        title: "Check Pfizer CNS MPO & BOILED-Egg BBB Status",
+        instruction:
+          "Switch the Domain Lens to Pharma · CNS / BBB, profile Donepezil, and inspect CNS MPO (>= 4.0), TPSA, basic pKa, and P-gp efflux risk.",
+        takeaway:
+          "High brain penetration favors compact molecular weight (< 400 Da), moderate TPSA (< 75–90 Å²), and controlled basicity to clear hERG.",
+        action: {
+          label: "Profile Donepezil (CNS)",
+          type: "profiler",
+          smiles: "COc1cc2c(cc1OC)C(=O)C(CC1CCN(Cc3ccccc3)CC1)C2",
+          name: "Donepezil",
+          domain: "pharma_cns",
+        },
+      },
+      {
+        id: "ph_cns_2",
+        title: "Dock into Human AChE (4EY7)",
+        instruction:
+          "Open Docking & Co-Fold with Human AChE (4EY7) selected and inspect Donepezil bridging Trp86 (CAS) and Trp286 (PAS).",
+        takeaway:
+          "Comparing Human AChE (4EY7) against Insect AChE (1QON) shows how subtle aromatic gorge differences separate CNS therapy from agro selectivity.",
+        action: {
+          label: "Dock Donepezil in 4EY7",
+          type: "docking",
+          smiles: "COc1cc2c(cc1OC)C(=O)C(CC1CCN(Cc3ccccc3)CC1)C2",
+          name: "Donepezil",
+          domain: "pharma_cns",
+        },
+      },
+    ],
+  },
+  {
+    id: "lab_pharma_selectivity_safety",
+    title: "Anti-Infectives & Safety: DHFR Selectivity + hERG/CYP3A4 Panel",
+    level: "Advanced",
+    domainTag: "Safety & Regulatory · AMR",
+    duration: "6 min",
+    summary:
+      "Dock Trimethoprim into Bacterial DHFR (2W9H) with MRSA Phe98Tyr scan and run an 8-receptor Pharma Selectivity & Off-Target Safety Panel.",
+    seedName: "Trimethoprim",
+    seedSmiles: "COc1cc(Cc2cnc(N)nc2N)cc(OC)c1OC",
+    steps: [
+      {
+        id: "ph_saf_1",
+        title: "Inspect Trimethoprim Target Engagement & MRSA Phe98Tyr",
+        instruction:
+          "Dock Trimethoprim in Bacterial DHFR (2W9H), then run the Selectivity Panel and Mutant ΔΔG tab to evaluate Phe98Tyr escape and hERG/CYP3A4 margin.",
+        takeaway:
+          "Safe oral medicines require strong on-target binding alongside wide ΔΔG margins over clinical cardiac (hERG) and metabolic (CYP3A4) off-targets.",
+        action: {
+          label: "Dock Trimethoprim (2W9H)",
+          type: "docking",
+          smiles: "COc1cc(Cc2cnc(N)nc2N)cc(OC)c1OC",
+          name: "Trimethoprim",
+          domain: "pharma",
+        },
+      },
+    ],
+  },
 ];
 
 export const PLAYGROUND_SEEDS: PlaygroundSeed[] = [
@@ -2092,6 +2206,26 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       smiles: "O=C(O)c1cn(C2CC2)c2cc(N3CCNCC3)c(F)cc2c1=O",
       name: "Ciprofloxacin",
       target: "bench",
+    },
+  },
+  {
+    id: "pharma_moa_resistance",
+    label: "Pharma Mechanisms, Gatekeepers & Clinical Off-Targets",
+    description:
+      "Kinase gatekeeper resistance (T315I/T790M), COX-2 side-pocket selectivity, Zn²⁺ HDAC chelation, bRo5 oncology, AMR selectivity, and hERG/CYP3A4 safety margins.",
+    keys: [
+      "gatekeeper_mutation",
+      "cox2_selectivity_pocket",
+      "hdac_zinc_chelation",
+      "bro5_oncology_space",
+      "amr_target_selectivity",
+      "herg_safety_margin",
+    ],
+    example: {
+      label: "Dock Imatinib in BCR-ABL1",
+      smiles: "Cc1ccc(NC(=O)c2ccc(CN3CCN(C)CC3)cc2)cc1Nc1nccc(-c2cccnc2)n1",
+      name: "Imatinib",
+      target: "docking",
     },
   },
 ];

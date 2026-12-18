@@ -885,7 +885,13 @@ def run_selectivity_panel(
         pharma_off = [_TARGET_BY_ID[pid] for pid in ("3LN1", "1TQN", "5VA2") if pid in _TARGET_BY_ID]
         panel_targets = agro_primary + pharma_off
     else:
-        panel_targets = [t for t in DOCKING_TARGETS if t.get("domain") == "pharma"]
+        if dom == "pharma_cns":
+            pharma_order = ["4EY7", "2V5Z", "2RH1", "3LN1", "1UDT", "5VA2", "1TQN"]
+        elif dom == "pharma_oncology":
+            pharma_order = ["1M17", "1IEP", "4LXZ", "4UND", "3LN1", "5VA2", "1TQN"]
+        else:
+            pharma_order = ["3LN1", "1M17", "1HWK", "1X70", "2RH1", "1DWC", "5VA2", "1TQN"]
+        panel_targets = [_TARGET_BY_ID[pid] for pid in pharma_order if pid in _TARGET_BY_ID]
 
     results: List[Dict[str, Any]] = []
     for tgt in panel_targets:

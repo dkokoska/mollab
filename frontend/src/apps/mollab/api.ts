@@ -177,6 +177,20 @@ export const DOMAIN_PROFILES: {
     label: "Pharma (Human Oral)",
     defaultObjective: "Improve oral bioavailability, reduce hERG & DILI toxicity risk, and maintain balanced QED/SA",
   },
+  {
+    id: "pharma_cns",
+    shortLabel: "Pharma CNS",
+    label: "Pharma · CNS / BBB",
+    defaultObjective:
+      "Maximize Pfizer CNS MPO (>= 4.5) and BBB brain penetration (TPSA <= 75, low P-gp efflux) while clearing hERG/DILI safety",
+  },
+  {
+    id: "pharma_oncology",
+    shortLabel: "Oncology",
+    label: "Pharma · Oncology / bRo5",
+    defaultObjective:
+      "Optimize kinase/targeted-oncology potency envelope (bRo5 MW <= 650, TPSA <= 150), oral absorption, and mutant resistance durability while lowering hERG/DILI liability",
+  },
 ];
 
 export const EXAMPLE_AGRO_ACTIVES: {
@@ -247,6 +261,21 @@ export const EXAMPLE_DRUGS: { name: string; smiles: string; tag: string }[] = [
     name: "Sildenafil",
     smiles: "CCCc1nn(C)c2c(=O)[nH]c(-c3cc(S(=O)(=O)N4CCN(C)CC4)ccc3OCC)nc12",
     tag: "PDE5 / Basic",
+  },
+  {
+    name: "Donepezil",
+    smiles: "COc1cc2c(cc1OC)C(=O)C(CC1CCN(Cc3ccccc3)CC1)C2",
+    tag: "CNS AChE / Alzheimer's",
+  },
+  {
+    name: "Vorinostat",
+    smiles: "O=C(CCCCCCC(=O)Nc1ccccc1)NO",
+    tag: "HDAC2 / Oncology",
+  },
+  {
+    name: "Trimethoprim",
+    smiles: "COc1cc(Cc2cnc(N)nc2N)cc(OC)c1OC",
+    tag: "Bacterial DHFR / AMR",
   },
   {
     name: "Aspirin",

@@ -15,7 +15,12 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { NON_PROTEIN_MOA_TYPES, PATHWAY_MOA_MAP } from "../../pathwayData";
-import type { NonProteinMoaEntry, PathwayCategory, PathwayMoaEntry } from "../../pathwayData";
+import type {
+  NonProteinMoaEntry,
+  PathwayCategory,
+  PathwayMoaEntry,
+  PharmaTherapeuticArea,
+} from "../../pathwayData";
 import type { LabActionSpec } from "../../learnData";
 import type { DomainProfileId } from "../../types";
 import type { LearnAudience } from "./PlatformMapTab";
@@ -74,6 +79,7 @@ export const PathwayMapTab: React.FC<Props> = ({
   onLaunchAction,
 }) => {
   const [category, setCategory] = useState<CategoryFilter>("all");
+  const [pharmaArea, setPharmaArea] = useState<"all" | PharmaTherapeuticArea>("all");
   const [search, setSearch] = useState("");
   const [sortMode, setSortMode] = useState<SortMode>("field_use");
   const [showCommonStrip, setShowCommonStrip] = useState(true);
@@ -94,7 +100,7 @@ export const PathwayMapTab: React.FC<Props> = ({
   }, []);
 
   const commonGroups = useMemo(() => {
-    const byCat = (cat: "herbicide" | "fungicide" | "insecticide") =>
+    const byCat = (cat: PathwayCategory) =>
       PATHWAY_MOA_MAP.filter((e) => e.category === cat && e.fieldRank != null).sort(
         (a, b) => (a.fieldRank ?? 99) - (b.fieldRank ?? 99)
       );
@@ -120,6 +126,13 @@ export const PathwayMapTab: React.FC<Props> = ({
         chipActiveClass: "bg-rose-500/20 border-rose-400/60 text-rose-100",
         items: byCat("insecticide"),
       },
+      {
+        category: "pharma" as const,
+        title: "Pharma Clinical Benchmarks",
+        dotClass: "bg-cyan-400",
+        chipActiveClass: "bg-cyan-500/20 border-cyan-400/60 text-cyan-100",
+        items: byCat("pharma"),
+      },
     ];
   }, []);
 
@@ -127,9 +140,13 @@ export const PathwayMapTab: React.FC<Props> = ({
     const q = search.trim().toLowerCase();
     const matched = PATHWAY_MOA_MAP.filter((entry) => {
       if (category !== "all" && entry.category !== category) return false;
+      if (category === "pharma" && pharmaArea !== "all" && entry.therapeuticArea !== pharmaArea) {
+        return false;
+      }
       if (!q) return true;
       const hay = [
         entry.moaCode,
+        entry.therapeuticArea ?? "",
         entry.targetName,
         entry.proteinType,
         entry.pdbId ?? "",
@@ -155,11 +172,15 @@ export const PathwayMapTab: React.FC<Props> = ({
       }
       return a.moaCode.localeCompare(b.moaCode, undefined, { numeric: true });
     });
-  }, [category, search, sortMode]);
+  }, [category, pharmaArea, search, sortMode]);
 
   const activeLensHint =
-    domainProfile === "pharma"
-      ? "Pharma Lens active"
+    domainProfile === "pharma_cns"
+      ? "Pharma CNS / BBB Lens active"
+      : domainProfile === "pharma_oncology"
+      ? "Pharma Oncology / bRo5 Lens active"
+      : domainProfile === "pharma"
+      ? "Pharma Oral Lens active"
       : domainProfile === "agro_fungicide"
       ? "Fungicide Lens active"
       : domainProfile === "agro_insecticide"
@@ -199,7 +220,7 @@ export const PathwayMapTab: React.FC<Props> = ({
                 { id: "herbicide", label: `Herbicides · HRAC (${counts.herbicide})` },
                 { id: "fungicide", label: `Fungicides · FRAC (${counts.fungicide})` },
                 { id: "insecticide", label: `Insecticides · IRAC (${counts.insecticide})` },
-                { id: "pharma", label: `Pharma (${counts.pharma})` },
+                { id: "pharma", label: `Pharma Benchmarks (${counts.pharma})` },
               ] as const
             ).map((f) => {
               const active = category === f.id;
@@ -207,7 +228,10 @@ export const PathwayMapTab: React.FC<Props> = ({
                 <button
                   key={f.id}
                   type="button"
-                  onClick={() => setCategory(f.id)}
+                  onClick={() => {
+                    setCategory(f.id);
+                    if (f.id !== "pharma") setPharmaArea("all");
+                  }}
                   className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
                     active
                       ? "bg-emerald-500/20 border-emerald-500/45 text-emerald-200"
@@ -262,6 +286,39 @@ export const PathwayMapTab: React.FC<Props> = ({
             </span>
           </div>
         </div>
+
+        {category === "pharma" && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <span className="text-[10px] uppercase tracking-wider font-semibold text-cyan-300 mr-1">
+              Therapeutic Focus:
+            </span>
+            {(
+              [
+                "all",
+                "Oncology",
+                "CNS",
+                "Cardiometabolic",
+                "Anti-Infective",
+                "Inflammation",
+                "Immunology",
+                "Safety / ADME",
+              ] as const
+            ).map((area) => (
+              <button
+                key={area}
+                type="button"
+                onClick={() => setPharmaArea(area)}
+                className={`px-2 py-0.5 rounded-md border text-[10.5px] font-semibold transition ${
+                  pharmaArea === area
+                    ? "bg-cyan-500/20 border-cyan-400/55 text-cyan-100"
+                    : "bg-[#0a101e] border-slate-800 text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                {area === "all" ? "All Areas" : area}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Collapsible Most Common Field MoAs Strip */}
@@ -297,7 +354,7 @@ export const PathwayMapTab: React.FC<Props> = ({
 
         {showCommonStrip && (
           <>
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2.5">
               {commonGroups.map((group) => (
                 <div
                   key={group.category}
@@ -412,6 +469,11 @@ export const PathwayMapTab: React.FC<Props> = ({
                         >
                           {entry.moaCode}
                         </span>
+                        {entry.therapeuticArea && (
+                          <span className="px-1.5 py-0.5 rounded bg-cyan-500/12 border border-cyan-500/30 text-[10px] font-semibold text-cyan-200">
+                            {entry.therapeuticArea}
+                          </span>
+                        )}
                         {entry.fieldRank != null && entry.globalUsageBadge && (
                           <span className="px-1.5 py-0.5 rounded bg-amber-500/12 border border-amber-500/35 text-[10px] font-semibold text-amber-200">
                             #{entry.fieldRank} · {entry.globalUsageBadge}

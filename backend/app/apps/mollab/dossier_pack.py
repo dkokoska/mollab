@@ -107,7 +107,7 @@ import json  # noqa: E402
 
 def _infer_domain_for_entry(name: str, target_name: str, smiles: str) -> str:
     tgt = (target_name or "").strip().lower()
-    if tgt in ("agro_herbicide", "agro_fungicide", "agro_insecticide", "pharma"):
+    if tgt in ("agro_herbicide", "agro_fungicide", "agro_insecticide", "pharma", "pharma_cns", "pharma_oncology"):
         return tgt
     for item in DEMO_COMPOUNDS:
         if item["smiles"] == smiles or item["name"].lower() == name.lower():

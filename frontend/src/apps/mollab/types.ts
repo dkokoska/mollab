@@ -111,7 +111,13 @@ export interface AdmetPredictionBlock {
   error?: string | null;
 }
 
-export type DomainProfileId = "pharma" | "agro_herbicide" | "agro_fungicide" | "agro_insecticide";
+export type DomainProfileId =
+  | "pharma"
+  | "pharma_cns"
+  | "pharma_oncology"
+  | "agro_herbicide"
+  | "agro_fungicide"
+  | "agro_insecticide";
 
 export interface RegulatoryCutoffFlag {
   criterion: string;
@@ -597,6 +603,7 @@ export interface DockingTargetItem {
   name: string;
   family: string;
   domain?: string;
+  therapeutic_area?: string;
   moa_code?: string | null;
   moa_group?: string | null;
   resistance_sites?: ResistanceSiteItem[];

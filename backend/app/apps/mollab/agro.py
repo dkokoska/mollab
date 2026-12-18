@@ -2,6 +2,8 @@ from typing import Any, Dict, List, Optional
 
 VALID_DOMAIN_PROFILES = (
     "pharma",
+    "pharma_cns",
+    "pharma_oncology",
     "agro_herbicide",
     "agro_fungicide",
     "agro_insecticide",
@@ -14,6 +16,20 @@ DOMAIN_PROFILE_META: Dict[str, Dict[str, str]] = {
         "short_label": "Pharma",
         "description": "Lipinski Ro5, QED, oral PBPK bioavailability, and hERG/DILI/AMES clinical safety.",
         "default_objective": "Improve oral bioavailability, reduce hERG & DILI toxicity risk, and maintain balanced QED/SA",
+    },
+    "pharma_cns": {
+        "id": "pharma_cns",
+        "label": "Pharma · CNS / BBB",
+        "short_label": "Pharma CNS",
+        "description": "Pfizer CNS MPO (>= 4.0), blood-brain barrier permeability, low P-gp efflux, and hERG/DILI safety.",
+        "default_objective": "Maximize Pfizer CNS MPO (>= 4.5) and BBB brain penetration (TPSA <= 75, low P-gp efflux) while clearing hERG/DILI safety",
+    },
+    "pharma_oncology": {
+        "id": "pharma_oncology",
+        "label": "Pharma · Oncology / bRo5",
+        "short_label": "Oncology",
+        "description": "Beyond-Rule-of-5 kinase & epigenetic inhibitor space (MW <= 650, TPSA <= 150) balanced against hERG, DILI, and gatekeeper resistance.",
+        "default_objective": "Optimize kinase/targeted-oncology potency envelope (bRo5 MW <= 650, TPSA <= 150), oral absorption, and mutant resistance durability while lowering hERG/DILI liability",
     },
     "agro_herbicide": {
         "id": "agro_herbicide",
@@ -529,6 +545,57 @@ def score_for_domain_profile(
             + (8.0 if rules.get("lipinski_pass") else 2.0)
             + (5.0 if len(alerts) == 0 else 1.0)
             + 5.0 * sa_norm
+        )
+        return round(min(100.0, max(0.0, score)), 1)
+
+    if dom == "pharma_cns":
+        desc = prof.get("descriptors") or {}
+        alerts = prof.get("alerts") or []
+        cns_mpo = float(desc.get("cns_mpo", 3.5))
+        sa = float(desc.get("sa_score", 4.0))
+        raw = admet_raw or {}
+        bbb = float(raw.get("BBB_Martins", 0.60 if float(desc.get("tpsa", 60.0)) <= 75.0 else 0.25))
+        pgp = float(raw.get("Pgp_Broccatelli", 0.30))
+        herg = float(raw.get("hERG", 0.30))
+        dili = float(raw.get("DILI", 0.30))
+        sa_norm = 1.0 if sa <= 4.5 else max(0.0, 1.0 - (sa - 4.5) / 5.5)
+        score = (
+            30.0 * min(1.0, max(0.0, cns_mpo / 6.0))
+            + 20.0 * min(1.0, max(0.0, bbb))
+            + 15.0 * max(0.0, 1.0 - pgp)
+            + 15.0 * max(0.0, 1.0 - herg)
+            + 10.0 * max(0.0, 1.0 - dili)
+            + (5.0 if len(alerts) == 0 else 1.5)
+            + 5.0 * sa_norm
+        )
+        return round(min(100.0, max(0.0, score)), 1)
+
+    if dom == "pharma_oncology":
+        desc = prof.get("descriptors") or {}
+        alerts = prof.get("alerts") or []
+        mw = float(desc.get("mw", 420.0))
+        clogp = float(desc.get("clogp", 3.0))
+        tpsa = float(desc.get("tpsa", 85.0))
+        hbd = int(desc.get("hbd", 2))
+        qed = float(desc.get("qed", 0.45))
+        sa = float(desc.get("sa_score", 4.0))
+        raw = admet_raw or {}
+        herg = float(raw.get("hERG", 0.35))
+        dili = float(raw.get("DILI", 0.35))
+        ames = float(raw.get("AMES", 0.25))
+        bioavail = float(raw.get("Bioavailability_Ma", 0.60))
+        bro5_viol = _envelope_violations([220.0 <= mw <= 650.0, 0.0 <= clogp <= 5.5, tpsa <= 150.0, hbd <= 4])
+        bro5_pts = max(0.0, 22.0 - 5.5 * bro5_viol)
+        sa_norm = 1.0 if sa <= 5.0 else max(0.0, 1.0 - (sa - 5.0) / 5.0)
+        score = (
+            bro5_pts
+            + 18.0 * min(1.0, max(0.0, qed))
+            + 18.0 * max(0.0, 1.0 - herg)
+            + 16.0 * max(0.0, 1.0 - dili)
+            + 14.0 * min(1.0, max(0.0, bioavail))
+            + 6.0 * max(0.0, 1.0 - ames)
+            + (3.0 if len(alerts) == 0 else 0.5)
+            + 3.0 * sa_norm
         )
         return round(min(100.0, max(0.0, score)), 1)
 

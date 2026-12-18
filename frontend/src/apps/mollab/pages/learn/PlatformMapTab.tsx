@@ -142,8 +142,12 @@ export const PlatformMapTab: React.FC<Props> = ({
   };
 
   const activeLensHint =
-    domainProfile === "pharma"
-      ? "Pharma Lens active"
+    domainProfile === "pharma_cns"
+      ? "Pharma CNS / BBB Lens active"
+      : domainProfile === "pharma_oncology"
+      ? "Pharma Oncology / bRo5 Lens active"
+      : domainProfile === "pharma"
+      ? "Pharma Oral Lens active"
       : domainProfile === "agro_fungicide"
       ? "Fungicide Lens active"
       : domainProfile === "agro_insecticide"
