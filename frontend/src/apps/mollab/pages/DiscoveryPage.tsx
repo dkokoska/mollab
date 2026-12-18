@@ -255,20 +255,12 @@ export const DiscoveryPage: React.FC<Props> = ({
     ]);
     if (rRuns.status === "fulfilled") {
       setRuns(rRuns.value);
-      if (!screenRes && rRuns.value.length > 0) {
-        mollabApi
-          .getDiscoveryRun(rRuns.value[0].id)
-          .then((loaded) => {
-            setScreenRes(loaded);
-          })
-          .catch(() => {});
-      }
     }
     if (rQsar.status === "fulfilled") setQsarModels(rQsar.value);
     if (rDoc.status === "fulfilled") setDoc2molRuns(rDoc.value);
     if (rMoa.status === "fulfilled") setMoaGroups(rMoa.value);
     if (rCustomDs.status === "fulfilled") setCustomDatasets(rCustomDs.value.datasets);
-  }, [screenRes]);
+  }, []);
 
   useEffect(() => {
     void refreshMetadata();
@@ -742,10 +734,16 @@ export const DiscoveryPage: React.FC<Props> = ({
       {/* Alpha Navigation Tabs + Dual-Audience Toggle */}
       <PageTabBar
         ariaLabel="Wide-net hit discovery views"
-        activeId={showFunnelConfig || !screenRes ? "screen" : "results"}
+        activeId={showFunnelConfig ? "screen" : "results"}
         onChange={(id) => {
-          if (id === "screen") setShowFunnelConfig(true);
-          else if (screenRes) setShowFunnelConfig(false);
+          if (id === "screen") {
+            setShowFunnelConfig(true);
+          } else {
+            setShowFunnelConfig(false);
+            if (!screenRes && runs.length > 0) {
+              void handleLoadRun(runs[0].id);
+            }
+          }
         }}
         tabs={[
           {
@@ -757,8 +755,8 @@ export const DiscoveryPage: React.FC<Props> = ({
             id: "results",
             label: "Campaign Results",
             icon: <Layers className="w-3.5 h-3.5" />,
-            badge: screenRes?.hits?.length ?? null,
-            dot: screenRes ? "emerald" : null,
+            badge: screenRes?.hits?.length ?? (runs.length > 0 ? runs.length : null),
+            dot: screenRes || runs.length > 0 ? "emerald" : null,
           },
         ]}
         rightSlot={
@@ -796,7 +794,7 @@ export const DiscoveryPage: React.FC<Props> = ({
 
       {/* MAIN WIDE-NET DISCOVERY FUNNEL */}
       <section className="space-y-4">
-        {(showFunnelConfig || !screenRes) && (
+        {showFunnelConfig && (
         <div data-tour="discovery-funnel" className="bg-[#0d1424] border border-cyan-500/25 rounded-xl p-4 space-y-3.5">
           <div className="-mx-4 -mt-4 px-4 py-3 rounded-t-xl bg-gradient-to-r from-cyan-500/15 via-slate-900/80 to-emerald-500/10 border-b border-cyan-500/25 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -827,14 +825,19 @@ export const DiscoveryPage: React.FC<Props> = ({
                 <SlidersHorizontal className="w-3.5 h-3.5" />
                 {showAdvancedControls ? "Simple View" : "Advanced Controls"}
               </button>
-              {screenRes && (
+              {(screenRes || runs.length > 0) && (
                 <button
                   type="button"
-                  onClick={() => setShowFunnelConfig(false)}
+                  onClick={() => {
+                    setShowFunnelConfig(false);
+                    if (!screenRes && runs.length > 0) {
+                      void handleLoadRun(runs[0].id);
+                    }
+                  }}
                   className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-semibold text-[11px] transition"
                 >
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-400" />
-                  Hide Config
+                  <Layers className="w-3.5 h-3.5 text-emerald-400" />
+                  View Results
                 </button>
               )}
             </div>
@@ -1708,36 +1711,50 @@ export const DiscoveryPage: React.FC<Props> = ({
           )}
 
           {/* Launch Bar */}
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <input
-              type="text"
-              value={runName}
-              onChange={(e) => setRunName(e.target.value)}
-              placeholder={`Campaign name (e.g. ${isAgro ? "Pre-emergent Herbicide Hop Screen" : "Wide-Net Scaffold Screen"})`}
-              className="flex-1 min-w-[220px] px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
-            />
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-              <span>Top hits:</span>
-              <input
-                type="number"
-                min={5}
-                max={80}
-                value={topN}
-                onChange={(e) => setTopN(Number(e.target.value) || 30)}
-                className="w-14 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
-              />
+          <div className="rounded-xl bg-slate-950/75 border border-slate-800 p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="discovery-campaign-name"
+                className="text-[11px] font-bold uppercase tracking-wide text-cyan-200"
+              >
+                Campaign Name
+              </label>
+              <span className="text-[10.5px] text-slate-400">
+                Optional — auto-named from lens &amp; anchor if left blank
+              </span>
             </div>
-            <button
-              type="button"
-              disabled={screening}
-              onClick={() => void handleRunFunnel()}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold disabled:opacity-50"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              {screening
-                ? `Screening Funnel... (${formatElapsed(screenElapsed)})`
-                : "Run Wide-Net Screen"}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                id="discovery-campaign-name"
+                type="text"
+                value={runName}
+                onChange={(e) => setRunName(e.target.value)}
+                placeholder={`e.g. ${isAgro ? "Pre-emergent Herbicide Hop Screen" : "Wide-Net Scaffold Screen"}`}
+                className="flex-1 min-w-[240px] px-3 py-2 rounded-lg bg-slate-900 border border-cyan-500/45 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400/40 text-xs text-white placeholder:text-slate-400"
+              />
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-300 shrink-0">
+                <span>Top hits:</span>
+                <input
+                  type="number"
+                  min={5}
+                  max={80}
+                  value={topN}
+                  onChange={(e) => setTopN(Number(e.target.value) || 30)}
+                  className="w-14 px-2 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={screening}
+                onClick={() => void handleRunFunnel()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold disabled:opacity-50 whitespace-nowrap shrink-0"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {screening
+                  ? `Screening Funnel... (${formatElapsed(screenElapsed)})`
+                  : "Run Wide-Net Screen"}
+              </button>
+            </div>
           </div>
 
           {screenErr && (
@@ -1748,14 +1765,14 @@ export const DiscoveryPage: React.FC<Props> = ({
         </div>
         )}
 
-        {!(showFunnelConfig || !screenRes) && screenErr && (
+        {!showFunnelConfig && screenErr && (
           <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-rose-300">
             {screenErr}
           </div>
         )}
 
-        {/* SAVED CAMPAIGNS SWITCHER BAR (DIRECTLY ABOVE RESULTS) */}
-        {(runs.length > 0 || screenRes) && (
+        {/* SAVED CAMPAIGNS SWITCHER BAR (CAMPAIGN RESULTS TAB ONLY) */}
+        {!showFunnelConfig && (runs.length > 0 || screenRes) && (
           <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-3 flex-1 min-w-0">
@@ -1856,8 +1873,32 @@ export const DiscoveryPage: React.FC<Props> = ({
           </div>
         )}
 
+        {/* EMPTY / LOADING STATE (CAMPAIGN RESULTS TAB ONLY) */}
+        {!showFunnelConfig && !screenRes && (
+          <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-8 text-center space-y-3">
+            {runs.length > 0 ? (
+              <p className="text-sm text-slate-300">Loading saved campaign results...</p>
+            ) : (
+              <>
+                <p className="text-sm font-semibold text-slate-200">No campaigns run yet</p>
+                <p className="text-xs text-slate-400">
+                  Configure your screening funnel in Screen Builder and run your first wide-net screen.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowFunnelConfig(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs"
+                >
+                  <Radar className="w-3.5 h-3.5" />
+                  Open Screen Builder
+                </button>
+              </>
+            )}
+          </div>
+        )}
+
         {/* SCREENING RESULTS & FUNNEL TELEMETRY */}
-        {screenRes && (() => {
+        {!showFunnelConfig && screenRes && (() => {
           const sum = screenRes.summary ?? {};
           const rawSourceCounts = sum.source_counts;
           const isFallbackSourceCount = !rawSourceCounts || Object.keys(rawSourceCounts).length === 0;
