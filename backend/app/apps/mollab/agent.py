@@ -38,6 +38,7 @@ from .plant_biokinetics import simulate_plant_biokinetics
 from .plant_selectivity import simulate_crop_weed_selectivity
 from .plant_translation import diagnose_in_vitro_to_plant
 from .pocket_finder import detect_protein_pockets
+from .pulse import fetch_chemistry_pulse
 from .quantum import compute_quantum_profile
 from .physorg import compute_physorg_overview
 from .reactions import analyze_functional_groups, simulate_reaction
@@ -203,6 +204,25 @@ AGENT_TOOL_DECLARATIONS: List[Dict[str, Any]] = [
                 "smiles": {"type": "STRING", "description": "Optional active compound SMILES to cross-check ADMET flags."},
             },
             "required": ["query"],
+        },
+    },
+    {
+        "name": "fetch_chemistry_pulse",
+        "description": (
+            "Fetch live Chemistry Pulse articles from curated journals and chemistry news feeds "
+            "(C&EN, Derek Lowe's In the Pipeline, Chemistry World, J. Med. Chem., NRDD, J. Agric. Food Chem., "
+            "Pest Manag. Sci., OPRD, J. Cheminf.) with mentioned flagship molecules and offline fallback."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "category": {
+                    "type": "STRING",
+                    "description": "Filter category: 'all', 'industry', 'pharma', 'agro', or 'process_edu'. Default 'all'.",
+                },
+                "query": {"type": "STRING", "description": "Optional keyword filter (e.g. 'KRAS', 'PROTAC', 'fungicide')."},
+                "limit": {"type": "INTEGER", "description": "Maximum items to return (1-30, default 10)."},
+            },
         },
     },
     {
@@ -839,6 +859,27 @@ def _execute_agent_tool(
             "pubmed_papers": [{"paper_id": p["paper_id"], "year": p["year"], "title": p["title"]} for p in (res.get("pubmed_papers") or [])[:4]],
             "openalex_works": [{"paper_id": p["paper_id"], "year": p["year"], "title": p["title"]} for p in (res.get("openalex_works") or [])[:4]],
         }, f"Retrieved {len(res.get('pubmed_papers') or [])} PubMed & {len(res.get('openalex_works') or [])} OpenAlex papers"
+
+    if tool_name == "fetch_chemistry_pulse":
+        cat = str(args.get("category") or "all").strip() or "all"
+        q = str(args.get("query") or "").strip()
+        lim = int(args.get("limit") or 10)
+        res = fetch_chemistry_pulse(conn, category=cat, query=q, limit=max(1, min(lim, 30)))
+        return {
+            "category": res.get("category"),
+            "count": res.get("count"),
+            "offline_fallback": res.get("offline_fallback"),
+            "items": [
+                {
+                    "title": it.get("title"),
+                    "source_name": it.get("source_name"),
+                    "published": it.get("published"),
+                    "url": it.get("url"),
+                    "mentioned_molecules": [m.get("name") for m in (it.get("mentioned_molecules") or [])],
+                }
+                for it in (res.get("items") or [])[:lim]
+            ],
+        }, f"Retrieved {res.get('count', 0)} Chemistry Pulse items (offline_fallback={res.get('offline_fallback')})"
 
     if tool_name == "library_action":
         act = str(args.get("action") or "").strip().lower()

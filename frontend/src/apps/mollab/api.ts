@@ -28,6 +28,8 @@ import type {
   CacheStatsResponse,
   CalibratedTriageResponse,
   CellGemmaPerturbationResponse,
+  ChemistryPulseResponse,
+  ChemistryPulseSourcesResponse,
   CofoldingJobResponse,
   CofoldingPrepareResponse,
   CofoldingSelectivityPairPreset,
@@ -840,6 +842,28 @@ export const serverMolLabApi = {
     if (query?.trim()) params.set("query", query.trim());
     return request<LiteratureDossierResponse | null>(
       `/api/mollab/literature/dossier/latest?${params.toString()}`
+    );
+  },
+
+  getChemistryPulseSources: () =>
+    request<ChemistryPulseSourcesResponse>("/api/mollab/literature/pulse/sources"),
+
+  getChemistryPulse: (opts?: {
+    category?: string;
+    source_id?: string;
+    q?: string;
+    limit?: number;
+    force?: boolean;
+  }) => {
+    const params = new URLSearchParams();
+    if (opts?.category) params.set("category", opts.category);
+    if (opts?.source_id) params.set("source_id", opts.source_id);
+    if (opts?.q?.trim()) params.set("q", opts.q.trim());
+    if (opts?.limit) params.set("limit", String(opts.limit));
+    if (opts?.force) params.set("force", "true");
+    return request<ChemistryPulseResponse>(
+      `/api/mollab/literature/pulse?${params.toString()}`,
+      { timeoutMs: 30_000 }
     );
   },
 

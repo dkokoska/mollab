@@ -623,6 +623,11 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
     title: "PubMed & OpenAlex Literature Dossier",
     summary: "Queries NCBI PubMed and OpenAlex in real time for peer-reviewed papers, citations, and open-access PDFs, then cross-references published class liabilities against your compound's ADMET profile.",
   },
+  chemistry_pulse: {
+    title: "Chemistry Pulse (Live Journals & Industry News)",
+    summary: "Aggregates 10 curated chemistry news feeds, blogs (C&EN, In the Pipeline, Chemistry World), and recent peer-reviewed journal articles via OpenAlex (J. Med. Chem., NRDD, J. Agric. Food Chem., Pest Manag. Sci., OPRD, J. Cheminf.) with SQLite caching and offline curated classics.",
+    why: "Connects real-world chemistry headlines directly to MolLab workflows via 1-click Profile <Molecule>, Extract in Doc2Mol, Target Dossier, and Lab Notebook capture.",
+  },
   // ── Experimental Provenance, QSAR & Plant Biokinetics ─────────────────────
   iuclid_oht: {
     title: "IUCLID 6 & OECD Harmonised Templates (OHT XML)",

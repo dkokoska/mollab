@@ -64,6 +64,7 @@ from ..literature import (
     start_mollab_deep_research,
 )
 from ..moa_datasets import list_moa_groups
+from ..pulse import fetch_chemistry_pulse, list_pulse_sources
 from ..models import (
     AgentChatRequest,
     AgentChatResponse,
@@ -397,6 +398,33 @@ def get_latest_dossier(smiles: str = Query(""), query: str = Query("")):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    finally:
+        conn.close()
+
+
+@router.get("/literature/pulse/sources")
+def get_chemistry_pulse_sources():
+    return list_pulse_sources()
+
+
+@router.get("/literature/pulse")
+def get_chemistry_pulse(
+    category: str = Query("all"),
+    source_id: str = Query(""),
+    q: str = Query(""),
+    limit: int = Query(24, ge=1, le=60),
+    force: bool = Query(False),
+):
+    conn = get_mollab_connection()
+    try:
+        return fetch_chemistry_pulse(
+            conn,
+            category=category,
+            source_id=source_id,
+            query=q,
+            limit=limit,
+            force=force,
+        )
     finally:
         conn.close()
 

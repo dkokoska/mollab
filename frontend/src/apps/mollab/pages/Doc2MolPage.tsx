@@ -118,6 +118,7 @@ export const Doc2MolPage: React.FC<Props> = ({
   const [contextHint, setContextHint] = useState("");
   const [useDeepReasoning, setUseDeepReasoning] = useState(true);
   const [showIngestForm, setShowIngestForm] = useState(true);
+  const hadIncomingUrlRef = useRef(Boolean(incomingUrl));
   const [extractLoading, setExtractLoading] = useState(false);
   const [extractJob, setExtractJob] = useState<Doc2MolExtractJobStatus | null>(null);
   const [extractErr, setExtractErr] = useState<string | null>(null);
@@ -216,7 +217,9 @@ export const Doc2MolPage: React.FC<Props> = ({
           .getDoc2MolExtraction(list[0].id)
           .then((loaded) => {
             setExtractRes(loaded);
-            setShowIngestForm(false);
+            if (!hadIncomingUrlRef.current) {
+              setShowIngestForm(false);
+            }
           })
           .catch(() => {});
       }
@@ -225,6 +228,7 @@ export const Doc2MolPage: React.FC<Props> = ({
 
   useEffect(() => {
     if (!incomingUrl) return;
+    hadIncomingUrlRef.current = true;
     setSourceUrl(incomingUrl);
     setPatentNumber("");
     setShowIngestForm(true);

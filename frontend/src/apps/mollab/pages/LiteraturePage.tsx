@@ -5,6 +5,7 @@ import {
   ExternalLink,
   FileUp,
   Globe,
+  Newspaper,
   RefreshCw,
   Search,
 } from "lucide-react";
@@ -12,6 +13,7 @@ import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { mollabApi } from "../api";
 import { AgentMarkdown } from "../components/AgentMarkdown";
 import { InfoTooltip } from "../components/InfoTooltip";
+import { ChemistryPulseTab } from "./literature/ChemistryPulseTab";
 import { formatElapsed as formatDuration, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   DeepResearchJobResponse,
@@ -48,7 +50,7 @@ interface Props {
   dossierRes: LiteratureDossierResponse | null;
   onDossierResChange: (res: LiteratureDossierResponse | null) => void;
   onExtractInDoc2Mol?: (url: string) => void;
-  initialSubTab?: "dossier" | "doc2mol" | "deep";
+  initialSubTab?: "pulse" | "dossier" | "doc2mol" | "deep";
   doc2molProps?: Doc2MolEmbedProps;
 }
 
@@ -80,7 +82,7 @@ export const LiteraturePage: React.FC<Props> = ({
   initialSubTab,
   doc2molProps,
 }) => {
-  const [tab, setTab] = useState<"dossier" | "doc2mol" | "deep">(initialSubTab ?? "dossier");
+  const [tab, setTab] = useState<"pulse" | "dossier" | "doc2mol" | "deep">(initialSubTab ?? "pulse");
 
   useEffect(() => {
     if (initialSubTab) {
@@ -199,15 +201,16 @@ export const LiteraturePage: React.FC<Props> = ({
     }
   };
 
-  const handleBuildDossier = async (force = false) => {
-    const q = queryInput.trim();
+  const handleBuildDossier = async (force = false, overrideQuery?: string, overrideSmiles?: string) => {
+    const q = (overrideQuery ?? queryInput).trim();
     if (!q) return;
     setDossierLoading(true);
     setDossierErr(null);
     try {
+      const resolvedSmiles = overrideSmiles ?? (crossRefActive ? activeSmiles : undefined);
       const res = await mollabApi.buildLiteratureDossier({
         query: q,
-        smiles: crossRefActive ? activeSmiles : undefined,
+        smiles: resolvedSmiles,
         force,
       });
       setDossierRes(res);
@@ -226,6 +229,11 @@ export const LiteraturePage: React.FC<Props> = ({
         activeId={tab}
         onChange={setTab}
         tabs={[
+          {
+            id: "pulse",
+            label: "Chemistry Pulse",
+            icon: <Newspaper className="w-3.5 h-3.5" />,
+          },
           {
             id: "dossier",
             label: "Target Dossier",
@@ -253,15 +261,36 @@ export const LiteraturePage: React.FC<Props> = ({
           },
         ]}
         rightSlot={
-          <InfoTooltip term="literature_dossier" showIcon>
-            <span className="text-[11px] text-slate-400">
-              PubMed + OpenAlex citations &amp; patent/document SAR extraction
-            </span>
-          </InfoTooltip>
+          tab === "pulse" ? (
+            <InfoTooltip term="chemistry_pulse" showIcon>
+              <span className="text-[11px] text-slate-400">
+                Curated journals &amp; chem-news with 1-click molecule profiling
+              </span>
+            </InfoTooltip>
+          ) : (
+            <InfoTooltip term="literature_dossier" showIcon>
+              <span className="text-[11px] text-slate-400">
+                PubMed + OpenAlex citations &amp; patent/document SAR extraction
+              </span>
+            </InfoTooltip>
+          )
         }
       />
 
-      {tab === "doc2mol" && doc2molProps ? (
+      {tab === "pulse" ? (
+        <ChemistryPulseTab
+          onOpenProfiler={doc2molProps?.onOpenProfiler}
+          onExtractInDoc2Mol={(url) => {
+            onExtractInDoc2Mol?.(url);
+            setTab("doc2mol");
+          }}
+          onBuildDossier={(q, smi) => {
+            setQueryInput(q);
+            setTab("dossier");
+            void handleBuildDossier(false, q, smi);
+          }}
+        />
+      ) : tab === "doc2mol" && doc2molProps ? (
         <Suspense
           fallback={
             <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-8 text-center text-xs text-slate-400">

@@ -1060,6 +1060,65 @@ export interface LiteratureDossierResponse {
   cached: boolean;
 }
 
+export interface ChemistryPulseSource {
+  id: string;
+  name: string;
+  category: "industry" | "pharma" | "agro" | "process_edu" | string;
+  kind: "rss" | "openalex" | string;
+  url?: string;
+  issn?: string;
+  homepage: string;
+  tagline: string;
+}
+
+export interface ChemistryPulseCategory {
+  id: string;
+  label: string;
+}
+
+export interface ChemistryPulseMoleculeRef {
+  name: string;
+  smiles: string;
+  domain: "pharma" | "agro" | string;
+}
+
+export interface ChemistryPulseItem {
+  id: string;
+  source_id: string;
+  source_name: string;
+  category: string;
+  title: string;
+  summary: string;
+  url: string;
+  doi: string;
+  published: string;
+  authors: string;
+  mentioned_molecules: ChemistryPulseMoleculeRef[];
+  is_curated: boolean;
+}
+
+export interface ChemistryPulseSourcesResponse {
+  categories: ChemistryPulseCategory[];
+  sources: ChemistryPulseSource[];
+}
+
+export interface ChemistryPulseResponse {
+  category: string;
+  source_id: string;
+  query: string;
+  total_cached: number;
+  count: number;
+  items: ChemistryPulseItem[];
+  sources: ChemistryPulseSource[];
+  categories: ChemistryPulseCategory[];
+  fetched_at: string;
+  cache_hit: boolean;
+  offline_fallback: boolean;
+  sources_succeeded: number;
+  sources_total: number;
+  source_errors: string[];
+}
+
 export interface AgentToolStep {
   tool: string;
   status: string;

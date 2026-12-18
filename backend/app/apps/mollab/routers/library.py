@@ -775,7 +775,7 @@ _CACHE_CATEGORY_SPECS = [
     ("resolve", "PubChem / ChEMBL / OPSIN & Harvest", ("resolve:", "opsin:", "chembl_selectivity:", "chembl_sim:", "synonyms:", "public_harvest:")),
     ("ocr", "Structure OCR (MolScribe / Vision)", ("ocr:",)),
     ("ghs", "PubChem GHS Hazards", ("ghs:",)),
-    ("literature", "PubMed / OpenAlex / Dossiers", ("pubmed:", "openalex:", "lit_dossier:")),
+    ("literature", "PubMed / OpenAlex / Dossiers", ("pubmed:", "openalex:", "lit_dossier:", "pulse:")),
     ("gpu", "TxGemma & CellGemma", ("txgemma:", "txgemma_cons:", "cellgemma:")),
     ("env_fate", "Environmental Fate & Degradates", ("env_fate:",)),
     ("oecd", "OECD QSAR Toolbox Cache", ("oecd:",)),

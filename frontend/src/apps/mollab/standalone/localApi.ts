@@ -18,6 +18,10 @@ import type {
   CacheStatsResponse,
   CalibratedTriageResponse,
   CellGemmaPerturbationResponse,
+  ChemistryPulseItem,
+  ChemistryPulseResponse,
+  ChemistryPulseSource,
+  ChemistryPulseSourcesResponse,
   CofoldingJobResponse,
   CofoldingPrepareResponse,
   CofoldingSelectivityPairPreset,
@@ -1182,6 +1186,102 @@ export const localMolLabApi = {
     requireLiveServer("Literature PubMed/OpenAlex Dossier"),
 
   getLatestLiteratureDossier: async (): Promise<LiteratureDossierResponse | null> => null,
+
+  getChemistryPulseSources: async (): Promise<ChemistryPulseSourcesResponse> => ({
+    categories: [
+      { id: "all", label: "All Feeds" },
+      { id: "industry", label: "Industry & Blogs" },
+      { id: "pharma", label: "Pharma & MedChem" },
+      { id: "agro", label: "Agro & Crop" },
+      { id: "process_edu", label: "Process & Cheminformatics" },
+    ],
+    sources: [
+      { id: "cen_news", name: "C&EN Latest News", category: "industry", kind: "rss", homepage: "https://cen.acs.org/", tagline: "ACS Chemical & Engineering News headlines." },
+      { id: "in_the_pipeline", name: "In the Pipeline (Derek Lowe)", category: "industry", kind: "rss", homepage: "https://www.science.org/blogs/pipeline", tagline: "Drug discovery realism & synthetic craft." },
+      { id: "j_med_chem", name: "J. Med. Chem. (ACS)", category: "pharma", kind: "openalex", homepage: "https://pubs.acs.org/journal/jmcmar", tagline: "Medicinal chemistry SAR & ligand optimization." },
+      { id: "pest_manag_sci", name: "Pest Management Science", category: "agro", kind: "openalex", homepage: "https://scijournals.onlinelibrary.wiley.com/journal/15264998", tagline: "Crop resistance mutations & uptake." },
+      { id: "j_cheminf", name: "Journal of Cheminformatics", category: "process_edu", kind: "openalex", homepage: "https://jcheminf.biomedcentral.com/", tagline: "Open-source QSAR & RDKit workflows." },
+    ],
+  }),
+
+  getChemistryPulse: async (opts?: {
+    category?: string;
+    source_id?: string;
+    q?: string;
+    limit?: number;
+    force?: boolean;
+  }): Promise<ChemistryPulseResponse> => {
+    const sourcesResp = await localMolLabApi.getChemistryPulseSources();
+    const curated: ChemistryPulseItem[] = [
+      {
+        id: "curated-covalent-kras",
+        source_id: "j_med_chem",
+        source_name: "J. Med. Chem. (ACS)",
+        category: "pharma",
+        title: "Structure-Guided Covalent Targeting of KRAS G12C Switch-II Pocket with Sotorasib Analogs",
+        summary: "Comparative SAR of acrylamide warheads engaging Cys12 in KRAS G12C, highlighting atropisomeric stability.",
+        url: "https://doi.org/10.1021/acs.jmedchem.0c01511",
+        doi: "10.1021/acs.jmedchem.0c01511",
+        published: "Curated Classic",
+        authors: "Canon J., Lanman B. et al.",
+        mentioned_molecules: [{ name: "Sotorasib", smiles: "C=CC(=O)N1CCN(c2nc(=O)n(-c3c(C)ccnc3C(C)C)c3nc(C(C)(C)O)c(F)cc23)CC1C", domain: "pharma" }],
+        is_curated: true,
+      },
+      {
+        id: "curated-qoi-azoxystrobin",
+        source_id: "pest_manag_sci",
+        source_name: "Pest Management Science",
+        category: "agro",
+        title: "Cytochrome bc1 Qo Site Resistance (G143A) and Strobilurin Design from Azoxystrobin",
+        summary: "How methoxyacrylate torsion angles govern systemic xylem translocation and photostability.",
+        url: "https://doi.org/10.1002/ps.526",
+        doi: "10.1002/ps.526",
+        published: "Curated Classic",
+        authors: "Bartlett D. W. et al.",
+        mentioned_molecules: [{ name: "Azoxystrobin", smiles: "COC=C(c1ccccc1Oc1ncnc(Oc2ccccc2C#N)c1)C(=O)OC", domain: "agro" }],
+        is_curated: true,
+      },
+      {
+        id: "curated-nirmatrelvir-mpro",
+        source_id: "in_the_pipeline",
+        source_name: "In the Pipeline (Derek Lowe)",
+        category: "industry",
+        title: "From Intravenous Peptidomimetic to Oral Nirmatrelvir: Trifluoroacetamide & Nitrile Strategy",
+        summary: "Swapping to a reversible covalent nitrile warhead lowered H-bond donor count to unlock oral SARS-CoV-2 Mpro therapy.",
+        url: "https://doi.org/10.1126/science.abl4784",
+        doi: "10.1126/science.abl4784",
+        published: "Curated Classic",
+        authors: "Owen D. R. et al.",
+        mentioned_molecules: [{ name: "Nirmatrelvir", smiles: "CC1(C)[C@@H]2[C@H]1[C@H](N(C2)C(=O)[C@@H](NC(=O)C(F)(F)F)C(C)(C)C)C(=O)N[C@@H](C[C@@H]1CCNC1=O)C#N", domain: "pharma" }],
+        is_curated: true,
+      },
+    ];
+    const cat = (opts?.category || "all").toLowerCase();
+    const sid = (opts?.source_id || "").toLowerCase();
+    const q = (opts?.q || "").trim().toLowerCase();
+    const filtered = curated.filter((item) => {
+      if (cat !== "all" && item.category !== cat) return false;
+      if (sid && item.source_id !== sid) return false;
+      if (q && !`${item.title} ${item.summary}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    return {
+      category: cat,
+      source_id: sid,
+      query: q,
+      total_cached: curated.length,
+      count: filtered.length,
+      items: filtered,
+      sources: sourcesResp.sources as ChemistryPulseSource[],
+      categories: sourcesResp.categories,
+      fetched_at: new Date().toISOString(),
+      cache_hit: false,
+      offline_fallback: true,
+      sources_succeeded: 0,
+      sources_total: sourcesResp.sources.length,
+      source_errors: ["Standalone browser demo shows curated offline highlights (live RSS/OpenAlex requires local backend)."],
+    };
+  },
 
   listAgentThreads: async (): Promise<AgentThreadSummary[]> => [],
 
