@@ -185,6 +185,29 @@ export function App() {
         </div>
       </header>
 
+      {IS_STANDALONE && (
+        <div
+          data-testid="live-browser-demo-banner"
+          className="bg-cyan-950/80 border-b border-cyan-500/30 px-3 lg:px-5 py-1.5 text-[11px] text-cyan-100/95 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-center"
+        >
+          <span className="font-bold text-cyan-300">Live Browser Demo:</span>
+          <span>
+            All {visibleNavItems.length} workbenches run locally in your browser (progress saved to{" "}
+            <code className="px-1 py-0.5 rounded bg-slate-900/80 text-cyan-200 text-[10px]">localStorage</code>).
+            Self-host{" "}
+            <a
+              href="https://github.com/dkokoska/mollab"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-cyan-300 underline decoration-cyan-400/60 hover:text-white transition"
+            >
+              dkokoska/mollab
+            </a>{" "}
+            for SQLite persistence, Local LLM / Gemini AI, custom SMILES RDKit, GFN2-xTB quantum, OpenMM MD, Docking &amp; MolScribe OCR.
+          </span>
+        </div>
+      )}
+
       <div className="flex-1 flex min-w-0">
         <Sidebar
           navItems={visibleNavItems}
