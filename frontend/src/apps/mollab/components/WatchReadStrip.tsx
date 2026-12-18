@@ -5,9 +5,11 @@ import {
   ChevronUp,
   ExternalLink,
   GraduationCap,
+  Play,
   PlayCircle,
 } from "lucide-react";
 import type { WatchReadItem, WatchReadKind } from "../watchReadData";
+import { useVideoPip } from "./VideoPipContext";
 
 interface Props {
   title?: string;
@@ -18,7 +20,7 @@ interface Props {
 const KIND_STYLE: Record<WatchReadKind, { pillClass: string; ctaLabel: string }> = {
   video: {
     pillClass: "bg-rose-500/15 border-rose-500/40 text-rose-200",
-    ctaLabel: "Watch",
+    ctaLabel: "Play Here",
   },
   paper: {
     pillClass: "bg-emerald-500/15 border-emerald-500/40 text-emerald-200",
@@ -36,6 +38,7 @@ export const WatchReadStrip: React.FC<Props> = ({
   defaultOpen = false,
 }) => {
   const [open, setOpen] = useState(defaultOpen);
+  const pip = useVideoPip();
 
   if (!items || items.length === 0) return null;
 
@@ -75,6 +78,71 @@ export const WatchReadStrip: React.FC<Props> = ({
         <div className="p-3.5 pt-2 border-t border-slate-800/80 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
           {items.map((item) => {
             const style = KIND_STYLE[item.kind];
+            const canEmbed = item.kind === "video" && Boolean(item.youtubeId) && Boolean(pip);
+
+            if (canEmbed) {
+              return (
+                <div
+                  key={item.id}
+                  onClick={() =>
+                    pip!.openVideo({
+                      title: item.title,
+                      source: item.source,
+                      youtubeId: item.youtubeId,
+                      externalUrl: item.url,
+                    })
+                  }
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      pip!.openVideo({
+                        title: item.title,
+                        source: item.source,
+                        youtubeId: item.youtubeId,
+                        externalUrl: item.url,
+                      });
+                    }
+                  }}
+                  className="group cursor-pointer rounded-lg bg-slate-900/75 hover:bg-slate-900 border border-slate-800 hover:border-rose-500/45 p-3 flex flex-col justify-between gap-2 transition-colors"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px]">
+                      <span className={`px-1.5 py-0.5 rounded border font-semibold ${style.pillClass}`}>
+                        {item.badge}
+                      </span>
+                      <span className="text-slate-400 truncate max-w-[170px]">{item.source}</span>
+                    </div>
+                    <div className="font-semibold text-slate-100 group-hover:text-rose-200 leading-snug">
+                      {item.title}
+                    </div>
+                    <p className="text-[11px] text-slate-400 leading-relaxed line-clamp-2">
+                      {item.summary}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                    <span className="inline-flex items-center gap-1 font-semibold text-rose-300">
+                      <Play className="w-3 h-3 shrink-0" />
+                      <span>Play Here</span>
+                    </span>
+                    <a
+                      href={item.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      title="Open on YouTube in a new tab"
+                      className="inline-flex items-center gap-1 text-slate-400 hover:text-sky-300 transition-colors"
+                    >
+                      <span>Open</span>
+                      <ExternalLink className="w-3 h-3 shrink-0" />
+                    </a>
+                  </div>
+                </div>
+              );
+            }
+
             return (
               <a
                 key={item.id}

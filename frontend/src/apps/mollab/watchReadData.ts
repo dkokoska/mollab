@@ -8,6 +8,7 @@ export interface WatchReadItem {
   badge: string;
   summary: string;
   url: string;
+  youtubeId?: string;
 }
 
 export type WatchReadTopic =
@@ -27,18 +28,20 @@ export const WATCH_READ_BY_TOPIC: Record<WatchReadTopic, WatchReadItem[]> = {
       kind: "video",
       title: "IR Spectroscopy & Mass Spectrometry (CrashCourse Organic Chemistry #5)",
       source: "YouTube · CrashCourse",
-      badge: "Video Series",
+      badge: "Inline Video",
       summary: "Visual walkthrough of bond dipole stretching wavenumbers (C=O, O–H, C≡N) and MS fragmentation patterns.",
-      url: "https://www.youtube.com/results?search_query=CrashCourse+Organic+Chemistry+IR+Spectroscopy+Mass+Spectrometry",
+      url: "https://www.youtube.com/watch?v=xMa1BQ8z9C0",
+      youtubeId: "xMa1BQ8z9C0",
     },
     {
       id: "wr_spectra_mit_nmr",
       kind: "video",
-      title: "MIT OCW 5.310 Instrumentation: 1H/13C NMR & Mass Spectrometry Lectures",
-      source: "YouTube · MIT OpenCourseWare",
-      badge: "MIT Lab Lecture",
-      summary: "Experimental chemical-shift shielding, J-coupling multiplicity trees, and ionization spectra interpretation.",
-      url: "https://www.youtube.com/results?search_query=MIT+OpenCourseWare+5.310+NMR+Spectroscopy+Mass+Spectroscopy",
+      title: "How to Identify Molecules — Proton NMR (CrashCourse Organic Chemistry #26)",
+      source: "YouTube · CrashCourse",
+      badge: "Inline Video",
+      summary: "Chemical-shift shielding, J-coupling multiplicity trees, and integrating 1H NMR peaks.",
+      url: "https://www.youtube.com/watch?v=Liit4blsrqM",
+      youtubeId: "Liit4blsrqM",
     },
     {
       id: "wr_spectra_libretexts",
@@ -64,11 +67,12 @@ export const WATCH_READ_BY_TOPIC: Record<WatchReadTopic, WatchReadItem[]> = {
     {
       id: "wr_physorg_stereo_video",
       kind: "video",
-      title: "Stereochemistry, R/S CIP Priorities & Chiral Axes (CrashCourse / Prof. Dave)",
-      source: "YouTube · CrashCourse & Prof. Dave",
-      badge: "Video Primer",
-      summary: "Intuition for 3D tetrahedra, meso symmetry planes, atropisomerism without stereocenters, and Newman projections.",
-      url: "https://www.youtube.com/results?search_query=Professor+Dave+Explains+CrashCourse+Stereochemistry+Chirality",
+      title: "Stereochemistry: Crash Course Organic Chemistry #8",
+      source: "YouTube · CrashCourse",
+      badge: "Inline Video",
+      summary: "Intuition for 3D tetrahedra, enantiomers, diastereomers, meso symmetry planes, and R/S CIP assignment.",
+      url: "https://www.youtube.com/watch?v=Bw_cetheReo",
+      youtubeId: "Bw_cetheReo",
     },
     {
       id: "wr_physorg_libretexts_stereo",
@@ -94,11 +98,12 @@ export const WATCH_READ_BY_TOPIC: Record<WatchReadTopic, WatchReadItem[]> = {
     {
       id: "wr_rxn_sn2_e2_video",
       kind: "video",
-      title: "SN2, E2, Aromatic Substitution & Pd Cross-Coupling Walkthroughs",
-      source: "YouTube · Organic Chemistry Tutor & CrashCourse",
-      badge: "Video Walkthrough",
-      summary: "Visualizing backside attack stereoinversion, nucleophile/base competition, and Suzuki-Miyaura cycles.",
-      url: "https://www.youtube.com/results?search_query=CrashCourse+Organic+Chemistry+SN2+E2+Suzuki+reactions",
+      title: "Determining SN1, SN2, E1, and E2 Reactions (Crash Course Organic Chemistry #23)",
+      source: "YouTube · CrashCourse",
+      badge: "Inline Video",
+      summary: "Visualizing backside attack stereoinversion, nucleophile/base competition, and solvent decision trees.",
+      url: "https://www.youtube.com/watch?v=2SWVieovfsQ",
+      youtubeId: "2SWVieovfsQ",
     },
     {
       id: "wr_rxn_libretexts",
@@ -124,11 +129,12 @@ export const WATCH_READ_BY_TOPIC: Record<WatchReadTopic, WatchReadItem[]> = {
     {
       id: "wr_bench_hh_video",
       kind: "video",
-      title: "Henderson–Hasselbalch, Buffer Capacity & 4PL IC50 Enzyme Kinetics",
-      source: "YouTube · Organic Chemistry Tutor & Khan Academy",
-      badge: "Video Tutorial",
-      summary: "Master microspecies ionization ratios at pH 7.4, weak-acid titration equivalence points, and Hill slope fits.",
-      url: "https://www.youtube.com/results?search_query=Henderson+Hasselbalch+enzyme+kinetics+IC50+Khan+Academy+Organic+Chemistry+Tutor",
+      title: "Henderson–Hasselbalch Equation | Acids & Bases (Khan Academy)",
+      source: "YouTube · Khan Academy",
+      badge: "Inline Video",
+      summary: "Master microspecies ionization ratios at pH 7.4, buffer capacity, and weak-acid pKa equilibrium math.",
+      url: "https://www.youtube.com/watch?v=7QgtdYiWH50",
+      youtubeId: "7QgtdYiWH50",
     },
     {
       id: "wr_bench_libre_hh",
@@ -154,11 +160,12 @@ export const WATCH_READ_BY_TOPIC: Record<WatchReadTopic, WatchReadItem[]> = {
     {
       id: "wr_pharma_video",
       kind: "video",
-      title: "Pharmacokinetics, Lipinski Rule of 5, CYP450 & ADMET Optimization",
-      source: "YouTube · MedChem Lectures & Speed Pharmacology",
-      badge: "Video Primer",
-      summary: "Concise visual primers on oral bioavailability, half-life, hERG/DILI safety margins, and CYP clearance.",
-      url: "https://www.youtube.com/results?search_query=Medicinal+Chemistry+ADMET+pharmacokinetics+Lipinski+CYP450",
+      title: "Pharmacology — Pharmacokinetics (Made Easy)",
+      source: "YouTube · Speed Pharmacology",
+      badge: "Inline Video",
+      summary: "Concise visual primer on ADME, oral bioavailability, half-life, volume of distribution, and clearance.",
+      url: "https://www.youtube.com/watch?v=NKV5iaUVBUI",
+      youtubeId: "NKV5iaUVBUI",
     },
     {
       id: "wr_pharma_mpo",
@@ -184,11 +191,12 @@ export const WATCH_READ_BY_TOPIC: Record<WatchReadTopic, WatchReadItem[]> = {
     {
       id: "wr_agro_acs_video",
       kind: "video",
-      title: "Chemistry of Crop Protection, Herbicides & Plant Translocation (ACS Reactions)",
-      source: "YouTube · ACS Reactions & Agronomy",
-      badge: "Video Series",
-      summary: "How actives cross waxy leaf cuticles, avoid weed resistance, and separate weed toxicity from crop safety.",
-      url: "https://www.youtube.com/results?search_query=ACS+Reactions+herbicides+pesticides+crop+protection+chemistry",
+      title: "Pesticides, Herbicides & Insecticides: Classes & Environmental Chemistry",
+      source: "YouTube · APPSCE Notes",
+      badge: "Inline Video",
+      summary: "Overview of major agrochemical classes, modes of action, soil fate, and non-target stewardship.",
+      url: "https://www.youtube.com/watch?v=hL2nzWkJRAo",
+      youtubeId: "hL2nzWkJRAo",
     },
     {
       id: "wr_agro_kleier",
@@ -214,11 +222,12 @@ export const WATCH_READ_BY_TOPIC: Record<WatchReadTopic, WatchReadItem[]> = {
     {
       id: "wr_dock_video",
       kind: "video",
-      title: "Molecular Docking, Protein Binding Pockets & Pose Scoring Tutorials",
-      source: "YouTube · Structural Biology & Cheminformatics",
-      badge: "Video Guide",
-      summary: "Seeing how hydrogen bonds, hydrophobic cages, and steric clashes (like T315I or ALS Trp574Leu) govern ΔG.",
-      url: "https://www.youtube.com/results?search_query=molecular+docking+protein+ligand+binding+pocket+tutorial",
+      title: "Molecular Docking Tutorial: AutoDock Vina — Part 1",
+      source: "YouTube · Sanket Bapat",
+      badge: "Inline Video",
+      summary: "Step-by-step binding pocket setup, hydrogen bonds, hydrophobic cages, and Vina ΔG pose scoring.",
+      url: "https://www.youtube.com/watch?v=Sux91FJ3Xe8",
+      youtubeId: "Sux91FJ3Xe8",
     },
     {
       id: "wr_dock_vina",
@@ -244,11 +253,12 @@ export const WATCH_READ_BY_TOPIC: Record<WatchReadTopic, WatchReadItem[]> = {
     {
       id: "wr_qsar_video",
       kind: "video",
-      title: "Cheminformatics, Morgan Fingerprints, Activity Cliffs & QSAR Cross-Validation",
-      source: "YouTube · Greg Landrum / RDKit & Open Source Drug Discovery",
-      badge: "Video Lectures",
-      summary: "Why random train/test splits leak scaffold series—and how scaffold CV and Matched Molecular Pairs fix it.",
-      url: "https://www.youtube.com/results?search_query=RDKit+Greg+Landrum+QSAR+activity+cliffs+scaffold+split",
+      title: "Introduction to RDKit — Part 1 (Jan Jensen)",
+      source: "YouTube · Jan Jensen",
+      badge: "Inline Video",
+      summary: "Hands-on introduction to RDKit molecular objects, descriptors, SMILES parsing, and cheminformatics.",
+      url: "https://www.youtube.com/watch?v=ERvUf_lNopo",
+      youtubeId: "ERvUf_lNopo",
     },
     {
       id: "wr_qsar_rdkit",

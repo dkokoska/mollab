@@ -28,6 +28,7 @@ import type {
 import { LiveWalkthroughPlayer, type WalkthroughStepSpec } from "./components/LiveWalkthroughPlayer";
 import { MiniAgentDrawer } from "./components/MiniAgentDrawer";
 import { NotebookCaptureProvider, useNotebookCapture } from "./components/NotebookCaptureContext";
+import { VideoPipProvider } from "./components/VideoPipContext";
 import { StarterDeckModal } from "./components/StarterDeckModal";
 import { StructureOcrModal } from "./components/StructureOcrModal";
 import { looksLikeSmiles, type FateSubTab, type SafetySubTab, type StoryLensId } from "./pages/profiler/shared";
@@ -750,6 +751,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   );
 
   return (
+    <VideoPipProvider>
     <NotebookCaptureProvider
       projects={projects}
       activeProjectId={activeProjectId}
@@ -2161,5 +2163,6 @@ export const MolLabApp: React.FC<AppShellProps> = ({
       )}
     </main>
     </NotebookCaptureProvider>
+    </VideoPipProvider>
   );
 };
