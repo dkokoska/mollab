@@ -108,7 +108,8 @@ def test_mollab_status_projects_compounds_and_csv(mollab_client):
     assert by_cat.get("other", 0) == 0
     assert "mollab_notebook_entries" in cs["table_counts"]
     assert "mollab_agent_threads" in cs["table_counts"]
-    assert len(cs["disk_caches"]) == 3
+    assert len(cs["disk_caches"]) == 4
+    assert "molscribe_cache" in {d["id"] for d in cs["disk_caches"]}
 
 
 def test_mollab_portable_pack_and_dossier_html(mollab_client):

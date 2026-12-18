@@ -110,6 +110,10 @@ import type {
   SelectivityPanelResponse,
   SketchGraphResponse,
   SoilLeachingResponse,
+  StarterDeckItem,
+  StarterDeckResponse,
+  StructureOcrResponse,
+  StructureOcrStatusResponse,
   TargetSelectivityResponse,
   TxGemmaConsensusResponse,
   WideNetScreenResponse,
@@ -1964,9 +1968,35 @@ export const serverMolLabApi = {
   },
 
   getRandomStarter: (source = "all") =>
-    request<import("./types").StarterDeckItem>(
+    request<StarterDeckItem>(
       `/api/mollab/starter-deck/random?source=${encodeURIComponent(source)}`
     ),
+
+  getStructureOcrStatus: () =>
+    request<StructureOcrStatusResponse>("/api/mollab/ocr/status"),
+
+  recognizeStructureImage: (
+    file: File,
+    opts?: {
+      engine?: "auto" | "molscribe" | "gemini_vision";
+      allowGeminiFallback?: boolean;
+      force?: boolean;
+    }
+  ) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("engine", opts?.engine || "auto");
+    fd.append(
+      "allow_gemini_fallback",
+      opts?.allowGeminiFallback === false ? "false" : "true"
+    );
+    fd.append("force", opts?.force ? "true" : "false");
+    return request<StructureOcrResponse>("/api/mollab/ocr/structure", {
+      method: "POST",
+      body: fd,
+      timeoutMs: 120_000,
+    });
+  },
 };
 
 async function downloadBinaryUrl(

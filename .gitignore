@@ -19,6 +19,7 @@ frontend/src/apps/mollab/standalone/embeddedData.local.json
 # Python / Virtualenv / Tests
 .venv/
 .boltz_venv/
+.molscribe_venv/
 venv/
 __pycache__/
 *.py[cod]

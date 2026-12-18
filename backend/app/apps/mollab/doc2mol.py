@@ -15,6 +15,7 @@ from .admet import predict_admet_batch
 from .chem import compute_full_rdkit_profile, compute_morgan_and_maccs, render_svg, standardize_smiles
 from .external import resolve_compound_name
 from .mmp import _attach_substituent, _normalize_dummy_maps, discover_mmps
+from .opsin import looks_like_systematic_iupac
 
 _UNIT_MOLAR_MULT = {
     "pm": 1e-12,
@@ -36,10 +37,12 @@ _SHORT_ALNUM_CODE_RE = re.compile(r"^[A-Za-z]{0,3}[-_]?[0-9]+[A-Za-z]{0,3}$")
 
 
 def _is_resolvable_chemical_name(term: str) -> bool:
-    """Return True only when term looks like a real chemical/trivial name rather than a broken SMILES or table ID."""
+    """Return True only when term looks like a real chemical/trivial/IUPAC name rather than a broken SMILES or table ID."""
     clean = (term or "").strip()
     if len(clean) < 3:
         return False
+    if looks_like_systematic_iupac(clean):
+        return True
     if " " not in clean:
         if any(ch in clean for ch in "=#()[]@\\/*_"):
             return False

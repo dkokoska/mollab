@@ -332,4 +332,8 @@ __all__ = [
     "PublicHarvestImportResponse",
     "StarterDeckItem",
     "StarterDeckResponse",
+    "OpsinStatusBlock",
+    "StructureOcrStatusResponse",
+    "StructureOcrCandidate",
+    "StructureOcrResponse",
 ]

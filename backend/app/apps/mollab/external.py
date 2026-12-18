@@ -16,6 +16,7 @@ from .chem import (
     tanimoto_from_bytes,
 )
 from .db import load_cache, save_cache
+from .opsin import looks_like_systematic_iupac, resolve_iupac_via_opsin
 
 PUBCHEM_BASE = "https://pubchem.ncbi.nlm.nih.gov/rest/pug"
 PUBCHEM_PUG_VIEW = "https://pubchem.ncbi.nlm.nih.gov/rest/pug_view/data/compound"
@@ -87,6 +88,15 @@ def resolve_compound_name(conn: sqlite3.Connection, query: str) -> Dict[str, Any
         except (requests.RequestException, ValueError):
             pass
 
+    # Systematic IUPAC names -> try OPSIN first so grammar-exact parsing beats fuzzy text search
+    opsin_attempted = False
+    if looks_like_systematic_iupac(clean_q):
+        opsin_attempted = True
+        opsin_res = resolve_iupac_via_opsin(conn, clean_q)
+        if opsin_res and opsin_res.get("canonical_smiles"):
+            save_cache(conn, cache_key, opsin_res)
+            return opsin_res
+
     # Try PubChem PUG REST by name or CID
     endpoint = (
         f"{PUBCHEM_BASE}/compound/cid/{quote(clean_q)}/property/ConnectivitySMILES,IsomericSMILES,Title/JSON"
@@ -116,6 +126,13 @@ def resolve_compound_name(conn: sqlite3.Connection, query: str) -> Dict[str, Any
                     return res
     except requests.RequestException:
         pass
+
+    # Fallback: OPSIN systematic IUPAC parser (if not already tried above)
+    if not opsin_attempted:
+        opsin_res = resolve_iupac_via_opsin(conn, clean_q)
+        if opsin_res and opsin_res.get("canonical_smiles"):
+            save_cache(conn, cache_key, opsin_res)
+            return opsin_res
 
     # Fallback: ChEMBL molecule search
     try:
@@ -150,7 +167,7 @@ def resolve_compound_name(conn: sqlite3.Connection, query: str) -> Dict[str, Any
     except requests.RequestException:
         pass
 
-    raise LookupError(f"Could not find a structure in PubChem or ChEMBL for '{clean_q}'.")
+    raise LookupError(f"Could not find a structure in OPSIN, PubChem, or ChEMBL for '{clean_q}'.")
 
 
 def _fetch_chembl_activities_for_id(chembl_id: str) -> List[Dict[str, Any]]:

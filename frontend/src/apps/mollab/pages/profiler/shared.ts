@@ -69,13 +69,21 @@ export const CONF_BADGE: Record<string, string> = {
 };
 
 /**
- * Heuristic detector for whether an Omnibox query is a SMILES string vs a compound name / CID / ChEMBL ID.
+ * Heuristic detector for whether an Omnibox query is a SMILES string vs a compound name / IUPAC / CID / ChEMBL ID.
  */
 export function looksLikeSmiles(raw: string): boolean {
   const s = (raw || "").trim();
   if (!s) return false;
   if (/\s/.test(s) || s.includes(",")) return false;
-  if (/^(cid\s*\d+|chembl\d+|dtxsid\d+|\d{2,7}-\d{2}-\d)$/i.test(s)) return false;
+  if (/^(cid\s*\d+|chembl\d+|dtxsid\d+|\d{2,7}-\d{2}-\d|\d+)$/i.test(s)) return false;
+  if (/(?:^|\()\d+-[A-Za-z]{2,}/.test(s) || /^[NOS]-[A-Za-z]{3,}/.test(s)) return false;
+  if (
+    /(?:acid|amide|amine|phenol|benzene|pyridine|pyrazole|triazole|chloro|fluoro|bromo|methyl|ethyl|propyl|phenyl|oxy|yl)$/i.test(
+      s
+    )
+  ) {
+    return false;
+  }
   if (/[=#()[\]@/%\\.]/.test(s) || /[BCNOPSFIbcnops]\d/.test(s)) return true;
-  return false;
+  return /^[BCNOFPSIcbnops]+$/.test(s) && s.length >= 2;
 }

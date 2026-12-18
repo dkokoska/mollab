@@ -106,6 +106,8 @@ import type {
   SoilLeachingResponse,
   StarterDeckItem,
   StarterDeckResponse,
+  StructureOcrResponse,
+  StructureOcrStatusResponse,
   TargetSelectivityResponse,
   TxGemmaConsensusResponse,
   WideNetScreenResponse,
@@ -2089,4 +2091,25 @@ export const localMolLabApi = {
       svg: "",
     };
   },
+
+  getStructureOcrStatus: async (): Promise<StructureOcrStatusResponse> => ({
+    opsin: {
+      ready: false,
+      local_ready: false,
+      java_available: false,
+      py2opsin_installed: false,
+      mode: "Offline Demo (use SMILES or packed names)",
+      setup_command: "",
+    },
+    molscribe_installed: false,
+    checkpoint_cached: false,
+    cuda_available: false,
+    gemini_vision_available: false,
+    ready: false,
+    mode: "Offline Demo (requires Live Backend for Structure Image OCR)",
+    setup_command: "",
+  }),
+
+  recognizeStructureImage: async (): Promise<StructureOcrResponse> =>
+    requireLiveServer("Structure Image OCR (MolScribe / Gemini Vision)"),
 };

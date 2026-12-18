@@ -15,6 +15,7 @@ import {
   Layers,
   PlayCircle,
   Radar,
+  ScanLine,
   Search,
   Sparkles,
   Sprout,
@@ -30,6 +31,7 @@ import {
   getPortablePackInfo,
   mollabApi,
 } from "../api";
+import { looksLikeSmiles } from "./profiler/shared";
 import type {
   CompoundRecord,
   DiscoveryRunSummary,
@@ -56,15 +58,8 @@ interface Props {
   onOpenPublicHarvest?: () => void;
   onOpenStarterDeck?: () => void;
   onSurpriseMe?: () => void;
+  onOpenStructureOcr?: (file?: File | null) => void;
   onNavigateHash: (hash: string) => void;
-}
-
-function looksLikeSmiles(raw: string): boolean {
-  const s = raw.trim();
-  if (!s || /\s/.test(s)) return false;
-  if (/^chembl\d+$/i.test(s) || /^\d+$/.test(s)) return false;
-  if (/[()\[\]=#@\\/]/.test(s) || /\d/.test(s)) return true;
-  return /^[BCNOFPSIcbnops]+$/.test(s) && s.length >= 2;
 }
 
 const formatCompoundLabel = (name: string): string => {
@@ -89,6 +84,7 @@ export const HomePage: React.FC<Props> = ({
   onOpenPublicHarvest,
   onOpenStarterDeck,
   onSurpriseMe,
+  onOpenStructureOcr,
   onNavigateHash,
 }) => {
   const [queryInput, setQueryInput] = useState(() =>
@@ -256,14 +252,45 @@ export const HomePage: React.FC<Props> = ({
               type="text"
               value={queryInput}
               onChange={(e) => setQueryInput(e.target.value)}
+              onPaste={(e) => {
+                if (IS_STANDALONE || !onOpenStructureOcr) return;
+                const items = e.clipboardData?.items;
+                if (!items) return;
+                for (const item of Array.from(items)) {
+                  if (item.type.startsWith("image/")) {
+                    const blob = item.getAsFile();
+                    if (blob) {
+                      e.preventDefault();
+                      onOpenStructureOcr(
+                        new File([blob], `pasted-structure-${Date.now()}.png`, {
+                          type: blob.type || "image/png",
+                        })
+                      );
+                      break;
+                    }
+                  }
+                }
+              }}
               placeholder={
                 IS_STANDALONE
                   ? "Search packed compound name or paste SMILES..."
-                  : "Search a molecule name (Mesotrione, 2,4-D, Ibuprofen) or paste SMILES..."
+                  : "Search name, IUPAC (2-(4-isobutylphenyl)propanoic acid), CID, SMILES, or paste image..."
               }
               className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-950/90 border border-slate-700 focus:border-cyan-500 focus:outline-none text-slate-100 text-xs"
             />
           </div>
+          {!IS_STANDALONE && onOpenStructureOcr && (
+            <button
+              type="button"
+              disabled={resolving}
+              onClick={() => onOpenStructureOcr(null)}
+              title="Scan a 2D chemical drawing or screenshot into SMILES (MolScribe GPU / Vision)"
+              className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-200 font-semibold disabled:opacity-50 transition whitespace-nowrap"
+            >
+              <ScanLine className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              Scan Image
+            </button>
+          )}
           <button
             type="submit"
             disabled={resolving}

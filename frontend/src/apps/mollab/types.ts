@@ -3233,3 +3233,50 @@ export interface StarterDeckResponse {
   randomized: boolean;
   items: StarterDeckItem[];
 }
+
+export interface OpsinStatusBlock {
+  ready: boolean;
+  local_ready: boolean;
+  java_available: boolean;
+  py2opsin_installed: boolean;
+  mode: string;
+  setup_command: string;
+}
+
+export interface StructureOcrStatusResponse {
+  opsin: OpsinStatusBlock;
+  molscribe_installed: boolean;
+  molscribe_python?: string | null;
+  checkpoint_cached: boolean;
+  checkpoint_path?: string | null;
+  cuda_available: boolean;
+  gemini_vision_available: boolean;
+  ready: boolean;
+  mode: string;
+  setup_command: string;
+}
+
+export interface StructureOcrCandidate {
+  name: string;
+  smiles: string;
+  canonical_smiles: string;
+  inchikey: string;
+  formula: string;
+  svg: string;
+  confidence: number;
+  mw: number;
+  clogp: number;
+  tpsa: number;
+  qed: number;
+  notes: string;
+  resolution_method: string;
+}
+
+export interface StructureOcrResponse {
+  engine_used: string;
+  device: string;
+  cached: boolean;
+  runtime_ms?: number | null;
+  warnings: string[];
+  structures: StructureOcrCandidate[];
+}

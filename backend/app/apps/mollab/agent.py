@@ -48,11 +48,11 @@ MAX_MOLECULE_CARDS = 12
 AGENT_TOOL_DECLARATIONS: List[Dict[str, Any]] = [
     {
         "name": "resolve_drug_name",
-        "description": "Resolve a drug, generic compound name, PubChem CID, or ChEMBL ID into its canonical SMILES structure.",
+        "description": "Resolve a drug, generic compound name, systematic IUPAC name (via OPSIN), PubChem CID, or ChEMBL ID into its canonical SMILES structure.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "query": {"type": "STRING", "description": "Drug name, synonym, PubChem CID, or ChEMBL ID (e.g. 'Atorvastatin', 'CHEMBL1487')."},
+                "query": {"type": "STRING", "description": "Drug name, systematic IUPAC name (e.g. '2-(4-isobutylphenyl)propanoic acid'), synonym, PubChem CID, or ChEMBL ID (e.g. 'Atorvastatin', 'CHEMBL1487')."},
             },
             "required": ["query"],
         },

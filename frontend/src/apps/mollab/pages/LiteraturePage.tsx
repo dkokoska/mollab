@@ -37,6 +37,7 @@ interface Doc2MolEmbedProps {
   }) => void;
   onOpenProfiler: (smiles: string, name: string) => void;
   onSendSeriesToCompare: (items: { name: string; smiles: string }[]) => void;
+  onOpenStructureOcr?: (file?: File | null) => void;
   onLibraryChanged: () => void;
 }
 

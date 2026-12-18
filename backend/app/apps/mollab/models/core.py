@@ -981,3 +981,50 @@ class StarterDeckResponse(BaseModel):
     query: str = ""
     randomized: bool = False
     items: List[StarterDeckItem] = Field(default_factory=list)
+
+
+class OpsinStatusBlock(BaseModel):
+    ready: bool = True
+    local_ready: bool = False
+    java_available: bool = False
+    py2opsin_installed: bool = False
+    mode: str = "OPSIN Web API + SQLite Cache"
+    setup_command: str = ""
+
+
+class StructureOcrStatusResponse(BaseModel):
+    opsin: OpsinStatusBlock
+    molscribe_installed: bool = False
+    molscribe_python: Optional[str] = None
+    checkpoint_cached: bool = False
+    checkpoint_path: Optional[str] = None
+    cuda_available: bool = False
+    gemini_vision_available: bool = False
+    ready: bool = False
+    mode: str = ""
+    setup_command: str = ""
+
+
+class StructureOcrCandidate(BaseModel):
+    name: str
+    smiles: str
+    canonical_smiles: str
+    inchikey: str
+    formula: str
+    svg: str
+    confidence: float = 0.0
+    mw: float
+    clogp: float
+    tpsa: float
+    qed: float
+    notes: str = ""
+    resolution_method: str = ""
+
+
+class StructureOcrResponse(BaseModel):
+    engine_used: str
+    device: str = "CPU"
+    cached: bool = False
+    runtime_ms: Optional[float] = None
+    warnings: List[str] = Field(default_factory=list)
+    structures: List[StructureOcrCandidate] = Field(default_factory=list)

@@ -663,7 +663,8 @@ _CACHE_CATEGORY_SPECS = [
     ("docking", "3D Docking, 3D-CNN, MD & TSR Scans", ("dock:", "dock_tsr:", "md_stab:", "pocket:", "pharma:")),
     ("moa", "ML / 3D MoA, USRCAT & SMILES Index", ("moa_deep:", "moa_usrcat_ref_index:", "moa_smi:")),
     ("read_across", "Read-Across, Triage & Lead Lab", ("ra:", "ai_opt:", "dec_triage:", "copilot:", "metab:", "lead_opt:", "retro:")),
-    ("resolve", "PubChem / ChEMBL / Synonyms & Harvest", ("resolve:", "chembl_selectivity:", "chembl_sim:", "synonyms:", "public_harvest:")),
+    ("resolve", "PubChem / ChEMBL / OPSIN & Harvest", ("resolve:", "opsin:", "chembl_selectivity:", "chembl_sim:", "synonyms:", "public_harvest:")),
+    ("ocr", "Structure OCR (MolScribe / Vision)", ("ocr:",)),
     ("ghs", "PubChem GHS Hazards", ("ghs:",)),
     ("literature", "PubMed / OpenAlex / Dossiers", ("pubmed:", "openalex:", "lit_dossier:")),
     ("gpu", "TxGemma & CellGemma", ("txgemma:", "txgemma_cons:", "cellgemma:")),
@@ -738,6 +739,16 @@ def get_cache_stats():
         tts_files = [f for f in tts_dir.glob("*.wav") if f.is_file()] if tts_dir.exists() else []
         tts_mb = round(sum(f.stat().st_size for f in tts_files) / (1024.0 * 1024.0), 2)
 
+        from ..structure_ocr import find_molscribe_checkpoint
+
+        ms_ckpt = find_molscribe_checkpoint()
+        ms_mb = 0.0
+        if ms_ckpt and ms_ckpt.exists():
+            try:
+                ms_mb = round(ms_ckpt.stat().st_size / (1024.0 * 1024.0), 1)
+            except OSError:
+                pass
+
         xtb_exe = find_xtb_executable()
         xtb_mb = 0.0
         if xtb_exe:
@@ -772,6 +783,14 @@ def get_cache_stats():
                 "detail": f"v6.8.0 local binary ({xtb_mb:.1f} MB)" if xtb_exe else "Using RDKit Extended Hückel fallback",
                 "count": 1 if xtb_exe else 0,
                 "size_mb": xtb_mb,
+            },
+            {
+                "id": "molscribe_cache",
+                "label": "MolScribe OCR Checkpoint Cache",
+                "status": "Ready" if ms_ckpt else "On-Demand / Vision",
+                "detail": f"{ms_ckpt.name} ({ms_mb:.1f} MB)" if ms_ckpt else "Downloads Swin-Base weights (~420 MB) when .molscribe_venv runs",
+                "count": 1 if ms_ckpt else 0,
+                "size_mb": ms_mb,
             },
         ]
 

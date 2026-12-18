@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { Bookmark, Bot, Check, ChevronDown, Cpu, Dices, Download, FileText, FolderOpen, FolderPlus, GitCompare, Globe, Layers, Pencil, Printer, RotateCcw, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
+import { Bookmark, Bot, Check, ChevronDown, Cpu, Dices, Download, FileText, FolderOpen, FolderPlus, GitCompare, Globe, Layers, Pencil, Printer, RotateCcw, ScanLine, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
 import type { AppShellProps } from "../../core/types";
 import {
   DOMAIN_PROFILES,
@@ -29,7 +29,8 @@ import { LiveWalkthroughPlayer, type WalkthroughStepSpec } from "./components/Li
 import { MiniAgentDrawer } from "./components/MiniAgentDrawer";
 import { NotebookCaptureProvider, useNotebookCapture } from "./components/NotebookCaptureContext";
 import { StarterDeckModal } from "./components/StarterDeckModal";
-import type { FateSubTab, SafetySubTab, StoryLensId } from "./pages/profiler/shared";
+import { StructureOcrModal } from "./components/StructureOcrModal";
+import { looksLikeSmiles, type FateSubTab, type SafetySubTab, type StoryLensId } from "./pages/profiler/shared";
 
 const ComparePage = lazy(() => import("./pages/ComparePage").then((m) => ({ default: m.ComparePage })));
 const DiscoveryPage = lazy(() => import("./pages/DiscoveryPage").then((m) => ({ default: m.DiscoveryPage })));
@@ -215,6 +216,11 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   const [pendingQsarDoc2MolId, setPendingQsarDoc2MolId] = useState<number | null>(null);
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
   const [starterDeckOpen, setStarterDeckOpen] = useState(false);
+  const [ocrModalOpen, setOcrModalOpen] = useState(false);
+  const [ocrInitialFile, setOcrInitialFile] = useState<File | null>(null);
+  const [quickResolveInput, setQuickResolveInput] = useState("");
+  const [quickResolving, setQuickResolving] = useState(false);
+  const [quickResolveErr, setQuickResolveErr] = useState<string | null>(null);
   const [requestedProfilerLens, setRequestedProfilerLens] = useState<{
     lens: StoryLensId;
     safetySubTab?: SafetySubTab;
@@ -811,6 +817,71 @@ export const MolLabApp: React.FC<AppShellProps> = ({
 
                 {seedsMenuOpen && (
                   <div className="absolute left-0 mt-1.5 w-80 sm:w-96 max-h-[75vh] overflow-y-auto rounded-xl bg-[#0d1424] border border-slate-700 shadow-2xl p-3 z-40 space-y-3 text-[11px]">
+                    {!IS_STANDALONE && (
+                      <div className="space-y-1.5 pb-2.5 border-b border-slate-800/80">
+                        <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                          <span>Resolve Name / IUPAC / SMILES</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSeedsMenuOpen(false);
+                              setOcrInitialFile(null);
+                              setOcrModalOpen(true);
+                            }}
+                            className="inline-flex items-center gap-1 text-[10px] font-semibold text-cyan-300 hover:text-cyan-200 normal-case"
+                          >
+                            <ScanLine className="w-3 h-3" />
+                            Image → SMILES
+                          </button>
+                        </div>
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            const raw = quickResolveInput.trim();
+                            if (!raw || quickResolving) return;
+                            setQuickResolveErr(null);
+                            if (looksLikeSmiles(raw)) {
+                              updateActiveCompound(raw, raw.slice(0, 24));
+                              setQuickResolveInput("");
+                              setSeedsMenuOpen(false);
+                              return;
+                            }
+                            setQuickResolving(true);
+                            try {
+                              const res = await mollabApi.resolveName(raw);
+                              updateActiveCompound(res.canonical_smiles, res.name || raw);
+                              setQuickResolveInput("");
+                              setSeedsMenuOpen(false);
+                            } catch (err2) {
+                              setQuickResolveErr(
+                                err2 instanceof Error ? err2.message : "Could not resolve molecule."
+                              );
+                            } finally {
+                              setQuickResolving(false);
+                            }
+                          }}
+                          className="flex items-center gap-1.5"
+                        >
+                          <input
+                            type="text"
+                            value={quickResolveInput}
+                            onChange={(e) => setQuickResolveInput(e.target.value)}
+                            placeholder="IUPAC, name, CID, ChEMBL, or SMILES..."
+                            className="flex-1 min-w-0 px-2 py-1 rounded-md bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500/60"
+                          />
+                          <button
+                            type="submit"
+                            disabled={quickResolving || !quickResolveInput.trim()}
+                            className="px-2.5 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold disabled:opacity-50 whitespace-nowrap"
+                          >
+                            {quickResolving ? "..." : "Load"}
+                          </button>
+                        </form>
+                        {quickResolveErr && (
+                          <div className="text-[10px] text-rose-300">{quickResolveErr}</div>
+                        )}
+                      </div>
+                    )}
                     {(synonymsLoading || activeSynonyms.length > 0) && (
                       <div className="space-y-1.5 pb-2 border-b border-slate-800/80">
                         <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-cyan-300">
@@ -1507,6 +1578,20 @@ export const MolLabApp: React.FC<AppShellProps> = ({
             )}
           </div>
           <span className="hidden sm:block h-4 w-px bg-slate-800 mx-0.5" aria-hidden="true" />
+          {!IS_STANDALONE && (
+            <button
+              type="button"
+              onClick={() => {
+                setOcrInitialFile(null);
+                setOcrModalOpen(true);
+              }}
+              title="Paste, drop, or upload a 2D chemical drawing into SMILES (MolScribe GPU / Vision)"
+              className={`${TOP_PILL_BASE} ${TOP_PILL_IDLE}`}
+            >
+              <ScanLine className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              <span>Image → SMILES</span>
+            </button>
+          )}
           {activeTab !== "mollab_notebook" && <TopBarSaveNoteButton />}
           {!IS_STANDALONE && activeTab !== "mollab_agent" && (
             <button
@@ -1623,6 +1708,10 @@ export const MolLabApp: React.FC<AppShellProps> = ({
             setPendingLibrarySubView("harvest");
             onNavigateHash("#/mollab/library");
           }}
+          onOpenStructureOcr={(file) => {
+            setOcrInitialFile(file ?? null);
+            setOcrModalOpen(true);
+          }}
           onNavigateHash={onNavigateHash}
         />
       )}
@@ -1686,6 +1775,10 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           onAddToCompare={handleAddToCompare}
           onOpenPbpkOverlay={handleOpenPbpkOverlay}
           onLibraryChanged={refreshProjects}
+          onOpenStructureOcr={(file) => {
+            setOcrInitialFile(file ?? null);
+            setOcrModalOpen(true);
+          }}
           requestedLens={requestedProfilerLens}
         />
       )}
@@ -1842,6 +1935,10 @@ export const MolLabApp: React.FC<AppShellProps> = ({
               addToWorkingSet(items);
               onNavigateHash("#/mollab/compare");
             },
+            onOpenStructureOcr: (file) => {
+              setOcrInitialFile(file ?? null);
+              setOcrModalOpen(true);
+            },
             onLibraryChanged: refreshProjects,
           }}
         />
@@ -1914,6 +2011,30 @@ export const MolLabApp: React.FC<AppShellProps> = ({
         onClose={() => setStarterDeckOpen(false)}
         onOpenMolecule={(s, n, tab) => handleSelectCompound(s, n, tab)}
         onAddToCompare={(it) => handleAddToCompare(it.smiles, it.name)}
+      />
+
+      <StructureOcrModal
+        open={ocrModalOpen}
+        onClose={() => setOcrModalOpen(false)}
+        initialFile={ocrInitialFile}
+        onClearInitialFile={() => setOcrInitialFile(null)}
+        onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
+        onOpenDocking={(s, n) => handleSelectCompound(s, n, "docking")}
+        onAddToCompare={handleAddToCompare}
+        onInsertIntoDoc2Mol={
+          activeTab === "mollab_literature" && litExtractRes?.id
+            ? async (cand) => {
+                const updated = await mollabApi.repairDoc2MolExtraction(litExtractRes.id!, {
+                  action: "upsert",
+                  compound_id: `OCR-${litExtractRes.compounds.length + 1}`,
+                  name: cand.name,
+                  smiles: cand.canonical_smiles,
+                  notes: `Structure OCR (${cand.resolution_method})`,
+                });
+                setLitExtractRes(updated);
+              }
+            : undefined
+        }
       />
 
       {!IS_STANDALONE && (

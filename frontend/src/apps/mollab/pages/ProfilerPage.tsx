@@ -69,6 +69,7 @@ interface Props {
   onAddToCompare: (smiles: string, name: string) => void;
   onOpenPbpkOverlay: (compounds: { name: string; smiles: string }[]) => void;
   onLibraryChanged: () => void;
+  onOpenStructureOcr?: (file?: File | null) => void;
   requestedLens?: {
     lens: StoryLensId;
     safetySubTab?: SafetySubTab;
@@ -113,6 +114,7 @@ export const ProfilerPage: React.FC<Props> = ({
   onAddToCompare,
   onOpenPbpkOverlay,
   onLibraryChanged,
+  onOpenStructureOcr,
   requestedLens,
 }) => {
   const [omniboxInput, setOmniboxInput] = useState(activeSmiles);
@@ -163,6 +165,7 @@ export const ProfilerPage: React.FC<Props> = ({
   const [resolving, setResolving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  const [resolveNotice, setResolveNotice] = useState<string | null>(null);
 
   const [admetCat, setAdmetCat] = useState<string>("All");
   const [admetFilter, setAdmetFilter] = useState<string>("all");
@@ -498,6 +501,7 @@ export const ProfilerPage: React.FC<Props> = ({
     const q = omniboxInput.trim();
     if (!q) return;
     setErr(null);
+    setResolveNotice(null);
 
     if (IS_STANDALONE) {
       const preserved = q === profile?.canonical_smiles ? profile?.name : q === activeSmiles ? activeName : undefined;
@@ -514,6 +518,7 @@ export const ProfilerPage: React.FC<Props> = ({
       try {
         const resolved = await mollabApi.resolveName(q);
         setOmniboxInput(resolved.canonical_smiles);
+        setResolveNotice(`Resolved '${q}' via ${resolved.source}`);
         await runProfile(resolved.canonical_smiles, resolved.name, false);
       } catch (e2) {
         setErr(e2 instanceof Error ? e2.message : "Invalid SMILES or unresolved compound identifier");
@@ -523,11 +528,12 @@ export const ProfilerPage: React.FC<Props> = ({
       return;
     }
 
-    // Query looks like a compound name, PubChem CID, or ChEMBL ID
+    // Query looks like a compound name, systematic IUPAC name, PubChem CID, or ChEMBL ID
     setResolving(true);
     try {
       const resolved = await mollabApi.resolveName(q);
       setOmniboxInput(resolved.canonical_smiles);
+      setResolveNotice(`Resolved '${q}' via ${resolved.source}`);
       setResolving(false);
       await runProfile(resolved.canonical_smiles, resolved.name, false);
     } catch {
@@ -1016,6 +1022,8 @@ export const ProfilerPage: React.FC<Props> = ({
         onRerunGpuAdmet={() => {
           if (profile) void runProfile(profile.canonical_smiles, profile.name, true);
         }}
+        onOpenStructureOcr={onOpenStructureOcr}
+        resolveNotice={resolveNotice}
         err={err}
         saveMsg={saveMsg}
       />

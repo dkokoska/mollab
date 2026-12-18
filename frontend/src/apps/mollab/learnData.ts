@@ -1666,6 +1666,8 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       "evolutionary_opt",
       "retrosynthesis",
       "doc2mol",
+      "opsin_iupac",
+      "structure_ocr",
       "literature_dossier",
     ],
     example: {

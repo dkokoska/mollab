@@ -12,8 +12,11 @@ import uuid
 
 from fastapi import (
     APIRouter,
+    File,
+    Form,
     HTTPException,
     Query,
+    UploadFile,
 )
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import (
@@ -110,6 +113,8 @@ from ..models import (
     SketchGraphRequest,
     SketchGraphResponse,
     SketchMutationRequest,
+    StructureOcrResponse,
+    StructureOcrStatusResponse,
     TargetSelectivityRequest,
     TargetSelectivityResponse,
     TtsSpeakRequest,
@@ -129,6 +134,10 @@ from ..sketch import (
     get_2d_graph,
 )
 from ..structure3d import generate_conformers
+from ..structure_ocr import (
+    get_structure_ocr_status,
+    recognize_structure_image,
+)
 from ..target_selectivity import lookup_cross_species_selectivity
 from ..triage import triage_analogs_calibrated
 
@@ -151,6 +160,45 @@ def resolve_name(q: str = Query("")):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     finally:
         conn.close()
+
+
+@router.get("/ocr/status", response_model=StructureOcrStatusResponse)
+def read_structure_ocr_status():
+    return get_structure_ocr_status()
+
+
+@router.post("/ocr/structure", response_model=StructureOcrResponse)
+async def ocr_structure_image(
+    file: UploadFile = File(...),
+    engine: str = Form("auto"),
+    allow_gemini_fallback: bool = Form(True),
+    force: bool = Form(False),
+):
+    raw_bytes = await file.read()
+    filename = file.filename or "structure.png"
+    mime_type = file.content_type or "image/png"
+
+    def _work():
+        conn = get_mollab_connection()
+        try:
+            return recognize_structure_image(
+                conn,
+                raw_bytes,
+                filename=filename,
+                mime_type=mime_type,
+                engine=engine,
+                allow_gemini_fallback=allow_gemini_fallback,
+                force=force,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_work)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.get("/synonyms")

@@ -16,6 +16,7 @@ import {
   Pencil,
   Plus,
   RotateCw,
+  ScanLine,
   Search,
   Sparkles,
   Table2,
@@ -55,6 +56,7 @@ interface Props {
   onSendToDiscovery?: (opts: { qsarExtractionId?: number; excludeExtractionId?: number }) => void;
   onOpenProfiler: (smiles: string, name: string) => void;
   onSendSeriesToCompare: (items: { name: string; smiles: string }[]) => void;
+  onOpenStructureOcr?: (file?: File | null) => void;
   onLibraryChanged: () => void;
 }
 
@@ -100,6 +102,7 @@ export const Doc2MolPage: React.FC<Props> = ({
   onSendToDiscovery,
   onOpenProfiler,
   onSendSeriesToCompare,
+  onOpenStructureOcr,
   onLibraryChanged,
 }) => {
   // Extraction History Rail
@@ -782,6 +785,17 @@ export const Doc2MolPage: React.FC<Props> = ({
                 </span>
               </InfoTooltip>
             </div>
+            {onOpenStructureOcr && (
+              <button
+                type="button"
+                onClick={() => onOpenStructureOcr(selectedFile && selectedFile.type.startsWith("image/") ? selectedFile : null)}
+                title="Scan a 2D chemical drawing (MolScribe GPU / Vision) into SMILES or insert into the active Doc2Mol series"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 text-[11px] font-semibold whitespace-nowrap"
+              >
+                <ScanLine className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                Scan 2D Structure Image (MolScribe / Vision)
+              </button>
+            )}
           </div>
 
           <div className="space-y-3 pt-1">
@@ -840,7 +854,26 @@ export const Doc2MolPage: React.FC<Props> = ({
                     rows={3}
                     value={rawText}
                     onChange={(e) => setRawText(e.target.value)}
-                    placeholder="Or paste raw patent examples, IUPAC names, R-group text, or experimental assay tables here..."
+                    onPaste={(e) => {
+                      if (!onOpenStructureOcr) return;
+                      const items = e.clipboardData?.items;
+                      if (!items) return;
+                      for (const item of Array.from(items)) {
+                        if (item.type.startsWith("image/")) {
+                          const blob = item.getAsFile();
+                          if (blob) {
+                            e.preventDefault();
+                            onOpenStructureOcr(
+                              new File([blob], `doc2mol-paste-${Date.now()}.png`, {
+                                type: blob.type || "image/png",
+                              })
+                            );
+                            break;
+                          }
+                        }
+                      }
+                    }}
+                    placeholder="Or paste raw patent examples, IUPAC names, R-group text, experimental assay tables, or paste a structure screenshot..."
                     className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500"
                   />
                   <div className="flex flex-wrap items-center gap-2">

@@ -487,6 +487,18 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
     title: "Doc2Mol Multimodal SAR Extraction",
     summary: "Reads PDF papers, patent Markush tables, or R-group screenshots using Gemini Vision, expands R-groups into full SMILES, and validates every chemical graph via RDKit before screening.",
   },
+  opsin_iupac: {
+    title: "OPSIN Systematic IUPAC Parser",
+    summary:
+      "Grammar-based IUPAC name-to-structure engine (Open Parser for Systematic IUPAC Nomenclature) that converts systematic chemical names like 2-(4-isobutylphenyl)propanoic acid into canonical SMILES and InChI.",
+    why: "Unlike database lookups (PubChem/ChEMBL), OPSIN parses novel patent or textbook IUPAC names deterministically even when the exact molecule has never been registered.",
+  },
+  structure_ocr: {
+    title: "Structure Image OCR (MolScribe GPU / Vision)",
+    summary:
+      "Translates 2D skeletal chemical drawings from screenshots, clipboard pastes, or patent figures into RDKit-validated SMILES using local PyTorch GPU MolScribe (Swin-Base image-to-graph) with optional Gemini Vision fallback for multi-structure pages.",
+    why: "Lets chemists paste or drop any structure figure straight into MolLab without redrawing bonds atom by atom.",
+  },
   literature_dossier: {
     title: "PubMed & OpenAlex Literature Dossier",
     summary: "Queries NCBI PubMed and OpenAlex in real time for peer-reviewed papers, citations, and open-access PDFs, then cross-references published class liabilities against your compound's ADMET profile.",

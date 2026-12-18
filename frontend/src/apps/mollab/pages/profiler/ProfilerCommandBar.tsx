@@ -10,6 +10,7 @@ import {
   GitCompare,
   Printer,
   RefreshCw,
+  ScanLine,
   Search,
   Send,
   Sparkles,
@@ -37,6 +38,8 @@ interface ProfilerCommandBarProps {
   onDownloadPack?: (packType: "synthesis" | "cadd_physics" | "regulatory") => void;
   onPrintDossier: () => void;
   onRerunGpuAdmet: () => void;
+  onOpenStructureOcr?: (file?: File | null) => void;
+  resolveNotice?: string | null;
   err: string | null;
   saveMsg: string | null;
 }
@@ -59,6 +62,8 @@ export const ProfilerCommandBar: React.FC<ProfilerCommandBarProps> = ({
   onDownloadPack,
   onPrintDossier,
   onRerunGpuAdmet,
+  onOpenStructureOcr,
+  resolveNotice,
   err,
   saveMsg,
 }) => {
@@ -87,10 +92,29 @@ export const ProfilerCommandBar: React.FC<ProfilerCommandBarProps> = ({
               type="text"
               value={omniboxInput}
               onChange={(e) => onChangeOmnibox(e.target.value)}
+              onPaste={(e) => {
+                if (IS_STANDALONE || !onOpenStructureOcr) return;
+                const items = e.clipboardData?.items;
+                if (!items) return;
+                for (const item of Array.from(items)) {
+                  if (item.type.startsWith("image/")) {
+                    const blob = item.getAsFile();
+                    if (blob) {
+                      e.preventDefault();
+                      onOpenStructureOcr(
+                        new File([blob], `pasted-structure-${Date.now()}.png`, {
+                          type: blob.type || "image/png",
+                        })
+                      );
+                      break;
+                    }
+                  }
+                }
+              }}
               placeholder={
                 IS_STANDALONE
                   ? "Paste SMILES to profile locally (e.g. O=C(O)COc1ccc(Cl)cc1Cl)..."
-                  : "Search compound name, CID, ChEMBL ID, or paste SMILES (e.g. 2,4-D, CHEMBL25)..."
+                  : "Name, IUPAC (2-(4-isobutylphenyl)propanoic acid), CID, ChEMBL, SMILES, or paste image..."
               }
               className="w-full pl-8 pr-8 py-2 rounded-lg bg-slate-900 border border-slate-700 font-mono text-[11.5px] text-emerald-200 placeholder:text-slate-500 placeholder:font-sans focus:outline-none focus:border-emerald-500/60"
             />
@@ -119,6 +143,17 @@ export const ProfilerCommandBar: React.FC<ProfilerCommandBarProps> = ({
               ? `Predicting... (${formatElapsed(profileElapsed)})`
               : "Profile"}
           </button>
+          {!IS_STANDALONE && onOpenStructureOcr && (
+            <button
+              type="button"
+              onClick={() => onOpenStructureOcr(null)}
+              title="Paste, drop, or upload a 2D chemical structure image to extract SMILES"
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-200 font-semibold shrink-0 whitespace-nowrap"
+            >
+              <ScanLine className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              Image → SMILES
+            </button>
+          )}
         </form>
 
         {profile && (
@@ -333,6 +368,9 @@ export const ProfilerCommandBar: React.FC<ProfilerCommandBarProps> = ({
         <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/35 text-xs text-rose-300">
           {err}
         </div>
+      )}
+      {resolveNotice && (
+        <div className="text-[11px] text-cyan-300">{resolveNotice}</div>
       )}
       {saveMsg && <div className="text-xs text-emerald-300">{saveMsg}</div>}
     </div>

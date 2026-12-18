@@ -58,7 +58,7 @@ export const ComputeGpuTab: React.FC<Props> = ({
               Local Compute Engines &amp; GPU Readiness
             </h2>
             <p className="text-[11px] text-slate-400">
-              Monitor CUDA VRAM availability, OpenMM CUDA MD, 3D-CNN Pose Rescoring, GFN2-xTB Quantum, ADMET-AI, Boltz-2, TxGemma, and CellGemma.
+              Monitor CUDA VRAM availability, OpenMM CUDA MD, 3D-CNN Pose Rescoring, GFN2-xTB Quantum, MolScribe OCR, OPSIN IUPAC, ADMET-AI, Boltz-2, TxGemma, and CellGemma.
             </p>
           </div>
         </div>

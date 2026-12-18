@@ -431,6 +431,62 @@ def get_local_gpu_engines_status() -> Dict[str, Any]:
         }
     )
 
+    try:
+        from .structure_ocr import get_structure_ocr_status
+
+        ocr_st = get_structure_ocr_status()
+    except Exception:
+        ocr_st = {
+            "ready": False,
+            "mode": "Unavailable",
+            "molscribe_installed": False,
+            "checkpoint_cached": False,
+            "gemini_vision_available": False,
+            "setup_command": "",
+            "opsin": {"ready": True, "local_ready": False, "mode": "OPSIN Web API + SQLite Cache", "setup_command": ""},
+        }
+
+    engines.append(
+        {
+            "id": "molscribe_ocr",
+            "name": "MolScribe Structure OCR (Image → SMILES)",
+            "category": "Structure OCR",
+            "ready": bool(ocr_st.get("ready")),
+            "mode": str(ocr_st.get("mode") or "Unavailable"),
+            "license": "MIT (MolScribe) / Cloud Fallback",
+            "model_ref": "yujieq/MolScribe (Swin-Base)",
+            "reason": (
+                f"Local .molscribe_venv active ({'checkpoint cached' if ocr_st.get('checkpoint_cached') else 'downloads checkpoint on first run'})."
+                if ocr_st.get("molscribe_installed")
+                else (
+                    "Gemini Vision OCR active; install .molscribe_venv for offline RTX GPU image-to-graph."
+                    if ocr_st.get("gemini_vision_available")
+                    else "Install .molscribe_venv or add GEMINI_API_KEY."
+                )
+            ),
+            "setup_command": str(ocr_st.get("setup_command") or ""),
+        }
+    )
+
+    op_st = ocr_st.get("opsin") or {}
+    engines.append(
+        {
+            "id": "opsin_iupac",
+            "name": "OPSIN Systematic IUPAC Parser",
+            "category": "IUPAC Name Parsing",
+            "ready": bool(op_st.get("ready", True)),
+            "mode": str(op_st.get("mode") or "OPSIN Web API + SQLite Cache"),
+            "license": "Artistic License 2.0",
+            "model_ref": "OPSIN 2.8 (Cambridge)",
+            "reason": (
+                "Local py2opsin + Java JRE active for offline IUPAC parsing."
+                if op_st.get("local_ready")
+                else "Using Cambridge OPSIN Web API + SQLite cache; auto-upgrades offline if Java + py2opsin are installed."
+            ),
+            "setup_command": str(op_st.get("setup_command") or ""),
+        }
+    )
+
     return {
         "cuda_available": cuda_ok,
         "gpu_name": gpu_name,
