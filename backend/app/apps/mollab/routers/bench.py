@@ -14,6 +14,7 @@ from ..bench import (
     fit_assay_kinetics,
     fit_calibration_curve,
 )
+from ..formulation import compute_formulation_profile
 
 router = APIRouter(prefix="/bench", tags=["bench"])
 
@@ -60,6 +61,36 @@ class BenchRecipeRequest(BaseModel):
     buffer_ph: float = 7.4
     buffer_molarity_mm: float = 50.0
     buffer_volume_ml: float = 500.0
+
+
+class FormulationRequest(BaseModel):
+    smiles: str = Field(..., min_length=1)
+    name: str = ""
+    lens: str = "pharma"
+    dose_mg: float = 100.0
+    salt_id: str = "free"
+    melting_point_c: Optional[float] = None
+    spray_ph: float = 6.5
+    water_hardness_ppm: float = 150.0
+    adjuvant_id: str = "none"
+
+
+@router.post("/formulation")
+def run_bench_formulation(req: FormulationRequest):
+    try:
+        return compute_formulation_profile(
+            smiles=req.smiles,
+            name=req.name,
+            lens=req.lens,
+            dose_mg=req.dose_mg,
+            salt_id=req.salt_id,
+            melting_point_c=req.melting_point_c,
+            spray_ph=req.spray_ph,
+            water_hardness_ppm=req.water_hardness_ppm,
+            adjuvant_id=req.adjuvant_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/presets")

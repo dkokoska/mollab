@@ -27,6 +27,7 @@ from .field_agronomy import (
     simulate_soil_column_leaching,
 )
 from .iuclid import get_compound_experimental_evidence
+from .formulation import compute_formulation_profile
 from .literature import build_literature_dossier, start_mollab_deep_research
 from .md_stability import run_pose_stability_md
 from .memory import search_lab_memory
@@ -243,6 +244,27 @@ AGENT_TOOL_DECLARATIONS: List[Dict[str, Any]] = [
                 "target_organ": {"type": "STRING", "description": "'plasma', 'brain', 'liver', or 'lung'."},
                 "dose_mg": {"type": "NUMBER", "description": "Dose in mg for populations mode (default 100)."},
                 "route": {"type": "STRING", "description": "'oral', 'sc_depot', 'im_depot', or 'iv_bolus'."},
+            },
+            "required": ["smiles"],
+        },
+    },
+    {
+        "name": "analyze_formulation_salt_bcs",
+        "description": (
+            "Evaluate salt selection (ΔpKa rule across 14 pharma/agro counterions), Yalkowsky GSE + ESOL "
+            "pH-solubility & LogD(pH) curves, Pharma BCS Class I–IV mapping, and Agro spray-tank / hard-water / adjuvant compatibility."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "smiles": {"type": "STRING", "description": "Compound SMILES."},
+                "name": {"type": "STRING", "description": "Optional compound name."},
+                "lens": {"type": "STRING", "description": "'pharma' (default) or 'agro'."},
+                "dose_mg": {"type": "NUMBER", "description": "Oral dose in mg (default 100)."},
+                "salt_id": {"type": "STRING", "description": "Counterion ID (e.g. 'free', 'hcl', 'mesylate', 'sodium', 'ipa', 'choline')."},
+                "spray_ph": {"type": "NUMBER", "description": "Agro spray-tank pH (default 6.5)."},
+                "water_hardness_ppm": {"type": "NUMBER", "description": "Water hardness in ppm CaCO3 (default 150)."},
+                "adjuvant_id": {"type": "STRING", "description": "'none', 'ams', 'mso', 'nis', or 'coc'."},
             },
             "required": ["smiles"],
         },
@@ -939,6 +961,32 @@ def _execute_agent_tool(
             "plain_summary": res["plain_summary"],
             "chemist_summary": res["chemist_summary"],
         }, f"Predicted {res['predicted_dose_mg']} mg {res['regimen'].upper()} ({res['weakest_barrier']} bottleneck)"
+
+    if tool_name == "analyze_formulation_salt_bcs":
+        smi = str(args.get("smiles") or "").strip()
+        res = compute_formulation_profile(
+            smiles=smi,
+            name=str(args.get("name") or "").strip(),
+            lens=str(args.get("lens") or "pharma"),
+            dose_mg=float(args.get("dose_mg") or 100.0),
+            salt_id=str(args.get("salt_id") or "free"),
+            spray_ph=float(args.get("spray_ph") if args.get("spray_ph") is not None else 6.5),
+            water_hardness_ppm=float(args.get("water_hardness_ppm") if args.get("water_hardness_ppm") is not None else 150.0),
+            adjuvant_id=str(args.get("adjuvant_id") or "none"),
+        )
+        return {
+            "decision_badge": res["decision_badge"],
+            "s0_intrinsic_mg_ml": res["s0_intrinsic_mg_ml"],
+            "melting_point_c": res["melting_point_c"],
+            "dominant_type": res["dominant_type"],
+            "salt_name": res["salt_name"],
+            "bcs_class_free": res["pharma_bcs"]["bcs_class_free"],
+            "bcs_class_salt": res["pharma_bcs"]["bcs_class_salt"],
+            "hard_water_risk": res["agro_tank"]["hard_water_risk"],
+            "recommended_formulation": res["agro_tank"]["recommended_formulation"],
+            "plain_summary": res["plain_summary"],
+            "chemist_summary": res["chemist_summary"],
+        }, f"Formulation analysis complete: {res['decision_badge']}"
 
     if tool_name == "library_action":
         act = str(args.get("action") or "").strip().lower()

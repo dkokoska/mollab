@@ -12,10 +12,10 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
-from rdkit import Chem
+from rdkit import Chem, DataStructs
 from rdkit.Chem import AllChem, Descriptors, rdMolDescriptors
 
-from .chem import render_svg, standardize_smiles
+from .chem import compute_morgan_and_maccs, render_svg, standardize_smiles
 from .db import load_cache, save_cache
 from .opsin import resolve_iupac_via_opsin
 from .quantum import find_xtb_executable
@@ -1529,10 +1529,10 @@ def check_mystery_answer(conn, puzzle_id: str, guess: str) -> Dict[str, Any]:
     if not target:
         raise LookupError(f"Unknown mystery puzzle '{puzzle_id}'.")
 
-    _, target_canon, _, _ = standardize_smiles(target["smiles"])
+    t_mol, target_canon, _, target_formula = standardize_smiles(target["smiles"])
     raw_guess = (guess or "").strip()
     if not raw_guess:
-        raise ValueError("Select a structure or enter a SMILES / IUPAC guess.")
+        raise ValueError("Select a structure, draw a molecule, or enter a SMILES / IUPAC guess.")
 
     # Resolve SMILES or name / IUPAC via OPSIN fallback
     guess_canon = ""
@@ -1555,21 +1555,60 @@ def check_mystery_answer(conn, puzzle_id: str, guess: str) -> Dict[str, Any]:
 
     # Compare connectivity (strip stereo if identical skeleton like limonene)
     correct = bool(guess_canon and guess_canon == target_canon)
-    if not correct and guess_canon:
-        m_g = Chem.MolFromSmiles(guess_canon)
-        m_t = Chem.MolFromSmiles(target_canon)
-        if m_g and m_t:
-            correct = Chem.MolToSmiles(m_g, isomericSmiles=False) == Chem.MolToSmiles(m_t, isomericSmiles=False)
+    m_g = Chem.MolFromSmiles(guess_canon) if guess_canon else None
+    if not correct and m_g is not None and t_mol is not None:
+        correct = (
+            Chem.MolToSmiles(m_g, isomericSmiles=False)
+            == Chem.MolToSmiles(t_mol, isomericSmiles=False)
+        )
 
-    t_mol, _, _, _ = standardize_smiles(target_canon)
+    guess_formula = ""
+    formula_match = False
+    similarity_pct = 100.0 if correct else 0.0
+    if m_g is not None and t_mol is not None:
+        guess_formula = str(rdMolDescriptors.CalcMolFormula(m_g))
+        formula_match = guess_formula == target_formula
+        if not correct:
+            fp_g, _ = compute_morgan_and_maccs(m_g)
+            fp_t, _ = compute_morgan_and_maccs(t_mol)
+            similarity_pct = round(float(DataStructs.TanimotoSimilarity(fp_g, fp_t)) * 100.0, 1)
+
+    if correct:
+        feedback_hint = "Exact structural match! Your elucidation nails the IR, MS, and NMR clues."
+    elif not guess_canon:
+        feedback_hint = (
+            f"Could not parse '{raw_guess}' as a valid structure or name. "
+            f"Try drawing it or entering valid SMILES (target formula {target_formula})."
+        )
+    elif formula_match:
+        feedback_hint = (
+            f"Constitutional isomer! Right molecular formula ({guess_formula}) with "
+            f"{similarity_pct:.0f}% structural similarity — check the NMR symmetry & substitution pattern."
+        )
+    elif similarity_pct >= 60.0:
+        feedback_hint = (
+            f"Close ({similarity_pct:.0f}% structural match; your formula {guess_formula} vs "
+            f"target {target_formula}) — check heteroatoms or functional group placement."
+        )
+    else:
+        feedback_hint = (
+            f"{similarity_pct:.0f}% structural similarity (your formula {guess_formula} vs "
+            f"target {target_formula}). Re-check IHD and diagnostic IR/NMR bands."
+        )
+
     return {
         "puzzle_id": target["id"],
         "correct": correct,
         "message": (
             f"Solved! It is {target['name']}."
             if correct
-            else f"Not quite — compare your guess against the clues (exact answer revealed below)."
+            else f"Not quite — {similarity_pct:.0f}% structural similarity. Iterate your drawing or reveal the answer."
         ),
+        "similarity_pct": similarity_pct,
+        "formula_match": formula_match,
+        "guess_formula": guess_formula,
+        "guess_smiles": guess_canon,
+        "feedback_hint": feedback_hint,
         "reveal_name": target["name"],
         "reveal_smiles": target_canon,
         "reveal_svg": render_svg(t_mol, width=360, height=230),
