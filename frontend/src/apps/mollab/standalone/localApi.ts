@@ -4,6 +4,7 @@ import type {
   AgentThreadDetailResponse,
   AgentThreadSummary,
   AlertScreenResponse,
+  AnalyticalBundleResponse,
   AssayFeedbackImportResponse,
   BricsHopResponse,
   CacheClearResponse,
@@ -52,6 +53,7 @@ import type {
   GhsHazardResponse,
   GpuEnginesStatusResponse,
   HazardDatasetsStatusResponse,
+  InstrumentAnalysisResponse,
   IuclidDossierSummary,
   IuclidImportResponse,
   IuclidStudyRecord,
@@ -66,6 +68,8 @@ import type {
   MmpTransformItem,
   MoaDeepResponse,
   MoaGroupItem,
+  MysteryCheckResponse,
+  MysteryPuzzleItem,
   NotebookEntryRecord,
   NotebookMetricItem,
   NotebookMoleculeAttachment,
@@ -87,6 +91,7 @@ import type {
   PlantTranslationGapResponse,
   PocketDetectResponse,
   PoseStabilityResponse,
+  QuantumIrResponse,
   QuantumProfileResponse,
   ProMaskEnumResponse,
   ProjectRecord,
@@ -104,6 +109,7 @@ import type {
   SelectivityPanelResponse,
   SketchGraphResponse,
   SoilLeachingResponse,
+  SpectraPresetsResponse,
   StarterDeckItem,
   StarterDeckResponse,
   StructureOcrResponse,
@@ -2112,4 +2118,35 @@ export const localMolLabApi = {
 
   recognizeStructureImage: async (): Promise<StructureOcrResponse> =>
     requireLiveServer("Structure Image OCR (MolScribe / Gemini Vision)"),
+
+  analyzeSpectra: async (): Promise<AnalyticalBundleResponse> =>
+    requireLiveServer("Analytical & Spectra Workbench"),
+
+  getSpectraHighlightSvg: async (): Promise<{ svg: string }> =>
+    requireLiveServer("Analytical Atom Highlight SVG"),
+
+  getCachedQuantumIr: async (): Promise<{ cached: boolean; result: QuantumIrResponse | null }> => ({
+    cached: false,
+    result: null,
+  }),
+
+  runQuantumIr: async (): Promise<QuantumIrResponse> =>
+    requireLiveServer("GFN2-xTB Quantum IR Vibrations"),
+
+  getSpectraPresets: async (): Promise<SpectraPresetsResponse> => ({
+    presets: [],
+    sample_datasets: [],
+  }),
+
+  loadSampleInstrumentDataset: async (): Promise<InstrumentAnalysisResponse> =>
+    requireLiveServer("Instrument Data & Chromatogram Analyzer"),
+
+  uploadInstrumentFile: async (): Promise<InstrumentAnalysisResponse> =>
+    requireLiveServer("Instrument File Upload"),
+
+  getMysteryPuzzles: async (): Promise<{ puzzles: MysteryPuzzleItem[] }> =>
+    requireLiveServer("Mystery Molecule Elucidation Challenge"),
+
+  checkMysteryPuzzle: async (): Promise<MysteryCheckResponse> =>
+    requireLiveServer("Mystery Molecule Elucidation Challenge"),
 };

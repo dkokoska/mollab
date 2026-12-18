@@ -39,6 +39,7 @@ from .plant_translation import diagnose_in_vitro_to_plant
 from .pocket_finder import detect_protein_pockets
 from .quantum import compute_quantum_profile
 from .retrosynthesis import plan_retrosynthesis
+from .spectra import compute_analytical_bundle
 from .triage import triage_analogs_calibrated
 
 MAX_AGENT_TOOL_STEPS = 8
@@ -415,6 +416,18 @@ AGENT_TOOL_DECLARATIONS: List[Dict[str, Any]] = [
                     "max_pockets": {"type": "INTEGER", "description": "Maximum pockets to return (1-6, default 5)."},
                 },
                 "required": ["pdb_id"],
+            },
+        },
+        {
+            "name": "predict_molecular_spectra",
+            "description": "Compute instant analytical spectroscopy profile (exact monoisotopic mass, ESI+/ESI- adducts, Cl/Br MS isotope envelope, key fragmentation losses, functional-group IR bands, and 1H/13C NMR symmetry signals) for any SMILES.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "smiles": {"type": "STRING", "description": "Molecule SMILES."},
+                    "name": {"type": "STRING", "description": "Optional display name."},
+                },
+                "required": ["smiles"],
             },
         },
 ]
@@ -1311,6 +1324,37 @@ def _execute_agent_tool(
             "layperson_summary": res.get("layperson_summary"),
             "chemist_summary": res.get("chemist_summary"),
         }, f"Pocket Finder ({res['pdb_id']}): found {len(compact_pockets)} pockets (top {compact_pockets[0]['site_type']} score {compact_pockets[0]['druggability_score']}/100)" if compact_pockets else f"Pocket Finder ({res['pdb_id']}): 0 pockets detected"
+
+    if tool_name == "predict_molecular_spectra":
+        smi = str(args.get("smiles") or "").strip()
+        nm = str(args.get("name") or "").strip()
+        spec = compute_analytical_bundle(smi, name=nm)
+        prof = compute_full_rdkit_profile(spec["canonical_smiles"], name=nm or spec["name"])
+        prof.pop("mol", None)
+        _upsert_card(cards, _card_from_profile(prof, badge=f"M={spec['exact_mass']}"))
+        return {
+            "name": spec["name"],
+            "canonical_smiles": spec["canonical_smiles"],
+            "formula": spec["formula"],
+            "exact_mass": spec["exact_mass"],
+            "ihd_unsaturation": spec["ihd_unsaturation"],
+            "esi_pos_adducts": spec["ms"]["adducts"]["pos"][:3],
+            "isotope_envelope": spec["ms"]["isotope_envelope"][:4],
+            "ms_callouts": spec["ms"]["diagnostic_callouts"],
+            "key_fragments": [
+                {"mz": f["mz"], "label": f["fragment_label"], "loss": f["formula_loss"]}
+                for f in spec["ms"]["fragments"][:6]
+            ],
+            "ir_bands": [
+                {"cm1": b["wavenumber_cm1"], "band": b["band_name"], "strength": b["strength"]}
+                for b in spec["ir"]["bands"][:8]
+            ],
+            "nmr_1h_signals": [
+                {"ppm": s["ppm"], "H": s["integration_h"], "mult": s["multiplicity"], "env": s["environment"]}
+                for s in spec["nmr"]["proton_signals"][:8]
+            ],
+            "nmr_13c_count": spec["nmr"]["unique_carbon_signals"],
+        }, f"Spectra ({spec['formula']}, M={spec['exact_mass']}): {len(spec['ir']['bands'])} IR bands, {spec['nmr']['unique_proton_signals']} ¹H NMR signals"
 
     raise ValueError(f"Unknown agent tool '{tool_name}'.")
 

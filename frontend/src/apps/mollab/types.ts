@@ -3280,3 +3280,232 @@ export interface StructureOcrResponse {
   warnings: string[];
   structures: StructureOcrCandidate[];
 }
+
+export interface IrBand {
+  id: string;
+  band_name: string;
+  wavenumber_cm1: number;
+  intensity: number;
+  width_cm1: number;
+  vibration_type: string;
+  strength: string;
+  match_count: number;
+  atom_indices: number[];
+  plain_english: string;
+  chemist_detail: string;
+}
+
+export interface IrCurvePoint {
+  wavenumber: number;
+  absorbance: number;
+  transmittance: number;
+}
+
+export interface MsAdductItem {
+  label: string;
+  mz: number;
+  note: string;
+}
+
+export interface MsIsotopePeak {
+  offset: number;
+  label: string;
+  mz: number;
+  relative_intensity: number;
+}
+
+export interface MsFragmentPeak {
+  mz: number;
+  relative_intensity: number;
+  formula_loss: string;
+  fragment_label: string;
+  atom_indices: number[];
+  plain_english: string;
+  chemist_detail: string;
+}
+
+export interface NmrProtonSignal {
+  ppm: number;
+  integration_h: number;
+  multiplicity: string;
+  multiplicity_label: string;
+  j_hz: number;
+  environment: string;
+  atom_indices: number[];
+  plain_english: string;
+  chemist_detail: string;
+}
+
+export interface NmrCarbonSignal {
+  ppm: number;
+  carbon_type: string;
+  count: number;
+  environment: string;
+  atom_indices: number[];
+  plain_english: string;
+  chemist_detail: string;
+}
+
+export interface AnalyticalBundleResponse {
+  name: string;
+  canonical_smiles: string;
+  inchikey: string;
+  formula: string;
+  exact_mass: number;
+  molecular_weight: number;
+  ihd_unsaturation: number;
+  heavy_atom_count: number;
+  element_counts: Record<string, number>;
+  svg: string;
+  ir: {
+    bands: IrBand[];
+    curve: IrCurvePoint[];
+    engine: string;
+  };
+  ms: {
+    exact_mass: number;
+    nominal_mass: number;
+    adducts: {
+      pos: MsAdductItem[];
+      neg: MsAdductItem[];
+    };
+    isotope_envelope: MsIsotopePeak[];
+    fragments: MsFragmentPeak[];
+    diagnostic_callouts: string[];
+  };
+  nmr: {
+    proton_signals: NmrProtonSignal[];
+    proton_curve: { ppm: number; intensity: number }[];
+    carbon_signals: NmrCarbonSignal[];
+    unique_proton_signals: number;
+    unique_carbon_signals: number;
+  };
+}
+
+export interface QuantumIrMode {
+  mode_index: number;
+  raw_cm1: number;
+  scaled_cm1: number;
+  intensity_km_mol: number;
+  relative_intensity: number;
+  reduced_mass: number;
+  dominant_atom_indices: number[];
+  vectors: number[][];
+  label: string;
+  plain_english: string;
+  chemist_detail: string;
+}
+
+export interface QuantumIrResponse {
+  canonical_smiles: string;
+  engine_label: string;
+  harmonic_scale_factor: number;
+  optimized_xyz: string;
+  mode_count: number;
+  modes: QuantumIrMode[];
+  curve: IrCurvePoint[];
+  runtime_ms: number;
+  cached: boolean;
+}
+
+export interface InstrumentTracePoint {
+  x: number;
+  y: number;
+  y_raw: number;
+  baseline: number;
+  y_norm: number;
+}
+
+export interface InstrumentPeakItem {
+  peak_index: number;
+  position: number;
+  height: number;
+  rel_height_pct: number;
+  area: number;
+  area_pct: number;
+  width_half: number;
+  theoretical_plates?: number | null;
+  resolution_prev?: number | null;
+}
+
+export interface InstrumentOverlayComparison {
+  target_name: string;
+  canonical_smiles: string;
+  modality: string;
+  cosine_similarity_pct: number;
+  overlay_curve: { x: number; predicted_y: number }[];
+  summary: string;
+}
+
+export interface InstrumentAnalysisResponse {
+  title: string;
+  format: string;
+  modality: string;
+  x_label: string;
+  y_label: string;
+  point_count: number;
+  peak_count: number;
+  baseline_corrected: boolean;
+  trace: InstrumentTracePoint[];
+  peaks: InstrumentPeakItem[];
+  comparison?: InstrumentOverlayComparison | null;
+  meta: Record<string, unknown>;
+}
+
+export interface SpectraPresetItem {
+  name: string;
+  smiles: string;
+  tag: string;
+  highlight: string;
+}
+
+export interface SampleInstrumentDatasetMeta {
+  id: string;
+  label: string;
+  modality: string;
+  compare_smiles: string;
+  description: string;
+}
+
+export interface SpectraPresetsResponse {
+  presets: SpectraPresetItem[];
+  sample_datasets: SampleInstrumentDatasetMeta[];
+}
+
+export interface MysteryChoiceItem {
+  name: string;
+  smiles: string;
+  svg: string;
+}
+
+export interface MysteryPuzzleItem {
+  id: string;
+  title: string;
+  difficulty: "Beginner" | "Intermediate" | "Advanced" | string;
+  hints: string[];
+  choices: MysteryChoiceItem[];
+  clues: {
+    formula: string;
+    exact_mass: number;
+    nominal_mass: number;
+    ihd_unsaturation: number;
+    ir: AnalyticalBundleResponse["ir"];
+    ms: {
+      isotope_envelope: MsIsotopePeak[];
+      fragments: MsFragmentPeak[];
+      diagnostic_callouts: string[];
+    };
+    nmr: AnalyticalBundleResponse["nmr"];
+  };
+}
+
+export interface MysteryCheckResponse {
+  puzzle_id: string;
+  correct: boolean;
+  message: string;
+  reveal_name: string;
+  reveal_smiles: string;
+  reveal_svg: string;
+  explanation_plain: string;
+  explanation_chemist: string;
+}

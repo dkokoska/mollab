@@ -511,6 +511,36 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
       "Instant local browser over MolLab's indexed reference libraries (HRAC/FRAC/IRAC pesticides, ApisTox, EFSA/ECOTOX, ChemDiv, and ChEMBL agro/pharma slices) with class filtering, search, and balanced Surprise Me sampling.",
     why: "Works 100% offline with zero external API latency so you can jump straight into profiling, comparison, or Hit Discovery from realistic reference scaffolds.",
   },
+  ir_spectroscopy: {
+    title: "Infrared (IR) & GFN2-xTB Vibrational Spectroscopy",
+    summary:
+      "Measures infrared light absorbed when chemical bonds stretch and bend. Stiffer bonds (C=O, O–H, C≡N) and lighter atoms vibrate at higher wavenumbers (cm⁻¹).",
+    why: "Identifies functional groups unambiguously—and GFN2-xTB --ohess animates those exact 3D bond vibrations live.",
+  },
+  mass_spec_isotopes: {
+    title: "Mass Spectrometry: Adducts, Cl/Br Isotopes & Neutral Losses",
+    summary:
+      "Weighs exact monoisotopic mass (M), common LC-MS adducts ([M+H]⁺, [M+Na]⁺, [M-H]⁻), natural heavy-isotope patterns (3:1 ³⁷Cl, 1:1 ⁸¹Br), and fragment losses (-15 CH3, -18 H2O, -43 COCH3).",
+    why: "Verifies molecular weight, nitrogen parity (Nitrogen Rule), and halogen counts within 0.001 Da.",
+  },
+  nmr_equivalence: {
+    title: "¹H / ¹³C NMR Topological Symmetry & n+1 Splitting",
+    summary:
+      "Chemically equivalent protons or carbons share a single NMR resonance whose integration equals the atom count and whose ¹H multiplet splits according to neighboring protons (n+1 rule).",
+    why: "Maps out molecular connectivity and symmetry—for example distinguishing para-disubstituted (2 signals) from ortho-disubstituted (4 signals) rings.",
+  },
+  hplc_resolution: {
+    title: "Chromatographic Theoretical Plates (N) & Resolution (Rs)",
+    summary:
+      "Theoretical plates N = 5.54·(tR / W₁/₂)² quantify column peak sharpness, while adjacent peak resolution Rs = 2·ΔtR / (Wb1 + Wb2) measures separation completeness (Rs ≥ 1.5 = baseline resolved).",
+    why: "Lets analysts quantify purity (Area %) and method separation quality directly from uploaded HPLC or GC CSV traces.",
+  },
+  jcamp_mzml: {
+    title: "Open Instrument Formats (JCAMP-DX, mzML, MGF, CSV)",
+    summary:
+      "Vendor-neutral open formats for IR/NMR/UV-Vis spectroscopy (JCAMP-DX .jdx/.dx), LC-MS/MS mass spectrometry (mzML, MGF), and chromatographic detector traces (CSV/TSV).",
+    why: "Allows drag-and-drop peak integration and direct cosine-similarity overlay against MolLab's predicted spectra.",
+  },
   literature_dossier: {
     title: "PubMed & OpenAlex Literature Dossier",
     summary: "Queries NCBI PubMed and OpenAlex in real time for peer-reviewed papers, citations, and open-access PDFs, then cross-references published class liabilities against your compound's ADMET profile.",

@@ -660,6 +660,7 @@ def remove_custom_alert(alert_id: int):
 _CACHE_CATEGORY_SPECS = [
     ("admet", "ADMET-AI Predictions", ("admet:",)),
     ("quantum", "Quantum & 3D ESP (GFN2-xTB)", ("qm:",)),
+    ("spectra", "Spectroscopy & Quantum IR (GFN2-xTB)", ("spec_ir:", "spec_full:")),
     ("docking", "3D Docking, 3D-CNN, MD & TSR Scans", ("dock:", "dock_tsr:", "md_stab:", "pocket:", "pharma:")),
     ("moa", "ML / 3D MoA, USRCAT & SMILES Index", ("moa_deep:", "moa_usrcat_ref_index:", "moa_smi:")),
     ("read_across", "Read-Across, Triage & Lead Lab", ("ra:", "ai_opt:", "dec_triage:", "copilot:", "metab:", "lead_opt:", "retro:")),

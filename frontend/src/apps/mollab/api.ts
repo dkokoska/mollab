@@ -14,6 +14,7 @@ import type {
   AgentThreadDetailResponse,
   AgentThreadSummary,
   AlertScreenResponse,
+  AnalyticalBundleResponse,
   AssayFeedbackImportResponse,
   BricsHopResponse,
   CacheClearResponse,
@@ -61,6 +62,7 @@ import type {
   GhsHazardResponse,
   GpuEnginesStatusResponse,
   HazardDatasetsStatusResponse,
+  InstrumentAnalysisResponse,
   IuclidDossierSummary,
   IuclidImportResponse,
   IuclidStudyRecord,
@@ -73,6 +75,8 @@ import type {
   MetabolitesResponse,
   MoaDeepResponse,
   MoaGroupItem,
+  MysteryCheckResponse,
+  MysteryPuzzleItem,
   NotebookEntryRecord,
   NotebookMetricItem,
   NotebookMoleculeAttachment,
@@ -102,6 +106,7 @@ import type {
   QsarBatchPredictResponse,
   QsarModelDetailResponse,
   QsarModelSummary,
+  QuantumIrResponse,
   QuantumProfileResponse,
   ReadAcrossResponse,
   ResistanceDurabilityResponse,
@@ -110,6 +115,7 @@ import type {
   SelectivityPanelResponse,
   SketchGraphResponse,
   SoilLeachingResponse,
+  SpectraPresetsResponse,
   StarterDeckItem,
   StarterDeckResponse,
   StructureOcrResponse,
@@ -1997,6 +2003,76 @@ export const serverMolLabApi = {
       timeoutMs: 120_000,
     });
   },
+
+  analyzeSpectra: (smiles: string, name = "") =>
+    request<AnalyticalBundleResponse>("/api/mollab/spectra/analyze", {
+      method: "POST",
+      body: JSON.stringify({ smiles, name }),
+    }),
+
+  getSpectraHighlightSvg: (smiles: string, atom_indices: number[], color = "cyan") =>
+    request<{ svg: string }>("/api/mollab/spectra/highlight-svg", {
+      method: "POST",
+      body: JSON.stringify({ smiles, atom_indices, color }),
+    }),
+
+  getCachedQuantumIr: (smiles: string) =>
+    request<{ cached: boolean; result: QuantumIrResponse | null }>(
+      `/api/mollab/spectra/quantum-ir/cached?smiles=${encodeURIComponent(smiles)}`
+    ),
+
+  runQuantumIr: (smiles: string, force = false, signal?: AbortSignal) =>
+    request<QuantumIrResponse>("/api/mollab/spectra/quantum-ir", {
+      method: "POST",
+      body: JSON.stringify({ smiles, force }),
+      timeoutMs: 140_000,
+      signal,
+    }),
+
+  getSpectraPresets: () =>
+    request<SpectraPresetsResponse>("/api/mollab/spectra/presets"),
+
+  loadSampleInstrumentDataset: (payload: {
+    dataset_id: string;
+    baseline_correct?: boolean;
+    prominence_pct?: number;
+    compare_smiles?: string | null;
+  }) =>
+    request<InstrumentAnalysisResponse>("/api/mollab/spectra/sample-dataset", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  uploadInstrumentFile: (
+    file: File,
+    opts?: {
+      modalityHint?: string;
+      baselineCorrect?: boolean;
+      prominencePct?: number;
+      compareSmiles?: string;
+    }
+  ) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("modality_hint", opts?.modalityHint || "auto");
+    fd.append("baseline_correct", opts?.baselineCorrect === false ? "false" : "true");
+    fd.append("prominence_pct", String(opts?.prominencePct ?? 5.0));
+    fd.append("compare_smiles", opts?.compareSmiles || "");
+    return request<InstrumentAnalysisResponse>("/api/mollab/spectra/upload", {
+      method: "POST",
+      body: fd,
+      timeoutMs: 60_000,
+    });
+  },
+
+  getMysteryPuzzles: () =>
+    request<{ puzzles: MysteryPuzzleItem[] }>("/api/mollab/spectra/mystery"),
+
+  checkMysteryPuzzle: (puzzle_id: string, guess: string) =>
+    request<MysteryCheckResponse>("/api/mollab/spectra/mystery/check", {
+      method: "POST",
+      body: JSON.stringify({ puzzle_id, guess }),
+    }),
 };
 
 async function downloadBinaryUrl(

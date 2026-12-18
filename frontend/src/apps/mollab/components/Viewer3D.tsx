@@ -36,6 +36,11 @@ interface Props {
   }[];
   trajectoryFrames?: string[] | null;
   activeFrameIndex?: number;
+  vibrationData?: {
+    xyz: string;
+    vectors: number[][];
+    amplitude?: number;
+  } | null;
   initialPoseGhostMolblock?: string | null;
   atomScalars?: number[] | null;
   surfaceMode?: "none" | "esp" | "f_minus" | "f_plus" | "f_zero";
@@ -63,6 +68,7 @@ export const Viewer3D: React.FC<Props> = ({
   pharmacophoreFeatures = EMPTY_PHARMACOPHORE,
   trajectoryFrames = null,
   activeFrameIndex = 0,
+  vibrationData = null,
   initialPoseGhostMolblock = null,
   atomScalars = null,
   surfaceMode = "none",
@@ -95,7 +101,7 @@ export const Viewer3D: React.FC<Props> = ({
 
     const initAndRender = async () => {
         if (
-          (!ligandMolblock && !(trajectoryFrames && trajectoryFrames.length > 0)) &&
+          (!ligandMolblock && !(trajectoryFrames && trajectoryFrames.length > 0) && !vibrationData) &&
           !receptorPdb
         )
           return;
@@ -111,6 +117,53 @@ export const Viewer3D: React.FC<Props> = ({
           backgroundColor: "#060b16",
         });
         viewerRef.current = viewer;
+
+        if (vibrationData && vibrationData.xyz && vibrationData.vectors.length > 0 && !trajectoryFrames && !ligandMolblock && !receptorPdb) {
+          const rawLines = vibrationData.xyz.trim().split(/\r?\n/);
+          const nAtoms = parseInt((rawLines[0] || "").trim(), 10);
+          if (Number.isFinite(nAtoms) && nAtoms > 0 && rawLines.length >= 2 + nAtoms) {
+            const coords: { sym: string; x: number; y: number; z: number }[] = [];
+            for (let ai = 0; ai < nAtoms; ai++) {
+              const parts = rawLines[2 + ai].trim().split(/\s+/);
+              if (parts.length >= 4) {
+                coords.push({
+                  sym: parts[0],
+                  x: parseFloat(parts[1]),
+                  y: parseFloat(parts[2]),
+                  z: parseFloat(parts[3]),
+                });
+              }
+            }
+            const amp = vibrationData.amplitude ?? 0.42;
+            const nFrames = 16;
+            const frameBlocks: string[] = [];
+            for (let fk = 0; fk < nFrames; fk++) {
+              const phase = Math.sin((2.0 * Math.PI * fk) / nFrames);
+              const lines = [String(coords.length), `frame ${fk}`];
+              for (let ai = 0; ai < coords.length; ai++) {
+                const c = coords[ai];
+                const vec = vibrationData.vectors[ai] || [0, 0, 0];
+                const nx = (c.x + amp * phase * (vec[0] || 0)).toFixed(4);
+                const ny = (c.y + amp * phase * (vec[1] || 0)).toFixed(4);
+                const nz = (c.z + amp * phase * (vec[2] || 0)).toFixed(4);
+                lines.push(`${c.sym} ${nx} ${ny} ${nz}`);
+              }
+              frameBlocks.push(lines.join("\n"));
+            }
+            const vibModel = viewer.addModelsAsFrames(frameBlocks.join("\n"), "xyz");
+            vibModel.setStyle(
+              {},
+              {
+                stick: { radius: 0.18, colorscheme: "Jmol" },
+                sphere: { scale: 0.25, colorscheme: "Jmol" },
+              }
+            );
+            viewer.zoomTo({}, 260);
+            viewer.animate({ loop: "forward", reps: 0, step: 1, interval: 65 });
+            viewer.render();
+            return;
+          }
+        }
 
         if (receptorPdb) {
           const recModel = viewer.addModel(receptorPdb, receptorFormat);
@@ -454,6 +507,11 @@ export const Viewer3D: React.FC<Props> = ({
         ligModelIdRef.current = null;
         trajModelRef.current = null;
         if (viewerRef.current) {
+          try {
+            viewerRef.current.stopAnimate();
+          } catch {
+            // ignore
+          }
           viewerRef.current.spin(false);
           viewerRef.current.clear();
           viewerRef.current = null;
@@ -466,6 +524,7 @@ export const Viewer3D: React.FC<Props> = ({
     ligandMolblock,
     overlayLigandMolblock,
     trajectoryFrames,
+    vibrationData,
     initialPoseGhostMolblock,
     atomScalars,
     surfaceMode,

@@ -13,6 +13,7 @@ import {
   Home,
   Radar,
   Sparkles,
+  Waves,
 } from "lucide-react";
 import { IS_STANDALONE } from "./apps/mollab/api";
 import { MolLabApp } from "./apps/mollab/MolLabApp";
@@ -28,6 +29,8 @@ const SettingsPage = lazy(() =>
 const MOLLAB_NAV_ITEMS: AppNavItem[] = [
   { id: "mollab_home", label: "Home", hash: "#/mollab/home", icon: <Home className="w-4 h-4" /> },
   { id: "mollab_learn", label: "Learning Center", hash: "#/mollab/learn", icon: <GraduationCap className="w-4 h-4" />, group: "LEARN" },
+
+  { id: "mollab_spectra", label: "Analytical & Spectra", hash: "#/mollab/spectra", icon: <Waves className="w-4 h-4" />, group: "EXPLORE" },
 
   { id: "mollab_literature", label: "Literature & Patents", hash: "#/mollab/literature", icon: <BookOpen className="w-4 h-4" />, group: "DISCOVER" },
   { id: "mollab_discovery", label: "Hit Discovery", hash: "#/mollab/discovery", icon: <Radar className="w-4 h-4" />, group: "DISCOVER" },

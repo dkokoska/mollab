@@ -468,6 +468,24 @@ def get_local_gpu_engines_status() -> Dict[str, Any]:
         }
     )
 
+    engines.append(
+        {
+            "id": "analytical_spectra",
+            "name": "Analytical Spectroscopy & Quantum IR",
+            "category": "Spectroscopy & Instrument Data",
+            "ready": True,
+            "mode": "RDKit + GFN2-xTB --ohess" if xtb_path else "RDKit Analytical + Rule IR",
+            "license": "BSD (RDKit/SciPy) / LGPL-3.0 (xtb)",
+            "model_ref": "RDKit SMARTS/Symmetry + xtb 6.8 --ohess" if xtb_path else "RDKit + SciPy",
+            "reason": (
+                "Instant IR, MS isotopes/adducts, ¹H/¹³C NMR symmetry, JCAMP/mzML/MGF/CSV peak integration, and local GFN2-xTB 3D normal-mode IR vibrations ready."
+                if xtb_path
+                else "Instant IR, MS isotopes/adducts, ¹H/¹³C NMR, and JCAMP/mzML/MGF/CSV peak integration ready (install xtb for 3D Hessian IR animations)."
+            ),
+            "setup_command": "",
+        }
+    )
+
     op_st = ocr_st.get("opsin") or {}
     engines.append(
         {

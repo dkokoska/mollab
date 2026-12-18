@@ -44,9 +44,11 @@ const NotebookPage = lazy(() => import("./pages/NotebookPage").then((m) => ({ de
 const PbpkPage = lazy(() => import("./pages/PbpkPage").then((m) => ({ default: m.PbpkPage })));
 const ProfilerPage = lazy(() => import("./pages/ProfilerPage").then((m) => ({ default: m.ProfilerPage })));
 const QsarPage = lazy(() => import("./pages/QsarPage").then((m) => ({ default: m.QsarPage })));
+const SpectraPage = lazy(() => import("./pages/SpectraPage").then((m) => ({ default: m.SpectraPage })));
 const AgentPage = lazy(() => import("./pages/AgentPage").then((m) => ({ default: m.AgentPage })));
 
 const COMPOUND_TABS = new Set([
+  "mollab_spectra",
   "mollab_profiler",
   "mollab_docking",
   "mollab_pbpk",
@@ -1749,6 +1751,15 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           }}
           onOpenStarterDeck={() => setStarterDeckOpen(true)}
           onNavigateHash={onNavigateHash}
+        />
+      )}
+
+      {activeTab === "mollab_spectra" && (
+        <SpectraPage
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          activeProjectId={activeProjectId}
+          onChangeActive={(s, n) => updateActiveCompound(s, n)}
         />
       )}
 

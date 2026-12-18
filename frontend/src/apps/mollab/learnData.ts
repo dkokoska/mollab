@@ -135,6 +135,17 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
         relatedLabId: "lab_iupac_ocr_harvest",
       },
       {
+        id: "cap_analytical_spectra",
+        title: "Analytical & Spectra Workbench (IR · MS · NMR · HPLC)",
+        badge: "New",
+        domains: ["agro", "pharma"],
+        plainQuestion: "Can I see a molecule's IR, Mass Spec, and NMR fingerprints, decode unknowns, or analyze real lab chromatograms?",
+        plainOutcome: "Predicts IR/MS/NMR peaks with click-to-highlight atoms, animates 3D quantum IR vibrations, integrates uploaded JCAMP/mzML/HPLC files, and hosts the Mystery Molecule challenge.",
+        chemistEngine: "RDKit SMARTS/symmetry NMR & MS isotope/fragmentation + GFN2-xTB --ohess 3D vibrations + SciPy JCAMP-DX/MGF/mzML/CSV peak integration & Cosine Similarity overlay.",
+        highlights: ["3D Quantum IR Motion", "JCAMP / mzML / HPLC", "Mystery Molecule Game"],
+        openAction: { label: "Open Analytical & Spectra", type: "hash", hash: "#/mollab/spectra" },
+      },
+      {
         id: "cap_hit_discovery",
         title: "Wide-Net Hit Discovery Funnel",
         badge: "Upgraded",
@@ -481,13 +492,13 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
       },
       {
         id: "cap_discovery_agent",
-        title: "26-Tool Autonomous Discovery Agent",
+        title: "27-Tool Autonomous Discovery Agent",
         badge: "Upgraded",
         domains: ["agro", "pharma"],
         plainQuestion: "Can an AI assistant run real calculations across these engines and remember what our team already logged in the notebook?",
         plainOutcome: "Plans multi-step chemistry analyses using real local tools, searches your saved ELN entries, and explains every trade-off clearly.",
-        chemistEngine: "26 live tools (RDKit, ADMET-AI, Docking, TSR ΔΔG, In Planta, Safeners, Field Lab, OPSIN IUPAC, MolScribe OCR, Retrosynthesis & search_lab_notebook) + Cloud/Local GPU.",
-        highlights: ["26 Live Tools", "ELN Memory Recall", "Cloud or Local GPU"],
+        chemistEngine: "27 live tools (RDKit, ADMET-AI, Docking, TSR ΔΔG, In Planta, Safeners, Field Lab, Spectra MS/IR/NMR, OPSIN IUPAC, MolScribe OCR, Retrosynthesis & search_lab_notebook) + Cloud/Local GPU.",
+        highlights: ["27 Live Tools", "ELN Memory Recall", "Cloud or Local GPU"],
         openAction: {
           label: "Open Discovery Agent",
           type: "agent",
@@ -1248,7 +1259,7 @@ export const GUIDED_LABS: GuidedLab[] = [
     domainTag: "Workspace · ELN & Autonomous Agent",
     duration: "5 min",
     summary:
-      "Turn transient calculations into institutional memory: record structured hypotheses with attached molecule cards in the Computational ELN, export a Project Book PDF, and ask the 26-tool Agent to recall prior findings.",
+      "Turn transient calculations into institutional memory: record structured hypotheses with attached molecule cards in the Computational ELN, export a Project Book PDF, and ask the 27-tool Agent to recall prior findings.",
     seedName: "2,4-D",
     seedSmiles: "O=C(O)COc1ccc(Cl)cc1Cl",
     steps: [
@@ -1286,7 +1297,7 @@ export const GUIDED_LABS: GuidedLab[] = [
         instruction:
           "Open Discovery Agent with the pre-filled ELN recall prompt (and pick Cloud Gemini or Local GPU before sending) to watch search_lab_notebook pull saved project decisions into a fresh analysis.",
         takeaway:
-          "The 26-tool Discovery Agent connects directly to your saved ELN entries—synthesizing past docking, plant translation, and field agronomy runs before proposing next analogs.",
+          "The 27-tool Discovery Agent connects directly to your saved ELN entries—synthesizing past docking, plant translation, and field agronomy runs before proposing next analogs.",
         action: {
           label: "Run ELN Recall in Discovery Agent",
           type: "agent",
@@ -1857,6 +1868,25 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
     ],
     example: {
       label: "Open 2,4-D in Profiler",
+      smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+      name: "2,4-D",
+      target: "profiler",
+    },
+  },
+  {
+    id: "analytical_spectra",
+    label: "Analytical Chemistry, Spectra & Chromatography",
+    description:
+      "IR functional-group & GFN2-xTB vibrations, MS isotope envelopes, ¹H/¹³C NMR topological symmetry, and JCAMP-DX/mzML/HPLC peak integration.",
+    keys: [
+      "ir_spectroscopy",
+      "mass_spec_isotopes",
+      "nmr_equivalence",
+      "hplc_resolution",
+      "jcamp_mzml",
+    ],
+    example: {
+      label: "Profile 2,4-D",
       smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
       name: "2,4-D",
       target: "profiler",

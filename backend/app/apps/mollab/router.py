@@ -7,6 +7,7 @@ from .routers import (
     profiler,
     regulatory,
     simulation,
+    spectra,
 )
 
 router = APIRouter(prefix="/api/mollab", tags=["mollab"])
@@ -16,3 +17,4 @@ router.include_router(discovery_qsar.router)
 router.include_router(library.router)
 router.include_router(notebook.router)
 router.include_router(regulatory.router)
+router.include_router(spectra.router)
