@@ -541,6 +541,36 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
       "Vendor-neutral open formats for IR/NMR/UV-Vis spectroscopy (JCAMP-DX .jdx/.dx), LC-MS/MS mass spectrometry (mzML, MGF), and chromatographic detector traces (CSV/TSV).",
     why: "Allows drag-and-drop peak integration and direct cosine-similarity overlay against MolLab's predicted spectra.",
   },
+  homo_lumo_orbitals: {
+    title: "3D HOMO & LUMO Molecular Orbitals",
+    summary:
+      "Quantum wavefunctions evaluated in 3D space showing positive/negative phase lobes of the Highest Occupied Molecular Orbital (HOMO, electron donor) and Lowest Unoccupied Molecular Orbital (LUMO, electron acceptor).",
+    why: "Pinpoints exactly which π bonds or lone pairs participate in reactivity, light absorption, and redox chemistry.",
+  },
+  dihedral_torsion_pes: {
+    title: "0–360° Relaxed Dihedral Torsion Scan (PES)",
+    summary:
+      "Rotates a single bond in 15° increments while relaxing surrounding bonds to map steric clashes (eclipsed maxima) vs. favorable staggered/gauche/anti conformations in kcal/mol.",
+    why: "Reveals conformational preferences, bioactive strain penalties, and hindered rotation kinetics.",
+  },
+  atropisomerism: {
+    title: "Atropisomerism & Hindered Biaryl Barriers",
+    summary:
+      "When bulky ortho substituents on a biaryl axis raise the rotational barrier above ~18–23 kcal/mol, twisted left- and right-handed conformers interconvert slowly enough to isolate as distinct chiral atropisomers.",
+    why: "Critical in medicinal and agro chemistry where axial chirality governs target potency and metabolic selectivity.",
+  },
+  cip_chirality_meso: {
+    title: "CIP (R/S, E/Z) Chirality & Meso Mirror Superposition",
+    summary:
+      "Cahn-Ingold-Prelog (CIP) rules rank substituents by atomic number to assign (R)/(S) handedness. Enantiomers are non-superimposable mirror images, whereas meso compounds contain internal mirror symmetry and overlap cleanly.",
+    why: "Distinguishes chiral enantiomer pairs from symmetrical meso traps in 3D space via Kabsch superposition RMSD.",
+  },
+  uvvis_chromophore_color: {
+    title: "UV-Vis Conjugated Chromophore & Complementary Color",
+    summary:
+      "Longer conjugated π-electron chains (and donor–acceptor push–pull substituents) shrink the HOMO–LUMO energy gap, shifting light absorption from UV into the visible spectrum and giving the eye its complementary transmitted color.",
+    why: "Explains visually why Aspirin is white/colorless, β-Carotene is orange, Curcumin is yellow, and Indigo is deep blue.",
+  },
   literature_dossier: {
     title: "PubMed & OpenAlex Literature Dossier",
     summary: "Queries NCBI PubMed and OpenAlex in real time for peer-reviewed papers, citations, and open-access PDFs, then cross-references published class liabilities against your compound's ADMET profile.",

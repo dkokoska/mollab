@@ -486,6 +486,24 @@ def get_local_gpu_engines_status() -> Dict[str, Any]:
         }
     )
 
+    engines.append(
+        {
+            "id": "physorg_3d",
+            "name": "3D Physical Organic (Orbitals, Torsion & Chirality)",
+            "category": "Quantum & Conformations",
+            "ready": True,
+            "mode": "GFN2-xTB --molden + MMFF94s" if xtb_path else "RDKit MMFF94s + Chirality/UV-Vis",
+            "license": "LGPL-3.0 (xtb) / BSD (RDKit)",
+            "model_ref": "xtb 6.8 --molden + ETKDGv3/MMFF94s" if xtb_path else "RDKit MMFF94s",
+            "reason": (
+                "Local GFN2-xTB 3D HOMO/LUMO Gaussian cubes, 0-360° relaxed dihedral PES scans, CIP 3D mirror lab, and UV-Vis color predictor ready."
+                if xtb_path
+                else "MMFF94s 0-360° torsion scans, CIP 3D mirror lab, and UV-Vis chromophore color ready (install xtb for 3D orbital lobes)."
+            ),
+            "setup_command": "",
+        }
+    )
+
     op_st = ocr_st.get("opsin") or {}
     engines.append(
         {

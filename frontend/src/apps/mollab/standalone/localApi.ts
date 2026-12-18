@@ -84,6 +84,8 @@ import type {
   PbpkResponse,
   PharmacophoreExtractResponse,
   PharmacophoreScreenResponse,
+  PhysOrgOverviewResponse,
+  PhysOrgPresetItem,
   PlantBiokineticsOverlayResponse,
   PlantBiokineticsResponse,
   PlantTranslationBenchmarkItem,
@@ -92,6 +94,7 @@ import type {
   PocketDetectResponse,
   PoseStabilityResponse,
   QuantumIrResponse,
+  QuantumOrbitalsResponse,
   QuantumProfileResponse,
   ProMaskEnumResponse,
   ProjectRecord,
@@ -115,6 +118,7 @@ import type {
   StructureOcrResponse,
   StructureOcrStatusResponse,
   TargetSelectivityResponse,
+  TorsionScanResponse,
   TxGemmaConsensusResponse,
   WideNetScreenResponse,
   ZenodoInspectResponse,
@@ -2149,4 +2153,22 @@ export const localMolLabApi = {
 
   checkMysteryPuzzle: async (): Promise<MysteryCheckResponse> =>
     requireLiveServer("Mystery Molecule Elucidation Challenge"),
+
+  getPhysOrgPresets: async (): Promise<{ presets: PhysOrgPresetItem[] }> => ({
+    presets: [],
+  }),
+
+  getPhysOrgOverview: async (): Promise<PhysOrgOverviewResponse> =>
+    requireLiveServer("3D Physical Organic Overview"),
+
+  getCachedQuantumOrbitals: async (): Promise<{ cached: boolean; result: QuantumOrbitalsResponse | null }> => ({
+    cached: false,
+    result: null,
+  }),
+
+  runQuantumOrbitals: async (): Promise<QuantumOrbitalsResponse> =>
+    requireLiveServer("GFN2-xTB 3D Molecular Orbitals"),
+
+  runTorsionScan: async (): Promise<TorsionScanResponse> =>
+    requireLiveServer("0–360° Dihedral Torsion Scanner"),
 };

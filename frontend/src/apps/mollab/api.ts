@@ -92,6 +92,8 @@ import type {
   PharmacophoreExtractResponse,
   PharmacophoreFeatureItem,
   PharmacophoreScreenResponse,
+  PhysOrgOverviewResponse,
+  PhysOrgPresetItem,
   MdEngineStatusResponse,
   PoseStabilityResponse,
   PlantBiokineticsOverlayResponse,
@@ -107,6 +109,7 @@ import type {
   QsarModelDetailResponse,
   QsarModelSummary,
   QuantumIrResponse,
+  QuantumOrbitalsResponse,
   QuantumProfileResponse,
   ReadAcrossResponse,
   ResistanceDurabilityResponse,
@@ -121,6 +124,7 @@ import type {
   StructureOcrResponse,
   StructureOcrStatusResponse,
   TargetSelectivityResponse,
+  TorsionScanResponse,
   TxGemmaConsensusResponse,
   WideNetScreenResponse,
   ZenodoInspectResponse,
@@ -2072,6 +2076,44 @@ export const serverMolLabApi = {
     request<MysteryCheckResponse>("/api/mollab/spectra/mystery/check", {
       method: "POST",
       body: JSON.stringify({ puzzle_id, guess }),
+    }),
+
+  getPhysOrgPresets: () =>
+    request<{ presets: PhysOrgPresetItem[] }>("/api/mollab/physorg/presets"),
+
+  getPhysOrgOverview: (smiles: string, name = "") =>
+    request<PhysOrgOverviewResponse>("/api/mollab/physorg/overview", {
+      method: "POST",
+      body: JSON.stringify({ smiles, name }),
+    }),
+
+  getCachedQuantumOrbitals: (smiles: string) =>
+    request<{ cached: boolean; result: QuantumOrbitalsResponse | null }>(
+      `/api/mollab/physorg/orbitals/cached?smiles=${encodeURIComponent(smiles)}`
+    ),
+
+  runQuantumOrbitals: (smiles: string, force = false, signal?: AbortSignal) =>
+    request<QuantumOrbitalsResponse>("/api/mollab/physorg/orbitals", {
+      method: "POST",
+      body: JSON.stringify({ smiles, force }),
+      timeoutMs: 120_000,
+      signal,
+    }),
+
+  runTorsionScan: (
+    payload: {
+      smiles: string;
+      dihedral_atoms: number[];
+      refine_xtb?: boolean;
+      force?: boolean;
+    },
+    signal?: AbortSignal
+  ) =>
+    request<TorsionScanResponse>("/api/mollab/physorg/torsion", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 140_000,
+      signal,
     }),
 };
 

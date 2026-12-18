@@ -4,6 +4,7 @@ from .routers import (
     discovery_qsar,
     library,
     notebook,
+    physorg,
     profiler,
     regulatory,
     simulation,
@@ -18,3 +19,4 @@ router.include_router(library.router)
 router.include_router(notebook.router)
 router.include_router(regulatory.router)
 router.include_router(spectra.router)
+router.include_router(physorg.router)

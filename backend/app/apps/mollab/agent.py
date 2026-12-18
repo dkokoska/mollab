@@ -38,6 +38,7 @@ from .plant_selectivity import simulate_crop_weed_selectivity
 from .plant_translation import diagnose_in_vitro_to_plant
 from .pocket_finder import detect_protein_pockets
 from .quantum import compute_quantum_profile
+from .physorg import compute_physorg_overview
 from .retrosynthesis import plan_retrosynthesis
 from .spectra import compute_analytical_bundle
 from .triage import triage_analogs_calibrated
@@ -421,6 +422,18 @@ AGENT_TOOL_DECLARATIONS: List[Dict[str, Any]] = [
         {
             "name": "predict_molecular_spectra",
             "description": "Compute instant analytical spectroscopy profile (exact monoisotopic mass, ESI+/ESI- adducts, Cl/Br MS isotope envelope, key fragmentation losses, functional-group IR bands, and 1H/13C NMR symmetry signals) for any SMILES.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "smiles": {"type": "STRING", "description": "Molecule SMILES."},
+                    "name": {"type": "STRING", "description": "Optional display name."},
+                },
+                "required": ["smiles"],
+            },
+        },
+        {
+            "name": "analyze_stereochem_and_chromophore",
+            "description": "Inspect CIP (R/S, E/Z) stereocenters, meso vs chiral mirror-image superposition, rotatable bonds, and conjugated UV-Vis chromophore lambda_max / perceived color.",
             "parameters": {
                 "type": "OBJECT",
                 "properties": {
@@ -1355,6 +1368,27 @@ def _execute_agent_tool(
             ],
             "nmr_13c_count": spec["nmr"]["unique_carbon_signals"],
         }, f"Spectra ({spec['formula']}, M={spec['exact_mass']}): {len(spec['ir']['bands'])} IR bands, {spec['nmr']['unique_proton_signals']} ¹H NMR signals"
+
+    if tool_name == "analyze_stereochem_and_chromophore":
+        smi = str(args.get("smiles") or "").strip()
+        nm = str(args.get("name") or "").strip()
+        po = compute_physorg_overview(smi, name=nm)
+        st = po["stereochemistry"]
+        uv = po["uvvis"]
+        return {
+            "name": po["name"],
+            "canonical_smiles": po["canonical_smiles"],
+            "stereochem_classification": st["classification"],
+            "superimposable_on_mirror": st["superimposable"],
+            "mirror_rmsd_a": st["mirror_rmsd_a"],
+            "chiral_centers": [{"atom": c["atom_label"], "cip": c["cip_label"], "priority": c["priority_order"]} for c in st["chiral_centers"]],
+            "double_bonds": st["double_bonds"],
+            "rotatable_bond_count": len(po["rotatable_bonds"]),
+            "uvvis_lambda_max_nm": uv["lambda_max_nm"],
+            "perceived_color": uv["perceived_color_name"],
+            "absorbed_band": uv["absorbed_band_name"],
+            "chromophore_motif": uv["chromophore_motif"],
+        }, f"PhysOrg ({po['name']}): {st['classification']} | UV-Vis {uv['lambda_max_nm']} nm ({uv['perceived_color_name']})"
 
     raise ValueError(f"Unknown agent tool '{tool_name}'.")
 

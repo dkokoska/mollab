@@ -3509,3 +3509,129 @@ export interface MysteryCheckResponse {
   explanation_plain: string;
   explanation_chemist: string;
 }
+
+export interface StereochemCenter {
+  atom_idx: number;
+  atom_label: string;
+  cip_label: string;
+  priority_order: string;
+  plain_english: string;
+  chemist_detail: string;
+}
+
+export interface StereochemDoubleBond {
+  begin_idx: number;
+  end_idx: number;
+  stereo: string;
+  label: string;
+}
+
+export interface StereochemBlock {
+  classification: string;
+  superimposable: boolean;
+  mirror_rmsd_a: number;
+  chiral_atom_indices: number[];
+  chiral_centers: StereochemCenter[];
+  double_bonds: StereochemDoubleBond[];
+  original_molblock: string;
+  mirror_molblock: string;
+  aligned_mirror_molblock: string;
+  plain_summary: string;
+  chemist_summary: string;
+}
+
+export interface RotatableBondItem {
+  bond_id: string;
+  label: string;
+  dihedral_atoms: number[];
+  highlight_atoms: number[];
+  current_angle_deg: number;
+  is_biaryl: boolean;
+}
+
+export interface UvVisData {
+  lambda_max_nm: number;
+  secondary_nm?: number | null;
+  perceived_color_name: string;
+  perceived_hex: string;
+  absorbed_band_name: string;
+  is_colored: boolean;
+  chromophore_motif: string;
+  pi_atom_count: number;
+  conjugated_pi_bonds: number;
+  auxochrome_count: number;
+  chromophore_atom_indices: number[];
+  curve: { nm: number; absorbance: number }[];
+  plain_english: string;
+  chemist_detail: string;
+}
+
+export interface PhysOrgOverviewResponse {
+  name: string;
+  canonical_smiles: string;
+  inchikey: string;
+  formula: string;
+  heavy_atom_count: number;
+  svg: string;
+  stereochemistry: StereochemBlock;
+  rotatable_bonds: RotatableBondItem[];
+  uvvis: UvVisData;
+}
+
+export interface QuantumOrbitalCube {
+  id: string;
+  label: string;
+  energy_ev: number;
+  occupancy: number;
+  default_isoval: number;
+  cube_data: string;
+  plain_english: string;
+  chemist_detail: string;
+}
+
+export interface QuantumOrbitalsResponse {
+  canonical_smiles: string;
+  engine_label: string;
+  homo_ev: number;
+  lumo_ev: number;
+  gap_ev: number;
+  molblock_3d: string;
+  energy_ladder: {
+    tag: string;
+    energy_ev: number;
+    occupancy: number;
+    occupied: boolean;
+  }[];
+  orbitals: QuantumOrbitalCube[];
+  runtime_ms: number;
+  cached: boolean;
+}
+
+export interface TorsionScanPoint {
+  angle_deg: number;
+  rel_energy_kcal: number;
+  molblock: string;
+}
+
+export interface TorsionScanResponse {
+  canonical_smiles: string;
+  dihedral_atoms: number[];
+  bond_label: string;
+  engine_label: string;
+  barrier_kcal_mol: number;
+  min_angle_deg: number;
+  max_angle_deg: number;
+  barrier_class: string;
+  plain_summary: string;
+  chemist_summary: string;
+  points: TorsionScanPoint[];
+  runtime_ms: number;
+  cached: boolean;
+}
+
+export interface PhysOrgPresetItem {
+  name: string;
+  smiles: string;
+  tag: string;
+  highlight: string;
+}

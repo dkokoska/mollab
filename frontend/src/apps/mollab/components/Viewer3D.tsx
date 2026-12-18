@@ -41,6 +41,13 @@ interface Props {
     vectors: number[][];
     amplitude?: number;
   } | null;
+  orbitalCube?: {
+    cubeData: string;
+    isoval?: number;
+    posColor?: string;
+    negColor?: string;
+  } | null;
+  mirrorPlaneX?: number | null;
   initialPoseGhostMolblock?: string | null;
   atomScalars?: number[] | null;
   surfaceMode?: "none" | "esp" | "f_minus" | "f_plus" | "f_zero";
@@ -69,6 +76,8 @@ export const Viewer3D: React.FC<Props> = ({
   trajectoryFrames = null,
   activeFrameIndex = 0,
   vibrationData = null,
+  orbitalCube = null,
+  mirrorPlaneX = null,
   initialPoseGhostMolblock = null,
   atomScalars = null,
   surfaceMode = "none",
@@ -490,6 +499,39 @@ export const Viewer3D: React.FC<Props> = ({
           }
         }
 
+        if (orbitalCube?.cubeData) {
+          try {
+            const iso = Math.max(0.008, Math.abs(orbitalCube.isoval ?? 0.035));
+            viewer.addVolumetricData(orbitalCube.cubeData, "cube", {
+              isoval: iso,
+              color: orbitalCube.posColor || "#38bdf8",
+              opacity: 0.76,
+              smoothness: 2,
+            });
+            viewer.addVolumetricData(orbitalCube.cubeData, "cube", {
+              isoval: -iso,
+              color: orbitalCube.negColor || "#f43f5e",
+              opacity: 0.76,
+              smoothness: 2,
+            });
+          } catch {
+            // optional MO cube volumetric surface
+          }
+        }
+
+        if (typeof mirrorPlaneX === "number" && Number.isFinite(mirrorPlaneX)) {
+          try {
+            viewer.addBox({
+              center: { x: mirrorPlaneX, y: 0, z: 0 },
+              dimensions: { w: 0.06, h: 12, d: 12 },
+              color: "#38bdf8",
+              opacity: 0.16,
+            });
+          } catch {
+            // optional mirror divider
+          }
+        }
+
         viewer.render();
       } catch (e) {
         if (!cancelled) {
@@ -525,6 +567,8 @@ export const Viewer3D: React.FC<Props> = ({
     overlayLigandMolblock,
     trajectoryFrames,
     vibrationData,
+    orbitalCube,
+    mirrorPlaneX,
     initialPoseGhostMolblock,
     atomScalars,
     surfaceMode,

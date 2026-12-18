@@ -42,6 +42,7 @@ const LibraryPage = lazy(() => import("./pages/LibraryPage").then((m) => ({ defa
 const LiteraturePage = lazy(() => import("./pages/LiteraturePage").then((m) => ({ default: m.LiteraturePage })));
 const NotebookPage = lazy(() => import("./pages/NotebookPage").then((m) => ({ default: m.NotebookPage })));
 const PbpkPage = lazy(() => import("./pages/PbpkPage").then((m) => ({ default: m.PbpkPage })));
+const PhysOrgPage = lazy(() => import("./pages/PhysOrgPage").then((m) => ({ default: m.PhysOrgPage })));
 const ProfilerPage = lazy(() => import("./pages/ProfilerPage").then((m) => ({ default: m.ProfilerPage })));
 const QsarPage = lazy(() => import("./pages/QsarPage").then((m) => ({ default: m.QsarPage })));
 const SpectraPage = lazy(() => import("./pages/SpectraPage").then((m) => ({ default: m.SpectraPage })));
@@ -49,6 +50,7 @@ const AgentPage = lazy(() => import("./pages/AgentPage").then((m) => ({ default:
 
 const COMPOUND_TABS = new Set([
   "mollab_spectra",
+  "mollab_physorg",
   "mollab_profiler",
   "mollab_docking",
   "mollab_pbpk",
@@ -1756,6 +1758,15 @@ export const MolLabApp: React.FC<AppShellProps> = ({
 
       {activeTab === "mollab_spectra" && (
         <SpectraPage
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          activeProjectId={activeProjectId}
+          onChangeActive={(s, n) => updateActiveCompound(s, n)}
+        />
+      )}
+
+      {activeTab === "mollab_physorg" && (
+        <PhysOrgPage
           activeSmiles={activeSmiles}
           activeName={activeName}
           activeProjectId={activeProjectId}

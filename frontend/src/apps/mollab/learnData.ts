@@ -146,6 +146,18 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
         openAction: { label: "Open Analytical & Spectra", type: "hash", hash: "#/mollab/spectra" },
       },
       {
+        id: "cap_physorg_3d",
+        title: "3D Physical Organic Workbench (Orbitals · Torsion · Chirality · Color)",
+        badge: "New",
+        domains: ["agro", "pharma"],
+        plainQuestion: "Can I see 3D HOMO/LUMO orbitals, twist bonds through 0–360°, test mirror-image chirality, or see why molecules have color?",
+        plainOutcome: "Visualizes live 3D quantum orbital lobes, conformational energy curves, R/S mirror-image overlap tests, and UV-Vis perceived colors.",
+        chemistEngine: "GFN2-xTB --molden 3D Gaussian .cube orbitals + --ohess IR vibrations + 24-step MMFF94s/xTB dihedral PES + Kabsch mirror RMSD + Woodward-Fieser UV-Vis predictor.",
+        highlights: ["3D HOMO/LUMO Cubes", "0–360° Torsion PES", "Mirror Lab & UV-Vis"],
+        openAction: { label: "Open 3D Physical Organic", type: "hash", hash: "#/mollab/physorg" },
+        relatedLabId: "lab_physorg_explore",
+      },
+      {
         id: "cap_hit_discovery",
         title: "Wide-Net Hit Discovery Funnel",
         badge: "Upgraded",
@@ -492,13 +504,13 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
       },
       {
         id: "cap_discovery_agent",
-        title: "27-Tool Autonomous Discovery Agent",
+        title: "28-Tool Autonomous Discovery Agent",
         badge: "Upgraded",
         domains: ["agro", "pharma"],
         plainQuestion: "Can an AI assistant run real calculations across these engines and remember what our team already logged in the notebook?",
         plainOutcome: "Plans multi-step chemistry analyses using real local tools, searches your saved ELN entries, and explains every trade-off clearly.",
-        chemistEngine: "27 live tools (RDKit, ADMET-AI, Docking, TSR ΔΔG, In Planta, Safeners, Field Lab, Spectra MS/IR/NMR, OPSIN IUPAC, MolScribe OCR, Retrosynthesis & search_lab_notebook) + Cloud/Local GPU.",
-        highlights: ["27 Live Tools", "ELN Memory Recall", "Cloud or Local GPU"],
+        chemistEngine: "28 live tools (RDKit, ADMET-AI, Docking, TSR ΔΔG, In Planta, Safeners, Field Lab, Spectra, PhysOrg CIP/UV-Vis, OPSIN IUPAC, MolScribe OCR, Retrosynthesis & search_lab_notebook) + Cloud/Local GPU.",
+        highlights: ["28 Live Tools", "ELN Memory Recall", "Cloud or Local GPU"],
         openAction: {
           label: "Open Discovery Agent",
           type: "agent",
@@ -1259,7 +1271,7 @@ export const GUIDED_LABS: GuidedLab[] = [
     domainTag: "Workspace · ELN & Autonomous Agent",
     duration: "5 min",
     summary:
-      "Turn transient calculations into institutional memory: record structured hypotheses with attached molecule cards in the Computational ELN, export a Project Book PDF, and ask the 27-tool Agent to recall prior findings.",
+      "Turn transient calculations into institutional memory: record structured hypotheses with attached molecule cards in the Computational ELN, export a Project Book PDF, and ask the 28-tool Agent to recall prior findings.",
     seedName: "2,4-D",
     seedSmiles: "O=C(O)COc1ccc(Cl)cc1Cl",
     steps: [
@@ -1297,7 +1309,7 @@ export const GUIDED_LABS: GuidedLab[] = [
         instruction:
           "Open Discovery Agent with the pre-filled ELN recall prompt (and pick Cloud Gemini or Local GPU before sending) to watch search_lab_notebook pull saved project decisions into a fresh analysis.",
         takeaway:
-          "The 27-tool Discovery Agent connects directly to your saved ELN entries—synthesizing past docking, plant translation, and field agronomy runs before proposing next analogs.",
+          "The 28-tool Discovery Agent connects directly to your saved ELN entries—synthesizing past docking, plant translation, and field agronomy runs before proposing next analogs.",
         action: {
           label: "Run ELN Recall in Discovery Agent",
           type: "agent",
@@ -1372,6 +1384,46 @@ export const GUIDED_LABS: GuidedLab[] = [
           type: "library",
           librarySubView: "harvest",
         },
+      },
+    ],
+  },
+  {
+    id: "lab_physorg_explore",
+    title: "Orbitals, Torsion Barriers, Chirality & Color in 3D",
+    level: "Beginner",
+    domainTag: "Explore · 3D Physical Organic",
+    duration: "6 min",
+    summary:
+      "Make abstract physical-organic chemistry visible in 3D: render GFN2-xTB HOMO/LUMO lobes on 1,3-butadiene, spin a biaryl bond through 0–360° to watch atropisomer strain, test mirror-image overlap on meso-tartaric acid, and discover why indigo is blue.",
+    seedName: "1,3-Butadiene",
+    seedSmiles: "C=CC=C",
+    steps: [
+      {
+        id: "po_1",
+        title: "Render 3D HOMO & LUMO Electron Clouds (GFN2-xTB)",
+        instruction:
+          "Open 3D Physical Organic with 1,3-Butadiene and click Run GFN2-xTB 3D Orbitals to inspect the phase nodes of π2 (HOMO) and π3* (LUMO).",
+        takeaway:
+          "Conjugated molecules show alternating cyan (+) and rose (-) orbital lobes—their energy gap ΔE governs both reactivity and UV-Vis light absorption.",
+        action: { label: "Open 3D Physical Organic", type: "hash", hash: "#/mollab/physorg" },
+      },
+      {
+        id: "po_2",
+        title: "Test Mirror Superposition: (R)-Limonene vs Meso-Tartaric Acid",
+        instruction:
+          "Switch to Chirality & 3D Mirror Lab, load (R)-Limonene (non-superimposable enantiomers) and compare with Meso-Tartaric Acid (superimposable despite 2 chiral carbons).",
+        takeaway:
+          "Kabsch 3D superposition proves visually why chiral enantiomers cannot overlap while meso symmetry cancels optical handedness.",
+        action: { label: "Open Mirror Lab", type: "hash", hash: "#/mollab/physorg" },
+      },
+      {
+        id: "po_3",
+        title: "Discover Why Molecules Have Color (Indigo & β-Carotene)",
+        instruction:
+          "Click the Indigo or β-Carotene preset pill and open UV-Vis & Molecular Color to compare absorbed wavelengths vs. the perceived color swatch.",
+        takeaway:
+          "Extending conjugated π chains pushes λmax from UV (<350 nm, white/colorless) into blue/orange visible light, causing the eye to see its complementary color.",
+        action: { label: "Explore Chromophores", type: "hash", hash: "#/mollab/physorg" },
       },
     ],
   },
@@ -1889,6 +1941,25 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       label: "Profile 2,4-D",
       smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
       name: "2,4-D",
+      target: "profiler",
+    },
+  },
+  {
+    id: "physorg_3d",
+    label: "3D Physical Organic: Orbitals, Conformations, Chirality & Color",
+    description:
+      "GFN2-xTB 3D HOMO/LUMO orbitals, 0–360° dihedral torsion scans, atropisomers, CIP mirror superposition, and UV-Vis color.",
+    keys: [
+      "homo_lumo_orbitals",
+      "dihedral_torsion_pes",
+      "atropisomerism",
+      "cip_chirality_meso",
+      "uvvis_chromophore_color",
+    ],
+    example: {
+      label: "Profile (S)-Ibuprofen",
+      smiles: "CC(C)Cc1ccc([C@@H](C)C(=O)O)cc1",
+      name: "Ibuprofen",
       target: "profiler",
     },
   },
