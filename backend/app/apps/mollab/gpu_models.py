@@ -512,7 +512,7 @@ def get_local_gpu_engines_status() -> Dict[str, Any]:
             "ready": True,
             "mode": "RDKit ReactionSMARTS + GFN2-xTB Fukui" if xtb_path else "RDKit ReactionSMARTS + EHT Fukui",
             "license": "BSD (RDKit) / LGPL-3.0 (xtb)",
-            "model_ref": "16 ReactionSMARTS + Ertl IFG + xtb",
+            "model_ref": "36 ReactionSMARTS + 36 Ertl IFG + xtb",
             "reason": "Two-reactant synthesis simulation, Ertl functional group decomposition, atom economy scoring, and frontier Fukui matchmaker ready.",
             "setup_command": "",
         }

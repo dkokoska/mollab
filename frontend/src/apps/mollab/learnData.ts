@@ -164,7 +164,7 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
         domains: ["agro", "pharma"],
         plainQuestion: "What happens if I mix these two molecules together—and which atom actually attacks which?",
         plainOutcome: "Simulates feasible organic couplings with Atom Economy % scores, decomposes Ertl functional groups, runs quantum Fukui matchmaker, and saves products straight to your Library & ELN.",
-        chemistEngine: "16 RDKit ReactionSMARTS templates + Ertl IFG algorithm + GFN2-xTB Klopman–Salem Fukui f⁻/f⁺ matchmaker + two-way Library/ELN write-back.",
+        chemistEngine: "36 RDKit ReactionSMARTS templates + 36-motif Ertl IFG algorithm + GFN2-xTB Klopman–Salem Fukui f⁻/f⁺ matchmaker + two-way Library/ELN write-back.",
         highlights: ["Mix Two Reactants", "Ertl IFG & Atom Economy", "Save to Library & ELN"],
         openAction: { label: "Open Reactions Lab", type: "hash", hash: "#/mollab/reactions" },
         relatedLabId: "lab_reactions_explore",

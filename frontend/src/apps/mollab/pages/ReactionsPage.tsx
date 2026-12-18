@@ -24,6 +24,7 @@ import type {
   FukuiMatchResponse,
   FunctionalGroupsResponse,
   ReactionPresetItem,
+  ReactionReagentItem,
   ReactionSimulateResponse,
   ReactionTemplateMeta,
 } from "../types";
@@ -67,7 +68,9 @@ export const ReactionsPage: React.FC<Props> = ({
   });
 
   const [presets, setPresets] = useState<ReactionPresetItem[]>([]);
+  const [reagents, setReagents] = useState<ReactionReagentItem[]>([]);
   const [templates, setTemplates] = useState<ReactionTemplateMeta[]>([]);
+  const [presetCatFilter, setPresetCatFilter] = useState<string>("All");
   const [projectCompounds, setProjectCompounds] = useState<CompoundRecord[]>([]);
 
   // Reactants state
@@ -107,6 +110,7 @@ export const ReactionsPage: React.FC<Props> = ({
       .getReactionPresets()
       .then((res) => {
         setPresets(res.presets || []);
+        setReagents(res.reagents || []);
         setTemplates(res.templates || []);
       })
       .catch(() => {});
@@ -371,23 +375,45 @@ export const ReactionsPage: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Presets */}
+        {/* Presets with Category Filter */}
         {presets.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-800/80">
-            <span className="text-[10px] uppercase tracking-wider font-bold text-slate-500 mr-1">
-              Reaction Demos:
-            </span>
-            {presets.map((p) => (
-              <button
-                key={p.title}
-                type="button"
-                title={p.highlight}
-                onClick={() => applyPreset(p)}
-                className="px-2 py-1 rounded-md bg-slate-900/75 hover:bg-amber-500/15 border border-slate-800 hover:border-amber-500/40 text-slate-300 hover:text-amber-100 text-[11px] font-medium transition whitespace-nowrap shrink-0"
-              >
-                {p.title}
-              </button>
-            ))}
+          <div className="space-y-2 pt-2 border-t border-slate-800/80">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[10px] uppercase tracking-wider font-bold text-slate-500">
+                Reaction Demos ({presets.length} Curated Synthesis Pathways):
+              </span>
+              <div className="flex flex-wrap items-center gap-1">
+                {["All", ...Array.from(new Set(presets.map((p) => p.category || "General")))].map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setPresetCatFilter(cat)}
+                    className={`px-2 py-0.5 rounded text-[10px] font-semibold transition ${
+                      presetCatFilter === cat
+                        ? "bg-amber-500/20 border border-amber-400/50 text-amber-200"
+                        : "bg-slate-900 border border-slate-800 text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {presets
+                .filter((p) => presetCatFilter === "All" || (p.category || "General") === presetCatFilter)
+                .map((p) => (
+                  <button
+                    key={p.title}
+                    type="button"
+                    title={p.highlight}
+                    onClick={() => applyPreset(p)}
+                    className="px-2 py-1 rounded-md bg-slate-900/75 hover:bg-amber-500/15 border border-slate-800 hover:border-amber-500/40 text-slate-300 hover:text-amber-100 text-[11px] font-medium transition whitespace-nowrap shrink-0"
+                  >
+                    {p.title}
+                  </button>
+                ))}
+            </div>
           </div>
         )}
       </div>
@@ -446,33 +472,56 @@ export const ReactionsPage: React.FC<Props> = ({
               </div>
 
               <div className="lg:col-span-4 space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-[10.5px] font-bold text-emerald-300 uppercase tracking-wider">
-                    Reactant B (Optional for Single-Step)
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <label className="text-[10.5px] font-bold text-emerald-300 uppercase tracking-wider whitespace-nowrap">
+                    Reactant B
                   </label>
-                  {projectCompounds.length > 0 && (
-                    <select
-                      value=""
-                      onChange={(e) => {
-                        const chosen = projectCompounds.find(
-                          (c) => String(c.id) === e.target.value
-                        );
-                        if (chosen) {
-                          setReactantB(chosen.canonical_smiles);
-                          setNameB(chosen.name);
-                        }
-                      }}
-                      className="max-w-[165px] px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-[10px] text-emerald-200 focus:outline-none"
-                      aria-label="Pick Reactant B from Project Library"
-                    >
-                      <option value="">+ Pick from Library...</option>
-                      {projectCompounds.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name} ({c.formula})
-                        </option>
-                      ))}
-                    </select>
-                  )}
+                  <div className="flex items-center gap-1">
+                    {reagents.length > 0 && (
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          const chosen = reagents.find((r) => r.smiles === e.target.value);
+                          if (chosen) {
+                            setReactantB(chosen.smiles);
+                            setNameB(chosen.name.split(" (")[0]);
+                          }
+                        }}
+                        className="max-w-[140px] px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-[10px] text-amber-200 focus:outline-none"
+                        aria-label="Pick Building Block Reagent"
+                      >
+                        <option value="">+ Reagent Shelf...</option>
+                        {reagents.map((r) => (
+                          <option key={`${r.name}-${r.smiles}`} value={r.smiles}>
+                            {r.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {projectCompounds.length > 0 && (
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          const chosen = projectCompounds.find(
+                            (c) => String(c.id) === e.target.value
+                          );
+                          if (chosen) {
+                            setReactantB(chosen.canonical_smiles);
+                            setNameB(chosen.name);
+                          }
+                        }}
+                        className="max-w-[140px] px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-[10px] text-emerald-200 focus:outline-none"
+                        aria-label="Pick Reactant B from Project Library"
+                      >
+                        <option value="">+ Library...</option>
+                        {projectCompounds.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} ({c.formula})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
                 </div>
                 <input
                   type="text"
@@ -923,9 +972,25 @@ export const ReactionsPage: React.FC<Props> = ({
         <ReactionQuizTab
           audience={audience}
           templates={templates}
-          onLoadTemplateInSim={(rxnId) => {
-            setSelectedTemplateId(rxnId);
-            setSubTab("mix");
+          onLoadTemplateInSim={(tpl) => {
+            setSelectedTemplateId(tpl.id);
+            if (tpl.example_a) {
+              setReactantA(tpl.example_a);
+              setNameA(tpl.example_name_a || "");
+              setReactantB(tpl.example_b || "");
+              setNameB(tpl.example_name_b || "");
+              onChangeActive(tpl.example_a, tpl.example_name_a || "");
+              setSubTab("mix");
+              void handleSimulate(
+                tpl.example_a,
+                tpl.example_b || "",
+                tpl.example_name_a || "",
+                tpl.example_name_b || "",
+                tpl.id
+              );
+            } else {
+              setSubTab("mix");
+            }
           }}
         />
       )}

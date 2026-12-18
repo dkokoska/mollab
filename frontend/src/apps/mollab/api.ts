@@ -122,6 +122,7 @@ import type {
   ReactionPresetItem,
   ReactionQuizCheckResponse,
   ReactionQuizItem,
+  ReactionReagentItem,
   ReactionSimulateResponse,
   ReactionTemplateMeta,
   ReadAcrossResponse,
@@ -2143,9 +2144,11 @@ export const serverMolLabApi = {
     }),
 
   getReactionPresets: () =>
-    request<{ presets: ReactionPresetItem[]; templates: ReactionTemplateMeta[] }>(
-      "/api/mollab/reactions/presets"
-    ),
+    request<{
+      presets: ReactionPresetItem[];
+      reagents: ReactionReagentItem[];
+      templates: ReactionTemplateMeta[];
+    }>("/api/mollab/reactions/presets"),
 
   analyzeFunctionalGroups: (smiles: string, name = "") =>
     request<FunctionalGroupsResponse>("/api/mollab/reactions/functional-groups", {

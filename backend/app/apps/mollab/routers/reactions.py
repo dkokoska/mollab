@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from ..db import get_mollab_connection
 from ..reactions import (
+    BUILDING_BLOCK_REAGENTS,
     REACTION_PRESETS,
     REACTION_TEMPLATES,
     analyze_functional_groups,
@@ -49,6 +50,7 @@ class ReactionQuizCheckRequest(BaseModel):
 def read_reaction_presets():
     return {
         "presets": REACTION_PRESETS,
+        "reagents": BUILDING_BLOCK_REAGENTS,
         "templates": [
             {
                 "id": t.id,
@@ -59,6 +61,10 @@ def read_reaction_presets():
                 "byproduct_label": t.byproduct_label,
                 "plain_english": t.plain,
                 "chemist_detail": t.chemist,
+                "example_a": t.example_a,
+                "example_name_a": t.example_name_a,
+                "example_b": t.example_b,
+                "example_name_b": t.example_name_b,
             }
             for t in REACTION_TEMPLATES
         ],

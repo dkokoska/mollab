@@ -3928,11 +3928,18 @@ export interface FukuiMatchResponse {
 
 export interface ReactionPresetItem {
   title: string;
+  category?: string;
   reactant_a: string;
   name_a: string;
   reactant_b: string;
   name_b: string;
   highlight: string;
+}
+
+export interface ReactionReagentItem {
+  name: string;
+  smiles: string;
+  role: string;
 }
 
 export interface ReactionTemplateMeta {
@@ -3944,6 +3951,10 @@ export interface ReactionTemplateMeta {
   byproduct_label: string;
   plain_english: string;
   chemist_detail: string;
+  example_a?: string;
+  example_name_a?: string;
+  example_b?: string;
+  example_name_b?: string;
 }
 
 export interface ReactionQuizItem {

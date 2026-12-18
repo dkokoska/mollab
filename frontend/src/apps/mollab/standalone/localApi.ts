@@ -116,6 +116,7 @@ import type {
   ReactionPresetItem,
   ReactionQuizCheckResponse,
   ReactionQuizItem,
+  ReactionReagentItem,
   ReactionSimulateResponse,
   ReactionTemplateMeta,
   ReadAcrossResponse,
@@ -2190,9 +2191,11 @@ export const localMolLabApi = {
 
   getReactionPresets: async (): Promise<{
     presets: ReactionPresetItem[];
+    reagents: ReactionReagentItem[];
     templates: ReactionTemplateMeta[];
   }> => ({
     presets: [],
+    reagents: [],
     templates: [],
   }),
 

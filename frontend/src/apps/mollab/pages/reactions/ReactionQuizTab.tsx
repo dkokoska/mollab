@@ -5,6 +5,7 @@ import {
   BookOpen,
   CheckCircle2,
   Lightbulb,
+  Search,
   Sparkles,
   XCircle,
 } from "lucide-react";
@@ -20,7 +21,7 @@ const RXN_QUIZ_SOLVED_KEY = "mollab_rxn_quiz_solved_v1";
 interface Props {
   audience: "dual" | "plain" | "chemist";
   templates: ReactionTemplateMeta[];
-  onLoadTemplateInSim: (rxnId: string) => void;
+  onLoadTemplateInSim: (template: ReactionTemplateMeta) => void;
 }
 
 export const ReactionQuizTab: React.FC<Props> = ({
@@ -32,11 +33,16 @@ export const ReactionQuizTab: React.FC<Props> = ({
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string>("");
+  const [diffFilter, setDiffFilter] = useState<string>("All");
   const [hintsShown, setHintsShown] = useState<number>(0);
   const [pickedSmiles, setPickedSmiles] = useState<string>("");
   const [customGuess, setCustomGuess] = useState<string>("");
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<ReactionQuizCheckResponse | null>(null);
+
+  const [atlasCategory, setAtlasCategory] = useState<string>("All");
+  const [atlasSearch, setAtlasSearch] = useState<string>("");
+
   const [solved, setSolved] = useState<Record<string, boolean>>(() => {
     try {
       const raw = window.localStorage.getItem(RXN_QUIZ_SOLVED_KEY);
@@ -69,9 +75,21 @@ export const ReactionQuizTab: React.FC<Props> = ({
     };
   }, []);
 
+  const filteredQuizzes = useMemo(
+    () =>
+      diffFilter === "All"
+        ? quizzes
+        : quizzes.filter((q) => q.difficulty === diffFilter),
+    [quizzes, diffFilter]
+  );
+
   const activeQuiz = useMemo(
-    () => quizzes.find((q) => q.id === activeId) ?? quizzes[0] ?? null,
-    [quizzes, activeId]
+    () =>
+      filteredQuizzes.find((q) => q.id === activeId) ??
+      filteredQuizzes[0] ??
+      quizzes[0] ??
+      null,
+    [filteredQuizzes, quizzes, activeId]
   );
 
   const selectQuiz = (qid: string) => {
@@ -110,17 +128,50 @@ export const ReactionQuizTab: React.FC<Props> = ({
   };
 
   const solvedCount = quizzes.filter((q) => solved[q.id]).length;
+  const atlasCategories = useMemo(
+    () => ["All", ...Array.from(new Set(templates.map((t) => t.category)))],
+    [templates]
+  );
+  const filteredTemplates = useMemo(() => {
+    const q = atlasSearch.trim().toLowerCase();
+    return templates.filter((t) => {
+      if (atlasCategory !== "All" && t.category !== atlasCategory) return false;
+      if (!q) return true;
+      return (
+        t.name.toLowerCase().includes(q) ||
+        t.category.toLowerCase().includes(q) ||
+        t.conditions.toLowerCase().includes(q) ||
+        t.plain_english.toLowerCase().includes(q)
+      );
+    });
+  }, [templates, atlasCategory, atlasSearch]);
 
   return (
     <div className="space-y-5">
       {/* Predict the Product Quiz */}
       <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Award className="w-4 h-4 text-amber-300" />
             <span className="font-bold text-xs text-slate-100">
               Predict the Major Product Challenge ({solvedCount} / {quizzes.length} Solved)
             </span>
+            <div className="flex items-center gap-1 ml-2">
+              {["All", "Beginner", "Intermediate", "Advanced"].map((lvl) => (
+                <button
+                  key={lvl}
+                  type="button"
+                  onClick={() => setDiffFilter(lvl)}
+                  className={`px-2 py-0.5 rounded text-[10px] font-semibold transition ${
+                    diffFilter === lvl
+                      ? "bg-cyan-500/20 border border-cyan-400/50 text-cyan-200"
+                      : "bg-slate-900 border border-slate-800 text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {lvl}
+                </button>
+              ))}
+            </div>
           </div>
           {activeQuiz && hintsShown < activeQuiz.hints.length && (
             <button
@@ -138,8 +189,8 @@ export const ReactionQuizTab: React.FC<Props> = ({
 
         {!loading && activeQuiz && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-            <div className="lg:col-span-3 space-y-2">
-              {quizzes.map((q) => {
+            <div className="lg:col-span-3 space-y-2 max-h-[520px] overflow-y-auto pr-1">
+              {filteredQuizzes.map((q) => {
                 const isSel = q.id === activeQuiz.id;
                 const isDone = Boolean(solved[q.id]);
                 return (
@@ -310,12 +361,44 @@ export const ReactionQuizTab: React.FC<Props> = ({
 
       {/* Named Reaction Reference Atlas */}
       <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
-        <div className="flex items-center gap-2 font-bold text-xs text-slate-100">
-          <BookOpen className="w-4 h-4 text-cyan-300" />
-          <span>Built-In ReactionSMARTS Atlas ({templates.length} Transformations)</span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 font-bold text-xs text-slate-100">
+            <BookOpen className="w-4 h-4 text-cyan-300" />
+            <span>
+              Built-In ReactionSMARTS Atlas ({filteredTemplates.length} of {templates.length} Transformations)
+            </span>
+          </div>
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={atlasSearch}
+              onChange={(e) => setAtlasSearch(e.target.value)}
+              placeholder="Filter reactions or reagents..."
+              className="pl-7 pr-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-100 w-56 focus:outline-none focus:border-cyan-500/50"
+            />
+          </div>
         </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {atlasCategories.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setAtlasCategory(cat)}
+              className={`px-2.5 py-1 rounded-lg text-[10.5px] font-semibold transition ${
+                atlasCategory === cat
+                  ? "bg-cyan-500/20 border border-cyan-400/50 text-cyan-200"
+                  : "bg-slate-900 border border-slate-800 text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
-          {templates.map((t) => (
+          {filteredTemplates.map((t) => (
             <div
               key={t.id}
               className="rounded-xl bg-slate-900/65 border border-slate-800 p-3 flex flex-col justify-between gap-2"
@@ -342,10 +425,10 @@ export const ReactionQuizTab: React.FC<Props> = ({
                 <span className="text-[10px] text-slate-400 truncate">{t.byproduct_label}</span>
                 <button
                   type="button"
-                  onClick={() => onLoadTemplateInSim(t.id)}
+                  onClick={() => onLoadTemplateInSim(t)}
                   className="px-2 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 text-[10.5px] font-semibold whitespace-nowrap shrink-0"
                 >
-                  Use in Simulator
+                  {t.example_a ? "Try Example in Sim" : "Use in Simulator"}
                 </button>
               </div>
             </div>
