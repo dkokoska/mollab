@@ -159,7 +159,7 @@ export const PlatformMapTab: React.FC<Props> = ({
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-100">
                 <LayoutGrid className="w-3.5 h-3.5 text-cyan-300" />
-                MolLab Capability Atlas — 6 Discovery Stages at a Glance
+                MolLab Capability Atlas — {PLATFORM_CAPABILITY_STAGES.length} Stages at a Glance
               </span>
               <span className="px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700/80 text-[10px] font-medium text-slate-300">
                 {activeLensHint}

@@ -76,7 +76,7 @@ export interface AtlasCategoryMeta {
     label: string;
     smiles: string;
     name: string;
-    target: "profiler" | "pbpk" | "docking";
+    target: "profiler" | "pbpk" | "docking" | "spectra" | "physorg" | "reactions" | "bench";
   };
 }
 
@@ -104,36 +104,12 @@ export interface PlatformCapabilityStage {
 
 export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
   {
-    id: "stage_discover",
+    id: "stage_explore",
     stepNum: "1",
-    title: "Discover · Find & Extract Leads",
-    subtitle: "Fast IUPAC/image structure capture, ChEMBL/PubChem harvesting, wide-net screening, and automated patent ingestion",
-    accent: "emerald",
+    title: "Explore · General, Analytical & Bench Chemistry",
+    subtitle: "Spectroscopy & chromatography QC, 3D quantum orbitals & chirality, organic reactions, and wet-lab pH/kinetics fitting",
+    accent: "cyan",
     items: [
-      {
-        id: "cap_iupac_ocr",
-        title: "OPSIN IUPAC & Image → SMILES OCR (MolScribe GPU)",
-        badge: "New",
-        domains: ["agro", "pharma"],
-        plainQuestion: "Can I paste a systematic IUPAC name or screenshot of a 2D chemical drawing instead of typing SMILES?",
-        plainOutcome: "Instantly converts systematic chemical names or clipboard/file images of 2D structures into verified molecules from the top bar, Home, Profiler, or Doc2Mol.",
-        chemistEngine: "OPSIN systematic IUPAC parser (Web API + SQLite cache / local py2opsin auto-upgrade) + local RTX CUDA MolScribe Swin-Base image-to-graph OCR + optional Gemini Vision multi-structure fallback + RDKit canonicalization.",
-        highlights: ["OPSIN IUPAC", "MolScribe GPU OCR", "Ctrl+V Image Anywhere"],
-        openAction: { label: "Open Image → SMILES", type: "ocr" },
-        relatedLabId: "lab_iupac_ocr_harvest",
-      },
-      {
-        id: "cap_public_harvest_deck",
-        title: "Public Harvest (ChEMBL / PubChem) & 37k Local Deck",
-        badge: "New",
-        domains: ["agro", "pharma"],
-        plainQuestion: "How do I pull real agrochemical or drug compound series—or browse local reference libraries—without hunting SMILES one by one?",
-        plainOutcome: "Harvests ready-to-screen compound sets from ChEMBL and PubChem into your active Project, or lets you browse 37,000+ offline reference structures with balanced Surprise Me picks.",
-        chemistEngine: "10 curated ChEMBL + PubChem harvest presets + custom keyword/MW queries + bulk Project import + 37,456-row offline Starter Deck (HRAC/FRAC/IRAC, ApisTox, EFSA/ECOTOX, ChemDiv).",
-        highlights: ["10 Harvest Presets", "37k Offline Deck", "1-Click Project Import"],
-        openAction: { label: "Open Public Harvest", type: "library", librarySubView: "harvest" },
-        relatedLabId: "lab_iupac_ocr_harvest",
-      },
       {
         id: "cap_analytical_spectra",
         title: "Analytical & Spectra Workbench (IR · MS · NMR · HPLC)",
@@ -181,6 +157,39 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
         openAction: { label: "Open Bench & Equilibria", type: "hash", hash: "#/mollab/bench" },
         relatedLabId: "lab_bench_explore",
       },
+    ],
+  },
+  {
+    id: "stage_discover",
+    stepNum: "2",
+    title: "Discover · Find & Extract Leads",
+    subtitle: "Fast IUPAC/image structure capture, ChEMBL/PubChem harvesting, wide-net screening, and automated patent ingestion",
+    accent: "emerald",
+    items: [
+      {
+        id: "cap_iupac_ocr",
+        title: "OPSIN IUPAC & Image → SMILES OCR (MolScribe GPU)",
+        badge: "New",
+        domains: ["agro", "pharma"],
+        plainQuestion: "Can I paste a systematic IUPAC name or screenshot of a 2D chemical drawing instead of typing SMILES?",
+        plainOutcome: "Instantly converts systematic chemical names or clipboard/file images of 2D structures into verified molecules from the top bar, Home, Profiler, or Doc2Mol.",
+        chemistEngine: "OPSIN systematic IUPAC parser (Web API + SQLite cache / local py2opsin auto-upgrade) + local RTX CUDA MolScribe Swin-Base image-to-graph OCR + optional Gemini Vision multi-structure fallback + RDKit canonicalization.",
+        highlights: ["OPSIN IUPAC", "MolScribe GPU OCR", "Ctrl+V Image Anywhere"],
+        openAction: { label: "Open Image → SMILES", type: "ocr" },
+        relatedLabId: "lab_iupac_ocr_harvest",
+      },
+      {
+        id: "cap_public_harvest_deck",
+        title: "Public Harvest (ChEMBL / PubChem) & 37k Local Deck",
+        badge: "New",
+        domains: ["agro", "pharma"],
+        plainQuestion: "How do I pull real agrochemical or drug compound series—or browse local reference libraries—without hunting SMILES one by one?",
+        plainOutcome: "Harvests ready-to-screen compound sets from ChEMBL and PubChem into your active Project, or lets you browse 37,000+ offline reference structures with balanced Surprise Me picks.",
+        chemistEngine: "10 curated ChEMBL + PubChem harvest presets + custom keyword/MW queries + bulk Project import + 37,456-row offline Starter Deck (HRAC/FRAC/IRAC, ApisTox, EFSA/ECOTOX, ChemDiv).",
+        highlights: ["10 Harvest Presets", "37k Offline Deck", "1-Click Project Import"],
+        openAction: { label: "Open Public Harvest", type: "library", librarySubView: "harvest" },
+        relatedLabId: "lab_iupac_ocr_harvest",
+      },
       {
         id: "cap_hit_discovery",
         title: "Wide-Net Hit Discovery Funnel",
@@ -209,7 +218,7 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
   },
   {
     id: "stage_profile",
-    stepNum: "2",
+    stepNum: "3",
     title: "Profile & Safety · Regulatory & Alerts",
     subtitle: "Multi-lens ADMET profiling, environmental fate checks, and experimental data anchoring",
     accent: "cyan",
@@ -275,7 +284,7 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
   },
   {
     id: "stage_biokinetics",
-    stepNum: "3",
+    stepNum: "4",
     title: "Biokinetics & Field Lab · Test Tube to Farm",
     subtitle: "Whole-plant movement, in vitro-to-in planta diagnosis, crop safeners, and tank-mix agronomy",
     accent: "teal",
@@ -355,7 +364,7 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
   },
   {
     id: "stage_binding",
-    stepNum: "4",
+    stepNum: "5",
     title: "3D Binding & Resistance · Pocket Fit",
     subtitle: "Interactive 3D enzyme pockets, 2D atom-residue contact maps, and analog series comparison",
     accent: "amber",
@@ -471,7 +480,7 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
   },
   {
     id: "stage_optimize",
-    stepNum: "5",
+    stepNum: "6",
     title: "Optimize & ML · Custom Models & Analogs",
     subtitle: "Scaffold-validated machine learning, analog side-by-side matrices, and evolutionary lead design",
     accent: "violet",
@@ -509,7 +518,7 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
   },
   {
     id: "stage_workspace",
-    stepNum: "6",
+    stepNum: "7",
     title: "Workspace Memory & AI · Decisions & Recall",
     subtitle: "Persistent Electronic Lab Notebook, tool-grounded Autonomous Agent, and PDF reporting",
     accent: "indigo",
@@ -2024,10 +2033,10 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       "jcamp_mzml",
     ],
     example: {
-      label: "Profile 2,4-D",
+      label: "Inspect 2,4-D Spectra",
       smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
       name: "2,4-D",
-      target: "profiler",
+      target: "spectra",
     },
   },
   {
@@ -2043,10 +2052,10 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       "uvvis_chromophore_color",
     ],
     example: {
-      label: "Profile (S)-Ibuprofen",
+      label: "Explore (S)-Ibuprofen in 3D",
       smiles: "CC(C)Cc1ccc([C@@H](C)C(=O)O)cc1",
       name: "Ibuprofen",
-      target: "profiler",
+      target: "physorg",
     },
   },
   {
@@ -2061,10 +2070,10 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       "reaction_smarts",
     ],
     example: {
-      label: "Inspect Aspirin",
+      label: "Open Aspirin in Reactions Lab",
       smiles: "CC(=O)Oc1ccccc1C(=O)O",
       name: "Aspirin",
-      target: "profiler",
+      target: "reactions",
     },
   },
   {
@@ -2082,7 +2091,7 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       label: "Titrate Ciprofloxacin",
       smiles: "O=C(O)c1cn(C2CC2)c2cc(N3CCNCC3)c(F)cc2c1=O",
       name: "Ciprofloxacin",
-      target: "profiler",
+      target: "bench",
     },
   },
 ];

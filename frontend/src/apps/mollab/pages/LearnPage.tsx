@@ -57,7 +57,18 @@ interface Props {
   onOpenMolecule: (
     smiles: string,
     name: string,
-    tab: "profiler" | "pbpk" | "pbpk_translation" | "pbpk_field" | "docking" | "leadlab" | "agent"
+    tab:
+      | "profiler"
+      | "pbpk"
+      | "pbpk_translation"
+      | "pbpk_field"
+      | "docking"
+      | "leadlab"
+      | "agent"
+      | "spectra"
+      | "physorg"
+      | "reactions"
+      | "bench"
   ) => void;
   onSendToCompare: (items: { name: string; smiles: string }[]) => void;
   onOpenAgentPrompt: (prompt: string, smiles?: string, name?: string) => void;
@@ -103,6 +114,7 @@ export const LearnPage: React.FC<Props> = ({
   }, [initialSubTab]);
 
   // ── Tab 1: Guided Labs state ───────────────────────────────────────────────
+  const [labTrack, setLabTrack] = useState<"all" | "explore" | "agro" | "pharma" | "ml3d">("all");
   const [activeLabId, setActiveLabId] = useState<string>(ORDERED_GUIDED_LABS[0].id);
   const [completedSteps, setCompletedSteps] = useState<Record<string, boolean>>(() => {
     try {
@@ -124,9 +136,30 @@ export const LearnPage: React.FC<Props> = ({
     }
   }, [completedSteps]);
 
+  const filteredGuidedLabs = useMemo(() => {
+    if (labTrack === "all") return ORDERED_GUIDED_LABS;
+    return ORDERED_GUIDED_LABS.filter((lab) => {
+      const t = lab.domainTag.toLowerCase();
+      if (labTrack === "explore") return t.includes("explore") || t.includes("discover");
+      if (labTrack === "agro") return t.includes("crop") || t.includes("agro") || t.includes("field") || t.includes("fate");
+      if (labTrack === "pharma")
+        return (
+          t.includes("safety") ||
+          t.includes("fate") ||
+          t.includes("pharmacokinetics") ||
+          t.includes("discovery") ||
+          t.includes("regulatory")
+        );
+      return t.includes("3d") || t.includes("qsar") || t.includes("workspace");
+    });
+  }, [labTrack]);
+
   const activeLab = useMemo(
-    () => ORDERED_GUIDED_LABS.find((l) => l.id === activeLabId) ?? ORDERED_GUIDED_LABS[0],
-    [activeLabId]
+    () =>
+      filteredGuidedLabs.find((l) => l.id === activeLabId) ??
+      filteredGuidedLabs[0] ??
+      ORDERED_GUIDED_LABS[0],
+    [filteredGuidedLabs, activeLabId]
   );
 
   const totalSteps = useMemo(
@@ -336,7 +369,7 @@ export const LearnPage: React.FC<Props> = ({
               <span>Molecule Learning Center</span>
             </h1>
             <p className="text-[11px] text-slate-400">
-              Hands-on chemistry intuition built on MolLab&apos;s real descriptors, PBPK curves, 3D docking, and regulatory rules.
+              Hands-on chemistry intuition spanning Spectra, 3D Quantum Orbitals, Reactions, Bench Equilibria, PBPK, Docking, and Regulatory rules.
             </p>
           </div>
           {onStartWalkthrough && (
@@ -478,10 +511,35 @@ export const LearnPage: React.FC<Props> = ({
             )}
           </div>
 
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: "all", label: `All Labs (${ORDERED_GUIDED_LABS.length})` },
+                { id: "explore", label: "Explore & Input" },
+                { id: "agro", label: "Agro & Field" },
+                { id: "pharma", label: "Safety, PBPK & Reg" },
+                { id: "ml3d", label: "3D, QSAR & ELN" },
+              ] as const
+            ).map((tr) => (
+              <button
+                key={tr.id}
+                type="button"
+                onClick={() => setLabTrack(tr.id)}
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                  labTrack === tr.id
+                    ? "bg-amber-500/20 border-amber-400/50 text-amber-200"
+                    : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                {tr.label}
+              </button>
+            ))}
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
             {/* Lab Selector List */}
-            <div className="lg:col-span-4 space-y-2">
-              {ORDERED_GUIDED_LABS.map((lab) => {
+            <div className="lg:col-span-4 space-y-2 max-h-[640px] overflow-y-auto pr-1">
+              {filteredGuidedLabs.map((lab) => {
                 const doneCount = lab.steps.filter((s) => completedSteps[s.id]).length;
                 const isSel = lab.id === activeLab.id;
                 return (
