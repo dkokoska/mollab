@@ -100,8 +100,8 @@ export const REAL_WORLD_CASE_STUDIES: CaseStudyRecord[] = [
       "Mild, conformationally positioned covalent warheads restore durable target occupancy against KM(ATP)-restoring gatekeeper mutations.",
     citation: {
       label: "Finlay M. R. V. et al., J. Med. Chem. 2014",
-      doi: "10.1021/jm5004404",
-      url: "https://doi.org/10.1021/jm5004404",
+      doi: "10.1021/jm500973a",
+      url: "https://doi.org/10.1021/jm500973a",
     },
     molecules: [
       {

@@ -52,11 +52,11 @@ export const WATCH_READ_BY_TOPIC: Record<WatchReadTopic, WatchReadItem[]> = {
     {
       id: "wr_spectra_sdbs",
       kind: "reference",
-      title: "AIST SDBS Organic Spectral Database (Experimental IR / NMR / MS)",
-      source: "AIST SDBS Japan",
+      title: "NIST Chemistry WebBook (Experimental IR / Mass / UV-Vis Spectra)",
+      source: "NIST Standard Reference DB",
       badge: "Reference DB",
-      summary: "Cross-check MolLab simulated spectra against real laboratory FT-IR, EI-MS, and 1H/13C NMR recordings.",
-      url: "https://sdbs.db.aist.go.jp/",
+      summary: "Cross-check MolLab simulated spectra against real laboratory FT-IR, EI-MS, and UV-Vis reference recordings.",
+      url: "https://webbook.nist.gov/chemistry/",
     },
   ],
 
@@ -77,7 +77,7 @@ export const WATCH_READ_BY_TOPIC: Record<WatchReadTopic, WatchReadItem[]> = {
       source: "Chemistry LibreTexts (Morsch)",
       badge: "Open Textbook",
       summary: "Step-by-step stereochemical assignment, optical activity, and conformational Newman strain analysis.",
-      url: "https://chem.libretexts.org/Bookshelves/Organic_Chemistry/Organic_Chemistry_(Morsch_et_al.)/04%3A_Stereochemistry",
+      url: "https://chem.libretexts.org/Bookshelves/Organic_Chemistry/Organic_Chemistry_(Morsch_et_al.)/05%3A_Stereochemistry_at_Tetrahedral_Centers",
     },
     {
       id: "wr_physorg_xtb_doi",
@@ -107,7 +107,7 @@ export const WATCH_READ_BY_TOPIC: Record<WatchReadTopic, WatchReadItem[]> = {
       source: "Chemistry LibreTexts (Morsch)",
       badge: "Open Textbook",
       summary: "Curved-arrow energetics, leaving-group pKa trends, and solvent polarity effects across alkyl halides.",
-      url: "https://chem.libretexts.org/Bookshelves/Organic_Chemistry/Organic_Chemistry_(Morsch_et_al.)/11%3A_Reactions_of_Alkyl_Halides_-_Nucleophilic_Substitutions_and_Eliminations",
+      url: "https://chem.libretexts.org/Bookshelves/Organic_Chemistry/Organic_Chemistry_(Morsch_et_al.)/11%3A_Reactions_of_Alkyl_Halides-_Nucleophilic_Substitutions_and_Eliminations",
     },
     {
       id: "wr_rxn_ertl_ifg",
@@ -137,7 +137,7 @@ export const WATCH_READ_BY_TOPIC: Record<WatchReadTopic, WatchReadItem[]> = {
       source: "Chemistry LibreTexts",
       badge: "Open Textbook",
       summary: "Mathematical relationship connecting pH, pKa, ionized fraction, and physiological buffer preparation.",
-      url: "https://chem.libretexts.org/Bookshelves/Physical_and_Theoretical_Chemistry_Textbook_Maps/Supplemental_Modules_(Physical_and_Theoretical_Chemistry)/Acids_and_Bases/Buffers/Henderson-Hasselbalch_Equation",
+      url: "https://chem.libretexts.org/Bookshelves/Physical_and_Theoretical_Chemistry_Textbook_Maps/Supplemental_Modules_(Physical_and_Theoretical_Chemistry)/Acids_and_Bases/Buffers/Henderson-Hasselbalch_Approximation",
     },
     {
       id: "wr_bench_libre_kin",
@@ -146,7 +146,7 @@ export const WATCH_READ_BY_TOPIC: Record<WatchReadTopic, WatchReadItem[]> = {
       source: "Chemistry LibreTexts",
       badge: "Open Textbook",
       summary: "Interpreting KM, Vmax, 4-parameter logistic IC50 inflections, and standard curve LOD / LOQ propagation.",
-      url: "https://chem.libretexts.org/Bookshelves/Biological_Chemistry/Supplemental_Modules_(Biological_Chemistry)/Enzymes/Enzyme_Kinetics",
+      url: "https://chem.libretexts.org/Bookshelves/Biological_Chemistry/Supplemental_Modules_(Biological_Chemistry)/Enzymes/Enzymatic_Kinetics",
     },
   ],
 
@@ -176,7 +176,7 @@ export const WATCH_READ_BY_TOPIC: Record<WatchReadTopic, WatchReadItem[]> = {
       source: "Finlay M. R. V. et al., J. Med. Chem. 2014",
       badge: "DOI Paper",
       summary: "Benchmark case study for balancing covalent Cys797 potency, T790M resistance, and wild-type safety margins.",
-      url: "https://doi.org/10.1021/jm5004404",
+      url: "https://doi.org/10.1021/jm500973a",
     },
   ],
 

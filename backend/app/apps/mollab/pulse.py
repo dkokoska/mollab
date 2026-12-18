@@ -208,8 +208,8 @@ _OFFLINE_CURATED_PULSE: list[dict[str, Any]] = [
             "How an irreversible Michael acceptor tuned to Cys797 restores nanomolar potency over T790M "
             "mutants while preserving selectivity over wild-type EGFR compared to Gefitinib."
         ),
-        "url": "https://doi.org/10.1021/jm5004404",
-        "doi": "10.1021/jm5004404",
+        "url": "https://doi.org/10.1021/jm500973a",
+        "doi": "10.1021/jm500973a",
         "published": "Curated Classic",
         "authors": "Finlay M. R. V. et al.",
         "mentioned_molecules": [FLAGSHIP_MOLECULES[1], FLAGSHIP_MOLECULES[16]],
@@ -276,8 +276,8 @@ _OFFLINE_CURATED_PULSE: list[dict[str, Any]] = [
             "Beta-triketone enolates chelate the non-heme iron cofactor of plant HPPD to bleach broadleaf "
             "weeds while crop CYP hydroxylation protects maize."
         ),
-        "url": "https://doi.org/10.1021/jf010539i",
-        "doi": "10.1021/jf010539i",
+        "url": "https://doi.org/10.1002/ps.344",
+        "doi": "10.1002/ps.344",
         "published": "Curated Classic",
         "authors": "Mitchell G. et al.",
         "mentioned_molecules": [FLAGSHIP_MOLECULES[40]],
@@ -310,8 +310,8 @@ _OFFLINE_CURATED_PULSE: list[dict[str, Any]] = [
             "Best practices for optical chemical structure recognition (MolScribe) and IUPAC parsing "
             "(OPSIN) when curating Markush patent examples into validated SMILES tables."
         ),
-        "url": "https://doi.org/10.1186/s13321-023-00717-3",
-        "doi": "10.1186/s13321-023-00717-3",
+        "url": "https://doi.org/10.1038/s41467-023-40782-0",
+        "doi": "10.1038/s41467-023-40782-0",
         "published": "Curated Classic",
         "authors": "Rajan K., Brinkhaus H. O. et al.",
         "mentioned_molecules": [],
