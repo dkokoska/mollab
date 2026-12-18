@@ -61,7 +61,9 @@ interface Props {
   ) => void;
   onSendToCompare: (items: { name: string; smiles: string }[]) => void;
   onOpenAgentPrompt: (prompt: string, smiles?: string, name?: string) => void;
-  onOpenLibraryTab?: (subView: "library" | "notebook" | "alerts" | "datasets" | "assays" | "iuclid" | "qsar") => void;
+  onOpenLibraryTab?: (subView: "library" | "harvest" | "notebook" | "alerts" | "datasets" | "assays" | "iuclid" | "qsar") => void;
+  onOpenStructureOcr?: () => void;
+  onOpenStarterDeck?: () => void;
   onStartWalkthrough?: () => void;
   onNavigateHash: (hash: string) => void;
 }
@@ -87,6 +89,8 @@ export const LearnPage: React.FC<Props> = ({
   onSendToCompare,
   onOpenAgentPrompt,
   onOpenLibraryTab,
+  onOpenStructureOcr,
+  onOpenStarterDeck,
   onStartWalkthrough,
   onNavigateHash,
 }) => {
@@ -240,6 +244,14 @@ export const LearnPage: React.FC<Props> = ({
     }
     if (action.type === "hash" && action.hash) {
       onNavigateHash(action.hash);
+      return;
+    }
+    if (action.type === "ocr") {
+      onOpenStructureOcr?.();
+      return;
+    }
+    if (action.type === "starter_deck") {
+      onOpenStarterDeck?.();
       return;
     }
     if (action.type === "library") {

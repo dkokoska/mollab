@@ -499,6 +499,18 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
       "Translates 2D skeletal chemical drawings from screenshots, clipboard pastes, or patent figures into RDKit-validated SMILES using local PyTorch GPU MolScribe (Swin-Base image-to-graph) with optional Gemini Vision fallback for multi-structure pages.",
     why: "Lets chemists paste or drop any structure figure straight into MolLab without redrawing bonds atom by atom.",
   },
+  public_harvest: {
+    title: "On-Demand Public Harvest (ChEMBL & PubChem)",
+    summary:
+      "Fetches curated agrochemical and medicinal-chemistry compound series (10 built-in ChEMBL/PubChem presets or custom keyword/MW queries) with canonical SMILES and bioactivity/property metadata, ready to import directly into a Project or Screening Pool.",
+    why: "Eliminates manual SMILES gathering so chemists can assemble real benchmark cohorts, scaffold families, or custom target series in seconds.",
+  },
+  starter_deck: {
+    title: "Offline Local Starter Deck (37,000+ Indexed Compounds)",
+    summary:
+      "Instant local browser over MolLab's indexed reference libraries (HRAC/FRAC/IRAC pesticides, ApisTox, EFSA/ECOTOX, ChemDiv, and ChEMBL agro/pharma slices) with class filtering, search, and balanced Surprise Me sampling.",
+    why: "Works 100% offline with zero external API latency so you can jump straight into profiling, comparison, or Hit Discovery from realistic reference scaffolds.",
+  },
   literature_dossier: {
     title: "PubMed & OpenAlex Literature Dossier",
     summary: "Queries NCBI PubMed and OpenAlex in real time for peer-reviewed papers, citations, and open-access PDFs, then cross-references published class liabilities against your compound's ADMET profile.",

@@ -1743,6 +1743,11 @@ export const MolLabApp: React.FC<AppShellProps> = ({
             }
           }}
           onStartWalkthrough={() => setWalkthroughOpen(true)}
+          onOpenStructureOcr={() => {
+            setOcrInitialFile(null);
+            setOcrModalOpen(true);
+          }}
+          onOpenStarterDeck={() => setStarterDeckOpen(true)}
           onNavigateHash={onNavigateHash}
         />
       )}

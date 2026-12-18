@@ -14,11 +14,13 @@ export interface LabActionSpec {
     | "agent"
     | "library"
     | "leadlab"
+    | "ocr"
+    | "starter_deck"
     | "hash";
   smiles?: string;
   name?: string;
   domain?: DomainProfileId;
-  librarySubView?: "library" | "notebook" | "alerts" | "datasets" | "assays" | "iuclid" | "qsar";
+  librarySubView?: "library" | "harvest" | "notebook" | "alerts" | "datasets" | "assays" | "iuclid" | "qsar";
   hash?: string;
   compareItems?: { name: string; smiles: string }[];
   playgroundSeedId?: string;
@@ -105,28 +107,54 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
     id: "stage_discover",
     stepNum: "1",
     title: "Discover · Find & Extract Leads",
-    subtitle: "Wide-net virtual screening, scaffold hopping, and automated literature/patent ingestion",
+    subtitle: "Fast IUPAC/image structure capture, ChEMBL/PubChem harvesting, wide-net screening, and automated patent ingestion",
     accent: "emerald",
     items: [
       {
+        id: "cap_iupac_ocr",
+        title: "OPSIN IUPAC & Image → SMILES OCR (MolScribe GPU)",
+        badge: "New",
+        domains: ["agro", "pharma"],
+        plainQuestion: "Can I paste a systematic IUPAC name or screenshot of a 2D chemical drawing instead of typing SMILES?",
+        plainOutcome: "Instantly converts systematic chemical names or clipboard/file images of 2D structures into verified molecules from the top bar, Home, Profiler, or Doc2Mol.",
+        chemistEngine: "OPSIN systematic IUPAC parser (Web API + SQLite cache / local py2opsin auto-upgrade) + local RTX CUDA MolScribe Swin-Base image-to-graph OCR + optional Gemini Vision multi-structure fallback + RDKit canonicalization.",
+        highlights: ["OPSIN IUPAC", "MolScribe GPU OCR", "Ctrl+V Image Anywhere"],
+        openAction: { label: "Open Image → SMILES", type: "ocr" },
+        relatedLabId: "lab_iupac_ocr_harvest",
+      },
+      {
+        id: "cap_public_harvest_deck",
+        title: "Public Harvest (ChEMBL / PubChem) & 37k Local Deck",
+        badge: "New",
+        domains: ["agro", "pharma"],
+        plainQuestion: "How do I pull real agrochemical or drug compound series—or browse local reference libraries—without hunting SMILES one by one?",
+        plainOutcome: "Harvests ready-to-screen compound sets from ChEMBL and PubChem into your active Project, or lets you browse 37,000+ offline reference structures with balanced Surprise Me picks.",
+        chemistEngine: "10 curated ChEMBL + PubChem harvest presets + custom keyword/MW queries + bulk Project import + 37,456-row offline Starter Deck (HRAC/FRAC/IRAC, ApisTox, EFSA/ECOTOX, ChemDiv).",
+        highlights: ["10 Harvest Presets", "37k Offline Deck", "1-Click Project Import"],
+        openAction: { label: "Open Public Harvest", type: "library", librarySubView: "harvest" },
+        relatedLabId: "lab_iupac_ocr_harvest",
+      },
+      {
         id: "cap_hit_discovery",
         title: "Wide-Net Hit Discovery Funnel",
+        badge: "Upgraded",
         domains: ["agro", "pharma"],
         plainQuestion: "What known or similar molecules already exist—and how can I tweak mine without copying a competitor's patent?",
-        plainOutcome: "Screens hundreds of analogs in seconds, removes patent overlaps, and highlights top clean candidates.",
-        chemistEngine: "BRICS scaffold hopping + 127 HRAC/FRAC/IRAC MoA targets + ChEMBL read-across + Local QSAR Scoring + MMP cliffs.",
-        highlights: ["BRICS Hopping", "Patent Exclusion", "127 Agro Targets"],
+        plainOutcome: "Screens built-in agro pools or your active Project cohort in seconds, removes patent overlaps, and updates HRAC/FRAC/IRAC counts live.",
+        chemistEngine: "Unified Built-in & Local Agro Pool (30 Quick | 280 Full balanced across MoA/ApisTox/EFSA) + Active Project wide-net pool + BRICS scaffold hopping + 127 HRAC/FRAC/IRAC targets + Local QSAR & MMP cliffs.",
+        highlights: ["30 Quick | 280 Full Pool", "Active Project Screening", "BRICS & Patent Exclusion"],
         openAction: { label: "Open Hit Discovery", type: "discovery", domain: "agro_herbicide" },
         relatedLabId: "lab_activity_cliffs",
       },
       {
         id: "cap_literature_doc2mol",
         title: "Literature & Doc2Mol Patents",
+        badge: "Upgraded",
         domains: ["agro", "pharma"],
         plainQuestion: "Can I extract chemical structures and assay tables straight out of a research paper or PDF patent?",
-        plainOutcome: "Turns dense PDFs, PubMed abstracts, and Google Patents into clean, clickable molecule series.",
-        chemistEngine: "Doc2Mol IUPAC/SMILES extractor + ChEMBL/PubMed literature dossier + OPSIN structure resolver.",
-        highlights: ["Patent Extraction", "Doc2Mol Series", "PubMed Dossier"],
+        plainOutcome: "Turns dense PDFs, screenshots of 2D structures, PubMed abstracts, and Google Patents into clean, clickable molecule series.",
+        chemistEngine: "Doc2Mol multimodal extractor + Scan 2D Structure Image (MolScribe GPU / Gemini Vision) + OPSIN systematic IUPAC & single-token repair + ChEMBL/PubMed/OpenAlex dossier.",
+        highlights: ["Patent Extraction", "2D Image OCR", "OPSIN IUPAC Repair"],
         openAction: { label: "Open Literature & Patents", type: "hash", hash: "#/mollab/literature" },
         relatedLabId: "lab_activity_cliffs",
       },
@@ -453,13 +481,13 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
       },
       {
         id: "cap_discovery_agent",
-        title: "23-Tool Autonomous Discovery Agent",
+        title: "26-Tool Autonomous Discovery Agent",
         badge: "Upgraded",
         domains: ["agro", "pharma"],
         plainQuestion: "Can an AI assistant run real calculations across these engines and remember what our team already logged in the notebook?",
         plainOutcome: "Plans multi-step chemistry analyses using real local tools, searches your saved ELN entries, and explains every trade-off clearly.",
-        chemistEngine: "23 live tools (RDKit, ADMET-AI, Docking, TSR ΔΔG, In Planta, Safeners, Field Lab, Retrosynthesis & search_lab_notebook) + Cloud/Local GPU.",
-        highlights: ["23 Live Tools", "ELN Memory Recall", "Cloud or Local GPU"],
+        chemistEngine: "26 live tools (RDKit, ADMET-AI, Docking, TSR ΔΔG, In Planta, Safeners, Field Lab, OPSIN IUPAC, MolScribe OCR, Retrosynthesis & search_lab_notebook) + Cloud/Local GPU.",
+        highlights: ["26 Live Tools", "ELN Memory Recall", "Cloud or Local GPU"],
         openAction: {
           label: "Open Discovery Agent",
           type: "agent",
@@ -1220,7 +1248,7 @@ export const GUIDED_LABS: GuidedLab[] = [
     domainTag: "Workspace · ELN & Autonomous Agent",
     duration: "5 min",
     summary:
-      "Turn transient calculations into institutional memory: record structured hypotheses with attached molecule cards in the Computational ELN, export a Project Book PDF, and ask the 23-tool Agent to recall prior findings.",
+      "Turn transient calculations into institutional memory: record structured hypotheses with attached molecule cards in the Computational ELN, export a Project Book PDF, and ask the 26-tool Agent to recall prior findings.",
     seedName: "2,4-D",
     seedSmiles: "O=C(O)COc1ccc(Cl)cc1Cl",
     steps: [
@@ -1258,7 +1286,7 @@ export const GUIDED_LABS: GuidedLab[] = [
         instruction:
           "Open Discovery Agent with the pre-filled ELN recall prompt (and pick Cloud Gemini or Local GPU before sending) to watch search_lab_notebook pull saved project decisions into a fresh analysis.",
         takeaway:
-          "The 23-tool Discovery Agent connects directly to your saved ELN entries—synthesizing past docking, plant translation, and field agronomy runs before proposing next analogs.",
+          "The 26-tool Discovery Agent connects directly to your saved ELN entries—synthesizing past docking, plant translation, and field agronomy runs before proposing next analogs.",
         action: {
           label: "Run ELN Recall in Discovery Agent",
           type: "agent",
@@ -1267,6 +1295,71 @@ export const GUIDED_LABS: GuidedLab[] = [
           domain: "agro_herbicide",
           agentPrompt:
             "Search our Lab Notebook for recent validated and refuted hypotheses, then check how 2,4-D compares on soil leaching and plant translocation.",
+        },
+      },
+    ],
+  },
+  {
+    id: "lab_iupac_ocr_harvest",
+    title: "Fast Molecule Ingestion: OPSIN IUPAC, Image OCR & Public Harvest",
+    level: "Beginner",
+    domainTag: "Discover · Fast Molecule Input",
+    duration: "5 min",
+    summary:
+      "Skip manual SMILES typing: convert systematic IUPAC names via OPSIN, scan 2D chemical drawings with local MolScribe GPU OCR, and build screenable Project cohorts from Public Harvest or the 37,000+ offline Starter Deck.",
+    seedName: "2-(4-isobutylphenyl)propanoic acid",
+    seedSmiles: "CC(C)Cc1ccc(C(C)C(=O)O)cc1",
+    steps: [
+      {
+        id: "ingest_1",
+        title: "Resolve a Systematic IUPAC Name with OPSIN",
+        instruction:
+          "In MolLab's top bar, Home Quick-Resolve, or Profiler input, paste a systematic name like (2S)-2-(4-isobutylphenyl)propanoic acid and press Enter—or click below to inspect the resolved structure in Profiler.",
+        takeaway:
+          "OPSIN parses systematic IUPAC grammar deterministically into canonical SMILES and InChI—even for novel patent analogs not yet registered in PubChem—and caches results locally in SQLite.",
+        action: {
+          label: "Open Resolved Ibuprofen in Profiler",
+          type: "profiler",
+          smiles: "CC(C)Cc1ccc([C@@H](C)C(=O)O)cc1",
+          name: "(2S)-2-(4-isobutylphenyl)propanoic acid",
+          domain: "pharma",
+        },
+      },
+      {
+        id: "ingest_2",
+        title: "Scan a 2D Drawing via Image → SMILES (MolScribe GPU)",
+        instruction:
+          "Click Open Image → SMILES below (or press Ctrl+V with any copied chemical screenshot anywhere in MolLab) to run local RTX GPU MolScribe OCR or optional Gemini Vision multi-structure extraction.",
+        takeaway:
+          "Local MolScribe keeps proprietary chemical figures completely offline on your GPU while RDKit immediately validates valence, stereochemistry, and canonical SMILES before loading.",
+        action: {
+          label: "Open Image → SMILES",
+          type: "ocr",
+        },
+      },
+      {
+        id: "ingest_3",
+        title: "Browse the 37k+ Offline Local Starter Deck",
+        instruction:
+          "Launch the Offline Starter Deck to filter 37,000+ local reference molecules across HRAC/FRAC/IRAC, ApisTox, EFSA/ECOTOX, and ChemDiv, or click Surprise Me for balanced sampling.",
+        takeaway:
+          "The Starter Deck is backed by a local SQLite/JSON index so you can jump into realistic herbicide, fungicide, insecticide, or drug scaffolds in milliseconds without network dependency.",
+        action: {
+          label: "Browse Local Starter Deck",
+          type: "starter_deck",
+        },
+      },
+      {
+        id: "ingest_4",
+        title: "Harvest a Public ChEMBL/PubChem Series into a Project",
+        instruction:
+          "Open Library → Public Harvest to preview 10 curated ChEMBL/PubChem presets (or run a custom keyword/MW query), import a cohort into your active Project, and screen it under Hit Discovery → Active Project.",
+        takeaway:
+          "Project selection syncs bi-directionally across Library, Public Harvest, and Hit Discovery—letting you go from public literature search to wide-net screening (30 Quick | 280 Full or Active Project) in under a minute.",
+        action: {
+          label: "Open Public Harvest",
+          type: "library",
+          librarySubView: "harvest",
         },
       },
     ],
@@ -1650,7 +1743,7 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
   {
     id: "discovery_sar",
     label: "Hit Discovery, Read-Across & Synthesis",
-    description: "Tanimoto similarity, ChEMBL bioactivity read-across, MMP cliffs, Pareto optimization, and Doc2Mol.",
+    description: "Tanimoto similarity, OPSIN IUPAC parsing, MolScribe Image OCR, Public Harvest, Offline Starter Deck, MMP cliffs, and Doc2Mol.",
     keys: [
       "read_across",
       "applicability_confidence",
@@ -1668,6 +1761,8 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       "doc2mol",
       "opsin_iupac",
       "structure_ocr",
+      "public_harvest",
+      "starter_deck",
       "literature_dossier",
     ],
     example: {
