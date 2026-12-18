@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Activity, Check, Database, Play } from "lucide-react";
+import { Activity, Check, Database, Play, Upload } from "lucide-react";
 import {
   CartesianGrid,
   ComposedChart,
@@ -248,10 +248,27 @@ export const KineticsTab: React.FC<Props> = ({
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
-          <div className="lg:col-span-6">
-            <label className="text-[10.5px] text-slate-400 block mb-1">
-              Assay Data (`x, y` CSV / TSV)
-            </label>
+          <div className="lg:col-span-6 space-y-1.5">
+            <div className="flex items-center justify-between text-[10.5px] text-slate-400">
+              <span>Assay Data (`x, y` CSV / TSV)</span>
+              <label className="inline-flex items-center gap-1 cursor-pointer text-amber-300 hover:text-amber-200">
+                <Upload className="w-3 h-3" />
+                <span>Upload CSV</span>
+                <input
+                  type="file"
+                  accept=".csv,.tsv,.txt"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!f) return;
+                    const text = await f.text();
+                    setCsvText(text);
+                    void runFit(modelType, text, xUnit, yUnit);
+                  }}
+                />
+              </label>
+            </div>
             <textarea
               rows={6}
               value={csvText}

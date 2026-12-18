@@ -188,6 +188,46 @@ export const InstrumentTab: React.FC<Props> = ({
     });
   }, [data]);
 
+  const peakResiduals = useMemo(() => {
+    const comp = data?.comparison;
+    if (!data || !comp || comp.modality !== "IR" || !comp.overlay_curve?.length || data.peaks.length === 0) {
+      return [];
+    }
+    const ov = comp.overlay_curve;
+    const predMax = Math.max(...ov.map((p) => p.predicted_y), 1e-6);
+    const predPeaks: number[] = [];
+    for (let i = 1; i < ov.length - 1; i++) {
+      const y = ov[i].predicted_y;
+      if (y >= predMax * 0.12 && y >= ov[i - 1].predicted_y && y > ov[i + 1].predicted_y) {
+        predPeaks.push(ov[i].x);
+      }
+    }
+    if (predPeaks.length === 0) return [];
+
+    return data.peaks.slice(0, 12).map((pk) => {
+      let bestX = predPeaks[0];
+      let bestAbs = Math.abs(pk.position - bestX);
+      for (let i = 1; i < predPeaks.length; i++) {
+        const d = Math.abs(pk.position - predPeaks[i]);
+        if (d < bestAbs) {
+          bestAbs = d;
+          bestX = predPeaks[i];
+        }
+      }
+      const delta = Number((pk.position - bestX).toFixed(1));
+      const absDelta = Math.abs(delta);
+      const status: "Exact" | "Shifted" | "Unmatched" =
+        absDelta <= 15 ? "Exact" : absDelta <= 45 ? "Shifted" : "Unmatched";
+      return {
+        peak_index: pk.peak_index,
+        exp_pos: pk.position,
+        pred_pos: Number(bestX.toFixed(1)),
+        delta,
+        status,
+      };
+    });
+  }, [data]);
+
   const exportPeaksCsv = () => {
     if (!data || data.peaks.length === 0) return;
     const headers = [
@@ -647,6 +687,57 @@ export const InstrumentTab: React.FC<Props> = ({
               </div>
             )}
           </div>
+
+          {peakResiduals.length > 0 && (
+            <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-bold text-xs text-slate-100">
+                  Experimental vs. Predicted Peak Shift &amp; Residual Table ({data.comparison?.target_name})
+                </div>
+                <span className="text-[10.5px] text-slate-400">
+                  Exact &le; 15 cm⁻¹ &middot; Shifted &le; 45 cm⁻¹ &middot; Unmatched &gt; 45 cm⁻¹
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[11px] border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-800 text-slate-400">
+                      <th className="py-1.5 pr-3 font-semibold">Peak #</th>
+                      <th className="py-1.5 pr-3 font-semibold">Experimental (cm⁻¹)</th>
+                      <th className="py-1.5 pr-3 font-semibold">Predicted (cm⁻¹)</th>
+                      <th className="py-1.5 pr-3 font-semibold">&Delta; Shift (cm⁻¹)</th>
+                      <th className="py-1.5 pr-3 font-semibold">Match Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {peakResiduals.map((row) => (
+                      <tr key={row.peak_index} className="border-b border-slate-800/60 text-slate-200">
+                        <td className="py-1.5 pr-3 font-mono text-cyan-300">{row.peak_index}</td>
+                        <td className="py-1.5 pr-3 font-mono font-bold">{row.exp_pos}</td>
+                        <td className="py-1.5 pr-3 font-mono">{row.pred_pos}</td>
+                        <td className="py-1.5 pr-3 font-mono">
+                          {row.delta > 0 ? `+${row.delta}` : row.delta}
+                        </td>
+                        <td className="py-1.5 pr-3">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap ${
+                              row.status === "Exact"
+                                ? "bg-emerald-500/15 border border-emerald-500/35 text-emerald-200"
+                                : row.status === "Shifted"
+                                ? "bg-amber-500/15 border border-amber-500/35 text-amber-200"
+                                : "bg-rose-500/15 border border-rose-500/35 text-rose-200"
+                            }`}
+                          >
+                            {row.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -3677,6 +3677,11 @@ export interface MysteryCheckResponse {
   puzzle_id: string;
   correct: boolean;
   message: string;
+  similarity_pct?: number;
+  formula_match?: boolean;
+  guess_formula?: string;
+  guess_smiles?: string;
+  feedback_hint?: string;
   reveal_name: string;
   reveal_smiles: string;
   reveal_svg: string;
@@ -4351,4 +4356,147 @@ export interface BenchPresetsResponse {
     csv_text: string;
   }[];
   buffers: BenchBufferSystem[];
+}
+
+export interface StructureSearchRequest {
+  query_smiles: string;
+  mode: "substructure" | "similarity";
+  source: "library" | "pubchem";
+  threshold?: number;
+  limit?: number;
+  project_id?: number | null;
+}
+
+export interface StructureSearchHit {
+  name: string;
+  smiles: string;
+  inchikey: string;
+  formula: string;
+  mw: number;
+  clogp: number;
+  similarity_pct: number;
+  matched_atoms: number[];
+  source_label: string;
+  project_name: string;
+  moa_group: string;
+  pubchem_cid: number | null;
+  svg: string;
+}
+
+export interface StructureSearchResponse {
+  query_smiles: string;
+  mode: string;
+  source: string;
+  total_searched: number;
+  hit_count: number;
+  cached: boolean;
+  warnings: string[];
+  hits: StructureSearchHit[];
+}
+
+export interface SaltCandidateRow {
+  id: string;
+  name: string;
+  formula_ion: string;
+  kind: "free" | "acid_counterion" | "base_counterion";
+  counterion_pka: number | null;
+  counterion_mw: number;
+  delta_pka: number | null;
+  verdict: "Free Form" | "Salt" | "Co-crystal / Borderline" | "Not Ionizable";
+  salt_factor: number;
+  solubility_boost: number;
+  s_gastric_mg_ml: number;
+  s_fassif_mg_ml: number;
+  risk_notes: string;
+}
+
+export interface FormulationCurvePoint {
+  ph: number;
+  s_free_mg_ml: number;
+  s_salt_mg_ml: number;
+  logd: number;
+  fraction_neutral: number;
+}
+
+export interface AgroAdjuvantRow {
+  id: string;
+  name: string;
+  category: string;
+  solubility_effect: string;
+  penetration_gain: string;
+  compatibility_score: number;
+  verdict: string;
+  note: string;
+}
+
+export interface FormulationRequest {
+  smiles: string;
+  name?: string;
+  lens?: "pharma" | "agro";
+  dose_mg?: number;
+  salt_id?: string;
+  melting_point_c?: number | null;
+  spray_ph?: number;
+  water_hardness_ppm?: number;
+  adjuvant_id?: string;
+}
+
+export interface FormulationResponse {
+  name: string;
+  canonical_smiles: string;
+  formula: string;
+  mw: number;
+  clogp: number;
+  tpsa: number;
+  hbd: number;
+  hba: number;
+  rotb: number;
+  aromatic_rings: number;
+  lens: "pharma" | "agro";
+  salt_id: string;
+  salt_name: string;
+  salt_factor: number;
+  melting_point_c: number;
+  melting_point_estimated: boolean;
+  s0_intrinsic_mg_ml: number;
+  s0_esol_mg_ml: number;
+  s0_gse_mg_ml: number;
+  acid_pkas: number[];
+  base_pkas: number[];
+  dominant_type: string;
+  curve: FormulationCurvePoint[];
+  salt_matrix: SaltCandidateRow[];
+  pharma_bcs: {
+    dose_mg: number;
+    peff_cm_s_e4: number;
+    high_permeability: boolean;
+    d0_free: number;
+    d0_salt: number;
+    log10_d0_free: number;
+    log10_d0_salt: number;
+    s_min_gi_free_mg_ml: number;
+    s_min_gi_salt_mg_ml: number;
+    bcs_class_free: string;
+    bcs_class_salt: string;
+    gi_check: { compartment: string; ph: number; s_free_mg_ml: number; s_salt_mg_ml: number; d0_free: number; d0_salt: number }[];
+    strategies: string[];
+  };
+  agro_tank: {
+    spray_ph: number;
+    water_hardness_ppm: number;
+    tank_conc_mg_ml: number;
+    s_spray_free_mg_ml: number;
+    s_spray_salt_mg_ml: number;
+    soluble_in_tank_free: boolean;
+    soluble_in_tank_salt: boolean;
+    hard_water_risk: "Low" | "Moderate" | "High";
+    hard_water_note: string;
+    recommended_formulation: string;
+    formulation_rationale: string;
+    adjuvant_id: string;
+    adjuvants: AgroAdjuvantRow[];
+  };
+  decision_badge: string;
+  plain_summary: string;
+  chemist_summary: string;
 }

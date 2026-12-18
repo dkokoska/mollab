@@ -2,10 +2,16 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   Award,
   CheckCircle2,
+  Eraser,
+  Eye,
   FlaskConical,
   HelpCircle,
   Lightbulb,
+  ListChecks,
+  Moon,
+  PenTool,
   Sparkles,
+  Sun,
   XCircle,
 } from "lucide-react";
 import {
@@ -20,6 +26,7 @@ import {
   YAxis,
 } from "recharts";
 import { mollabApi } from "../../api";
+import { OpenChemLibEditor, type OpenChemLibEditorChange } from "../../components/OpenChemLibEditor";
 import type { MysteryCheckResponse, MysteryPuzzleItem } from "../../types";
 
 const MYSTERY_SOLVED_KEY = "mollab_mystery_solved_v1";
@@ -38,6 +45,14 @@ export const MysteryGameTab: React.FC<Props> = ({ audience, onOpenInSpectra }) =
   const [hintsShown, setHintsShown] = useState<number>(0);
   const [selectedChoiceSmiles, setSelectedChoiceSmiles] = useState<string>("");
   const [customGuess, setCustomGuess] = useState<string>("");
+  const [answerMode, setAnswerMode] = useState<"draw" | "choice">("draw");
+  const [drawSeedSmiles, setDrawSeedSmiles] = useState<string>("");
+  const [drawLoadSeq, setDrawLoadSeq] = useState<number>(0);
+  const [drawnSmiles, setDrawnSmiles] = useState<string>("");
+  const [drawnFormula, setDrawnFormula] = useState<string>("");
+  const [drawnMw, setDrawnMw] = useState<number | null>(null);
+  const [darkCanvas, setDarkCanvas] = useState<boolean>(true);
+  const [solutionRevealed, setSolutionRevealed] = useState<boolean>(false);
   const [checking, setChecking] = useState(false);
   const [checkResult, setCheckResult] = useState<MysteryCheckResponse | null>(null);
   const [solvedIds, setSolvedIds] = useState<Record<string, boolean>>(() => {
@@ -95,12 +110,31 @@ export const MysteryGameTab: React.FC<Props> = ({ audience, onOpenInSpectra }) =
     setHintsShown(0);
     setSelectedChoiceSmiles("");
     setCustomGuess("");
+    setDrawSeedSmiles("");
+    setDrawnSmiles("");
+    setDrawnFormula("");
+    setDrawnMw(null);
+    setDrawLoadSeq((n) => n + 1);
+    setSolutionRevealed(false);
     setCheckResult(null);
   };
 
-  const submitAnswer = async () => {
+  const handleDrawChange = (info: OpenChemLibEditorChange) => {
+    if (!info.error) {
+      setDrawnSmiles(info.smiles);
+      setDrawnFormula(info.formula);
+      setDrawnMw(info.mw);
+    }
+  };
+
+  const submitAnswer = async (overrideGuess?: string) => {
     if (!activePuzzle) return;
-    const guess = (customGuess.trim() || selectedChoiceSmiles.trim());
+    const guess = (
+      overrideGuess ??
+      (answerMode === "draw"
+        ? drawnSmiles.trim()
+        : customGuess.trim() || selectedChoiceSmiles.trim())
+    ).trim();
     if (!guess) return;
     setChecking(true);
     setErr(null);
@@ -108,6 +142,7 @@ export const MysteryGameTab: React.FC<Props> = ({ audience, onOpenInSpectra }) =
       const res = await mollabApi.checkMysteryPuzzle(activePuzzle.id, guess);
       setCheckResult(res);
       if (res.correct) {
+        setSolutionRevealed(true);
         setSolvedIds((prev) => {
           const next = { ...prev, [activePuzzle.id]: true };
           try {
@@ -117,6 +152,8 @@ export const MysteryGameTab: React.FC<Props> = ({ audience, onOpenInSpectra }) =
           }
           return next;
         });
+      } else {
+        setSolutionRevealed(false);
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not check guess.");
@@ -347,70 +384,183 @@ export const MysteryGameTab: React.FC<Props> = ({ audience, onOpenInSpectra }) =
             </div>
           </div>
 
-          {/* Candidate Structure Picker + Free-form SMILES/IUPAC */}
+          {/* Answer Section: Draw 2D or Multiple Choice / Type */}
           <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-xs text-slate-100">
-                Choose the Matching Structure (or type a SMILES / IUPAC name)
+                {answerMode === "draw"
+                  ? "Draw Your Proposed Unknown Structure"
+                  : "Choose the Matching Structure (or type a SMILES / IUPAC name)"}
               </span>
+
+              <div className="inline-flex items-center rounded-lg bg-slate-950 border border-slate-800 p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setAnswerMode("draw")}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold transition whitespace-nowrap ${
+                    answerMode === "draw"
+                      ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
+                      : "text-slate-400 hover:text-slate-200 border border-transparent"
+                  }`}
+                >
+                  <PenTool className="w-3 h-3 shrink-0" />
+                  Draw Answer (2D)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAnswerMode("choice")}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold transition whitespace-nowrap ${
+                    answerMode === "choice"
+                      ? "bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
+                      : "text-slate-400 hover:text-slate-200 border border-transparent"
+                  }`}
+                >
+                  <ListChecks className="w-3 h-3 shrink-0" />
+                  Multiple Choice / Type
+                </button>
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              {activePuzzle.choices.map((ch) => {
-                const picked = selectedChoiceSmiles === ch.smiles;
-                return (
+            {answerMode === "draw" ? (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2 font-mono">
+                    <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-cyan-200">
+                      Target: {activePuzzle.clues.formula}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded border inline-flex items-center gap-1 ${
+                        drawnFormula && drawnFormula === activePuzzle.clues.formula
+                          ? "bg-emerald-500/15 border-emerald-500/45 text-emerald-200 font-semibold"
+                          : "bg-slate-900 border-slate-700 text-slate-300"
+                      }`}
+                    >
+                      {drawnFormula && drawnFormula === activePuzzle.clues.formula && (
+                        <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                      )}
+                      Drawing: {drawnFormula || "Empty"}
+                      {drawnMw !== null ? ` (${drawnMw} Da)` : ""}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDrawSeedSmiles("");
+                        setDrawnSmiles("");
+                        setDrawnFormula("");
+                        setDrawnMw(null);
+                        setDrawLoadSeq((n) => n + 1);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-900 hover:bg-rose-500/20 border border-slate-700 hover:border-rose-500/40 text-slate-300 hover:text-rose-200 font-medium whitespace-nowrap"
+                    >
+                      <Eraser className="w-3 h-3 shrink-0" />
+                      Clear
+                    </button>
+                    <div className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[10.5px]">
+                      <button
+                        type="button"
+                        onClick={() => setDarkCanvas(true)}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-medium ${
+                          darkCanvas ? "bg-slate-700 text-slate-100" : "text-slate-400"
+                        }`}
+                      >
+                        <Moon className="w-3 h-3" /> Dark
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDarkCanvas(false)}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-medium ${
+                          !darkCanvas ? "bg-slate-700 text-slate-100" : "text-slate-400"
+                        }`}
+                      >
+                        <Sun className="w-3 h-3" /> Light
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <OpenChemLibEditor
+                  smiles={drawSeedSmiles}
+                  loadSeq={drawLoadSeq}
+                  darkCanvas={darkCanvas}
+                  onChange={handleDrawChange}
+                />
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[10.5px] font-mono text-slate-400 truncate max-w-[460px]">
+                    {drawnSmiles ? `SMILES: ${drawnSmiles}` : "Sketch the structure using the toolbar on the left, then check your answer."}
+                  </span>
                   <button
-                    key={ch.smiles}
                     type="button"
-                    onClick={() => {
-                      setSelectedChoiceSmiles(ch.smiles);
-                      setCustomGuess("");
-                    }}
-                    className={`rounded-xl border p-2 flex flex-col items-center gap-1.5 transition ${
-                      picked
-                        ? "bg-emerald-500/15 border-emerald-400 text-emerald-100"
-                        : "bg-slate-900/70 hover:bg-slate-800 border-slate-800 text-slate-300"
-                    }`}
+                    disabled={checking || !drawnSmiles.trim()}
+                    onClick={() => void submitAnswer(drawnSmiles)}
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 text-slate-950 text-xs font-bold transition whitespace-nowrap shrink-0"
                   >
-                    <div
-                      className="mol-svg-dark w-full rounded-lg overflow-hidden border border-slate-800 flex items-center justify-center [&>svg]:max-h-[115px] [&>svg]:w-full"
-                      dangerouslySetInnerHTML={{ __html: ch.svg }}
-                    />
-                    <span className="text-[11px] font-bold text-center">{ch.name}</span>
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{checking ? "Scoring..." : "Check My Drawing"}</span>
                   </button>
-                );
-              })}
-            </div>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {activePuzzle.choices.map((ch) => {
+                    const picked = selectedChoiceSmiles === ch.smiles;
+                    return (
+                      <button
+                        key={ch.smiles}
+                        type="button"
+                        onClick={() => {
+                          setSelectedChoiceSmiles(ch.smiles);
+                          setCustomGuess("");
+                        }}
+                        className={`rounded-xl border p-2 flex flex-col items-center gap-1.5 transition ${
+                          picked
+                            ? "bg-emerald-500/15 border-emerald-400 text-emerald-100"
+                            : "bg-slate-900/70 hover:bg-slate-800 border-slate-800 text-slate-300"
+                        }`}
+                      >
+                        <div
+                          className="mol-svg-dark w-full rounded-lg overflow-hidden border border-slate-800 flex items-center justify-center [&>svg]:max-h-[115px] [&>svg]:w-full"
+                          dangerouslySetInnerHTML={{ __html: ch.svg }}
+                        />
+                        <span className="text-[11px] font-bold text-center">{ch.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
 
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <input
-                type="text"
-                value={customGuess}
-                onChange={(e) => setCustomGuess(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void submitAnswer();
-                }}
-                placeholder="Or enter SMILES / systematic IUPAC name (parsed by OPSIN)..."
-                className="flex-1 min-w-[220px] px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 focus:border-emerald-500/50 focus:outline-none text-xs text-slate-100 placeholder:text-slate-500 font-mono"
-              />
-              <button
-                type="button"
-                disabled={checking || (!selectedChoiceSmiles && !customGuess.trim())}
-                onClick={() => void submitAnswer()}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-50 border border-emerald-500/45 text-emerald-200 text-xs font-bold transition whitespace-nowrap shrink-0"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{checking ? "Checking..." : "Check Answer"}</span>
-              </button>
-            </div>
-
-            {err && (
-              <div className="text-xs text-rose-300">{err}</div>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <input
+                    type="text"
+                    value={customGuess}
+                    onChange={(e) => setCustomGuess(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") void submitAnswer();
+                    }}
+                    placeholder="Or enter SMILES / systematic IUPAC name (parsed by OPSIN)..."
+                    className="flex-1 min-w-[220px] px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 focus:border-emerald-500/50 focus:outline-none text-xs text-slate-100 placeholder:text-slate-500 font-mono"
+                  />
+                  <button
+                    type="button"
+                    disabled={checking || (!selectedChoiceSmiles && !customGuess.trim())}
+                    onClick={() => void submitAnswer()}
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-50 border border-emerald-500/45 text-emerald-200 text-xs font-bold transition whitespace-nowrap shrink-0"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{checking ? "Checking..." : "Check Answer"}</span>
+                  </button>
+                </div>
+              </>
             )}
+
+            {err && <div className="text-xs text-rose-300">{err}</div>}
 
             {checkResult && (
               <div
-                className={`rounded-xl border p-4 space-y-2.5 ${
+                className={`rounded-xl border p-4 space-y-3 ${
                   checkResult.correct
                     ? "bg-emerald-500/12 border-emerald-500/45"
                     : "bg-amber-500/10 border-amber-500/40"
@@ -427,36 +577,97 @@ export const MysteryGameTab: React.FC<Props> = ({ audience, onOpenInSpectra }) =
                       {checkResult.message}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onOpenInSpectra(checkResult.reveal_smiles, checkResult.reveal_name)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-200 text-[11px] font-semibold whitespace-nowrap shrink-0"
-                  >
-                    <FlaskConical className="w-3.5 h-3.5" />
-                    <span>Explore {checkResult.reveal_name} Full Spectra</span>
-                  </button>
+
+                  {!checkResult.correct && !solutionRevealed && (
+                    <button
+                      type="button"
+                      onClick={() => setSolutionRevealed(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-600 text-slate-200 text-[11px] font-semibold whitespace-nowrap shrink-0"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Reveal Solution</span>
+                    </button>
+                  )}
+
+                  {(checkResult.correct || solutionRevealed) && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenInSpectra(checkResult.reveal_smiles, checkResult.reveal_name)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-200 text-[11px] font-semibold whitespace-nowrap shrink-0"
+                    >
+                      <FlaskConical className="w-3.5 h-3.5" />
+                      <span>Explore {checkResult.reveal_name} Full Spectra</span>
+                    </button>
+                  )}
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-start gap-4">
-                  <div
-                    className="mol-svg-dark rounded-lg border border-slate-800 p-1 shrink-0 [&>svg]:w-[210px] [&>svg]:h-[135px]"
-                    dangerouslySetInnerHTML={{ __html: checkResult.reveal_svg }}
-                  />
-                  <div className="space-y-1.5 text-xs">
-                    {audience !== "chemist" && (
-                      <p className="text-slate-200 leading-relaxed">
-                        <strong className="text-emerald-300">Why this fits (Plain English): </strong>
-                        {checkResult.explanation_plain}
-                      </p>
-                    )}
-                    {audience !== "plain" && (
-                      <p className="text-slate-300 leading-relaxed font-mono text-[11px]">
-                        <strong className="text-cyan-300 font-sans">Chemist Spectral Key: </strong>
-                        {checkResult.explanation_chemist}
-                      </p>
+                {/* Closeness Meter */}
+                {checkResult.similarity_pct != null && (
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-slate-200 tabular-nums">
+                          Structural Similarity: {Math.round(checkResult.similarity_pct)}%
+                        </span>
+                        {checkResult.guess_formula && (
+                          <span
+                            className={`px-2 py-0.5 rounded border text-[10px] font-mono ${
+                              checkResult.formula_match
+                                ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+                                : "bg-slate-900 border-slate-700 text-slate-300"
+                            }`}
+                          >
+                            Formula {checkResult.formula_match ? "Match" : "Mismatch"}: {checkResult.guess_formula}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-slate-900 overflow-hidden border border-slate-800">
+                      <div
+                        className={`h-full transition-all ${
+                          checkResult.correct
+                            ? "bg-emerald-400"
+                            : checkResult.similarity_pct >= 60
+                            ? "bg-cyan-400"
+                            : "bg-amber-400"
+                        }`}
+                        style={{ width: `${Math.max(3, Math.min(100, checkResult.similarity_pct))}%` }}
+                      />
+                    </div>
+                    {checkResult.feedback_hint && (
+                      <p className="text-[11.5px] text-slate-200">{checkResult.feedback_hint}</p>
                     )}
                   </div>
-                </div>
+                )}
+
+                {(checkResult.correct || solutionRevealed) && (
+                  <div className="flex flex-col sm:flex-row items-start gap-4 pt-2 border-t border-slate-800/70">
+                    <div
+                      className="mol-svg-dark rounded-lg border border-slate-800 p-1 shrink-0 [&>svg]:w-[210px] [&>svg]:h-[135px]"
+                      dangerouslySetInnerHTML={{ __html: checkResult.reveal_svg }}
+                    />
+                    <div className="space-y-1.5 text-xs">
+                      <div className="font-bold text-slate-100 text-sm">
+                        {checkResult.reveal_name}{" "}
+                        <span className="font-mono text-[10.5px] font-normal text-slate-400">
+                          ({checkResult.reveal_smiles})
+                        </span>
+                      </div>
+                      {audience !== "chemist" && (
+                        <p className="text-slate-200 leading-relaxed">
+                          <strong className="text-emerald-300">Why this fits (Plain English): </strong>
+                          {checkResult.explanation_plain}
+                        </p>
+                      )}
+                      {audience !== "plain" && (
+                        <p className="text-slate-300 leading-relaxed font-mono text-[11px]">
+                          <strong className="text-cyan-300 font-sans">Chemist Spectral Key: </strong>
+                          {checkResult.explanation_chemist}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>

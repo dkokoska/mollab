@@ -23,6 +23,10 @@ import type {
   BenchCalibrationResponse,
   BenchKineticsResponse,
   BricsHopResponse,
+  FormulationRequest,
+  FormulationResponse,
+  StructureSearchRequest,
+  StructureSearchResponse,
   CacheClearResponse,
   CachedPanelsResponse,
   CacheStatsResponse,
@@ -2338,6 +2342,19 @@ export const serverMolLabApi = {
     buffer_volume_ml?: number;
   }) =>
     request<BenchStockRecipeResponse | BenchBufferRecipeResponse>("/api/mollab/bench/recipe", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  searchByStructure: (payload: StructureSearchRequest) =>
+    request<StructureSearchResponse>("/api/mollab/compounds/structure-search", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 30_000,
+    }),
+
+  analyzeFormulation: (payload: FormulationRequest) =>
+    request<FormulationResponse>("/api/mollab/bench/formulation", {
       method: "POST",
       body: JSON.stringify(payload),
     }),

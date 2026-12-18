@@ -15,6 +15,7 @@ import {
   PenTool,
   RefreshCw,
   ScanLine,
+  Search,
   Sparkles,
   Sun,
   Upload,
@@ -26,6 +27,7 @@ import type {
   StructureOcrCandidate,
   StructureOcrResponse,
   StructureOcrStatusResponse,
+  StructureSearchResponse,
 } from "../types";
 
 interface Props {
@@ -90,6 +92,12 @@ export const StructureOcrModal: React.FC<Props> = ({
   const [copiedSmiles, setCopiedSmiles] = useState(false);
   const [drawInserted, setDrawInserted] = useState(false);
   const [drawInserting, setDrawInserting] = useState(false);
+  const [searchMode, setSearchMode] = useState<"substructure" | "similarity">("substructure");
+  const [searchSource, setSearchSource] = useState<"library" | "pubchem">("library");
+  const [searchThreshold, setSearchThreshold] = useState<number>(0.35);
+  const [searching, setSearching] = useState(false);
+  const [searchErr, setSearchErr] = useState<string | null>(null);
+  const [searchRes, setSearchRes] = useState<StructureSearchResponse | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scanSeqRef = useRef(0);
   const wasOpenRef = useRef(false);
@@ -552,6 +560,238 @@ export const StructureOcrModal: React.FC<Props> = ({
                     ? "Adding..."
                     : "Add to Doc2Mol Series"}
                 </button>
+              )}
+            </div>
+
+            {/* Search by Drawn Structure Bar */}
+            <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-cyan-200">
+                    <Search className="w-3.5 h-3.5 shrink-0" />
+                    Search by Drawn Structure
+                  </span>
+
+                  <div className="inline-flex items-center bg-slate-900 border border-slate-800 rounded-lg p-0.5 text-[10.5px]">
+                    <button
+                      type="button"
+                      onClick={() => setSearchMode("substructure")}
+                      className={`px-2 py-0.5 rounded font-semibold whitespace-nowrap ${
+                        searchMode === "substructure"
+                          ? "bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
+                          : "text-slate-400 hover:text-slate-200 border border-transparent"
+                      }`}
+                    >
+                      Substructure
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSearchMode("similarity")}
+                      className={`px-2 py-0.5 rounded font-semibold whitespace-nowrap ${
+                        searchMode === "similarity"
+                          ? "bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
+                          : "text-slate-400 hover:text-slate-200 border border-transparent"
+                      }`}
+                    >
+                      Similarity
+                    </button>
+                  </div>
+
+                  {searchMode === "similarity" && (
+                    <select
+                      aria-label="Similarity threshold"
+                      value={searchThreshold}
+                      onChange={(e) => setSearchThreshold(Number(e.target.value))}
+                      className="px-2 py-1 rounded-md bg-slate-900 border border-slate-700 text-[10.5px] text-slate-200"
+                    >
+                      <option value={0.35}>≥ 35% match</option>
+                      <option value={0.5}>≥ 50% match</option>
+                      <option value={0.7}>≥ 70% match</option>
+                    </select>
+                  )}
+
+                  <div className="inline-flex items-center bg-slate-900 border border-slate-800 rounded-lg p-0.5 text-[10.5px]">
+                    <button
+                      type="button"
+                      onClick={() => setSearchSource("library")}
+                      className={`px-2 py-0.5 rounded font-semibold whitespace-nowrap ${
+                        searchSource === "library"
+                          ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
+                          : "text-slate-400 hover:text-slate-200 border border-transparent"
+                      }`}
+                    >
+                      My Library
+                    </button>
+                    <button
+                      type="button"
+                      disabled={IS_STANDALONE}
+                      title={
+                        IS_STANDALONE
+                          ? "PubChem live search requires the local MolLab server"
+                          : "Query PubChem PUG-REST live"
+                      }
+                      onClick={() => setSearchSource("pubchem")}
+                      className={`px-2 py-0.5 rounded font-semibold whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed ${
+                        searchSource === "pubchem"
+                          ? "bg-violet-500/20 text-violet-200 border border-violet-500/40"
+                          : "text-slate-400 hover:text-slate-200 border border-transparent"
+                      }`}
+                    >
+                      PubChem
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={searching || !drawSmiles.trim()}
+                  onClick={async () => {
+                    const q = drawSmiles.trim();
+                    if (!q) return;
+                    setSearching(true);
+                    setSearchErr(null);
+                    try {
+                      const res = await mollabApi.searchByStructure({
+                        query_smiles: q,
+                        mode: searchMode,
+                        source: searchSource,
+                        threshold: searchThreshold,
+                        limit: 16,
+                      });
+                      setSearchRes(res);
+                    } catch (e) {
+                      setSearchRes(null);
+                      setSearchErr(e instanceof Error ? e.message : "Structure search failed.");
+                    } finally {
+                      setSearching(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-100 font-semibold whitespace-nowrap disabled:opacity-45"
+                >
+                  {searching ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <Search className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  {searching ? "Searching..." : "Search"}
+                </button>
+              </div>
+
+              {searchErr && (
+                <div className="px-2.5 py-1.5 rounded bg-rose-500/10 border border-rose-500/35 text-rose-200 text-[11px]">
+                  {searchErr}
+                </div>
+              )}
+
+              {searchRes && (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-400">
+                    <span>
+                      <strong className="text-slate-100">{searchRes.hit_count}</strong>{" "}
+                      {searchRes.hit_count === 1 ? "match" : "matches"} ({searchRes.mode} ·{" "}
+                      {searchRes.source} · scanned {searchRes.total_searched}
+                      {searchRes.cached ? " · cached" : ""})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSearchRes(null)}
+                      className="text-slate-400 hover:text-slate-200"
+                    >
+                      Hide results
+                    </button>
+                  </div>
+
+                  {searchRes.warnings.map((w, idx) => (
+                    <div
+                      key={idx}
+                      className="px-2.5 py-1.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-200 text-[10.5px]"
+                    >
+                      {w}
+                    </div>
+                  ))}
+
+                  {searchRes.hits.length === 0 ? (
+                    <div className="py-4 text-center text-[11px] text-slate-400">
+                      No matching molecules found. Try a smaller core fragment or lower similarity threshold.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 max-h-[290px] overflow-y-auto pr-1">
+                      {searchRes.hits.map((hit) => (
+                        <div
+                          key={`${hit.source_label}-${hit.smiles}-${hit.name}`}
+                          className="rounded-lg bg-slate-900/80 border border-slate-800 p-2 space-y-1.5 flex flex-col justify-between"
+                        >
+                          <div className="space-y-1">
+                            <div
+                              className="mol-svg-dark h-24 w-full rounded border border-slate-800 p-1 flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
+                              dangerouslySetInnerHTML={{ __html: hit.svg }}
+                            />
+                            <div className="font-bold text-[11px] text-slate-100 truncate" title={hit.name}>
+                              {hit.name}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1 text-[9.5px]">
+                              <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                                {hit.project_name || hit.source_label}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-200 font-semibold tabular-nums">
+                                {Math.round(hit.similarity_pct)}%
+                              </span>
+                              {hit.moa_group && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-200 truncate max-w-[90px]">
+                                  {hit.moa_group}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[9.5px] text-slate-400 tabular-nums">
+                              {hit.formula} · MW {hit.mw} · cLogP {hit.clogp}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-slate-800/80 text-[10px]">
+                            <button
+                              type="button"
+                              onClick={() => loadIntoDrawer(hit.smiles, hit.name)}
+                              className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-emerald-200 font-semibold whitespace-nowrap"
+                            >
+                              Edit 2D
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onOpenProfiler(hit.smiles, hit.name);
+                                onClose();
+                              }}
+                              className="px-1.5 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 font-semibold whitespace-nowrap"
+                            >
+                              Profile
+                            </button>
+                            {onOpenDocking && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onOpenDocking(hit.smiles, hit.name);
+                                  onClose();
+                                }}
+                                className="px-1.5 py-0.5 rounded bg-violet-500/20 hover:bg-violet-500/30 text-violet-200 font-semibold whitespace-nowrap"
+                              >
+                                Dock
+                              </button>
+                            )}
+                            {onAddToCompare && (
+                              <button
+                                type="button"
+                                onClick={() => onAddToCompare(hit.smiles, hit.name)}
+                                className="px-1.5 py-0.5 rounded bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 font-semibold whitespace-nowrap"
+                              >
+                                +Cmp
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           </div>

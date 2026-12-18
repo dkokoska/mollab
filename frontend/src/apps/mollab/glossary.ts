@@ -1021,4 +1021,30 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
     ideal: "hERG Prob < 0.30 and favorable ΔG margin vs. 5VA2 (hERG) / 1TQN (CYP3A4)",
     why: "Catching hERG cation-π liability early (e.g., lowering basic pKa or shielding lipophilic amines) prevents late-stage cardiac attrition.",
   },
+  salt_selection_delta_pka: {
+    title: "Salt Selection & ΔpKa Rule",
+    summary:
+      "Pairs an acidic or basic molecule with a counterion to form a crystalline salt with higher dissolution rate and tailored hygroscopicity. A ΔpKa ≥ 3.0 strongly favors proton transfer (salt); 0–2.9 suggests a borderline salt or neutral co-crystal.",
+    ideal: "ΔpKa ≥ 3.0 for reliable salt formation",
+    why: "Converts poorly soluble free acids/bases (e.g., Ibuprofen Na⁺ or Glyphosate IPA) into fast-dissolving tablets or soluble-liquid (SL) spray formulations.",
+  },
+  bcs_class: {
+    title: "BCS Class I–IV (Biopharmaceutics Classification System)",
+    summary:
+      "Groups oral drugs by Dose Number (D₀ = Dose / [250 mL × S_min,GI]) and human jejunal permeability (Peff). High solubility is D₀ ≤ 1.0; high permeability is Peff ≥ 1.5 × 10⁻⁴ cm/s.",
+    ideal: "Class I (High Sol / High Perm) for simple IR tablets",
+    why: "Dictates enabling formulation choice: Class II needs salts, ASD, or lipid SEDDS; Class III needs permeability enhancers or prodrugs.",
+  },
+  substructure_similarity_search: {
+    title: "2D Substructure & Tanimoto Similarity Search",
+    summary:
+      "Draw a scaffold or fragment in the OpenChemLib 2D editor to retrieve every library or PubChem molecule containing that exact motif (with matched atoms highlighted) or ranked by Morgan/OCL Tanimoto similarity.",
+    why: "Speeds up scaffold-hopping, analog series curation, and liability auditing without typing raw SMILES/SMARTS.",
+  },
+  mystery_elucidation_drawing: {
+    title: "Mystery Molecule 2D Drawing Challenge",
+    summary:
+      "Decode unknown compounds directly from molecular formula, IHD, IR bands, MS isotope envelope, and ¹H/¹³C NMR symmetry by sketching your answer in the embedded 2D canvas.",
+    why: "Tanimoto closeness scoring and constitutional-isomer feedback train real-world spectral elucidation before revealing the final answer.",
+  },
 };

@@ -1,16 +1,17 @@
 import React, { useEffect, useState } from "react";
-import { Activity, Beaker, FlaskConical, LineChart as LineChartIcon, Scale, Sliders, Waves, Zap } from "lucide-react";
+import { Activity, Beaker, Droplets, FlaskConical, LineChart as LineChartIcon, Scale, Sliders, Waves, Zap } from "lucide-react";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { mollabApi } from "../api";
 import { WatchReadStrip } from "../components/WatchReadStrip";
 import { WATCH_READ_BY_TOPIC } from "../watchReadData";
 import type { BenchPresetsResponse } from "../types";
 import { CalibrationTab } from "./bench/CalibrationTab";
+import { FormulationTab } from "./bench/FormulationTab";
 import { KineticsTab } from "./bench/KineticsTab";
 import { RecipeTab } from "./bench/RecipeTab";
 import { TitrationTab } from "./bench/TitrationTab";
 
-type BenchTabId = "titration" | "calibration" | "kinetics" | "recipes";
+type BenchTabId = "titration" | "calibration" | "kinetics" | "recipes" | "formulation";
 type AudienceMode = "dual" | "plain" | "chemist";
 
 const BENCH_AUDIENCE_KEY = "mollab_bench_audience_v1";
@@ -177,6 +178,13 @@ export const BenchPage: React.FC<Props> = ({
             icon: <Beaker className="w-3.5 h-3.5" />,
             dot: "rose",
           },
+          {
+            id: "formulation",
+            label: "Formulation & Salts",
+            title: "Salt selection (ΔpKa rule), Yalkowsky GSE pH-solubility, BCS Class I–IV, and Agro Spray-Tank adjuvants",
+            icon: <Droplets className="w-3.5 h-3.5" />,
+            dot: "cyan",
+          },
         ]}
       />
 
@@ -220,6 +228,15 @@ export const BenchPage: React.FC<Props> = ({
           activeProjectId={activeProjectId}
           audience={audience}
           buffers={presets.buffers}
+        />
+      )}
+
+      {subTab === "formulation" && (
+        <FormulationTab
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          activeProjectId={activeProjectId}
+          audience={audience}
         />
       )}
     </div>

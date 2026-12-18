@@ -2153,6 +2153,8 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       "nmr_equivalence",
       "hplc_resolution",
       "jcamp_mzml",
+      "substructure_similarity_search",
+      "mystery_elucidation_drawing",
     ],
     example: {
       label: "Inspect 2,4-D Spectra",
@@ -2208,6 +2210,8 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       "ich_lod_loq",
       "four_pl_hill_ic50",
       "michaelis_menten_arrhenius",
+      "salt_selection_delta_pka",
+      "bcs_class",
     ],
     example: {
       label: "Titrate Ciprofloxacin",

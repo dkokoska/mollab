@@ -13,6 +13,11 @@ import type {
   BenchStockRecipeResponse,
   BenchTitrationResponse,
   BricsHopResponse,
+  FormulationRequest,
+  FormulationResponse,
+  StructureSearchHit,
+  StructureSearchRequest,
+  StructureSearchResponse,
   CacheClearResponse,
   CachedPanelsResponse,
   CacheStatsResponse,
@@ -149,6 +154,8 @@ import {
   fitBenchKineticsLocal,
   runBenchTitrationLocal,
 } from "./benchEngine";
+import { computeFormulationOffline } from "./formulationEngine";
+import { parseInstrumentFileClient } from "./instrumentParser";
 import {
   diagnosePharmaTranslationLocal,
   simulatePbpkLocal,
@@ -2438,8 +2445,25 @@ export const localMolLabApi = {
     return requireLiveServer("Instrument Data & Chromatogram Analyzer");
   },
 
-  uploadInstrumentFile: async (): Promise<InstrumentAnalysisResponse> =>
-    requireLiveServer("Instrument File Upload (JCAMP-DX / mzML / MGF / CSV)"),
+  uploadInstrumentFile: async (
+    file: File,
+    opts?: {
+      modalityHint?: string;
+      baselineCorrect?: boolean;
+      prominencePct?: number;
+      compareSmiles?: string;
+    }
+  ): Promise<InstrumentAnalysisResponse> => {
+    const ext = file.name.toLowerCase().split(".").pop() || "";
+    if (ext === "mzml" || ext === "mgf") {
+      return requireLiveServer("mzML / MGF Mass Spec Parsing");
+    }
+    return parseInstrumentFileClient(file, opts, (smi) => {
+      const canon = resolveCanonicalFromPack(smi);
+      const bundles = embedded.explore?.spectra?.bundles || {};
+      return canon && bundles[canon] ? bundles[canon] : undefined;
+    });
+  },
 
   getMysteryPuzzles: async (): Promise<{ puzzles: MysteryPuzzleItem[] }> => ({
     puzzles: embedded.explore?.spectra?.mystery_puzzles || [],
@@ -2451,22 +2475,71 @@ export const localMolLabApi = {
       return requireLiveServer("Mystery Molecule Elucidation Challenge");
     }
     const rawGuess = (guess || "").trim();
-    if (!rawGuess) throw new Error("Select a structure or enter a SMILES / name guess.");
+    if (!rawGuess) throw new Error("Select a structure, draw a molecule, or enter a SMILES / name guess.");
     const gLow = rawGuess.toLowerCase();
     const resolvedGuess =
       resolveCanonicalFromPack(rawGuess) ||
       ans.choices.find((c) => c.name.toLowerCase() === gLow)?.smiles ||
-      "";
-    const correct =
+      rawGuess;
+
+    let correct =
       gLow === ans.name.toLowerCase() ||
-      (Boolean(resolvedGuess) && resolvedGuess === ans.canonical_smiles) ||
+      resolvedGuess === ans.canonical_smiles ||
       rawGuess === ans.canonical_smiles;
+    let similarityPct = correct ? 100 : 0;
+    let formulaMatch = correct;
+    let guessFormula = "";
+    let targetFormula = "";
+    let canonicalGuess = resolvedGuess;
+
+    try {
+      const OCL = await import("openchemlib");
+      const mT = OCL.Molecule.fromSmiles(ans.canonical_smiles);
+      targetFormula = mT.getMolecularFormula().formula || "";
+      if (correct) {
+        guessFormula = targetFormula;
+      } else {
+        const mG = OCL.Molecule.fromSmiles(resolvedGuess);
+        if (mG && mG.getAllAtoms() > 0) {
+          canonicalGuess = mG.toIsomericSmiles();
+          guessFormula = mG.getMolecularFormula().formula || "";
+          formulaMatch = Boolean(targetFormula && guessFormula === targetFormula);
+          const idG = OCL.CanonizerUtil.getIDCode(mG, OCL.CanonizerUtil.NOSTEREO);
+          const idT = OCL.CanonizerUtil.getIDCode(mT, OCL.CanonizerUtil.NOSTEREO);
+          if (idG === idT) {
+            correct = true;
+            similarityPct = 100;
+          } else {
+            const sim = OCL.SSSearcherWithIndex.getSimilarityTanimoto(mG.getIndex(), mT.getIndex());
+            similarityPct = Number((Math.max(0, Math.min(1, sim)) * 100).toFixed(1));
+          }
+        }
+      }
+    } catch {
+      // Fall back to exact string comparison when guess is a free-text name
+    }
+
+    const feedbackHint = correct
+      ? "Exact structural match! Your elucidation nails the IR, MS, and NMR clues."
+      : formulaMatch
+      ? `Constitutional isomer! Right molecular formula (${guessFormula}) with ${Math.round(similarityPct)}% structural similarity — check the NMR symmetry & substitution pattern.`
+      : similarityPct >= 60
+      ? `Close (${Math.round(similarityPct)}% structural match; your formula ${guessFormula || "?"} vs target ${targetFormula || "?"}) — check heteroatoms or functional group placement.`
+      : guessFormula
+      ? `${Math.round(similarityPct)}% structural similarity (your formula ${guessFormula} vs target ${targetFormula || "?"}). Re-check IHD and diagnostic IR/NMR bands.`
+      : `Could not parse "${rawGuess}" as a SMILES structure offline. Draw it in the 2D canvas or pick one of the choices.`;
+
     return {
       puzzle_id,
       correct,
       message: correct
         ? `Solved! It is ${ans.name}.`
-        : "Not quite — compare your guess against the clues (exact answer revealed below).",
+        : `Not quite — ${Math.round(similarityPct)}% structural similarity. Iterate your drawing or reveal the answer.`,
+      similarity_pct: similarityPct,
+      formula_match: formulaMatch,
+      guess_formula: guessFormula,
+      guess_smiles: canonicalGuess,
+      feedback_hint: feedbackHint,
       reveal_name: ans.name,
       reveal_smiles: ans.canonical_smiles,
       reveal_svg: ans.svg,
@@ -2728,5 +2801,152 @@ export const localMolLabApi = {
       ? { name: titSeed.name, canonical_smiles: titSeed.canonical_smiles, formula: titSeed.formula, mw: titSeed.mw }
       : null;
     return computeBenchRecipeLocal(payload, buffers, resolved);
+  },
+
+  searchByStructure: async (payload: StructureSearchRequest): Promise<StructureSearchResponse> => {
+    if (payload.source === "pubchem") {
+      return requireLiveServer("PubChem Live Structure Search");
+    }
+    const OCL = await import("openchemlib");
+    const qRaw = (payload.query_smiles || "").trim();
+    if (!qRaw) throw new Error("Enter or draw a query structure first.");
+    const qMol = OCL.Molecule.fromSmiles(qRaw);
+    if (!qMol || qMol.getAllAtoms() === 0) {
+      throw new Error(`Invalid query structure: "${qRaw}".`);
+    }
+    const canonQ = qMol.toIsomericSmiles();
+    const qIndex = qMol.getIndex();
+    const threshold = Math.max(0.05, Math.min(1, payload.threshold ?? 0.35));
+    const limit = Math.max(1, Math.min(50, payload.limit ?? 20));
+
+    const searcher = new OCL.SSSearcher();
+    if (payload.mode === "substructure") {
+      qMol.setFragment(true);
+      searcher.setFragment(qMol);
+    }
+
+    const candidates: { name: string; smiles: string; formula: string; mw: number; clogp: number; sourceLabel: string }[] = [];
+    const seen = new Set<string>();
+    for (const prof of Object.values(embedded.profiles || {})) {
+      const smi = (prof.canonical_smiles || "").trim();
+      if (!smi || seen.has(smi)) continue;
+      seen.add(smi);
+      candidates.push({
+        name: prof.name || smi,
+        smiles: smi,
+        formula: prof.formula || "",
+        mw: prof.descriptors?.mw ?? 0,
+        clogp: prof.descriptors?.clogp ?? 0,
+        sourceLabel: "Demo Library",
+      });
+    }
+
+    const scored: StructureSearchHit[] = [];
+    for (const cand of candidates) {
+      let mol;
+      try {
+        mol = OCL.Molecule.fromSmiles(cand.smiles);
+      } catch {
+        continue;
+      }
+      if (!mol || mol.getAllAtoms() === 0) continue;
+      const sim = OCL.SSSearcherWithIndex.getSimilarityTanimoto(qIndex, mol.getIndex());
+      const simPct = Math.round(Math.max(0, Math.min(1, sim)) * 1000) / 10;
+      if (payload.mode === "substructure") {
+        searcher.setMolecule(mol);
+        if (!searcher.isFragmentInMolecule()) continue;
+      } else if (sim < threshold) {
+        continue;
+      }
+      const mf = mol.getMolecularFormula();
+      scored.push({
+        name: cand.name,
+        smiles: cand.smiles,
+        inchikey: "",
+        formula: cand.formula || mf?.formula || "",
+        mw: cand.mw || Math.round((mf?.relativeWeight ?? 0) * 100) / 100,
+        clogp: cand.clogp,
+        similarity_pct: simPct,
+        matched_atoms: [],
+        source_label: cand.sourceLabel,
+        project_name: "",
+        moa_group: "",
+        pubchem_cid: null,
+        svg: mol.toSVG(240, 150, undefined, { suppressChiralText: true }),
+      });
+    }
+    scored.sort((a, b) => b.similarity_pct - a.similarity_pct || a.name.localeCompare(b.name));
+    return {
+      query_smiles: canonQ,
+      mode: payload.mode,
+      source: "library",
+      total_searched: candidates.length,
+      hit_count: scored.length,
+      cached: false,
+      warnings: [],
+      hits: scored.slice(0, limit),
+    };
+  },
+
+  analyzeFormulation: async (payload: FormulationRequest): Promise<FormulationResponse> => {
+    const canon =
+      resolveCanonicalFromPack(payload.smiles) ||
+      (payload.name ? resolveCanonicalFromPack(payload.name) : null);
+    const prof = canon ? embedded.profiles?.[canon] : undefined;
+    const titSeed = canon ? embedded.explore?.bench?.titration_seeds?.[canon] : undefined;
+    const sites = titSeed?.sites || [];
+    const acidPkas = sites.filter((s) => s.kind === "acid").map((s) => s.pka);
+    const basePkas = sites.filter((s) => s.kind === "base").map((s) => s.pka);
+
+    if (prof) {
+      return computeFormulationOffline(payload, {
+        name: payload.name || prof.name,
+        canonical_smiles: prof.canonical_smiles,
+        formula: prof.formula,
+        mw: prof.descriptors.mw,
+        clogp: prof.descriptors.clogp,
+        tpsa: prof.descriptors.tpsa,
+        hbd: prof.descriptors.hbd,
+        hba: prof.descriptors.hba,
+        rotb: prof.descriptors.rotb ?? 4,
+        aromatic_rings: prof.descriptors.aromatic_rings ?? 1,
+        esol_mg_ml: prof.solubility?.esol_mg_ml ?? 0.25,
+        acid_pkas: acidPkas,
+        base_pkas: basePkas,
+      });
+    }
+    if (titSeed) {
+      return computeFormulationOffline(payload, {
+        name: payload.name || titSeed.name,
+        canonical_smiles: titSeed.canonical_smiles,
+        formula: titSeed.formula,
+        mw: titSeed.mw,
+        clogp: titSeed.clogp ?? 2.0,
+        tpsa: 50,
+        hbd: acidPkas.length ? 1 : 0,
+        hba: 3,
+        rotb: 4,
+        esol_mg_ml: titSeed.esol_s0_mg_ml ?? 0.25,
+        acid_pkas: acidPkas,
+        base_pkas: basePkas,
+      });
+    }
+    const OCL = await import("openchemlib");
+    const mol = OCL.Molecule.fromSmiles((payload.smiles || "").trim());
+    const mf = mol.getMolecularFormula();
+    return computeFormulationOffline(payload, {
+      name: payload.name || mf.formula || "Molecule",
+      canonical_smiles: mol.toIsomericSmiles(),
+      formula: mf.formula || "",
+      mw: Math.round((mf.relativeWeight || 200) * 100) / 100,
+      clogp: 2.0,
+      tpsa: 50,
+      hbd: 1,
+      hba: 3,
+      rotb: 4,
+      esol_mg_ml: 0.25,
+      acid_pkas: [],
+      base_pkas: [],
+    });
   },
 };
