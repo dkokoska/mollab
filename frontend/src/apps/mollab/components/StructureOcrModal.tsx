@@ -2,19 +2,26 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Box,
+  Check,
+  Copy,
   Cpu,
+  Eraser,
   FlaskConical,
   GitCompare,
   Image as ImageIcon,
   Layers,
   Loader2,
+  Moon,
+  PenTool,
   RefreshCw,
   ScanLine,
   Sparkles,
+  Sun,
   Upload,
   X,
 } from "lucide-react";
 import { IS_STANDALONE, mollabApi } from "../api";
+import { OpenChemLibEditor, type OpenChemLibEditorChange } from "./OpenChemLibEditor";
 import type {
   StructureOcrCandidate,
   StructureOcrResponse,
@@ -24,8 +31,11 @@ import type {
 interface Props {
   open: boolean;
   onClose: () => void;
+  initialMode?: "draw" | "scan";
   initialFile?: File | null;
   onClearInitialFile?: () => void;
+  activeSmiles?: string;
+  activeName?: string;
   onOpenProfiler: (smiles: string, name: string) => void;
   onOpenDocking?: (smiles: string, name: string) => void;
   onAddToCompare?: (smiles: string, name: string) => void;
@@ -33,17 +43,30 @@ interface Props {
 }
 
 type OcrEngineChoice = "auto" | "molscribe" | "gemini_vision";
+type StudioMode = "draw" | "scan";
+
+const DRAW_TEMPLATES: { label: string; name: string; smiles: string }[] = [
+  { label: "Benzene", name: "Benzene", smiles: "c1ccccc1" },
+  { label: "Pyridine", name: "Pyridine", smiles: "c1ccncc1" },
+  { label: "Indole", name: "Indole", smiles: "c1ccc2[nH]ccc2c1" },
+  { label: "Aspirin", name: "Aspirin", smiles: "CC(=O)Oc1ccccc1C(=O)O" },
+  { label: "Caffeine", name: "Caffeine", smiles: "Cn1cnc2c1c(=O)n(C)c(=O)n2C" },
+];
 
 export const StructureOcrModal: React.FC<Props> = ({
   open,
   onClose,
+  initialMode,
   initialFile,
   onClearInitialFile,
+  activeSmiles,
+  activeName,
   onOpenProfiler,
   onOpenDocking,
   onAddToCompare,
   onInsertIntoDoc2Mol,
 }) => {
+  const [mode, setMode] = useState<StudioMode>("draw");
   const [status, setStatus] = useState<StructureOcrStatusResponse | null>(null);
   const [engine, setEngine] = useState<OcrEngineChoice>("auto");
   const [imageFile, setImageFile] = useState<File | null>(null);
@@ -54,11 +77,63 @@ export const StructureOcrModal: React.FC<Props> = ({
   const [dragActive, setDragActive] = useState(false);
   const [insertingCanon, setInsertingCanon] = useState<string | null>(null);
   const [insertedCanons, setInsertedCanons] = useState<Record<string, boolean>>({});
+  const [drawSeedSmiles, setDrawSeedSmiles] = useState("");
+  const [drawLoadSeq, setDrawLoadSeq] = useState(0);
+  const [drawSmiles, setDrawSmiles] = useState("");
+  const [drawSmilesInput, setDrawSmilesInput] = useState("");
+  const [drawName, setDrawName] = useState("");
+  const [drawFormula, setDrawFormula] = useState("");
+  const [drawMw, setDrawMw] = useState<number | null>(null);
+  const [drawAtomCount, setDrawAtomCount] = useState(0);
+  const [drawErr, setDrawErr] = useState<string | null>(null);
+  const [darkCanvas, setDarkCanvas] = useState(true);
+  const [copiedSmiles, setCopiedSmiles] = useState(false);
+  const [drawInserted, setDrawInserted] = useState(false);
+  const [drawInserting, setDrawInserting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scanSeqRef = useRef(0);
+  const wasOpenRef = useRef(false);
+
+  const loadIntoDrawer = useCallback((nextSmiles: string, nextName?: string) => {
+    const trimmed = nextSmiles.trim();
+    setDrawSeedSmiles(trimmed);
+    setDrawSmiles(trimmed);
+    setDrawSmilesInput(trimmed);
+    if (nextName !== undefined) {
+      setDrawName(nextName);
+    }
+    setDrawErr(null);
+    setDrawInserted(false);
+    setDrawLoadSeq((n) => n + 1);
+  }, []);
+
+  const handleEditorChange = useCallback((info: OpenChemLibEditorChange) => {
+    setDrawErr(info.error || null);
+    setDrawAtomCount(info.atomCount);
+    setDrawFormula(info.formula);
+    setDrawMw(info.mw);
+    if (!info.error) {
+      setDrawSmiles(info.smiles);
+      setDrawSmilesInput(info.smiles);
+      setDrawInserted(false);
+    }
+  }, []);
 
   useEffect(() => {
-    if (!open) return;
+    if (open && !wasOpenRef.current) {
+      if (initialFile) {
+        setMode("scan");
+      } else if (initialMode) {
+        setMode(initialMode);
+      } else {
+        setMode("draw");
+      }
+    }
+    wasOpenRef.current = open;
+  }, [open, initialFile, initialMode]);
+
+  useEffect(() => {
+    if (!open || IS_STANDALONE) return;
     mollabApi.getStructureOcrStatus().then(setStatus).catch(() => {});
   }, [open]);
 
@@ -118,6 +193,7 @@ export const StructureOcrModal: React.FC<Props> = ({
 
   useEffect(() => {
     if (!open || !initialFile) return;
+    setMode("scan");
     acceptFile(initialFile, engine);
     onClearInitialFile?.();
   }, [open, initialFile, acceptFile, engine, onClearInitialFile]);
@@ -135,6 +211,7 @@ export const StructureOcrModal: React.FC<Props> = ({
           const blob = item.getAsFile();
           if (blob) {
             e.preventDefault();
+            setMode("scan");
             acceptFile(
               new File([blob], `clipboard-${Date.now()}.png`, {
                 type: blob.type || "image/png",
@@ -155,6 +232,15 @@ export const StructureOcrModal: React.FC<Props> = ({
 
   if (!open) return null;
 
+  const resolvedDrawName = drawName.trim() || "Drawn Structure";
+
+  const handleCopySmiles = () => {
+    if (!drawSmiles.trim()) return;
+    navigator.clipboard?.writeText(drawSmiles.trim()).catch(() => {});
+    setCopiedSmiles(true);
+    window.setTimeout(() => setCopiedSmiles(false), 1500);
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
@@ -163,26 +249,61 @@ export const StructureOcrModal: React.FC<Props> = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Structure Image to SMILES OCR"
+        aria-label={IS_STANDALONE ? "2D Structure Drawer" : "Draw & Scan Structure Studio"}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl max-h-[88vh] bg-[#0d1424] border border-slate-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-xs"
+        className="w-full max-w-5xl max-h-[90vh] bg-[#0d1424] border border-slate-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-xs"
       >
         {/* Header */}
         <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-[#0b1120]">
-          <div className="flex items-center gap-2">
-            <ScanLine className="w-4 h-4 text-cyan-400" />
-            <div>
-              <h2 className="text-sm font-bold text-slate-100">
-                Image → SMILES Structure Reader
-              </h2>
-              <p className="text-[10.5px] text-slate-400">
-                Paste (<kbd className="px-1 py-0.5 rounded bg-slate-800 text-slate-200">Ctrl+V</kbd>), drop, or upload a 2D chemical drawing or patent snippet
-              </p>
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="flex items-center gap-2">
+              {mode === "draw" ? (
+                <PenTool className="w-4 h-4 text-emerald-400" />
+              ) : (
+                <ScanLine className="w-4 h-4 text-cyan-400" />
+              )}
+              <div>
+                <h2 className="text-sm font-bold text-slate-100">
+                  {IS_STANDALONE ? "2D Structure Drawer" : "Draw & Scan Structure Studio"}
+                </h2>
+                <p className="text-[10.5px] text-slate-400">
+                  {mode === "draw"
+                    ? "Sketch freehand with OpenChemLib — rings, chains, charges & R/S stereo — works 100% offline"
+                    : "Paste (Ctrl+V), drop, or upload a 2D chemical drawing or patent snippet"}
+                </p>
+              </div>
+            </div>
+
+            <div className="inline-flex items-center bg-slate-900 border border-slate-800 rounded-lg p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setMode("draw")}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold transition whitespace-nowrap ${
+                  mode === "draw"
+                    ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
+                    : "text-slate-400 hover:text-slate-200 border border-transparent"
+                }`}
+              >
+                <PenTool className="w-3 h-3 shrink-0" />
+                Draw 2D
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode("scan")}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold transition whitespace-nowrap ${
+                  mode === "scan"
+                    ? "bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
+                    : "text-slate-400 hover:text-slate-200 border border-transparent"
+                }`}
+              >
+                <ScanLine className="w-3 h-3 shrink-0" />
+                Image → SMILES
+              </button>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            {status && (
+            {mode === "scan" && status && (
               <span
                 title={status.setup_command || status.mode}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10.5px] font-medium ${
@@ -200,7 +321,7 @@ export const StructureOcrModal: React.FC<Props> = ({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close Image to SMILES modal"
+              aria-label="Close Draw & Scan Structure Studio"
               className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300"
             >
               <X className="w-4 h-4" />
@@ -208,6 +329,234 @@ export const StructureOcrModal: React.FC<Props> = ({
           </div>
         </div>
 
+        {mode === "draw" ? (
+          <div className="flex-1 overflow-y-auto p-4 space-y-3">
+            {/* Template & Theme Quick Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10.5px] font-semibold text-slate-400 mr-1">Templates:</span>
+                {DRAW_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.label}
+                    type="button"
+                    onClick={() => loadIntoDrawer(tpl.smiles, tpl.name)}
+                    className="px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 hover:text-emerald-200 font-medium text-[11px] whitespace-nowrap"
+                  >
+                    {tpl.label}
+                  </button>
+                ))}
+                {activeSmiles && activeSmiles.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => loadIntoDrawer(activeSmiles, activeName || "Active Compound")}
+                    title={activeName ? `Load ${activeName}` : "Load current active compound"}
+                    className="px-2.5 py-1 rounded-md bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 font-semibold text-[11px] whitespace-nowrap"
+                  >
+                    Active Compound
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => loadIntoDrawer("", "")}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-900 hover:bg-rose-500/20 border border-slate-700 hover:border-rose-500/40 text-slate-300 hover:text-rose-200 font-medium text-[11px] whitespace-nowrap"
+                >
+                  <Eraser className="w-3 h-3 shrink-0" />
+                  Clear
+                </button>
+              </div>
+
+              <div className="inline-flex items-center bg-slate-900 border border-slate-800 rounded-lg p-0.5 text-[10.5px]">
+                <button
+                  type="button"
+                  onClick={() => setDarkCanvas(true)}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium whitespace-nowrap ${
+                    darkCanvas ? "bg-slate-700 text-slate-100" : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <Moon className="w-3 h-3 shrink-0" />
+                  Dark
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDarkCanvas(false)}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium whitespace-nowrap ${
+                    !darkCanvas ? "bg-slate-700 text-slate-100" : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <Sun className="w-3 h-3 shrink-0" />
+                  Light
+                </button>
+              </div>
+            </div>
+
+            {/* Editable Name + SMILES Row */}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
+              <input
+                type="text"
+                value={drawName}
+                onChange={(e) => setDrawName(e.target.value)}
+                placeholder="Compound name (optional)"
+                aria-label="Compound name"
+                className="md:col-span-3 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 focus:border-emerald-500/60 focus:outline-none text-slate-100 placeholder:text-slate-500 text-[11.5px]"
+              />
+              <div className="md:col-span-9 flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={drawSmilesInput}
+                  onChange={(e) => setDrawSmilesInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      const same = drawSmilesInput.trim() === drawSmiles.trim();
+                      loadIntoDrawer(drawSmilesInput, same ? undefined : "");
+                    }
+                  }}
+                  placeholder="Type or paste SMILES and press Enter (e.g. c1ccc(O)cc1)"
+                  aria-label="SMILES input"
+                  className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 focus:border-emerald-500/60 focus:outline-none font-mono text-[11.5px] text-emerald-200 placeholder:text-slate-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const same = drawSmilesInput.trim() === drawSmiles.trim();
+                    loadIntoDrawer(drawSmilesInput, same ? undefined : "");
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 font-semibold whitespace-nowrap"
+                >
+                  Load SMILES
+                </button>
+                <button
+                  type="button"
+                  disabled={!drawSmiles.trim()}
+                  onClick={handleCopySmiles}
+                  title="Copy SMILES to clipboard"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium whitespace-nowrap disabled:opacity-50"
+                >
+                  {copiedSmiles ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  {copiedSmiles ? "Copied" : "Copy SMILES"}
+                </button>
+              </div>
+            </div>
+
+            {drawErr && (
+              <div className="px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/35 text-rose-200 text-[11px] flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>{drawErr}</span>
+              </div>
+            )}
+
+            {/* OpenChemLib Freehand Canvas */}
+            <OpenChemLibEditor
+              smiles={drawSeedSmiles}
+              loadSeq={drawLoadSeq}
+              darkCanvas={darkCanvas}
+              onChange={handleEditorChange}
+            />
+
+            {/* Live Formula/MW Strip & Keyboard Tips */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-slate-900/70 border border-slate-800 text-[10.5px]">
+              <div className="flex flex-wrap items-center gap-3 tabular-nums text-slate-200">
+                <span className="font-semibold text-emerald-300">
+                  {drawFormula || "Empty canvas"}
+                </span>
+                {drawMw !== null && <span>MW {drawMw}</span>}
+                {drawAtomCount > 0 && <span>{drawAtomCount} atoms</span>}
+              </div>
+              <span className="text-slate-400">
+                Hover an atom + press <kbd className="px-1 rounded bg-slate-800 text-slate-200">N</kbd> /{" "}
+                <kbd className="px-1 rounded bg-slate-800 text-slate-200">O</kbd> /{" "}
+                <kbd className="px-1 rounded bg-slate-800 text-slate-200">F</kbd> /{" "}
+                <kbd className="px-1 rounded bg-slate-800 text-slate-200">Cl</kbd> /{" "}
+                <kbd className="px-1 rounded bg-slate-800 text-slate-200">S</kbd> · Click bonds for double/triple · Use wedge/dash for R/S stereo
+              </span>
+            </div>
+
+            {/* Action Bar */}
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                disabled={!drawSmiles.trim()}
+                onClick={() => {
+                  onOpenProfiler(drawSmiles.trim(), resolvedDrawName);
+                  onClose();
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <FlaskConical className="w-3.5 h-3.5 shrink-0" />
+                Open in Profiler
+              </button>
+              {onOpenDocking && (
+                <button
+                  type="button"
+                  disabled={!drawSmiles.trim()}
+                  onClick={() => {
+                    onOpenDocking(drawSmiles.trim(), resolvedDrawName);
+                    onClose();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-200 font-semibold whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <Box className="w-3.5 h-3.5 shrink-0" />
+                  Dock 3D
+                </button>
+              )}
+              {onAddToCompare && (
+                <button
+                  type="button"
+                  disabled={!drawSmiles.trim()}
+                  onClick={() => onAddToCompare(drawSmiles.trim(), resolvedDrawName)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 font-semibold whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <GitCompare className="w-3.5 h-3.5 shrink-0" />
+                  + Compare Tray
+                </button>
+              )}
+              {onInsertIntoDoc2Mol && (
+                <button
+                  type="button"
+                  disabled={!drawSmiles.trim() || drawInserted || drawInserting}
+                  onClick={async () => {
+                    const smi = drawSmiles.trim();
+                    if (!smi) return;
+                    setDrawInserting(true);
+                    try {
+                      await onInsertIntoDoc2Mol({
+                        name: resolvedDrawName,
+                        smiles: smi,
+                        canonical_smiles: smi,
+                        inchikey: "",
+                        formula: drawFormula,
+                        svg: "",
+                        confidence: 1,
+                        mw: drawMw ?? 0,
+                        clogp: 0,
+                        tpsa: 0,
+                        qed: 0,
+                        notes: "Drawn in OpenChemLib 2D Structure Drawer",
+                        resolution_method: "openchemlib_2d",
+                      });
+                      setDrawInserted(true);
+                    } finally {
+                      setDrawInserting(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 font-semibold whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <Layers className="w-3.5 h-3.5 shrink-0" />
+                  {drawInserted
+                    ? "Added to Doc2Mol"
+                    : drawInserting
+                    ? "Adding..."
+                    : "Add to Doc2Mol Series"}
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+        <>
         {/* Engine Selector Toolbar */}
         <div className="px-4 py-2.5 border-b border-slate-800/80 bg-slate-950/50 flex flex-wrap items-center justify-between gap-2">
           <div className="inline-flex items-center bg-slate-900 border border-slate-800 rounded-lg p-0.5 text-[11px]">
@@ -420,6 +769,17 @@ export const StructureOcrModal: React.FC<Props> = ({
                             <button
                               type="button"
                               onClick={() => {
+                                loadIntoDrawer(cand.canonical_smiles, cand.name);
+                                setMode("draw");
+                              }}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-emerald-200 font-semibold whitespace-nowrap"
+                            >
+                              <PenTool className="w-3.5 h-3.5 shrink-0" />
+                              Edit in 2D
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
                                 onOpenProfiler(cand.canonical_smiles, cand.name);
                                 onClose();
                               }}
@@ -493,6 +853,8 @@ export const StructureOcrModal: React.FC<Props> = ({
             </div>
           </div>
         </div>
+        </>
+        )}
       </div>
     </div>
   );

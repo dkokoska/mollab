@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { Bookmark, Bot, Check, ChevronDown, Cpu, Dices, Download, FileText, FolderOpen, FolderPlus, GitCompare, Globe, Layers, Pencil, Printer, RotateCcw, ScanLine, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
+import { Bookmark, Bot, Check, ChevronDown, Cpu, Dices, Download, FileText, FolderOpen, FolderPlus, GitCompare, Globe, Layers, PenTool, Pencil, Printer, RotateCcw, ScanLine, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
 import type { AppShellProps } from "../../core/types";
 import {
   DOMAIN_PROFILES,
@@ -229,6 +229,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   const [starterDeckOpen, setStarterDeckOpen] = useState(false);
   const [ocrModalOpen, setOcrModalOpen] = useState(false);
   const [ocrInitialFile, setOcrInitialFile] = useState<File | null>(null);
+  const [ocrInitialMode, setOcrInitialMode] = useState<"draw" | "scan">("draw");
   const [quickResolveInput, setQuickResolveInput] = useState("");
   const [quickResolving, setQuickResolving] = useState(false);
   const [quickResolveErr, setQuickResolveErr] = useState<string | null>(null);
@@ -865,6 +866,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                             onClick={() => {
                               setSeedsMenuOpen(false);
                               setOcrInitialFile(null);
+                              setOcrInitialMode("scan");
                               setOcrModalOpen(true);
                             }}
                             className="inline-flex items-center gap-1 text-[10px] font-semibold text-cyan-300 hover:text-cyan-200 normal-case"
@@ -1617,20 +1619,23 @@ export const MolLabApp: React.FC<AppShellProps> = ({
             )}
           </div>
           <span className="hidden sm:block h-4 w-px bg-slate-800 mx-0.5" aria-hidden="true" />
-          {!IS_STANDALONE && (
-            <button
-              type="button"
-              onClick={() => {
-                setOcrInitialFile(null);
-                setOcrModalOpen(true);
-              }}
-              title="Paste, drop, or upload a 2D chemical drawing into SMILES (MolScribe GPU / Vision)"
-              className={`${TOP_PILL_BASE} ${TOP_PILL_IDLE}`}
-            >
-              <ScanLine className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-              <span>Image → SMILES</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              setOcrInitialFile(null);
+              setOcrInitialMode("draw");
+              setOcrModalOpen(true);
+            }}
+            title={
+              IS_STANDALONE
+                ? "Draw a 2D chemical structure offline with OpenChemLib"
+                : "Draw a 2D chemical structure or paste/upload a structure image into SMILES"
+            }
+            className={`${TOP_PILL_BASE} ${TOP_PILL_IDLE}`}
+          >
+            <PenTool className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span>{IS_STANDALONE ? "Draw Structure" : "Draw / Scan"}</span>
+          </button>
           {activeTab !== "mollab_notebook" && <TopBarSaveNoteButton />}
           {!IS_STANDALONE && activeTab !== "mollab_agent" && (
             <button
@@ -1749,6 +1754,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           }}
           onOpenStructureOcr={(file) => {
             setOcrInitialFile(file ?? null);
+            setOcrInitialMode("scan");
             setOcrModalOpen(true);
           }}
           onNavigateHash={onNavigateHash}
@@ -1784,6 +1790,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           onStartWalkthrough={() => setWalkthroughOpen(true)}
           onOpenStructureOcr={() => {
             setOcrInitialFile(null);
+            setOcrInitialMode("scan");
             setOcrModalOpen(true);
           }}
           onOpenStarterDeck={() => setStarterDeckOpen(true)}
@@ -1866,6 +1873,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           onLibraryChanged={refreshProjects}
           onOpenStructureOcr={(file) => {
             setOcrInitialFile(file ?? null);
+            setOcrInitialMode("scan");
             setOcrModalOpen(true);
           }}
           requestedLens={requestedProfilerLens}
@@ -2026,6 +2034,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
             },
             onOpenStructureOcr: (file) => {
               setOcrInitialFile(file ?? null);
+              setOcrInitialMode("scan");
               setOcrModalOpen(true);
             },
             onLibraryChanged: refreshProjects,
@@ -2113,8 +2122,11 @@ export const MolLabApp: React.FC<AppShellProps> = ({
       <StructureOcrModal
         open={ocrModalOpen}
         onClose={() => setOcrModalOpen(false)}
+        initialMode={ocrInitialMode}
         initialFile={ocrInitialFile}
         onClearInitialFile={() => setOcrInitialFile(null)}
+        activeSmiles={activeSmiles}
+        activeName={activeName}
         onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
         onOpenDocking={(s, n) => handleSelectCompound(s, n, "docking")}
         onAddToCompare={handleAddToCompare}
