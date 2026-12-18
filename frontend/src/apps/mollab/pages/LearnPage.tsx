@@ -22,10 +22,12 @@ import {
 import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { IS_STANDALONE, mollabApi } from "../api";
 import { REAL_WORLD_CASE_STUDIES } from "../caseStudiesData";
+import { WatchReadStrip } from "../components/WatchReadStrip";
 import { MOLLAB_GLOSSARY } from "../glossary";
 import { ATLAS_CATEGORIES, GUIDED_LABS, PLATFORM_CAPABILITY_STAGES, PLAYGROUND_SEEDS } from "../learnData";
 import type { LabActionSpec } from "../learnData";
 import { PATHWAY_MOA_MAP } from "../pathwayData";
+import { getWatchReadForLab } from "../watchReadData";
 import { CaseStudiesTab } from "./learn/CaseStudiesTab";
 import { DiscoveryConnectionTab } from "./learn/DiscoveryConnectionTab";
 import { PathwayMapTab } from "./learn/PathwayMapTab";
@@ -729,6 +731,13 @@ export const LearnPage: React.FC<Props> = ({
                   );
                 })}
               </div>
+
+              <WatchReadStrip
+                key={`wr-${activeLab.id}`}
+                title="Watch & Read Companions for this Lab"
+                items={getWatchReadForLab(activeLab.id, activeLab.domainTag)}
+                defaultOpen={true}
+              />
             </div>
           </div>
         </div>

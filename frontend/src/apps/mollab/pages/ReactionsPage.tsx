@@ -18,6 +18,8 @@ import {
 import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { mollabApi } from "../api";
 import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
+import { WatchReadStrip } from "../components/WatchReadStrip";
+import { WATCH_READ_BY_TOPIC } from "../watchReadData";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   CompoundRecord,
@@ -417,6 +419,12 @@ export const ReactionsPage: React.FC<Props> = ({
           </div>
         )}
       </div>
+
+      <WatchReadStrip
+        title="Watch & Read: Organic Reactivity, SN2/E2 & Functional Group Companions"
+        items={WATCH_READ_BY_TOPIC.reactions}
+        defaultOpen={false}
+      />
 
       <PageTabBar
         ariaLabel="Reactions and reactivity tabs"

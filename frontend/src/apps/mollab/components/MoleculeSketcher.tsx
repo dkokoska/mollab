@@ -9,6 +9,7 @@ interface Props {
   domainProfile?: DomainProfileId;
   parentName?: string;
   onPinToWorkingSet?: (smiles: string, name: string) => void;
+  expanded?: boolean;
 }
 
 type ToolMode = "attach" | "element" | "bond" | "delete";
@@ -58,6 +59,7 @@ export const MoleculeSketcher: React.FC<Props> = ({
   domainProfile = "agro_herbicide",
   parentName,
   onPinToWorkingSet,
+  expanded = false,
 }) => {
   const [parentGraph, setParentGraph] = useState<SketchGraphResponse | null>(null);
   const [graph, setGraph] = useState<SketchGraphResponse | null>(null);
@@ -371,7 +373,12 @@ export const MoleculeSketcher: React.FC<Props> = ({
       {/* Interactive SVG Canvas */}
       <div className="relative rounded-xl bg-slate-950 border border-slate-800 overflow-hidden">
         {graph ? (
-          <svg viewBox="0 0 400 260" className="w-full h-[220px] select-none">
+          <svg
+            viewBox="0 0 400 260"
+            className={`w-full select-none transition-[height] duration-150 ${
+              expanded ? "h-[480px]" : "h-[220px]"
+            }`}
+          >
             {graph.bonds.map((b) => renderBondLines(b))}
             {graph.atoms.map((a) => {
               const isSelected = bondFirstAtom === a.idx;
@@ -417,7 +424,11 @@ export const MoleculeSketcher: React.FC<Props> = ({
             })}
           </svg>
         ) : (
-          <div className="h-[220px] flex items-center justify-center text-slate-500">
+          <div
+            className={`${
+              expanded ? "h-[480px]" : "h-[220px]"
+            } flex items-center justify-center text-slate-500`}
+          >
             Loading interactive 2D graph...
           </div>
         )}

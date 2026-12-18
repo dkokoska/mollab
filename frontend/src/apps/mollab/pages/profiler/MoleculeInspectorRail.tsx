@@ -5,6 +5,8 @@ import {
   Check,
   Copy,
   ExternalLink,
+  Maximize2,
+  Minimize2,
   PanelLeftClose,
   PanelLeftOpen,
   ShieldAlert,
@@ -67,6 +69,8 @@ interface MoleculeInspectorRailProps {
   onJumpToLens: (lens: StoryLensId, sub?: SafetySubTab | FateSubTab) => void;
   railCollapsed: boolean;
   setRailCollapsed: (v: boolean) => void;
+  railExpanded: boolean;
+  setRailExpanded: (v: boolean) => void;
 }
 
 export const MoleculeInspectorRail: React.FC<MoleculeInspectorRailProps> = ({
@@ -110,6 +114,8 @@ export const MoleculeInspectorRail: React.FC<MoleculeInspectorRailProps> = ({
   onJumpToLens,
   railCollapsed,
   setRailCollapsed,
+  railExpanded,
+  setRailExpanded,
 }) => {
   const [copiedSmiles, setCopiedSmiles] = useState(false);
 
@@ -365,8 +371,14 @@ export const MoleculeInspectorRail: React.FC<MoleculeInspectorRailProps> = ({
   }
 
   return (
-    <aside className="lg:col-span-4 lg:sticky lg:top-4 lg:self-start bg-[#0d1424] border border-slate-800 rounded-xl p-3.5 space-y-3">
-      {/* Header: Name + Copy SMILES + Collapse */}
+    <aside
+      className={`${
+        railExpanded
+          ? "lg:col-span-12 p-4"
+          : "lg:col-span-4 lg:sticky lg:top-4 lg:self-start p-3.5"
+      } bg-[#0d1424] border border-slate-800 rounded-xl space-y-3 transition-all`}
+    >
+      {/* Header: Name + Copy SMILES + Full-Width Extender + Collapse */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-sm font-bold text-slate-100 truncate">{profile.name}</h2>
@@ -386,18 +398,47 @@ export const MoleculeInspectorRail: React.FC<MoleculeInspectorRailProps> = ({
             type="button"
             onClick={() => void handleCopySmiles()}
             title="Copy canonical SMILES"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-slate-300"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-slate-300 whitespace-nowrap shrink-0"
           >
             {copiedSmiles ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
             <span>{copiedSmiles ? "Copied" : "SMILES"}</span>
           </button>
           <button
             type="button"
-            onClick={() => setRailCollapsed(true)}
-            title="Collapse molecule rail for full-width workspace"
-            className="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-slate-300"
+            onClick={() => setRailExpanded(!railExpanded)}
+            title={
+              railExpanded
+                ? "Return structure panel to compact split rail"
+                : "Extend structure & sketcher panel to full width"
+            }
+            className={`hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10.5px] whitespace-nowrap shrink-0 transition-colors ${
+              railExpanded
+                ? "bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-500/45 text-emerald-200 font-semibold"
+                : "bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300"
+            }`}
           >
-            <PanelLeftClose className="w-3.5 h-3.5 text-cyan-300" />
+            {railExpanded ? (
+              <>
+                <Minimize2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                <span>Split</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                <span>Expand</span>
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setRailExpanded(false);
+              setRailCollapsed(true);
+            }}
+            title="Collapse molecule rail for full-width workspace"
+            className="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-slate-300 whitespace-nowrap shrink-0"
+          >
+            <PanelLeftClose className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
             <span>Collapse</span>
           </button>
         </div>
@@ -501,7 +542,11 @@ export const MoleculeInspectorRail: React.FC<MoleculeInspectorRailProps> = ({
             </div>
           )}
           <div
-            className="rounded-lg mol-svg-dark p-2 flex items-center justify-center overflow-hidden border border-slate-700 max-h-[235px] [&>svg]:max-h-[215px] [&>svg]:w-auto"
+            className={`rounded-lg mol-svg-dark p-2 flex items-center justify-center overflow-hidden border border-slate-700 transition-all ${
+              railExpanded
+                ? "min-h-[440px] max-h-[520px] [&>svg]:!h-[440px] [&>svg]:!w-auto"
+                : "max-h-[235px] [&>svg]:max-h-[215px] [&>svg]:w-auto"
+            }`}
             dangerouslySetInnerHTML={{
               __html:
                 selectedAlertIdx !== null && profile.alerts[selectedAlertIdx]?.svg
@@ -563,7 +608,11 @@ export const MoleculeInspectorRail: React.FC<MoleculeInspectorRailProps> = ({
             explainData && (
               <div className="space-y-1.5">
                 <div
-                  className="rounded-lg mol-svg-dark p-2 flex items-center justify-center overflow-hidden border border-slate-700 max-h-[215px] [&>svg]:max-h-[195px] [&>svg]:w-auto"
+                  className={`rounded-lg mol-svg-dark p-2 flex items-center justify-center overflow-hidden border border-slate-700 transition-all ${
+                    railExpanded
+                      ? "min-h-[420px] max-h-[480px] [&>svg]:!h-[420px] [&>svg]:!w-auto"
+                      : "max-h-[215px] [&>svg]:max-h-[195px] [&>svg]:w-auto"
+                  }`}
                   dangerouslySetInnerHTML={{ __html: explainData.svg }}
                 />
                 <div className="text-[10px] text-slate-300">
@@ -588,6 +637,7 @@ export const MoleculeInspectorRail: React.FC<MoleculeInspectorRailProps> = ({
           domainProfile={domainProfile}
           parentName={profile.name}
           onPinToWorkingSet={onAddToCompare}
+          expanded={railExpanded}
           onApply={(newSmi) => {
             onRunProfile(newSmi, `${profile.name}-edit`, false);
           }}
@@ -607,8 +657,9 @@ export const MoleculeInspectorRail: React.FC<MoleculeInspectorRailProps> = ({
           ) : confData && confData.conformers.length > 0 ? (
             <>
               <Viewer3D
+                key={railExpanded ? "rail-3d-expanded" : "rail-3d-compact"}
                 ligandMolblock={confData.conformers[selectedConfIdx]?.molblock}
-                height={210}
+                height={railExpanded ? 460 : 210}
               />
               <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
                 <div className="flex flex-wrap gap-1">

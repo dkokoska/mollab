@@ -2,6 +2,8 @@ import React, { useEffect, useState } from "react";
 import { Activity, Beaker, FlaskConical, LineChart as LineChartIcon, Scale, Sliders, Waves, Zap } from "lucide-react";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { mollabApi } from "../api";
+import { WatchReadStrip } from "../components/WatchReadStrip";
+import { WATCH_READ_BY_TOPIC } from "../watchReadData";
 import type { BenchPresetsResponse } from "../types";
 import { CalibrationTab } from "./bench/CalibrationTab";
 import { KineticsTab } from "./bench/KineticsTab";
@@ -133,6 +135,12 @@ export const BenchPage: React.FC<Props> = ({
           </button>
         </div>
       </div>
+
+      <WatchReadStrip
+        title="Watch & Read: Henderson–Hasselbalch, Buffers & Enzyme Kinetics"
+        items={WATCH_READ_BY_TOPIC.bench}
+        defaultOpen={false}
+      />
 
       <PageTabBar
         ariaLabel="Bench & Equilibria sections"

@@ -133,7 +133,9 @@ export const ProfilerPage: React.FC<Props> = ({
   useEffect(() => {
     if (!requestedLens) return;
     setStoryLens(requestedLens.lens);
-    setRailCollapsed(requestedLens.lens !== "envelope");
+    const shouldCollapse = requestedLens.lens !== "envelope";
+    setRailCollapsed(shouldCollapse);
+    if (shouldCollapse) setRailExpanded(false);
     if (requestedLens.safetySubTab) {
       setSafetySubTab(normalizeSafetySubTab(requestedLens.safetySubTab));
     }
@@ -142,6 +144,7 @@ export const ProfilerPage: React.FC<Props> = ({
     }
   }, [requestedLens]);
   const [railCollapsed, setRailCollapsed] = useState(false);
+  const [railExpanded, setRailExpanded] = useState(false);
   const [briefCollapsed, setBriefCollapsed] = useState<boolean>(() => loadBriefCollapsed());
   const [audience, setAudience] = useState<ProfilerAudienceMode>(() => loadProfilerAudience());
 
@@ -872,13 +875,17 @@ export const ProfilerPage: React.FC<Props> = ({
 
   const handleChangeStoryLens = useCallback((nextLens: StoryLensId) => {
     setStoryLens(nextLens);
-    setRailCollapsed(nextLens !== "envelope");
+    const shouldCollapse = nextLens !== "envelope";
+    setRailCollapsed(shouldCollapse);
+    if (shouldCollapse) setRailExpanded(false);
   }, []);
 
   const jumpToLens = useCallback(
     (lens: StoryLensId, sub?: SafetySubTab | FateSubTab) => {
       setStoryLens(lens);
-      setRailCollapsed(lens !== "envelope");
+      const shouldCollapse = lens !== "envelope";
+      setRailCollapsed(shouldCollapse);
+      if (shouldCollapse) setRailExpanded(false);
       if (
         lens === "safety" &&
         sub &&
@@ -1276,7 +1283,13 @@ export const ProfilerPage: React.FC<Props> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() => setRailCollapsed((prev) => !prev)}
+                    onClick={() =>
+                      setRailCollapsed((prev) => {
+                        const next = !prev;
+                        if (next) setRailExpanded(false);
+                        return next;
+                      })
+                    }
                     title={
                       railCollapsed
                         ? "Show 2D/3D structure sketcher & quick stats beside this workspace"
@@ -1349,12 +1362,16 @@ export const ProfilerPage: React.FC<Props> = ({
                 onJumpToLens={jumpToLens}
                 railCollapsed={railCollapsed}
                 setRailCollapsed={setRailCollapsed}
+                railExpanded={railExpanded}
+                setRailExpanded={setRailExpanded}
               />
             )}
 
             <section
               data-tour="profiler-main"
-              className={`${railCollapsed ? "w-full" : "lg:col-span-8"} space-y-4 min-w-0`}
+              className={`${
+                railCollapsed ? "w-full" : railExpanded ? "lg:col-span-12" : "lg:col-span-8"
+              } space-y-4 min-w-0`}
             >
               <ProfilerAudienceBrief
                 audience={audience}

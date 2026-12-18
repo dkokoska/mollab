@@ -28,6 +28,8 @@ import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { mollabApi } from "../api";
 import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
 import { Viewer3D } from "../components/Viewer3D";
+import { WatchReadStrip } from "../components/WatchReadStrip";
+import { WATCH_READ_BY_TOPIC } from "../watchReadData";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   AnalyticalBundleResponse,
@@ -431,6 +433,12 @@ export const SpectraPage: React.FC<Props> = ({
           </div>
         )}
       </div>
+
+      <WatchReadStrip
+        title="Watch & Read: IR, NMR & Mass Spectrometry Companions"
+        items={WATCH_READ_BY_TOPIC.spectra}
+        defaultOpen={false}
+      />
 
       {/* Unified Sub-Tab Bar */}
       <PageTabBar
