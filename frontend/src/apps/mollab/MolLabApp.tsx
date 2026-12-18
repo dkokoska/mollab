@@ -64,7 +64,7 @@ const COMPOUND_TABS = new Set([
 ]);
 
 const TOP_PILL_BASE =
-  "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-[11px] font-medium leading-none transition whitespace-nowrap";
+  "inline-flex items-center gap-1 h-8 px-2 rounded-lg border text-[11px] font-medium leading-none transition whitespace-nowrap";
 const TOP_PILL_IDLE =
   "bg-slate-900/90 hover:bg-slate-800/90 border-slate-700/80 hover:border-slate-600 text-slate-200 hover:text-white";
 const TOP_PILL_ACTIVE = "bg-slate-800 border-cyan-500/55 text-white";
@@ -763,7 +763,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
       {/* Single-Line Workspace Bar: Context-Aware Left Slot, Campaign Controls on Right */}
       <div
         data-tour="global-header"
-        className={`rounded-xl px-4 py-2 flex flex-wrap items-center justify-between gap-2.5 text-xs border ${
+        className={`rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs border ${
           isCompoundWorkbench
             ? "bg-gradient-to-r from-emerald-950/50 via-[#101c33] to-cyan-950/40 border-emerald-500/35 shadow-sm"
             : "bg-[#0d1424] border-slate-800"
@@ -819,7 +819,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
               ) : (
               <div className="relative" ref={seedsMenuRef}>
                 <div
-                  className={`inline-flex items-center h-8 rounded-lg border transition max-w-[390px] ${
+                  className={`inline-flex items-center h-8 rounded-lg border transition max-w-[260px] 2xl:max-w-[360px] ${
                     seedsMenuOpen
                       ? "bg-slate-800 border-emerald-400/70"
                       : "bg-slate-900/90 border-emerald-500/40 hover:border-emerald-400/65"
@@ -1145,9 +1145,9 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1">
           {IS_STANDALONE && (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1">
               <button
                 type="button"
                 onClick={downloadWorkspaceSnapshot}
@@ -1217,7 +1217,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                 className={`${TOP_PILL_BASE} ${lensMenuOpen ? TOP_PILL_ACTIVE : TOP_PILL_IDLE}`}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                <span className="text-slate-400">Lens:</span>
+                <span className="hidden 2xl:inline text-slate-400">Lens:</span>
                 <span className="font-semibold text-slate-100">
                   {DOMAIN_PROFILES.find((p) => p.id === domainProfile)?.shortLabel || "Herbicide"}
                 </span>
@@ -1272,15 +1272,15 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                       setNewProjectOpen(false);
                     }}
                     title="Active Project folder — organizes saved Library compounds and sets the default Project for Save to Notebook"
-                    className={`inline-flex items-center gap-1.5 h-full px-2.5 leading-none transition whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1 h-full px-2 leading-none transition whitespace-nowrap ${
                       projectMenuOpen
                         ? "bg-slate-800 text-white"
                         : "text-slate-200 hover:bg-slate-800/90 hover:text-white"
                     }`}
                   >
                     <FolderOpen className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    <span className="text-slate-400 font-medium shrink-0">Project:</span>
-                    <span className="font-semibold text-slate-100 truncate max-w-[140px]">
+                    <span className="hidden 2xl:inline text-slate-400 font-medium shrink-0">Project:</span>
+                    <span className="font-semibold text-slate-100 truncate max-w-[115px] 2xl:max-w-[150px]">
                       {projects.find((p) => p.id === activeProjectId)?.name || "Select Project"}
                     </span>
                     <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" />

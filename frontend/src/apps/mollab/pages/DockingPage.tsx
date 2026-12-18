@@ -926,7 +926,7 @@ export const DockingPage: React.FC<Props> = ({
                   { id: "hrac", label: "Herbicides" },
                   { id: "frac", label: "Fungicides" },
                   { id: "irac", label: "Insecticides" },
-                  { id: "pharma", label: "Human" },
+                  { id: "pharma", label: "Pharma" },
                 ] as const
               ).map((tabItem) => (
                 <button
@@ -2355,6 +2355,10 @@ export const DockingPage: React.FC<Props> = ({
                   { pdbId: "2FBW", label: "2FBW · SDHI" },
                   { pdbId: "1SQB", label: "1SQB · QoI" },
                   { pdbId: "4WMZ", label: "4WMZ · CYP51" },
+                  { pdbId: "1IEP", label: "1IEP · ABL1" },
+                  { pdbId: "1M17", label: "1M17 · EGFR" },
+                  { pdbId: "2W9H", label: "2W9H · DHFR" },
+                  { pdbId: "1HSG", label: "1HSG · HIV-PR" },
                 ].map((q) => (
                   <button
                     key={q.pdbId}
@@ -2460,7 +2464,7 @@ export const DockingPage: React.FC<Props> = ({
                       <th className="px-3 py-2">ΔΔG (kcal/mol)</th>
                       <th className="px-3 py-2">Est. Fold Loss</th>
                       <th className="px-3 py-2">Verdict</th>
-                      <th className="px-3 py-2">Agronomic Note</th>
+                      <th className="px-3 py-2">{activeTarget?.domain === "agro" ? "Agronomic Note" : "Clinical / Resistance Note"}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800">
@@ -2493,8 +2497,8 @@ export const DockingPage: React.FC<Props> = ({
           })() : (
             <div className="py-8 text-center text-slate-400 border border-dashed border-slate-800 rounded-xl">
               {(activeTarget?.resistance_sites?.length ?? 0) > 0
-                ? "Click Run TSR Scan to measure binding stability against annotated field resistance mutants."
-                : "Select an agro/resistance target with annotated TSR alleles above to run a mutant scan."}
+                ? "Click Run TSR Scan to measure binding stability against annotated field or clinical resistance mutants."
+                : "Select a target with annotated resistance alleles above to run a mutant scan."}
             </div>
           )}
         </div>
@@ -2509,7 +2513,9 @@ export const DockingPage: React.FC<Props> = ({
                 Multi-Target On-Target vs. Off-Target Selectivity Sweep
               </h3>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                Docks {nameInput || smilesInput} across on-target crop-protection sites alongside human hERG &amp; CYP3A4 off-targets. Click any row to open its 3D pocket pose.
+                {domainProfile.startsWith("pharma")
+                  ? `Docks ${nameInput || smilesInput} across domain-tailored clinical on-targets alongside human hERG & CYP3A4 safety off-targets. Click any row to open its 3D pocket pose.`
+                  : `Docks ${nameInput || smilesInput} across on-target crop-protection sites alongside human hERG & CYP3A4 off-targets. Click any row to open its 3D pocket pose.`}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">

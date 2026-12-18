@@ -360,18 +360,18 @@ export const PublicHarvestPanel: React.FC<Props> = ({
           <Search className="w-3.5 h-3.5" />
           Custom ChEMBL / PubChem Keyword &amp; Target Harvest
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
+        <div className="flex flex-wrap md:flex-nowrap items-center gap-2">
           <input
             type="text"
             value={customQuery}
             onChange={(e) => setCustomQuery(e.target.value)}
             placeholder="Target, scaffold, or class (e.g. 'acetolactate synthase', 'triazole', 'macrocycle', 'coumarin')..."
-            className="md:col-span-5 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
+            className="w-full md:flex-1 md:min-w-[200px] px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
           />
           <select
             value={sourceMode}
             onChange={(e) => setSourceMode(e.target.value as "auto" | "chembl" | "pubchem")}
-            className="md:col-span-2 px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200"
+            className="w-full md:w-44 shrink-0 px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200"
           >
             <option value="auto">Auto (ChEMBL + PubChem)</option>
             <option value="chembl">ChEMBL Only</option>
@@ -384,7 +384,7 @@ export const PublicHarvestPanel: React.FC<Props> = ({
             value={minMw}
             onChange={(e) => setMinMw(e.target.value)}
             placeholder="Min MW"
-            className="md:col-span-1 px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200"
+            className="w-24 shrink-0 px-2 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200"
           />
           <input
             type="number"
@@ -393,12 +393,12 @@ export const PublicHarvestPanel: React.FC<Props> = ({
             value={maxMw}
             onChange={(e) => setMaxMw(e.target.value)}
             placeholder="Max MW"
-            className="md:col-span-1 px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200"
+            className="w-24 shrink-0 px-2 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200"
           />
           <select
             value={limit}
             onChange={(e) => setLimit(Number(e.target.value))}
-            className="md:col-span-1 px-2 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200"
+            className="w-16 shrink-0 px-2 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200"
           >
             <option value={12}>12</option>
             <option value={24}>24</option>
@@ -407,7 +407,7 @@ export const PublicHarvestPanel: React.FC<Props> = ({
           <button
             type="submit"
             disabled={harvestBusy || IS_STANDALONE || !customQuery.trim()}
-            className="md:col-span-2 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold disabled:opacity-50 transition"
+            className="w-full md:w-auto shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold whitespace-nowrap disabled:opacity-50 transition"
           >
             <Sparkles className="w-3.5 h-3.5" />
             {harvestBusy && !activePresetId ? `Fetching (${formatElapsed(harvestElapsed)})...` : "Harvest Live"}
