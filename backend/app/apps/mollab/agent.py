@@ -26,6 +26,7 @@ from .field_agronomy import (
     simulate_resistance_durability,
     simulate_soil_column_leaching,
 )
+from .gis_trials import simulate_gis_field_trials
 from .iuclid import get_compound_experimental_evidence
 from .formulation import compute_formulation_profile
 from .literature import build_literature_dossier, start_mollab_deep_research
@@ -421,6 +422,22 @@ AGENT_TOOL_DECLARATIONS: List[Dict[str, Any]] = [
                     "soil_texture": {"type": "STRING", "description": "For soil_leaching: 'sand', 'sandy_loam', 'loam', 'clay_loam', or 'clay'."},
                 },
                 "required": ["module", "smiles"],
+            },
+        },
+        {
+            "name": "simulate_gis_field_trials",
+            "description": "Evaluate a molecule across 8 global agronomic benchmark field sites (US Corn Belt, CA, FL, TX, EU FOCUS Hamburg, Rothamsted UK, Mato Grosso Brazil, Saskatoon Canada) or a custom lat/lon coordinate using live/cached SoilGrids v2 soil properties, Open-Meteo rainfall/temperature/elevation slope, EFSA FOCUS Q10 temperature-adjusted DT50, leaching plume, TFA breakthrough, vegetative buffer runoff, and 48h spray window.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "smiles": {"type": "STRING", "description": "Agrochemical SMILES."},
+                    "custom_lat": {"type": "NUMBER", "description": "Optional custom trial latitude (-85 to 85)."},
+                    "custom_lon": {"type": "NUMBER", "description": "Optional custom trial longitude (-180 to 180)."},
+                    "site_name": {"type": "STRING", "description": "Optional label for custom coordinate."},
+                    "buffer_width_m": {"type": "NUMBER", "description": "Vegetative buffer strip width in meters (0-30, default 5)."},
+                    "use_live_gis": {"type": "BOOLEAN", "description": "If true, fetch live SoilGrids v2 + Open-Meteo weather/slope (default false for fast benchmark sweep)."},
+                },
+                "required": ["smiles"],
             },
         },
         {
@@ -1371,6 +1388,33 @@ def _execute_agent_tool(
         return res, (
             f"Tank Mix ({res.get('selected_formulation')} + {res.get('selected_adjuvant')}): "
             f"{res.get('effective_delivery_pct')}% delivery (best: {res.get('recommended_formulation')} + {res.get('recommended_adjuvant')})"
+        )
+
+    if tool_name == "simulate_gis_field_trials":
+        smi = str(args.get("smiles") or "").strip()
+        sites = []
+        if args.get("custom_lat") is not None and args.get("custom_lon") is not None:
+            sites.append(
+                {
+                    "lat": float(args["custom_lat"]),
+                    "lon": float(args["custom_lon"]),
+                    "name": str(args.get("site_name") or "").strip() or None,
+                }
+            )
+        res = simulate_gis_field_trials(
+            conn,
+            {
+                "smiles": smi,
+                "buffer_width_m": float(args.get("buffer_width_m") or 5.0),
+                "include_benchmarks": True if not sites else False,
+                "use_live_gis": bool(args.get("use_live_gis", False)),
+                "sites": sites,
+            },
+        )
+        return res, (
+            f"GIS Field Trials ({res.get('total_sites')} sites): "
+            f"{res.get('go_count')} Go · {res.get('caution_count')} Caution · {res.get('stop_count')} Stop | "
+            f"Best: {res.get('best_site_name')} · Worst: {res.get('worst_site_name')}"
         )
 
     if tool_name == "run_tsr_resistance_scan":

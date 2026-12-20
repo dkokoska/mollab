@@ -1,9 +1,13 @@
-import React, { useState } from "react";
-import { CloudRain, Droplets, TrendingUp } from "lucide-react";
+import React, { Suspense, lazy, useState } from "react";
+import { CloudRain, Droplets, MapPin, TrendingUp } from "lucide-react";
 import { SubTabBar } from "../../../../core/components/AlphaTabs";
 import { FieldAudienceMode, FormulationSubPanel } from "./FormulationSubPanel";
 import { ResistanceDurabilitySubPanel } from "./ResistanceDurabilitySubPanel";
 import { SoilLeachingSubPanel } from "./SoilLeachingSubPanel";
+
+const GisFieldTrialSubPanel = lazy(() =>
+  import("./GisFieldTrialSubPanel").then((m) => ({ default: m.GisFieldTrialSubPanel }))
+);
 
 interface Props {
   activeSmiles: string;
@@ -11,7 +15,7 @@ interface Props {
   onChangeActive?: (smiles: string, name: string) => void;
 }
 
-type FieldSubTab = "formulation" | "resistance" | "soil";
+type FieldSubTab = "formulation" | "resistance" | "soil" | "gis";
 
 export const FieldLabPanel: React.FC<Props> = ({
   activeSmiles,
@@ -43,6 +47,11 @@ export const FieldLabPanel: React.FC<Props> = ({
               id: "soil",
               label: "Soil Column & Buffer",
               icon: <CloudRain className="w-3.5 h-3.5" />,
+            },
+            {
+              id: "gis",
+              label: "Field Trial Map (GIS)",
+              icon: <MapPin className="w-3.5 h-3.5" />,
             },
           ]}
         />
@@ -98,6 +107,21 @@ export const FieldLabPanel: React.FC<Props> = ({
           audience={audience}
           onChangeActive={onChangeActive}
         />
+      )}
+      {subTab === "gis" && (
+        <Suspense
+          fallback={
+            <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-8 text-center text-xs text-slate-400">
+              Loading GIS Field Trial Map...
+            </div>
+          }
+        >
+          <GisFieldTrialSubPanel
+            activeSmiles={activeSmiles}
+            activeName={activeName}
+            audience={audience}
+          />
+        </Suspense>
       )}
     </div>
   );

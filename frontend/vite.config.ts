@@ -19,6 +19,7 @@ export default defineConfig({
           if (!id.includes("node_modules")) return undefined;
           if (id.includes("3dmol")) return "3Dmol";
           if (id.includes("openchemlib")) return "openchemlib";
+          if (id.includes("leaflet")) return "leaflet";
           if (id.includes("recharts") || id.includes("d3-")) return "charts";
           if (id.includes("lucide-react")) return "icons";
           return "vendor";

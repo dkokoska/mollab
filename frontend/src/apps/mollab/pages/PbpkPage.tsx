@@ -412,7 +412,7 @@ export const PbpkPage: React.FC<Props> = ({
       id: "field" as const,
       label: "Field Lab",
       icon: <Tractor className="w-3.5 h-3.5" />,
-      badge: "3 Tools",
+      badge: "4 Tools",
       dot: "emerald" as const,
     },
   ];

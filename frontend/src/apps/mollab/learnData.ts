@@ -348,13 +348,13 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
       },
       {
         id: "cap_field_lab",
-        title: "Field Lab: Tank Mix, Resistance & Soil",
+        title: "Field Lab: Tank Mix, Resistance, Soil & GIS",
         badge: "New",
         domains: ["agro"],
-        plainQuestion: "What goes wrong on a real farm—hard well water, tank-mix clashes, multi-year weed resistance, or groundwater plumes?",
-        plainOutcome: "Models AMS water conditioning, auxin × ACCase antagonism, 15-season durability, and -CF₃ → TFA soil leaching.",
-        chemistEngine: "Hardness Ca²⁺/Mg²⁺ chelation + AMS rescue + TSR/NTSR stochastic field evolution + Rf retardation / TFA plume tracker.",
-        highlights: ["Hard-Water AMS", "15-Yr Durability", "TFA Plume Check"],
+        plainQuestion: "What goes wrong on a real farm—hard well water, tank-mix clashes, multi-year weed resistance, groundwater plumes, or regional soil/weather shifts?",
+        plainOutcome: "Models AMS water conditioning, auxin × ACCase antagonism, 15-season durability, -CF₃ → TFA soil leaching, and global GIS field trial sites on an interactive Leaflet map.",
+        chemistEngine: "Hardness Ca²⁺/Mg²⁺ chelation + TSR/NTSR stochastic evolution + Rf/TFA plume + live ISRIC SoilGrids v2 / Open-Meteo / EFSA FOCUS Q10 DT50 + CSV/GeoJSON trial plots.",
+        highlights: ["Hard-Water AMS", "15-Yr Durability", "GIS Trial Map"],
         openAction: {
           label: "Open Field Lab",
           type: "pbpk_field",
@@ -2107,15 +2107,18 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
   },
   {
     id: "field_agronomy",
-    label: "Field Lab: Tank Mix, Resistance & Soil Fate",
+    label: "Field Lab: Tank Mix, Resistance, Soil & GIS",
     description:
-      "Formulation stability, hard-water chelation, tank-mix antagonism, multi-season TSR/NTSR evolution, and soil retardation / TFA plumes.",
+      "Formulation stability, hard-water chelation, tank-mix antagonism, multi-season TSR/NTSR evolution, soil retardation / TFA plumes, and global GIS field trials.",
     keys: [
       "hard_water_chelation",
       "tank_mix_antagonism",
       "tsr_vs_ntsr_durability",
       "soil_retardation_factor",
       "tfa_groundwater_leaching",
+      "gis_field_trial",
+      "q10_dt50",
+      "soilgrids",
     ],
     example: {
       label: "Check 2,4-D Field Behavior",

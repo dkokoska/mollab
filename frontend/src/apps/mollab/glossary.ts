@@ -1053,4 +1053,23 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
       "Embeds compounds, Lab Notebook (ELN) notes, and Deep Research dossiers locally with Ollama embeddinggemma-biomed (768-dim, 8,192-token context) or Cloud gemini-embedding-2. Bio Scaffold-Hop ranks hits by high biomedical similarity multiplied by (1 − RDKit Morgan Tanimoto).",
     why: "Surfaces 'Same Biology, Different Chemistry' candidates across saved projects — fully offline with zero API key when running Ollama locally.",
   },
+  gis_field_trial: {
+    title: "GIS Field Trial Site Simulator",
+    summary:
+      "Evaluates an active molecule across 8 curated global agronomic benchmark stations (US Corn Belt, CA, FL, TX, EU FOCUS Hamburg, Rothamsted UK, Mato Grosso Brazil, Saskatoon Canada) plus click-anywhere pins and uploaded CSV/GeoJSON trial plots.",
+    why: "Shows how the exact same molecule shifts from 'Go' to 'Stop' across real soils, rainfall fronts, slopes, and climates — exposing groundwater breakthrough, slope runoff, and cold-soil carryover.",
+  },
+  q10_dt50: {
+    title: "EFSA FOCUS Q10 Soil DT50",
+    summary:
+      "Scales a molecule's lab soil half-life at 20 °C to local field soil temperature using DT50(T) = DT50(20 °C) × 2.58^((20 − T) / 10).",
+    ideal: "Non-persistent to moderate (< 60 d) at local trial temperature",
+    why: "Cool soils (e.g., Saskatoon 9 °C) slow microbial breakdown ~2.8× versus 20 °C, driving unexpected next-season crop carryover risk.",
+  },
+  soilgrids: {
+    title: "ISRIC SoilGrids v2 (250 m)",
+    summary:
+      "Open global digital soil mapping database providing topsoil (0–15 cm) pH, organic carbon (f_oc), sand/silt/clay texture, and bulk density at any latitude/longitude with zero API key.",
+    why: "Feeds realistic site-specific soil sorption (log Koc(pH)), retardation factor (Rf), and runoff tendencies directly into Field Lab leaching and buffer models.",
+  },
 };

@@ -65,6 +65,11 @@ import type {
   FeaturizerBenchmarkResponse,
   FeaturizersStatusResponse,
   FormulationTankMixResponse,
+  GisBenchmarkSitePreset,
+  GisFieldSiteResult,
+  GisFieldTrialRequest,
+  GisFieldTrialResponse,
+  GisSiteProbeRequest,
   FukuiMatchResponse,
   FunctionalGroupsResponse,
   GhsHazardResponse,
@@ -156,6 +161,11 @@ import {
   runBenchTitrationLocal,
 } from "./benchEngine";
 import { computeFormulationOffline } from "./formulationEngine";
+import {
+  OFFLINE_GIS_BENCHMARK_SITES,
+  probeGisFieldSiteOffline,
+  simulateGisFieldTrialsOffline,
+} from "./gisOfflineEngine";
 import { parseInstrumentFileClient } from "./instrumentParser";
 import {
   diagnosePharmaTranslationLocal,
@@ -1991,6 +2001,15 @@ export const localMolLabApi = {
 
   simulateSoilColumnLeaching: async (): Promise<SoilLeachingResponse> =>
     requireLiveServer("Soil Column Leaching & Buffer Simulator"),
+
+  getGisPresets: async (): Promise<GisBenchmarkSitePreset[]> =>
+    OFFLINE_GIS_BENCHMARK_SITES,
+
+  simulateGisFieldTrials: async (payload: GisFieldTrialRequest): Promise<GisFieldTrialResponse> =>
+    simulateGisFieldTrialsOffline(payload),
+
+  probeGisFieldSite: async (payload: GisSiteProbeRequest): Promise<GisFieldSiteResult> =>
+    probeGisFieldSiteOffline(payload),
 
   listNotebookEntries: async (params?: {
     q?: string;

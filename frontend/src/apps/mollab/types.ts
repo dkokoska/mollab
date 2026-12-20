@@ -2813,6 +2813,108 @@ export interface SoilLeachingResponse {
   chemist_summary: string;
 }
 
+export interface GisSiteInput {
+  site_id?: string;
+  name?: string;
+  region?: string;
+  crop_system?: string;
+  lat: number;
+  lon: number;
+  water_table_cm?: number;
+  soil_ph?: number;
+  f_oc?: number;
+}
+
+export interface GisBenchmarkSitePreset {
+  site_id: string;
+  name: string;
+  region: string;
+  crop_system: string;
+  lat: number;
+  lon: number;
+  soil_texture_label: string;
+  sand_pct: number;
+  silt_pct: number;
+  clay_pct: number;
+  f_oc: number;
+  soil_ph: number;
+  rho_b: number;
+  rain_30d_mm: number;
+  max_daily_rain_mm: number;
+  soil_temp_c: number;
+  slope_pct: number;
+  elevation_m: number;
+  water_table_cm: number;
+  spray_window_status: string;
+  spray_window_note: string;
+  next_48h_rain_mm: number;
+  next_48h_max_wind_kmh: number;
+  agronomic_note: string;
+}
+
+export interface GisFieldSiteResult extends GisBenchmarkSitePreset {
+  is_benchmark: boolean;
+  data_source: string;
+  dt50_20c_days: number;
+  dt50_site_days: number;
+  persistence_class: string;
+  carryover_risk: string;
+  log_koc_at_ph: number;
+  retardation_factor: number;
+  gus_score: number;
+  gus_class: string;
+  parent_max_depth_cm: number;
+  groundwater_reach_pct: number;
+  tfa_warning: boolean;
+  tfa_max_depth_cm: number;
+  tfa_groundwater_reach_pct: number;
+  runoff_edge_of_field_pct: number;
+  recommended_min_buffer_m: number;
+  risk_tier: string;
+  verdict: "go" | "caution" | "stop" | string;
+  verdict_label: string;
+  warnings: string[];
+  layperson_summary: string;
+  chemist_summary: string;
+}
+
+export interface GisFieldTrialRequest {
+  smiles: string;
+  buffer_width_m?: number;
+  include_benchmarks?: boolean;
+  use_live_gis?: boolean;
+  sites?: GisSiteInput[];
+}
+
+export interface GisFieldTrialResponse {
+  canonical_smiles: string;
+  dt50_20c_days: number;
+  buffer_width_m: number;
+  use_live_gis: boolean;
+  total_sites: number;
+  go_count: number;
+  caution_count: number;
+  stop_count: number;
+  best_site_name: string;
+  worst_site_name: string;
+  layperson_summary: string;
+  chemist_summary: string;
+  sites: GisFieldSiteResult[];
+}
+
+export interface GisSiteProbeRequest {
+  smiles: string;
+  lat: number;
+  lon: number;
+  site_id?: string;
+  name?: string;
+  region?: string;
+  crop_system?: string;
+  buffer_width_m?: number;
+  water_table_cm?: number;
+  use_live_gis?: boolean;
+}
+
 // ---- OECD QSAR Toolbox Local WebAPI Integration ----
 
 export interface OecdSimulatorItem {

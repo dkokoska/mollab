@@ -71,6 +71,11 @@ import type {
   FeaturizerBenchmarkResponse,
   FeaturizersStatusResponse,
   FormulationTankMixResponse,
+  GisBenchmarkSitePreset,
+  GisFieldSiteResult,
+  GisFieldTrialRequest,
+  GisFieldTrialResponse,
+  GisSiteProbeRequest,
   FukuiMatchResponse,
   FunctionalGroupsResponse,
   GhsHazardResponse,
@@ -1976,6 +1981,29 @@ export const serverMolLabApi = {
       : request<SoilLeachingResponse>("/api/mollab/field/soil-leaching", {
           method: "POST",
           body: JSON.stringify(payload),
+        }),
+
+  getGisPresets: () =>
+    IS_STANDALONE
+      ? localMolLabApi.getGisPresets()
+      : request<GisBenchmarkSitePreset[]>("/api/mollab/field/gis/presets"),
+
+  simulateGisFieldTrials: (payload: GisFieldTrialRequest) =>
+    IS_STANDALONE
+      ? localMolLabApi.simulateGisFieldTrials(payload)
+      : request<GisFieldTrialResponse>("/api/mollab/field/gis/simulate", {
+          method: "POST",
+          body: JSON.stringify(payload),
+          timeoutMs: 90_000,
+        }),
+
+  probeGisFieldSite: (payload: GisSiteProbeRequest) =>
+    IS_STANDALONE
+      ? localMolLabApi.probeGisFieldSite(payload)
+      : request<GisFieldSiteResult>("/api/mollab/field/gis/probe", {
+          method: "POST",
+          body: JSON.stringify(payload),
+          timeoutMs: 30_000,
         }),
 
   listNotebookEntries: (params?: {

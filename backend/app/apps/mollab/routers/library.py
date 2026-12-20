@@ -782,6 +782,7 @@ _CACHE_CATEGORY_SPECS = [
     ("literature", "PubMed / OpenAlex / Dossiers", ("pubmed:", "openalex:", "lit_dossier:", "pulse:")),
     ("gpu", "TxGemma & CellGemma", ("txgemma:", "txgemma_cons:", "cellgemma:")),
     ("env_fate", "Environmental Fate & Degradates", ("env_fate:",)),
+    ("gis", "GIS Field Trial Telemetry (SoilGrids & Open-Meteo)", ("gis_site:",)),
     ("oecd", "OECD QSAR Toolbox Cache", ("oecd:",)),
 ]
 

@@ -711,3 +711,129 @@ class PharmaPopulationsRequest(BaseModel):
     use_admet_priors: bool = True
     fup: Optional[float] = Field(None, ge=0.001, le=1.0)
     cl_int_ul_min_mg: Optional[float] = Field(None, ge=0.05, le=2000.0)
+
+
+class GisSiteInput(BaseModel):
+    site_id: Optional[str] = None
+    name: Optional[str] = None
+    region: Optional[str] = None
+    crop_system: Optional[str] = None
+    lat: float = Field(..., ge=-85.0, le=85.0)
+    lon: float = Field(..., ge=-180.0, le=180.0)
+    water_table_cm: Optional[float] = Field(None, ge=30.0, le=300.0)
+    soil_ph: Optional[float] = Field(None, ge=4.0, le=8.8)
+    f_oc: Optional[float] = Field(None, ge=0.002, le=0.18)
+
+
+class GisBenchmarkSitePreset(BaseModel):
+    site_id: str
+    name: str
+    region: str
+    crop_system: str
+    lat: float
+    lon: float
+    soil_texture_label: str
+    sand_pct: float
+    silt_pct: float
+    clay_pct: float
+    f_oc: float
+    soil_ph: float
+    rho_b: float
+    rain_30d_mm: float
+    max_daily_rain_mm: float
+    soil_temp_c: float
+    slope_pct: float
+    elevation_m: float
+    water_table_cm: float
+    spray_window_status: str
+    spray_window_note: str
+    next_48h_rain_mm: float
+    next_48h_max_wind_kmh: float
+    agronomic_note: str = ""
+
+
+class GisFieldSiteResult(BaseModel):
+    site_id: str
+    name: str
+    region: str
+    crop_system: str
+    is_benchmark: bool = False
+    lat: float
+    lon: float
+    data_source: str
+    soil_texture_label: str
+    sand_pct: float
+    silt_pct: float
+    clay_pct: float
+    f_oc: float
+    soil_ph: float
+    rho_b: float
+    rain_30d_mm: float
+    max_daily_rain_mm: float
+    soil_temp_c: float
+    slope_pct: float
+    elevation_m: float
+    water_table_cm: float
+    spray_window_status: str
+    spray_window_note: str
+    next_48h_rain_mm: float
+    next_48h_max_wind_kmh: float
+    agronomic_note: str = ""
+    dt50_20c_days: float
+    dt50_site_days: float
+    persistence_class: str
+    carryover_risk: str
+    log_koc_at_ph: float
+    retardation_factor: float
+    gus_score: float
+    gus_class: str
+    parent_max_depth_cm: float
+    groundwater_reach_pct: float
+    tfa_warning: bool
+    tfa_max_depth_cm: float
+    tfa_groundwater_reach_pct: float
+    runoff_edge_of_field_pct: float
+    recommended_min_buffer_m: float
+    risk_tier: str
+    verdict: str
+    verdict_label: str
+    warnings: List[str] = Field(default_factory=list)
+    layperson_summary: str
+    chemist_summary: str
+
+
+class GisFieldTrialRequest(BaseModel):
+    smiles: str
+    buffer_width_m: float = Field(5.0, ge=0.0, le=30.0)
+    include_benchmarks: bool = True
+    use_live_gis: bool = False
+    sites: List[GisSiteInput] = Field(default_factory=list)
+
+
+class GisFieldTrialResponse(BaseModel):
+    canonical_smiles: str
+    dt50_20c_days: float
+    buffer_width_m: float
+    use_live_gis: bool
+    total_sites: int
+    go_count: int
+    caution_count: int
+    stop_count: int
+    best_site_name: str
+    worst_site_name: str
+    layperson_summary: str
+    chemist_summary: str
+    sites: List[GisFieldSiteResult] = Field(default_factory=list)
+
+
+class GisSiteProbeRequest(BaseModel):
+    smiles: str
+    lat: float = Field(..., ge=-85.0, le=85.0)
+    lon: float = Field(..., ge=-180.0, le=180.0)
+    site_id: Optional[str] = None
+    name: Optional[str] = None
+    region: Optional[str] = None
+    crop_system: Optional[str] = None
+    buffer_width_m: float = Field(5.0, ge=0.0, le=30.0)
+    water_table_cm: Optional[float] = Field(None, ge=30.0, le=300.0)
+    use_live_gis: bool = True

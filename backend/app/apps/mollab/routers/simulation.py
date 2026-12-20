@@ -95,6 +95,16 @@ from ..models import (
     SelectivityPanelResponse,
     SoilLeachingRequest,
     SoilLeachingResponse,
+    GisBenchmarkSitePreset,
+    GisFieldSiteResult,
+    GisFieldTrialRequest,
+    GisFieldTrialResponse,
+    GisSiteProbeRequest,
+)
+from ..gis_trials import (
+    list_gis_benchmark_sites,
+    probe_gis_field_site,
+    simulate_gis_field_trials,
 )
 from ..field_agronomy import (
     optimize_formulation_tank_mix,
@@ -532,6 +542,41 @@ async def simulate_resistance_durability_endpoint(payload: ResistanceDurabilityR
 async def simulate_soil_column_leaching_endpoint(payload: SoilLeachingRequest):
     try:
         return await run_in_threadpool(simulate_soil_column_leaching, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/field/gis/presets", response_model=List[GisBenchmarkSitePreset])
+def list_gis_presets_endpoint():
+    return list_gis_benchmark_sites()
+
+
+@router.post("/field/gis/simulate", response_model=GisFieldTrialResponse)
+async def simulate_gis_field_trials_endpoint(payload: GisFieldTrialRequest):
+    def _run():
+        conn = get_mollab_connection()
+        try:
+            return simulate_gis_field_trials(conn, payload.model_dump())
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_run)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/field/gis/probe", response_model=GisFieldSiteResult)
+async def probe_gis_field_site_endpoint(payload: GisSiteProbeRequest):
+    def _run():
+        conn = get_mollab_connection()
+        try:
+            return probe_gis_field_site(conn, payload.model_dump())
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_run)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
