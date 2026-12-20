@@ -942,7 +942,13 @@ export const serverMolLabApi = {
       timeoutMs: 180_000,
     }),
 
-  searchMemory: (payload: { query?: string; smiles?: string; limit?: number; auto_index?: boolean }) =>
+  searchMemory: (payload: {
+    query?: string;
+    smiles?: string;
+    limit?: number;
+    auto_index?: boolean;
+    mode?: "semantic" | "scaffold_hop";
+  }) =>
     request<MemorySearchResponse>("/api/mollab/memory/search", {
       method: "POST",
       body: JSON.stringify(payload),

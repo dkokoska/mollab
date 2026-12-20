@@ -288,13 +288,14 @@ AGENT_TOOL_DECLARATIONS: List[Dict[str, Any]] = [
         },
         {
             "name": "search_lab_memory",
-            "description": "Search MolLab's multimodal gemini-embedding-2 semantic lab memory across saved compounds and Deep Research dossiers by text concept and/or SMILES structure.",
+            "description": "Search MolLab's semantic lab memory (local Ollama embeddinggemma-biomed or Cloud gemini-embedding-2) across saved compounds, Lab Notebook entries, and Deep Research dossiers by text concept and/or SMILES structure. Use mode='scaffold_hop' to find compounds with high biomedical similarity and low RDKit chemical Tanimoto similarity.",
             "parameters": {
                 "type": "OBJECT",
                 "properties": {
                     "query": {"type": "STRING", "description": "Semantic search query (e.g. 'low hERG orally bioavailable kinase inhibitor')."},
-                    "smiles": {"type": "STRING", "description": "Optional query molecule SMILES for multimodal structure+text similarity."},
+                    "smiles": {"type": "STRING", "description": "Optional query/anchor molecule SMILES for multimodal similarity or bio scaffold-hopping."},
                     "limit": {"type": "INTEGER", "description": "Max hits to return (default 6)."},
+                    "mode": {"type": "STRING", "description": "'semantic' (default) or 'scaffold_hop' (high bio similarity + low chemical Tanimoto)."},
                 },
                 "required": ["query"],
             },
@@ -1105,7 +1106,8 @@ def _execute_agent_tool(
         q = str(args.get("query") or "").strip()
         smi = str(args.get("smiles") or "").strip() or None
         lim = int(args.get("limit") or 6)
-        res = search_lab_memory(conn, query=q, smiles=smi, limit=lim, auto_index=True)
+        mode = str(args.get("mode") or "semantic").strip().lower()
+        res = search_lab_memory(conn, query=q, smiles=smi, limit=lim, auto_index=True, mode=mode)
         for h in (res.get("hits") or [])[:4]:
             if h.get("entity_type") == "compound" and h.get("canonical_smiles"):
                 try:

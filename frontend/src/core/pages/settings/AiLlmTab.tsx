@@ -10,10 +10,12 @@ import {
   RefreshCw,
   RotateCcw,
   Server,
+  Sparkles,
   Square,
   Terminal,
 } from "lucide-react";
 import type {
+  LocalEmbeddingProbeResponse,
   LocalLlmModelMeta,
   LocalLlmProbeResponse,
   LocalLlmServerStatusResponse,
@@ -64,6 +66,15 @@ interface Props {
   onServerAction: (action: "start" | "stop" | "restart") => void;
   onRefreshServerStatus: () => void;
   onSyncBaseUrl: () => void;
+  embeddingProvider: "gemini" | "ollama";
+  onChangeEmbeddingProvider: (val: "gemini" | "ollama") => void;
+  localEmbeddingBaseUrl: string;
+  onChangeLocalEmbeddingBaseUrl: (val: string) => void;
+  localEmbeddingModel: string;
+  onChangeLocalEmbeddingModel: (val: string) => void;
+  probingEmbed: boolean;
+  embedProbe: LocalEmbeddingProbeResponse | null;
+  onProbeLocalEmbedding: () => void;
 }
 
 export const AiLlmTab: React.FC<Props> = ({
@@ -110,6 +121,15 @@ export const AiLlmTab: React.FC<Props> = ({
   onServerAction,
   onRefreshServerStatus,
   onSyncBaseUrl,
+  embeddingProvider,
+  onChangeEmbeddingProvider,
+  localEmbeddingBaseUrl,
+  onChangeLocalEmbeddingBaseUrl,
+  localEmbeddingModel,
+  onChangeLocalEmbeddingModel,
+  probingEmbed,
+  embedProbe,
+  onProbeLocalEmbedding,
 }) => {
   return (
     <div className="space-y-5 text-xs">
@@ -620,6 +640,126 @@ export const AiLlmTab: React.FC<Props> = ({
             </div>
           )}
         </div>
+      </div>
+
+      {/* Semantic Memory & Biomedical Embeddings */}
+      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-violet-400" />
+            <div>
+              <h2 className="text-sm font-semibold text-slate-100">
+                Semantic Memory &amp; Biomedical Embeddings
+              </h2>
+              <p className="text-[11px] text-slate-400">
+                Powers Library Semantic Recall, Lab Notebook ELN indexing, and Bio Scaffold-Hopper (768-dim cosine space).
+              </p>
+            </div>
+          </div>
+
+          <div className="inline-flex items-center rounded-lg bg-slate-950 border border-slate-800 p-0.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => onChangeEmbeddingProvider("ollama")}
+              className={`px-3 py-1 rounded-md font-semibold transition whitespace-nowrap ${
+                embeddingProvider === "ollama"
+                  ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
+                  : "text-slate-400 hover:text-slate-200 border border-transparent"
+              }`}
+            >
+              Local Ollama (embeddinggemma-biomed)
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeEmbeddingProvider("gemini")}
+              className={`px-3 py-1 rounded-md font-semibold transition whitespace-nowrap ${
+                embeddingProvider === "gemini"
+                  ? "bg-violet-500/20 text-violet-200 border border-violet-500/40"
+                  : "text-slate-400 hover:text-slate-200 border border-transparent"
+              }`}
+            >
+              Cloud Gemini (gemini-embedding-2)
+            </button>
+          </div>
+        </div>
+
+        {embeddingProvider === "ollama" ? (
+          <div className="space-y-3 pt-1">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+              <div className="md:col-span-5 space-y-1">
+                <label className="text-[10.5px] font-medium text-slate-300 block">
+                  Ollama Base URL
+                </label>
+                <input
+                  type="text"
+                  value={localEmbeddingBaseUrl}
+                  onChange={(e) => onChangeLocalEmbeddingBaseUrl(e.target.value)}
+                  placeholder="http://127.0.0.1:11434"
+                  className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-[11.5px]"
+                />
+              </div>
+              <div className="md:col-span-5 space-y-1">
+                <label className="text-[10.5px] font-medium text-slate-300 block">
+                  Embedding Model Tag
+                </label>
+                <input
+                  type="text"
+                  value={localEmbeddingModel}
+                  onChange={(e) => onChangeLocalEmbeddingModel(e.target.value)}
+                  placeholder="embeddinggemma-biomed"
+                  className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-[11.5px]"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <button
+                  type="button"
+                  disabled={probingEmbed}
+                  onClick={onProbeLocalEmbedding}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 font-semibold whitespace-nowrap disabled:opacity-50"
+                >
+                  {probingEmbed ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+                  {probingEmbed ? "Testing..." : "Test Embedding"}
+                </button>
+              </div>
+            </div>
+
+            {embedProbe && (
+              <div
+                className={`p-2.5 rounded-lg border text-[11px] ${
+                  embedProbe.reachable && embedProbe.dimensions > 0
+                    ? "bg-emerald-500/10 border-emerald-500/35 text-emerald-200"
+                    : "bg-amber-500/10 border-amber-500/35 text-amber-200"
+                }`}
+              >
+                {embedProbe.reachable && embedProbe.dimensions > 0 ? (
+                  <span>
+                    Ready: <strong>{embedProbe.model}</strong> returned{" "}
+                    <strong>{embedProbe.dimensions}d</strong> normalized vector in{" "}
+                    <strong>{embedProbe.latency_ms} ms</strong> ({embedProbe.base_url}).
+                  </span>
+                ) : (
+                  <div className="space-y-1">
+                    <div>{embedProbe.error || "Embedding test failed."}</div>
+                    {embedProbe.reachable && !embedProbe.model_installed && (
+                      <div className="font-mono text-[10.5px] text-amber-100">
+                        Pull it locally: <code>ollama pull {embedProbe.model}</code>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <p className="text-[10.5px] text-slate-400">
+              100% offline &amp; private (~550 MB text-only VRAM, 8,192-token context). Remember to click{" "}
+              <strong>Save Settings</strong>, then run <strong>Sync Memory</strong> inside Library when switching embedding providers so vector spaces stay aligned.
+            </p>
+          </div>
+        ) : (
+          <p className="text-[11px] text-slate-400">
+            Uses Cloud <code>gemini-embedding-2</code> (multimodal text + 2D structure PNG, 768-dim) via your configured Gemini API key above. Switch to Local Ollama for zero-key offline biomedical &amp; Lab Notebook embeddings.
+          </p>
+        )}
       </div>
     </div>
   );

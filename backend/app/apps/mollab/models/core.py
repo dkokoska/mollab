@@ -602,13 +602,19 @@ class MemoryStatusResponse(BaseModel):
     total_compounds: int
     indexed_reports: int
     total_reports: int
+    indexed_notes: int = 0
+    total_notes: int = 0
+    provider: str = "gemini"
     model: str
     dimensions: int
+    stale_model_count: int = 0
+    needs_reindex: bool = False
 
 
 class MemoryReindexResponse(MemoryStatusResponse):
     newly_indexed_compounds: int = 0
     newly_indexed_reports: int = 0
+    newly_indexed_notes: int = 0
     skipped_up_to_date: int = 0
     errors: List[str] = Field(default_factory=list)
 
@@ -618,6 +624,7 @@ class MemorySearchRequest(BaseModel):
     smiles: Optional[str] = None
     limit: int = Field(8, ge=1, le=25)
     auto_index: bool = True
+    mode: str = "semantic"
 
 
 class MemorySearchHit(BaseModel):
@@ -626,6 +633,9 @@ class MemorySearchHit(BaseModel):
     title: str
     canonical_smiles: str = ""
     similarity: float
+    chem_tanimoto: Optional[float] = None
+    scaffold_hop_score: Optional[float] = None
+    hop_badge: str = ""
     snippet: str = ""
     svg: str = ""
     metadata: Dict[str, Any] = Field(default_factory=dict)
@@ -635,7 +645,9 @@ class MemorySearchHit(BaseModel):
 class MemorySearchResponse(BaseModel):
     query: str
     canonical_smiles: Optional[str] = None
+    provider: str = "gemini"
     model: str
+    mode: str = "semantic"
     dimensions: int
     total_indexed: int
     hits: List[MemorySearchHit] = Field(default_factory=list)

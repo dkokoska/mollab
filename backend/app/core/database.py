@@ -47,6 +47,9 @@ def _default_core_settings() -> Dict[str, Any]:
         "local_llm_server_host": "127.0.0.1",
         "local_llm_server_port": 8080,
         "local_llm_server_extra_args": "",
+        "embedding_provider": "gemini",
+        "local_embedding_base_url": "http://127.0.0.1:11434",
+        "local_embedding_model": "embeddinggemma-biomed",
     }
 
 
@@ -103,6 +106,9 @@ def save_core_settings(conn: sqlite3.Connection, payload: Dict[str, Any]) -> Dic
         "local_llm_server_host",
         "local_llm_server_port",
         "local_llm_server_extra_args",
+        "embedding_provider",
+        "local_embedding_base_url",
+        "local_embedding_model",
     )
     for key in allowed:
         if key in payload and payload[key] is not None:

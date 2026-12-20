@@ -20,6 +20,7 @@ import type {
 import { useElapsedSeconds } from "../../apps/mollab/useElapsedSeconds";
 import { coreApi } from "../api";
 import type {
+  LocalEmbeddingProbeResponse,
   LocalLlmModelMeta,
   LocalLlmProbeResponse,
   LocalLlmServerStatusResponse,
@@ -83,6 +84,11 @@ export const SettingsPage: React.FC<Props> = ({
   const [detectedLocalModels, setDetectedLocalModels] = useState<LocalLlmModelMeta[]>([]);
   const [probingLocal, setProbingLocal] = useState(false);
   const [localProbe, setLocalProbe] = useState<LocalLlmProbeResponse | null>(null);
+  const [embeddingProvider, setEmbeddingProvider] = useState<"gemini" | "ollama">("gemini");
+  const [localEmbeddingBaseUrl, setLocalEmbeddingBaseUrl] = useState("http://127.0.0.1:11434");
+  const [localEmbeddingModel, setLocalEmbeddingModel] = useState("embeddinggemma-biomed");
+  const [probingEmbed, setProbingEmbed] = useState(false);
+  const [embedProbe, setEmbedProbe] = useState<LocalEmbeddingProbeResponse | null>(null);
 
   // Local llama-server control state
   const [serverCommand, setServerCommand] = useState("llama-server");
@@ -166,6 +172,9 @@ export const SettingsPage: React.FC<Props> = ({
     setServerHost(res.local_llm_server_host || "127.0.0.1");
     setServerPort(res.local_llm_server_port ?? 8080);
     setServerExtraArgs(res.local_llm_server_extra_args || "");
+    setEmbeddingProvider(res.embedding_provider === "ollama" ? "ollama" : "gemini");
+    setLocalEmbeddingBaseUrl(res.local_embedding_base_url || "http://127.0.0.1:11434");
+    setLocalEmbeddingModel(res.local_embedding_model || "embeddinggemma-biomed");
   }, []);
 
   const loadSettings = useCallback(() => {
@@ -229,6 +238,14 @@ export const SettingsPage: React.FC<Props> = ({
     }
     if ((Number(serverPort) || 8080) !== (settings.local_llm_server_port ?? 8080)) return true;
     if (serverExtraArgs.trim() !== (settings.local_llm_server_extra_args || "")) return true;
+    const savedEmbProv = settings.embedding_provider === "ollama" ? "ollama" : "gemini";
+    if (embeddingProvider !== savedEmbProv) return true;
+    if ((localEmbeddingBaseUrl.trim() || "http://127.0.0.1:11434") !== (settings.local_embedding_base_url || "http://127.0.0.1:11434")) {
+      return true;
+    }
+    if ((localEmbeddingModel.trim() || "embeddinggemma-biomed") !== (settings.local_embedding_model || "embeddinggemma-biomed")) {
+      return true;
+    }
     return false;
   }, [
     settings,
@@ -245,6 +262,9 @@ export const SettingsPage: React.FC<Props> = ({
     serverHost,
     serverPort,
     serverExtraArgs,
+    embeddingProvider,
+    localEmbeddingBaseUrl,
+    localEmbeddingModel,
   ]);
 
   const handleSave = useCallback(async () => {
@@ -269,6 +289,9 @@ export const SettingsPage: React.FC<Props> = ({
         local_llm_server_host: serverHost.trim() || "127.0.0.1",
         local_llm_server_port: Number(serverPort) || 8080,
         local_llm_server_extra_args: serverExtraArgs.trim(),
+        embedding_provider: embeddingProvider,
+        local_embedding_base_url: localEmbeddingBaseUrl.trim() || "http://127.0.0.1:11434",
+        local_embedding_model: localEmbeddingModel.trim() || "embeddinggemma-biomed",
       });
       applyServerSettings(updated);
       setSavedMsg(true);
@@ -296,6 +319,9 @@ export const SettingsPage: React.FC<Props> = ({
     serverHost,
     serverPort,
     serverExtraArgs,
+    embeddingProvider,
+    localEmbeddingBaseUrl,
+    localEmbeddingModel,
     applyServerSettings,
     onSettingsSaved,
     refreshServerStatus,
@@ -607,6 +633,26 @@ export const SettingsPage: React.FC<Props> = ({
           onServerAction={(act) => void handleServerAction(act)}
           onRefreshServerStatus={() => void refreshServerStatus()}
           onSyncBaseUrl={handleSyncBaseUrl}
+          embeddingProvider={embeddingProvider}
+          onChangeEmbeddingProvider={setEmbeddingProvider}
+          localEmbeddingBaseUrl={localEmbeddingBaseUrl}
+          onChangeLocalEmbeddingBaseUrl={setLocalEmbeddingBaseUrl}
+          localEmbeddingModel={localEmbeddingModel}
+          onChangeLocalEmbeddingModel={setLocalEmbeddingModel}
+          probingEmbed={probingEmbed}
+          embedProbe={embedProbe}
+          onProbeLocalEmbedding={() => {
+            setProbingEmbed(true);
+            setErrorMsg(null);
+            coreApi
+              .probeLocalEmbedding({
+                base_url: localEmbeddingBaseUrl.trim() || "http://127.0.0.1:11434",
+                model: localEmbeddingModel.trim() || "embeddinggemma-biomed",
+              })
+              .then((res) => setEmbedProbe(res))
+              .catch((err) => setErrorMsg(err instanceof Error ? err.message : "Embedding probe failed"))
+              .finally(() => setProbingEmbed(false));
+          }}
         />
       )}
 

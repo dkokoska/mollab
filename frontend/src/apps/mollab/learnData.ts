@@ -2134,6 +2134,7 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       "hypothesis_lifecycle",
       "ai_notebook_recall",
       "dual_audience_verdict",
+      "biomed_semantic_scaffold_hop",
     ],
     example: {
       label: "Open 2,4-D in Profiler",

@@ -43,6 +43,9 @@ export interface SystemSettingsResponse {
   local_llm_server_host?: string;
   local_llm_server_port?: number;
   local_llm_server_extra_args?: string;
+  embedding_provider?: "gemini" | "ollama" | string;
+  local_embedding_base_url?: string;
+  local_embedding_model?: string;
 }
 
 export interface SystemSettingsUpdate {
@@ -60,6 +63,20 @@ export interface SystemSettingsUpdate {
   local_llm_server_host?: string;
   local_llm_server_port?: number;
   local_llm_server_extra_args?: string;
+  embedding_provider?: "gemini" | "ollama" | string;
+  local_embedding_base_url?: string;
+  local_embedding_model?: string;
+}
+
+export interface LocalEmbeddingProbeResponse {
+  reachable: boolean;
+  base_url: string;
+  model: string;
+  model_installed: boolean;
+  dimensions: number;
+  latency_ms?: number | null;
+  installed_models: string[];
+  error: string;
 }
 
 export interface LocalLlmModelsResponse {

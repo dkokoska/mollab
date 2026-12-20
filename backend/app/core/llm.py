@@ -2,6 +2,7 @@ import base64
 import io
 import ipaddress
 import json
+import math
 import os
 import re
 import sqlite3
@@ -102,6 +103,9 @@ VALID_LLM_PROVIDERS = {"gemini", "local_openai"}
 LOCAL_LLM_SENTINEL = "__LOCAL_LLM__"
 DEFAULT_LOCAL_LLM_BASE_URL = "http://127.0.0.1:11434/v1"
 DEFAULT_LOCAL_LLM_MODEL = "gemma4:latest"
+DEFAULT_LOCAL_EMBEDDING_BASE_URL = "http://127.0.0.1:11434"
+DEFAULT_LOCAL_EMBEDDING_MODEL = "embeddinggemma-biomed"
+VALID_EMBEDDING_PROVIDERS = {"gemini", "ollama"}
 
 
 def get_active_gemini_model() -> str:
@@ -1066,6 +1070,176 @@ def call_gemini_embed(
     if not isinstance(values, list) or not values:
         raise ValueError("Gemini Embedding API returned no embedding vector.")
     return [float(x) for x in values]
+
+
+def _normalize_ollama_root(base_url: str) -> str:
+    validated = validate_local_llm_base_url(base_url or DEFAULT_LOCAL_EMBEDDING_BASE_URL)
+    root = validated.rstrip("/")
+    if root.lower().endswith("/v1"):
+        root = root[:-3].rstrip("/")
+    return root
+
+
+def _l2_normalize(vec: List[float]) -> List[float]:
+    norm = math.sqrt(sum(v * v for v in vec))
+    if norm <= 1e-12:
+        return vec
+    return [v / norm for v in vec]
+
+
+def get_active_embedding_config(conn: Optional[sqlite3.Connection] = None) -> Dict[str, str]:
+    close_after = False
+    if conn is None:
+        conn = get_connection()
+        close_after = True
+    try:
+        cfg = get_core_settings(conn)
+        prov = str(cfg.get("embedding_provider") or "gemini").strip().lower()
+        if prov not in VALID_EMBEDDING_PROVIDERS:
+            prov = "gemini"
+        base_url = str(cfg.get("local_embedding_base_url") or DEFAULT_LOCAL_EMBEDDING_BASE_URL).strip() or DEFAULT_LOCAL_EMBEDDING_BASE_URL
+        model = str(cfg.get("local_embedding_model") or DEFAULT_LOCAL_EMBEDDING_MODEL).strip() or DEFAULT_LOCAL_EMBEDDING_MODEL
+        return {
+            "provider": prov,
+            "gemini_model": EMBEDDING_GEMINI_MODEL,
+            "local_base_url": base_url,
+            "local_model": model,
+        }
+    finally:
+        if close_after:
+            conn.close()
+
+
+def call_ollama_embed(
+    text: str,
+    model: str = DEFAULT_LOCAL_EMBEDDING_MODEL,
+    base_url: str = DEFAULT_LOCAL_EMBEDDING_BASE_URL,
+    dimensions: int = 768,
+    timeout: int = 45,
+) -> List[float]:
+    """Generate L2-normalized local embeddings via Ollama /api/embed (with /api/embeddings fallback)."""
+    root = _normalize_ollama_root(base_url)
+    clean_model = (model or DEFAULT_LOCAL_EMBEDDING_MODEL).strip() or DEFAULT_LOCAL_EMBEDDING_MODEL
+    embed_url = f"{root}/api/embed"
+    payload: Dict[str, Any] = {"model": clean_model, "input": text}
+    if dimensions and dimensions > 0:
+        payload["dimensions"] = int(dimensions)
+
+    try:
+        resp = requests.post(embed_url, json=payload, timeout=timeout)
+    except requests.RequestException as exc:
+        raise ValueError(
+            f"Ollama embedding server unreachable at {root}: {exc}. Ensure Ollama is running."
+        ) from exc
+
+    # Retry without dimensions if older Ollama rejects the parameter
+    if resp.status_code == 400 and "dimension" in (resp.text or "").lower():
+        try:
+            resp = requests.post(embed_url, json={"model": clean_model, "input": text}, timeout=timeout)
+        except requests.RequestException as exc:
+            raise ValueError(f"Ollama embedding retry failed: {exc}") from exc
+
+    # Legacy Ollama fallback (/api/embeddings)
+    if resp.status_code == 404:
+        legacy_url = f"{root}/api/embeddings"
+        try:
+            resp = requests.post(legacy_url, json={"model": clean_model, "prompt": text}, timeout=timeout)
+        except requests.RequestException as exc:
+            raise ValueError(f"Ollama legacy embedding call failed at {legacy_url}: {exc}") from exc
+
+    if resp.status_code != 200:
+        detail = _extract_http_error(resp, f"Ollama embedding error ({resp.status_code})")
+        if "not found" in detail.lower() or "pull" in detail.lower() or resp.status_code == 404:
+            raise ValueError(
+                f"Ollama model '{clean_model}' is not available. Run: ollama pull {clean_model}"
+            )
+        raise ValueError(detail)
+
+    try:
+        body = resp.json()
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Ollama returned invalid JSON: {exc}") from exc
+
+    raw_vec: Any = None
+    if isinstance(body, dict):
+        embs = body.get("embeddings")
+        if isinstance(embs, list) and embs and isinstance(embs[0], list):
+            raw_vec = embs[0]
+        elif isinstance(body.get("embedding"), list):
+            raw_vec = body["embedding"]
+
+    if not isinstance(raw_vec, list) or not raw_vec:
+        raise ValueError(f"Ollama returned no embedding vector for model '{clean_model}'.")
+
+    return _l2_normalize([float(x) for x in raw_vec])
+
+
+def probe_local_embedding(
+    base_url: Optional[str] = None,
+    model: Optional[str] = None,
+) -> Dict[str, Any]:
+    cfg = get_active_embedding_config()
+    raw_base = (base_url if base_url is not None else cfg["local_base_url"]).strip() or DEFAULT_LOCAL_EMBEDDING_BASE_URL
+    root = _normalize_ollama_root(raw_base)
+    target_model = (model if model is not None else cfg["local_model"]).strip() or DEFAULT_LOCAL_EMBEDDING_MODEL
+
+    installed_models: List[str] = []
+    try:
+        tags_resp = requests.get(f"{root}/api/tags", timeout=4)
+        if tags_resp.status_code == 200:
+            tjson = tags_resp.json()
+            for item in (tjson.get("models") or []):
+                nm = str(item.get("name") or item.get("model") or "").strip()
+                if nm:
+                    installed_models.append(nm)
+    except Exception as exc:
+        return {
+            "reachable": False,
+            "base_url": root,
+            "model": target_model,
+            "model_installed": False,
+            "dimensions": 0,
+            "latency_ms": None,
+            "installed_models": [],
+            "error": f"Ollama unreachable at {root}: {exc}",
+        }
+
+    model_installed = any(
+        m == target_model or m.split(":", 1)[0] == target_model.split(":", 1)[0]
+        for m in installed_models
+    )
+
+    t0 = time.perf_counter()
+    try:
+        vec = call_ollama_embed(
+            "Ibuprofen COX-2 NSAID anti-inflammatory",
+            model=target_model,
+            base_url=root,
+            dimensions=768,
+            timeout=30,
+        )
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+        return {
+            "reachable": True,
+            "base_url": root,
+            "model": target_model,
+            "model_installed": True,
+            "dimensions": len(vec),
+            "latency_ms": latency_ms,
+            "installed_models": installed_models,
+            "error": "",
+        }
+    except ValueError as exc:
+        return {
+            "reachable": True,
+            "base_url": root,
+            "model": target_model,
+            "model_installed": model_installed,
+            "dimensions": 0,
+            "latency_ms": None,
+            "installed_models": installed_models,
+            "error": str(exc),
+        }
 
 
 def start_deep_research(

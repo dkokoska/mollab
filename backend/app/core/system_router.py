@@ -15,12 +15,16 @@ from .llm import (
     AVAILABLE_GEMINI_MODELS,
     DEFAULT_GEMINI_LIVE_MODEL,
     DEFAULT_GEMINI_MODEL,
+    DEFAULT_LOCAL_EMBEDDING_BASE_URL,
+    DEFAULT_LOCAL_EMBEDDING_MODEL,
     DEFAULT_LOCAL_LLM_BASE_URL,
     DEFAULT_LOCAL_LLM_MODEL,
+    VALID_EMBEDDING_PROVIDERS,
     VALID_GEMINI_LIVE_MODEL_IDS,
     VALID_GEMINI_MODEL_IDS,
     VALID_LLM_PROVIDERS,
     list_local_llm_models,
+    probe_local_embedding,
     probe_local_llm,
     validate_local_llm_base_url,
 )
@@ -65,6 +69,22 @@ class LocalLlmProbeResponse(BaseModel):
     test_latency_ms: Optional[float] = None
     tokens_per_sec: Optional[float] = None
     test_reply: str = ""
+    error: str = ""
+
+
+class LocalEmbeddingProbeRequest(BaseModel):
+    base_url: Optional[str] = None
+    model: Optional[str] = None
+
+
+class LocalEmbeddingProbeResponse(BaseModel):
+    reachable: bool
+    base_url: str
+    model: str
+    model_installed: bool = False
+    dimensions: int = 0
+    latency_ms: Optional[float] = None
+    installed_models: List[str] = []
     error: str = ""
 
 
@@ -122,6 +142,9 @@ class SystemSettingsResponse(BaseModel):
     local_llm_server_host: str = "127.0.0.1"
     local_llm_server_port: int = 8080
     local_llm_server_extra_args: str = ""
+    embedding_provider: str = "gemini"
+    local_embedding_base_url: str = DEFAULT_LOCAL_EMBEDDING_BASE_URL
+    local_embedding_model: str = DEFAULT_LOCAL_EMBEDDING_MODEL
 
 
 class SystemSettingsUpdate(BaseModel):
@@ -139,6 +162,9 @@ class SystemSettingsUpdate(BaseModel):
     local_llm_server_host: Optional[str] = None
     local_llm_server_port: Optional[int] = None
     local_llm_server_extra_args: Optional[str] = None
+    embedding_provider: Optional[str] = None
+    local_embedding_base_url: Optional[str] = None
+    local_embedding_model: Optional[str] = None
 
 
 class LocalLlmModelsResponse(BaseModel):
@@ -224,6 +250,9 @@ def _build_response(cfg: Dict) -> SystemSettingsResponse:
     except (TypeError, ValueError):
         raw_srv_port = 8080
     raw_srv_args = str(cfg.get("local_llm_server_extra_args") or "").strip()
+    raw_emb_prov = str(cfg.get("embedding_provider") or "gemini").strip().lower()
+    raw_emb_base = str(cfg.get("local_embedding_base_url") or DEFAULT_LOCAL_EMBEDDING_BASE_URL).strip()
+    raw_emb_model = str(cfg.get("local_embedding_model") or DEFAULT_LOCAL_EMBEDDING_MODEL).strip()
 
     return SystemSettingsResponse(
         gemini_api_key="",
@@ -243,6 +272,9 @@ def _build_response(cfg: Dict) -> SystemSettingsResponse:
         local_llm_server_host=raw_srv_host,
         local_llm_server_port=raw_srv_port,
         local_llm_server_extra_args=raw_srv_args,
+        embedding_provider=raw_emb_prov if raw_emb_prov in VALID_EMBEDDING_PROVIDERS else "gemini",
+        local_embedding_base_url=raw_emb_base or DEFAULT_LOCAL_EMBEDDING_BASE_URL,
+        local_embedding_model=raw_emb_model or DEFAULT_LOCAL_EMBEDDING_MODEL,
     )
 
 
@@ -337,6 +369,21 @@ def update_system_settings(payload: SystemSettingsUpdate):
         if payload.local_llm_server_extra_args is not None:
             update_dict["local_llm_server_extra_args"] = payload.local_llm_server_extra_args.strip()
 
+        if payload.embedding_provider is not None:
+            ep_clean = payload.embedding_provider.strip().lower()
+            if ep_clean not in VALID_EMBEDDING_PROVIDERS:
+                raise HTTPException(status_code=400, detail=f"Unsupported embedding provider '{ep_clean}'.")
+            update_dict["embedding_provider"] = ep_clean
+
+        if payload.local_embedding_base_url is not None and payload.local_embedding_base_url.strip():
+            try:
+                update_dict["local_embedding_base_url"] = validate_local_llm_base_url(payload.local_embedding_base_url)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+
+        if payload.local_embedding_model is not None and payload.local_embedding_model.strip():
+            update_dict["local_embedding_model"] = payload.local_embedding_model.strip()
+
         saved = save_core_settings(conn, update_dict)
         return _build_response(saved)
     finally:
@@ -359,6 +406,18 @@ def probe_local_llm_endpoint(payload: LocalLlmProbeRequest):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return LocalLlmProbeResponse(**result)
+
+
+@router.post("/local-embedding/probe", response_model=LocalEmbeddingProbeResponse)
+def probe_local_embedding_endpoint(payload: LocalEmbeddingProbeRequest):
+    try:
+        result = probe_local_embedding(
+            base_url=payload.base_url,
+            model=payload.model,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return LocalEmbeddingProbeResponse(**result)
 
 
 @router.get("/local-llm/server/status", response_model=LocalLlmServerStatusResponse)

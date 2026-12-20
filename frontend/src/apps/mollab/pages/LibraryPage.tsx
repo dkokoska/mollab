@@ -183,7 +183,9 @@ export const LibraryPage: React.FC<Props> = ({
   const [targetErr, setTargetErr] = useState<string | null>(null);
 
   const [memMode, setMemMode] = useState(false);
+  const [memSearchKind, setMemSearchKind] = useState<"semantic" | "scaffold_hop">("semantic");
   const [memQuery, setMemQuery] = useState("");
+  const [memAnchorSmiles, setMemAnchorSmiles] = useState("");
   const [memStatus, setMemStatus] = useState<MemoryStatusResponse | null>(null);
   const [memRes, setMemRes] = useState<MemorySearchResponse | null>(null);
   const [memLoading, setMemLoading] = useState(false);
@@ -553,11 +555,19 @@ export const LibraryPage: React.FC<Props> = ({
   const handleSearchMemory = async (e: React.FormEvent) => {
     e.preventDefault();
     const q = memQuery.trim();
-    if (!q) return;
+    const smi = memAnchorSmiles.trim();
+    if (memSearchKind === "scaffold_hop" && !smi && !q) return;
+    if (memSearchKind === "semantic" && !q && !smi) return;
     setMemLoading(true);
     setErr(null);
     try {
-      const res = await mollabApi.searchMemory({ query: q, limit: 9, auto_index: true });
+      const res = await mollabApi.searchMemory({
+        query: q,
+        smiles: smi || undefined,
+        limit: 9,
+        auto_index: true,
+        mode: memSearchKind,
+      });
       setMemRes(res);
       mollabApi.getMemoryStatus().then(setMemStatus).catch(() => {});
     } catch (e2) {
@@ -1718,8 +1728,23 @@ export const LibraryPage: React.FC<Props> = ({
 
           <div className="flex flex-wrap items-center gap-2">
             {memStatus && (
-              <span className="text-[11px] text-slate-400">
-                Memory Index: <strong className="text-violet-300">{memStatus.indexed_compounds}/{memStatus.total_compounds}</strong> cmpds · {memStatus.indexed_reports}/{memStatus.total_reports} dossiers
+              <span className="text-[11px] text-slate-400 inline-flex flex-wrap items-center gap-1.5">
+                <span>
+                  Memory Index:{" "}
+                  <strong className="text-violet-300">
+                    {memStatus.indexed_compounds}/{memStatus.total_compounds}
+                  </strong>{" "}
+                  cmpds · {memStatus.indexed_notes ?? 0}/{memStatus.total_notes ?? 0} notes ·{" "}
+                  {memStatus.indexed_reports}/{memStatus.total_reports} dossiers
+                </span>
+                {memStatus.needs_reindex && (
+                  <span
+                    title={`${memStatus.stale_model_count || 0} indexed vectors belong to a different embedding model. Click Sync Memory to re-embed.`}
+                    className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/45 text-amber-200 text-[10px] font-semibold"
+                  >
+                    Re-index needed
+                  </span>
+                )}
               </span>
             )}
             <button
@@ -1734,43 +1759,110 @@ export const LibraryPage: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => setMemMode((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-semibold ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-semibold whitespace-nowrap ${
                 memMode
                   ? "bg-violet-500/20 border-violet-500/45 text-violet-200"
                   : "bg-slate-900 hover:bg-slate-800 border-slate-700 text-violet-300"
               }`}
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              Semantic Search (embedding-2)
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              {memStatus?.model
+                ? `Semantic Memory (${memStatus.model.replace(/^ollama:/, "")})`
+                : "Semantic Memory"}
             </button>
           </div>
         </div>
 
         {memMode && (
-          <form onSubmit={handleSearchMemory} className="pt-2 border-t border-slate-800 flex flex-wrap gap-2">
-            <input
-              type="text"
-              value={memQuery}
-              onChange={(e) => setMemQuery(e.target.value)}
-              placeholder="Ask semantic memory (e.g. 'high BBB penetration low hERG oral NSAID' or paste SMILES)..."
-              className="flex-1 min-w-[260px] px-3 py-1.5 rounded-lg bg-slate-900 border border-violet-500/40 text-slate-100"
-            />
-            <button
-              type="submit"
-              disabled={memLoading}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 font-semibold disabled:opacity-50"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              {memLoading ? `Searching Vectors... (${formatElapsed(memElapsed)})` : "Semantic Recall"}
-            </button>
+          <form onSubmit={handleSearchMemory} className="pt-2 border-t border-slate-800 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center rounded-lg bg-slate-950 border border-slate-800 p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setMemSearchKind("semantic")}
+                  className={`px-2.5 py-1 rounded-md font-semibold transition whitespace-nowrap ${
+                    memSearchKind === "semantic"
+                      ? "bg-violet-500/20 text-violet-200 border border-violet-500/40"
+                      : "text-slate-400 hover:text-slate-200 border border-transparent"
+                  }`}
+                >
+                  Semantic Recall
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMemSearchKind("scaffold_hop")}
+                  title="Find molecules with high biomedical embedding similarity and LOW RDKit chemical Tanimoto similarity"
+                  className={`px-2.5 py-1 rounded-md font-semibold transition whitespace-nowrap ${
+                    memSearchKind === "scaffold_hop"
+                      ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
+                      : "text-slate-400 hover:text-slate-200 border border-transparent"
+                  }`}
+                >
+                  Bio Scaffold-Hop
+                </button>
+              </div>
+              {memSearchKind === "scaffold_hop" && compounds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMemAnchorSmiles(compounds[0].canonical_smiles);
+                    if (!memQuery.trim()) setMemQuery(compounds[0].name);
+                  }}
+                  className="px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-200 text-[10.5px] font-medium whitespace-nowrap"
+                >
+                  Use First Visible ({compounds[0].name})
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {memSearchKind === "scaffold_hop" && (
+                <input
+                  type="text"
+                  value={memAnchorSmiles}
+                  onChange={(e) => setMemAnchorSmiles(e.target.value)}
+                  placeholder="Anchor SMILES (e.g. CC(C)Cc1ccc(C(C)C(=O)O)cc1)..."
+                  aria-label="Anchor SMILES for Bio Scaffold-Hop"
+                  className="flex-1 min-w-[240px] px-3 py-1.5 rounded-lg bg-slate-900 border border-emerald-500/40 text-emerald-200 font-mono text-[11px]"
+                />
+              )}
+              <input
+                type="text"
+                value={memQuery}
+                onChange={(e) => setMemQuery(e.target.value)}
+                placeholder={
+                  memSearchKind === "scaffold_hop"
+                    ? "Optional biology focus (e.g. 'low hERG COX-2 anti-inflammatory')..."
+                    : "Ask semantic memory (e.g. 'high BBB penetration low hERG oral NSAID' or paste SMILES)..."
+                }
+                className="flex-1 min-w-[260px] px-3 py-1.5 rounded-lg bg-slate-900 border border-violet-500/40 text-slate-100"
+              />
+              <button
+                type="submit"
+                disabled={memLoading}
+                className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50 whitespace-nowrap ${
+                  memSearchKind === "scaffold_hop"
+                    ? "bg-emerald-500 hover:bg-emerald-400 text-slate-950"
+                    : "bg-violet-500 hover:bg-violet-400 text-slate-950"
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {memLoading
+                  ? `Searching Vectors... (${formatElapsed(memElapsed)})`
+                  : memSearchKind === "scaffold_hop"
+                  ? "Find Scaffold Hops"
+                  : "Semantic Recall"}
+              </button>
+            </div>
           </form>
         )}
 
         {memMode && memRes && (
           <div className="bg-slate-900/60 border border-violet-500/35 rounded-xl p-3 space-y-2">
-            <div className="flex items-center justify-between text-[11px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <span className="font-semibold text-violet-200">
-                Top Semantic Recall Hits ({memRes.hits.length} / {memRes.total_indexed} indexed · {memRes.model} {memRes.dimensions}d)
+                {memRes.mode === "scaffold_hop" ? "Bio Scaffold-Hop Hits" : "Top Semantic Recall Hits"} (
+                {memRes.hits.length} / {memRes.total_indexed} indexed · {memRes.model} {memRes.dimensions}d)
               </span>
               <button
                 type="button"
@@ -1781,27 +1873,64 @@ export const LibraryPage: React.FC<Props> = ({
               </button>
             </div>
             {memRes.hits.length === 0 ? (
-              <div className="text-slate-400 text-xs">No indexed items yet — save compounds or click Sync Memory first.</div>
+              <div className="text-slate-400 text-xs">
+                No indexed matches yet — save compounds/notes and click Sync Memory first.
+              </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                 {memRes.hits.map((h) => (
                   <div
                     key={`${h.entity_type}-${h.entity_id}`}
-                    className="bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 space-y-1.5"
+                    className="bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 space-y-1.5 flex flex-col justify-between"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-100 truncate">{h.title}</span>
-                      <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 font-mono text-[10px] shrink-0">
-                        {(h.similarity * 100).toFixed(1)}%
-                      </span>
+                    <div className="space-y-1.5">
+                      {h.svg && (
+                        <div
+                          className="mol-svg-dark h-24 w-full rounded border border-slate-800 p-1 flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
+                          dangerouslySetInnerHTML={{ __html: h.svg }}
+                        />
+                      )}
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-100 truncate">{h.title}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[9.5px] shrink-0">
+                          {h.entity_type === "notebook_entry"
+                            ? "Lab Note"
+                            : h.entity_type === "deep_research"
+                            ? "Dossier"
+                            : "Compound"}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                        <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 font-mono tabular-nums">
+                          Bio {(h.similarity * 100).toFixed(1)}%
+                        </span>
+                        {h.chem_tanimoto != null && (
+                          <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-200 font-mono tabular-nums">
+                            Chem {(h.chem_tanimoto * 100).toFixed(0)}%
+                          </span>
+                        )}
+                        {h.hop_badge && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded font-semibold ${
+                              h.hop_badge === "Scaffold Hop"
+                                ? "bg-emerald-500/20 border border-emerald-500/40 text-emerald-200"
+                                : h.hop_badge === "Close Analog"
+                                ? "bg-amber-500/20 border border-amber-500/40 text-amber-200"
+                                : "bg-slate-800 text-slate-300"
+                            }`}
+                          >
+                            {h.hop_badge}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-400 line-clamp-2">{h.snippet}</div>
                     </div>
-                    <div className="text-[10px] text-slate-400 line-clamp-2">{h.snippet}</div>
                     {h.canonical_smiles && (
-                      <div className="flex gap-1.5 pt-1">
+                      <div className="flex gap-1.5 pt-1 border-t border-slate-800/70">
                         <button
                           type="button"
                           onClick={() => onOpenProfiler(h.canonical_smiles, h.title)}
-                          className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px]"
+                          className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-medium"
                         >
                           Open Profiler
                         </button>

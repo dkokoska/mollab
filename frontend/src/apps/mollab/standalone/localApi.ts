@@ -1327,8 +1327,13 @@ export const localMolLabApi = {
     total_compounds: 0,
     indexed_reports: 0,
     total_reports: 0,
+    indexed_notes: 0,
+    total_notes: 0,
+    provider: "ollama",
     model: "offline",
     dimensions: 0,
+    stale_model_count: 0,
+    needs_reindex: false,
   }),
 
   reindexMemory: async (): Promise<MemoryReindexResponse> =>

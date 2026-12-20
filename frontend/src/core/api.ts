@@ -1,5 +1,6 @@
 import { request } from "./http";
 import type {
+  LocalEmbeddingProbeResponse,
   LocalLlmModelsResponse,
   LocalLlmProbeRequest,
   LocalLlmProbeResponse,
@@ -29,6 +30,12 @@ export const coreApi = {
     request<LocalLlmProbeResponse>("/api/system/local-llm/probe", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+  probeLocalEmbedding: (payload: { base_url?: string; model?: string }) =>
+    request<LocalEmbeddingProbeResponse>("/api/system/local-embedding/probe", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 35_000,
     }),
   getLocalLlmServerStatus: () =>
     request<LocalLlmServerStatusResponse>("/api/system/local-llm/server/status"),

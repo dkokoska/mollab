@@ -1329,13 +1329,19 @@ export interface MemoryStatusResponse {
   total_compounds: number;
   indexed_reports: number;
   total_reports: number;
+  indexed_notes?: number;
+  total_notes?: number;
+  provider?: "gemini" | "ollama" | string;
   model: string;
   dimensions: number;
+  stale_model_count?: number;
+  needs_reindex?: boolean;
 }
 
 export interface MemoryReindexResponse extends MemoryStatusResponse {
   newly_indexed_compounds: number;
   newly_indexed_reports: number;
+  newly_indexed_notes?: number;
   skipped_up_to_date: number;
   errors: string[];
 }
@@ -1346,6 +1352,9 @@ export interface MemorySearchHit {
   title: string;
   canonical_smiles: string;
   similarity: number;
+  chem_tanimoto?: number | null;
+  scaffold_hop_score?: number | null;
+  hop_badge?: string;
   snippet: string;
   svg: string;
   metadata: Record<string, any>;
@@ -1355,7 +1364,9 @@ export interface MemorySearchHit {
 export interface MemorySearchResponse {
   query: string;
   canonical_smiles?: string | null;
+  provider?: "gemini" | "ollama" | string;
   model: string;
+  mode?: "semantic" | "scaffold_hop" | string;
   dimensions: number;
   total_indexed: number;
   hits: MemorySearchHit[];

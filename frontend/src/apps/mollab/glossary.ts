@@ -1047,4 +1047,10 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
       "Decode unknown compounds directly from molecular formula, IHD, IR bands, MS isotope envelope, and ¹H/¹³C NMR symmetry by sketching your answer in the embedded 2D canvas.",
     why: "Tanimoto closeness scoring and constitutional-isomer feedback train real-world spectral elucidation before revealing the final answer.",
   },
+  biomed_semantic_scaffold_hop: {
+    title: "Biomedical Embedding & Bio Scaffold-Hopper",
+    summary:
+      "Embeds compounds, Lab Notebook (ELN) notes, and Deep Research dossiers locally with Ollama embeddinggemma-biomed (768-dim, 8,192-token context) or Cloud gemini-embedding-2. Bio Scaffold-Hop ranks hits by high biomedical similarity multiplied by (1 − RDKit Morgan Tanimoto).",
+    why: "Surfaces 'Same Biology, Different Chemistry' candidates across saved projects — fully offline with zero API key when running Ollama locally.",
+  },
 };
