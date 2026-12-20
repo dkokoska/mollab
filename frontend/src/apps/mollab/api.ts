@@ -82,6 +82,8 @@ import type {
   IuclidStudyRecord,
   LeadOptLoopResponse,
   LiteratureDossierResponse,
+  LiteratureRerankRequest,
+  LiteratureRerankResponse,
   MedChemCopilotResponse,
   MemoryReindexResponse,
   MemorySearchResponse,
@@ -842,6 +844,13 @@ export const serverMolLabApi = {
       timeoutMs: 120_000,
     }),
 
+  rerankLiterature: (payload: LiteratureRerankRequest) =>
+    request<LiteratureRerankResponse>("/api/mollab/literature/rerank", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 90_000,
+    }),
+
   getLatestLiteratureDossier: (smiles: string, query?: string) => {
     const params = new URLSearchParams();
     if (smiles.trim()) params.set("smiles", smiles.trim());
@@ -948,6 +957,8 @@ export const serverMolLabApi = {
     limit?: number;
     auto_index?: boolean;
     mode?: "semantic" | "scaffold_hop";
+    entity_types?: string[];
+    project_id?: number | null;
   }) =>
     request<MemorySearchResponse>("/api/mollab/memory/search", {
       method: "POST",

@@ -63,6 +63,7 @@ from ..literature import (
     poll_mollab_deep_research_job,
     start_mollab_deep_research,
 )
+from ..memory import rerank_literature_papers
 from ..moa_datasets import list_moa_groups
 from ..pulse import fetch_chemistry_pulse, list_pulse_sources
 from ..models import (
@@ -88,6 +89,8 @@ from ..models import (
     FeaturizersStatusResponse,
     LiteratureDossierRequest,
     LiteratureDossierResponse,
+    LiteratureRerankRequest,
+    LiteratureRerankResponse,
     MoaGroupItem,
     QsarActivityCliffsResponse,
     QsarBatchPredictRequest,
@@ -389,6 +392,18 @@ def generate_literature_dossier(payload: LiteratureDossierRequest):
 
     finally:
         conn.close()
+
+
+@router.post("/literature/rerank", response_model=LiteratureRerankResponse)
+def rerank_literature_endpoint(payload: LiteratureRerankRequest):
+    try:
+        return rerank_literature_papers(
+            query=payload.query,
+            papers=[p.model_dump() for p in payload.papers],
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
 
 @router.get("/literature/dossier/latest", response_model=Optional[LiteratureDossierResponse])
 def get_latest_dossier(smiles: str = Query(""), query: str = Query("")):

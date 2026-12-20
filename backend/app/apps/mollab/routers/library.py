@@ -698,6 +698,8 @@ def search_lab_semantic_memory(payload: MemorySearchRequest):
             limit=payload.limit,
             auto_index=payload.auto_index,
             mode=payload.mode,
+            entity_types=payload.entity_types,
+            project_id=payload.project_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

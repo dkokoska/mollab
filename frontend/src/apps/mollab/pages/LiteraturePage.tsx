@@ -27,6 +27,7 @@ import type {
   Doc2MolExtractResponse,
   DomainProfileId,
   LiteratureDossierResponse,
+  LiteratureRerankItem,
   MemorySearchHit,
   MemorySearchResponse,
 } from "../types";
@@ -375,6 +376,16 @@ export const LiteraturePage: React.FC<Props> = ({
   const [dossierMemoryLoading, setDossierMemoryLoading] = useState(false);
   const [dossierMemoryRes, setDossierMemoryRes] = useState<MemorySearchResponse | null>(null);
   const [dossierMemoryErr, setDossierMemoryErr] = useState<string | null>(null);
+  const [rerankFocus, setRerankFocus] = useState("");
+  const [rerankLoading, setRerankLoading] = useState(false);
+  const [rerankScores, setRerankScores] = useState<Record<string, number>>({});
+  const [rerankMeta, setRerankMeta] = useState<{
+    query: string;
+    provider: string;
+    model: string;
+  } | null>(null);
+  const [rerankSortActive, setRerankSortActive] = useState(false);
+  const [rerankErr, setRerankErr] = useState<string | null>(null);
 
   // Deep Research Agent state (target/topic-first by default)
   const [drQuery, setDrQuery] = useState("");
@@ -454,6 +465,10 @@ export const LiteraturePage: React.FC<Props> = ({
     setDossierErr(null);
     setDossierMemoryRes(null);
     setDossierMemoryErr(null);
+    setRerankScores({});
+    setRerankMeta(null);
+    setRerankSortActive(false);
+    setRerankErr(null);
     try {
       const resolvedSmiles =
         overrideSmiles !== undefined
@@ -585,6 +600,80 @@ export const LiteraturePage: React.FC<Props> = ({
     } finally {
       setDrMemoryLoading(false);
     }
+  };
+
+  const handleRerankPapers = async () => {
+    if (!dossierRes) return;
+    const allPapers: LiteratureRerankItem[] = [
+      ...(dossierRes.pubmed_papers || []),
+      ...(dossierRes.openalex_works || []),
+    ].map((p) => ({
+      paper_id: p.paper_id,
+      title: p.title,
+      venue: p.venue || "",
+      authors: p.authors || "",
+      year: String(p.year || ""),
+    }));
+    if (allPapers.length === 0) return;
+    const q = rerankFocus.trim() || dossierRes.query;
+    setRerankLoading(true);
+    setRerankErr(null);
+    try {
+      const res = await mollabApi.rerankLiterature({
+        query: q,
+        papers: allPapers,
+      });
+      const scoreMap: Record<string, number> = {};
+      for (const s of res.scores || []) {
+        scoreMap[s.paper_id] = s.semantic_score;
+      }
+      setRerankScores(scoreMap);
+      setRerankMeta({
+        query: res.query,
+        provider: res.provider,
+        model: res.model,
+      });
+      setRerankSortActive(true);
+    } catch (e) {
+      setRerankErr(
+        e instanceof Error ? e.message : "Could not rerank literature papers."
+      );
+    } finally {
+      setRerankLoading(false);
+    }
+  };
+
+  const displayedPubmed =
+    dossierRes && rerankSortActive && rerankMeta
+      ? [...dossierRes.pubmed_papers].sort(
+          (a, b) => (rerankScores[b.paper_id] ?? -1) - (rerankScores[a.paper_id] ?? -1)
+        )
+      : dossierRes?.pubmed_papers || [];
+
+  const displayedOpenAlex =
+    dossierRes && rerankSortActive && rerankMeta
+      ? [...dossierRes.openalex_works].sort(
+          (a, b) => (rerankScores[b.paper_id] ?? -1) - (rerankScores[a.paper_id] ?? -1)
+        )
+      : dossierRes?.openalex_works || [];
+
+  const renderBioFitBadge = (paperId: string) => {
+    const score = rerankScores[paperId];
+    if (score == null) return null;
+    const pct = Math.round(score * 100);
+    const tone =
+      score >= 0.7
+        ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+        : score >= 0.5
+        ? "bg-cyan-500/15 border-cyan-500/40 text-cyan-200"
+        : "bg-slate-800 border-slate-700 text-slate-300";
+    return (
+      <span
+        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9.5px] font-mono font-semibold whitespace-nowrap shrink-0 ${tone}`}
+      >
+        {pct}% bio-fit
+      </span>
+    );
   };
 
   const buildActiveMoleculeDeepPrompt = () => {
@@ -1061,29 +1150,121 @@ export const LiteraturePage: React.FC<Props> = ({
                 onOpenNotebook={onOpenNotebook}
               />
 
+              {dossierRes.pubmed_papers.length + dossierRes.openalex_works.length > 0 && (
+                <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-3 space-y-2 text-xs">
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void handleRerankPapers();
+                    }}
+                    className="flex flex-wrap items-center gap-2"
+                  >
+                    <div className="relative flex-1 min-w-[240px]">
+                      <Brain className="w-3.5 h-3.5 text-cyan-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={rerankFocus}
+                        onChange={(e) => setRerankFocus(e.target.value)}
+                        placeholder={`Optional focus angle (defaults to "${dossierRes.query}") — e.g. CYP metabolism, selectivity, resistance...`}
+                        className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 text-[11.5px] focus:outline-none focus:border-cyan-500/60"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={rerankLoading}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/45 text-cyan-200 font-semibold text-[11px] disabled:opacity-50 whitespace-nowrap shrink-0"
+                    >
+                      <Brain className="w-3.5 h-3.5 shrink-0" />
+                      {rerankLoading ? "Reranking..." : "Biomed Rerank Papers"}
+                    </button>
+                  </form>
+
+                  {rerankMeta && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-[10px] font-mono text-cyan-200">
+                          {rerankMeta.provider === "ollama" ? "Local Ollama" : "Gemini"} · {rerankMeta.model}
+                        </span>
+                        <span className="text-[10.5px] text-slate-400 truncate max-w-md" title={rerankMeta.query}>
+                          Focus: <strong className="text-slate-200">{rerankMeta.query}</strong>
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <div className="inline-flex items-center rounded-lg bg-slate-950 border border-slate-800 p-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setRerankSortActive(true)}
+                            className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium whitespace-nowrap ${
+                              rerankSortActive
+                                ? "bg-cyan-500/20 border border-cyan-500/45 text-cyan-200"
+                                : "border border-transparent text-slate-400 hover:text-slate-200"
+                            }`}
+                          >
+                            Biomed Ranked
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRerankSortActive(false)}
+                            className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium whitespace-nowrap ${
+                              !rerankSortActive
+                                ? "bg-slate-800 border border-slate-700 text-slate-100"
+                                : "border border-transparent text-slate-400 hover:text-slate-200"
+                            }`}
+                          >
+                            Original Order
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRerankScores({});
+                            setRerankMeta(null);
+                            setRerankSortActive(false);
+                            setRerankErr(null);
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-slate-300"
+                        >
+                          <X className="w-3 h-3" />
+                          Clear
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {rerankErr && (
+                    <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/35 text-amber-100 text-[11px]">
+                      <strong className="text-amber-200">Semantic reranking unavailable:</strong> {rerankErr}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
                 {/* PubMed Papers */}
                 <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-2.5">
                   <h4 className="text-xs font-semibold uppercase tracking-wider text-cyan-300">
                     NCBI PubMed ({dossierRes.pubmed_papers.length})
                   </h4>
-                  {dossierRes.pubmed_papers.length === 0 ? (
+                  {displayedPubmed.length === 0 ? (
                     <div className="text-slate-500">No PubMed matches found.</div>
                   ) : (
-                    dossierRes.pubmed_papers.map((p) => (
+                    displayedPubmed.map((p) => (
                       <div
                         key={p.paper_id}
                         className="bg-slate-900/70 border border-slate-800 rounded-lg p-3 space-y-1"
                       >
-                        <a
-                          href={p.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="font-semibold text-slate-100 hover:text-cyan-300 inline-flex items-start gap-1"
-                        >
-                          <span>{p.title}</span>
-                          <ExternalLink className="w-3 h-3 shrink-0 mt-0.5" />
-                        </a>
+                        <div className="flex items-start justify-between gap-2">
+                          <a
+                            href={p.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-semibold text-slate-100 hover:text-cyan-300 inline-flex items-start gap-1 min-w-0"
+                          >
+                            <span>{p.title}</span>
+                            <ExternalLink className="w-3 h-3 shrink-0 mt-0.5" />
+                          </a>
+                          {renderBioFitBadge(p.paper_id)}
+                        </div>
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-400">
                           <span>
                             {p.authors} · {p.venue} ({p.year}) ·{" "}
@@ -1112,23 +1293,26 @@ export const LiteraturePage: React.FC<Props> = ({
                   <h4 className="text-xs font-semibold uppercase tracking-wider text-emerald-300">
                     OpenAlex High-Impact Literature ({dossierRes.openalex_works.length})
                   </h4>
-                  {dossierRes.openalex_works.length === 0 ? (
+                  {displayedOpenAlex.length === 0 ? (
                     <div className="text-slate-500">No OpenAlex matches found.</div>
                   ) : (
-                    dossierRes.openalex_works.map((w) => (
+                    displayedOpenAlex.map((w) => (
                       <div
                         key={w.paper_id}
                         className="bg-slate-900/70 border border-slate-800 rounded-lg p-3 space-y-1"
                       >
-                        <a
-                          href={w.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="font-semibold text-slate-100 hover:text-emerald-300 inline-flex items-start gap-1"
-                        >
-                          <span>{w.title}</span>
-                          <ExternalLink className="w-3 h-3 shrink-0 mt-0.5" />
-                        </a>
+                        <div className="flex items-start justify-between gap-2">
+                          <a
+                            href={w.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-semibold text-slate-100 hover:text-emerald-300 inline-flex items-start gap-1 min-w-0"
+                          >
+                            <span>{w.title}</span>
+                            <ExternalLink className="w-3 h-3 shrink-0 mt-0.5" />
+                          </a>
+                          {renderBioFitBadge(w.paper_id)}
+                        </div>
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-400">
                           <span>
                             {w.authors} · {w.venue} ({w.year})

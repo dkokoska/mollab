@@ -76,6 +76,7 @@ import type {
   IuclidStudyRecord,
   LeadOptLoopResponse,
   LiteratureDossierResponse,
+  LiteratureRerankResponse,
   MdEngineStatusResponse,
   MedChemCopilotResponse,
   MemoryReindexResponse,
@@ -1198,6 +1199,9 @@ export const localMolLabApi = {
 
   buildLiteratureDossier: async (): Promise<LiteratureDossierResponse> =>
     requireLiveServer("Literature PubMed/OpenAlex Dossier"),
+
+  rerankLiterature: async (): Promise<LiteratureRerankResponse> =>
+    requireLiveServer("Biomedical Literature Semantic Reranking"),
 
   getLatestLiteratureDossier: async (): Promise<LiteratureDossierResponse | null> => null,
 

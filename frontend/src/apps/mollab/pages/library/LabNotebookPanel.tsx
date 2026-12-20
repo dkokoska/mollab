@@ -4,6 +4,7 @@ import {
   BookMarked,
   Bot,
   Box,
+  Brain,
   Check,
   ChevronDown,
   ChevronRight,
@@ -27,7 +28,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { mollabApi } from "../../api";
+import { IS_STANDALONE, mollabApi } from "../../api";
 import { AgentMarkdown } from "../../components/AgentMarkdown";
 import { exportEntriesToMarkdown, openPrintableNotebookReport } from "./notebookExport";
 import type {
@@ -219,6 +220,17 @@ export const LabNotebookPanel: React.FC<Props> = ({
 
   // Filters
   const [query, setQuery] = useState("");
+  const [searchMode, setSearchMode] = useState<"keyword" | "semantic">("keyword");
+  const [semanticLoading, setSemanticLoading] = useState(false);
+  const [semanticScores, setSemanticScores] = useState<Record<number, number>>({});
+  const [semanticMeta, setSemanticMeta] = useState<{
+    provider: string;
+    model: string;
+    query: string;
+    totalIndexed: number;
+    matchCount: number;
+  } | null>(null);
+  const [semanticErr, setSemanticErr] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<"all" | NotebookStatus | "pinned">("all");
   const [projectFilter, setProjectFilter] = useState<number | "all">(() =>
     typeof activeProjectId === "number" ? activeProjectId : "all"
@@ -296,7 +308,7 @@ export const LabNotebookPanel: React.FC<Props> = ({
     setErr(null);
     try {
       const list = await mollabApi.listNotebookEntries({
-        q: query.trim() || undefined,
+        q: searchMode === "keyword" ? query.trim() || undefined : undefined,
         status: statusFilter === "all" || statusFilter === "pinned" ? undefined : statusFilter,
         project_id: projectFilter === "all" ? undefined : projectFilter,
         pinned_only: statusFilter === "pinned",
@@ -312,15 +324,81 @@ export const LabNotebookPanel: React.FC<Props> = ({
     } finally {
       setLoading(false);
     }
-  }, [query, statusFilter, projectFilter]);
+  }, [query, searchMode, statusFilter, projectFilter]);
 
   useEffect(() => {
     void loadEntries();
   }, [loadEntries]);
 
+  const runSemanticNotebookSearch = async (customQuery?: string, displayLabel?: string) => {
+    const q = (customQuery ?? query).trim();
+    if (!q) {
+      setSemanticErr("Enter a concept, target, liability, or question to search semantically.");
+      return;
+    }
+    setSearchMode("semantic");
+    if (displayLabel !== undefined) setQuery(displayLabel);
+    setSemanticLoading(true);
+    setSemanticErr(null);
+    try {
+      const res = await mollabApi.searchMemory({
+        query: q,
+        limit: 25,
+        auto_index: true,
+        mode: "semantic",
+        entity_types: ["notebook_entry"],
+        project_id: projectFilter === "all" ? null : projectFilter,
+      });
+      const scoreMap: Record<number, number> = {};
+      let topId: number | null = null;
+      for (const hit of res.hits || []) {
+        const nid = Number(hit.entity_id);
+        if (!Number.isNaN(nid)) {
+          scoreMap[nid] = hit.similarity;
+          if (topId === null) topId = nid;
+        }
+      }
+      setSemanticScores(scoreMap);
+      setSemanticMeta({
+        provider: res.provider || "gemini",
+        model: res.model,
+        query: displayLabel ?? q,
+        totalIndexed: res.total_indexed,
+        matchCount: Object.keys(scoreMap).length,
+      });
+      if (topId !== null) {
+        setIsEditing(false);
+        setSelectedId(topId);
+      }
+    } catch (e) {
+      setSemanticErr(
+        e instanceof Error ? e.message : "Semantic notebook search failed."
+      );
+      setSemanticMeta(null);
+      setSemanticScores({});
+    } finally {
+      setSemanticLoading(false);
+    }
+  };
+
+  const clearSemanticSearch = () => {
+    setSemanticScores({});
+    setSemanticMeta(null);
+    setSemanticErr(null);
+  };
+
+  const displayedEntries = useMemo(() => {
+    if (searchMode === "semantic" && semanticMeta) {
+      return [...entries]
+        .filter((e) => semanticScores[e.id] != null)
+        .sort((a, b) => (semanticScores[b.id] ?? 0) - (semanticScores[a.id] ?? 0));
+    }
+    return entries;
+  }, [entries, searchMode, semanticMeta, semanticScores]);
+
   const selectedEntry = useMemo(
-    () => entries.find((e) => e.id === selectedId) ?? entries[0] ?? null,
-    [entries, selectedId]
+    () => displayedEntries.find((e) => e.id === selectedId) ?? displayedEntries[0] ?? null,
+    [displayedEntries, selectedId]
   );
 
   const startNewEntry = (tpl: NoteTemplate = NOTE_TEMPLATES[0]) => {
@@ -510,25 +588,90 @@ export const LabNotebookPanel: React.FC<Props> = ({
       {/* Compact Workspace Filter & Action Toolbar */}
       <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-3 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          {/* Left: Search + Project Filter */}
+          {/* Left: Search + Mode Toggle + Project Filter */}
           <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
-            <div className="relative flex-1 min-w-[200px] max-w-md">
-              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search notes, SMILES, compound names, or tags..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-500/50"
-              />
-            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (searchMode === "semantic") {
+                  void runSemanticNotebookSearch();
+                }
+              }}
+              className="flex items-center gap-1.5 flex-1 min-w-[220px] max-w-xl"
+            >
+              <div className="relative flex-1 min-w-[160px]">
+                {searchMode === "semantic" ? (
+                  <Brain className="w-3.5 h-3.5 text-cyan-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                ) : (
+                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                )}
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={
+                    searchMode === "semantic"
+                      ? "Semantic search by concept, mechanism, liability, or target (press Enter)..."
+                      : "Search notes, SMILES, compound names, or tags..."
+                  }
+                  className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500/50"
+                />
+              </div>
+              {searchMode === "semantic" && (
+                <button
+                  type="submit"
+                  disabled={semanticLoading || !query.trim()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-200 font-semibold text-[11px] disabled:opacity-45 whitespace-nowrap shrink-0"
+                >
+                  <Brain className="w-3.5 h-3.5 shrink-0" />
+                  <span>{semanticLoading ? "Searching..." : "Search"}</span>
+                </button>
+              )}
+            </form>
+
+            {!IS_STANDALONE && (
+              <div
+                role="group"
+                aria-label="Notebook search mode"
+                className="inline-flex items-center rounded-lg bg-slate-950 border border-slate-800 p-0.5 shrink-0"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchMode("keyword");
+                    clearSemanticSearch();
+                  }}
+                  className={`px-2 py-1 rounded-md text-[10.5px] font-medium transition whitespace-nowrap ${
+                    searchMode === "keyword"
+                      ? "bg-amber-500/20 border border-amber-500/45 text-amber-200"
+                      : "border border-transparent text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  Keyword
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSearchMode("semantic")}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10.5px] font-medium transition whitespace-nowrap ${
+                    searchMode === "semantic"
+                      ? "bg-cyan-500/20 border border-cyan-500/45 text-cyan-200"
+                      : "border border-transparent text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <Brain className="w-3 h-3 shrink-0" />
+                  Biomed Semantic
+                </button>
+              </div>
+            )}
 
             {projects.length > 0 && (
               <select
                 value={projectFilter}
-                onChange={(e) =>
-                  setProjectFilter(e.target.value === "all" ? "all" : Number(e.target.value))
-                }
+                onChange={(e) => {
+                  const nextProj = e.target.value === "all" ? "all" : Number(e.target.value);
+                  setProjectFilter(nextProj);
+                  clearSemanticSearch();
+                }}
                 className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 text-[11px]"
               >
                 <option value="all">All Projects</option>
@@ -667,9 +810,39 @@ export const LabNotebookPanel: React.FC<Props> = ({
             ))}
           </div>
           <span className="text-[10.5px] text-slate-500">
-            {loading ? "Loading..." : `${entries.length} ${entries.length === 1 ? "entry" : "entries"}`}
+            {loading || semanticLoading
+              ? "Loading..."
+              : `${displayedEntries.length} ${displayedEntries.length === 1 ? "entry" : "entries"}`}
           </span>
         </div>
+
+        {searchMode === "semantic" && semanticMeta && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-cyan-500/10 border border-cyan-500/30 text-[11px]">
+            <div className="flex flex-wrap items-center gap-2 text-cyan-100">
+              <span className="px-2 py-0.5 rounded-full bg-slate-950 border border-slate-700 text-[10px] font-mono text-cyan-200">
+                {semanticMeta.provider === "ollama" ? "Local Ollama" : "Gemini"} · {semanticMeta.model}
+              </span>
+              <span>
+                Ranked <strong>{semanticMeta.matchCount}</strong> matching notes for{" "}
+                <strong className="text-white">&ldquo;{semanticMeta.query}&rdquo;</strong>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={clearSemanticSearch}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-slate-300"
+            >
+              <X className="w-3 h-3" />
+              Clear
+            </button>
+          </div>
+        )}
+
+        {searchMode === "semantic" && semanticErr && (
+          <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/35 text-amber-100 text-[11px]">
+            <strong className="text-amber-200">Biomed semantic search unavailable:</strong> {semanticErr}
+          </div>
+        )}
 
         {err && (
           <div className="p-2.5 rounded-lg bg-rose-950/40 border border-rose-500/40 text-rose-200">
@@ -682,7 +855,7 @@ export const LabNotebookPanel: React.FC<Props> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* Left Entry Rail */}
         <div className="lg:col-span-4 space-y-2 max-h-[760px] overflow-y-auto pr-1">
-          {!loading && entries.length === 0 ? (
+          {!loading && displayedEntries.length === 0 ? (
             <div className="bg-[#0d1424] border border-dashed border-slate-800 rounded-xl p-6 text-center space-y-2">
               <BookMarked className="w-6 h-6 text-amber-400/70 mx-auto" />
               <div className="font-semibold text-slate-200">No entries match your filters</div>
@@ -710,7 +883,7 @@ export const LabNotebookPanel: React.FC<Props> = ({
               </div>
             </div>
           ) : (
-            entries.map((entry) => {
+            displayedEntries.map((entry) => {
               const isSelected = !isEditing && selectedEntry?.id === entry.id;
               const stKey = ((entry.status || "draft") in STATUS_META
                 ? entry.status
@@ -761,6 +934,11 @@ export const LabNotebookPanel: React.FC<Props> = ({
                         <span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />
                         {st.shortLabel}
                       </span>
+                      {searchMode === "semantic" && semanticScores[entry.id] != null && (
+                        <span className="px-1.5 py-0.2 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-200 font-mono font-semibold">
+                          {Math.round(semanticScores[entry.id] * 100)}% bio
+                        </span>
+                      )}
                       {molCount > 1 && (
                         <span className="px-1.5 py-0.2 rounded bg-slate-900 border border-slate-700 text-cyan-300 font-mono">
                           {molCount} mols
@@ -1159,6 +1337,23 @@ export const LabNotebookPanel: React.FC<Props> = ({
                     {selectedEntry.title}
                   </h2>
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {!IS_STANDALONE && (
+                      <button
+                        type="button"
+                        disabled={semanticLoading}
+                        onClick={() =>
+                          void runSemanticNotebookSearch(
+                            `${selectedEntry.title}\n${selectedEntry.content.slice(0, 900)}`,
+                            selectedEntry.title
+                          )
+                        }
+                        title="Find semantically related Lab Notebook entries using your active biomedical embedding model"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 text-[11px] font-semibold whitespace-nowrap shrink-0 disabled:opacity-50"
+                      >
+                        <Brain className="w-3.5 h-3.5 shrink-0" />
+                        <span>Find Similar</span>
+                      </button>
+                    )}
                     {onExplainInAgent && (
                       <button
                         type="button"

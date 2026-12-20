@@ -228,3 +228,220 @@ def test_ollama_offline_memory_notebook_and_bio_scaffold_hop(tmp_path, monkeypat
     finally:
         conn.close()
         core_db.DB_PATH = orig_core
+
+
+def test_call_ollama_embed_batch_and_legacy_fallback(monkeypatch):
+    calls = []
+
+    def fake_post_batch(url, json=None, timeout=None):
+        calls.append((url, json))
+        if url.endswith("/api/embed") and isinstance(json.get("input"), list):
+            return _FakeResp(
+                200,
+                {
+                    "embeddings": [
+                        [3.0, 4.0] + [0.0] * 766,
+                        [0.0, 5.0] + [0.0] * 766,
+                    ]
+                },
+            )
+        raise AssertionError(f"Unexpected call: {url} {json}")
+
+    monkeypatch.setattr(core_llm.requests, "post", fake_post_batch)
+    vecs = core_llm.call_ollama_embed_batch(
+        ["hepatotoxicity DILI", "CYP3A4 inhibition"],
+        model="embeddinggemma-biomed",
+        base_url="http://127.0.0.1:11434/v1",
+        dimensions=768,
+    )
+    assert len(calls) == 1
+    assert calls[0][0] == "http://127.0.0.1:11434/api/embed"
+    assert len(vecs) == 2
+    assert abs(vecs[0][0] - 0.6) < 1e-6
+    assert abs(vecs[1][1] - 1.0) < 1e-6
+
+    # Empty input skips HTTP completely
+    assert core_llm.call_ollama_embed_batch([]) == []
+
+    # Legacy 404 falls back to sequential call_ollama_embed (/api/embeddings)
+    legacy_calls = []
+
+    def fake_post_legacy(url, json=None, timeout=None):
+        legacy_calls.append(url)
+        if url.endswith("/api/embed"):
+            return _FakeResp(404, {}, text="not found")
+        if url.endswith("/api/embeddings"):
+            return _FakeResp(200, {"embedding": [1.0, 0.0] + [0.0] * 766})
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    monkeypatch.setattr(core_llm.requests, "post", fake_post_legacy)
+    vecs_legacy = core_llm.call_ollama_embed_batch(["p1", "p2"], model="embeddinggemma-biomed")
+    assert len(vecs_legacy) == 2
+    assert any(u.endswith("/api/embeddings") for u in legacy_calls)
+
+
+def test_literature_rerank_endpoint_ollama(tmp_path, monkeypatch):
+    core_db_file = tmp_path / "core_rerank.db"
+    orig_core = core_db.DB_PATH
+    monkeypatch.setattr(core_db, "DB_PATH", core_db_file)
+    core_db.init_db(core_db_file)
+    cconn = core_db.get_connection(core_db_file)
+    try:
+        core_db.save_core_settings(
+            cconn,
+            {
+                "gemini_api_key": "",
+                "embedding_provider": "ollama",
+                "local_embedding_base_url": "http://127.0.0.1:11434",
+                "local_embedding_model": "embeddinggemma-biomed",
+            },
+        )
+    finally:
+        cconn.close()
+
+    def fake_batch(texts, model="", base_url="", dimensions=768, timeout=60):
+        out = []
+        for t in texts:
+            low = t.lower()
+            if "liver" in low or "dili" in low or "hepatotox" in low:
+                out.append([0.98, 0.2] + [0.0] * 766)
+            elif "renal" in low or "kidney" in low:
+                out.append([0.5, 0.86] + [0.0] * 766)
+            else:
+                out.append([0.05, 0.99] + [0.0] * 766)
+        return out
+
+    monkeypatch.setattr(memory, "call_ollama_embed_batch", fake_batch)
+    client = TestClient(app)
+    try:
+        resp = client.post(
+            "/api/mollab/literature/rerank",
+            json={
+                "query": "idiosyncratic liver hepatotoxicity DILI risk",
+                "papers": [
+                    {"paper_id": "PMID:1", "title": "Green synthesis of esters", "venue": "Org Lett", "year": "2024"},
+                    {"paper_id": "PMID:2", "title": "NSAID renal blood flow effects", "venue": "Kidney Int", "year": "2023"},
+                    {"paper_id": "PMID:3", "title": "Drug-induced hepatotoxicity (DILI) mechanisms", "venue": "Hepatology", "year": "2025"},
+                ],
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert data["provider"] == "ollama"
+        assert data["model"] == "ollama:embeddinggemma-biomed"
+        assert data["dimensions"] == 768
+        assert [s["paper_id"] for s in data["scores"]] == ["PMID:3", "PMID:2", "PMID:1"]
+        assert data["scores"][0]["semantic_score"] > data["scores"][1]["semantic_score"] > data["scores"][2]["semantic_score"]
+    finally:
+        core_db.DB_PATH = orig_core
+
+
+def test_memory_search_entity_type_and_project_filtering(tmp_path, monkeypatch):
+    core_db_file = tmp_path / "core_filter.db"
+    mollab_db_file = tmp_path / "mollab_filter.db"
+    orig_core = core_db.DB_PATH
+    monkeypatch.setattr(core_db, "DB_PATH", core_db_file)
+    core_db.init_db(core_db_file)
+    cconn = core_db.get_connection(core_db_file)
+    try:
+        core_db.save_core_settings(
+            cconn,
+            {
+                "gemini_api_key": "",
+                "embedding_provider": "ollama",
+                "local_embedding_base_url": "http://127.0.0.1:11434",
+                "local_embedding_model": "embeddinggemma-biomed",
+            },
+        )
+    finally:
+        cconn.close()
+
+    from app.apps.mollab import db as mdb
+
+    monkeypatch.setattr(mdb, "MOLLAB_DB_PATH", mollab_db_file)
+    mdb.init_mollab_db(mollab_db_file)
+    conn = mdb.get_mollab_connection()
+    try:
+        for pname in ("ProjA", "ProjB"):
+            conn.execute(
+                "INSERT INTO mollab_projects (name, target_name, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                (pname, "Target", "2026-12-20T00:00:00Z", "2026-12-20T00:00:00Z"),
+            )
+        pid_a = int(conn.execute("SELECT id FROM mollab_projects WHERE name = 'ProjA'").fetchone()[0])
+        pid_b = int(conn.execute("SELECT id FROM mollab_projects WHERE name = 'ProjB'").fetchone()[0])
+
+        conn.execute(
+            """
+            INSERT INTO mollab_compounds
+            (project_id, name, smiles, canonical_smiles, inchikey, formula, mw, clogp, tpsa, qed, sa_score, notes, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (pid_a, "CmpdA", "CCO", "CCO", "IK-A", "C2H6O", 46.07, -0.3, 20.2, 0.4, 1.0, "translocation test", "2026-12-20T00:00:00Z", "2026-12-20T00:00:00Z"),
+        )
+        conn.execute(
+            """
+            INSERT INTO mollab_notebook_entries
+            (project_id, title, category, status, content, active_smiles, active_name, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (pid_a, "ProjA Cuticle Note", "lab_note", "draft", "Plant cuticle translocation barrier.", "CCO", "CmpdA", "2026-12-20T00:00:00Z", "2026-12-20T00:00:00Z"),
+        )
+        conn.execute(
+            """
+            INSERT INTO mollab_notebook_entries
+            (project_id, title, category, status, content, active_smiles, active_name, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (pid_b, "ProjB Cuticle Note", "lab_note", "draft", "Plant cuticle translocation barrier in ProjB.", "CCO", "CmpdB", "2026-12-20T00:00:00Z", "2026-12-20T00:00:00Z"),
+        )
+        conn.commit()
+
+        monkeypatch.setattr(
+            memory,
+            "call_ollama_embed",
+            lambda text, model="", base_url="", dimensions=768, timeout=45: [0.9, 0.43] + [0.0] * 766,
+        )
+        memory.index_all_lab_memory(conn, force=True)
+
+        # Notebook-only across all projects
+        res_all = memory.search_lab_memory(
+            conn,
+            query="cuticle translocation",
+            entity_types=["notebook_entry"],
+            auto_index=False,
+        )
+        assert len(res_all["hits"]) == 2
+        assert all(h["entity_type"] == "notebook_entry" for h in res_all["hits"])
+
+        # Notebook-only scoped to ProjA
+        res_a = memory.search_lab_memory(
+            conn,
+            query="cuticle translocation",
+            entity_types=["notebook_entry"],
+            project_id=pid_a,
+            auto_index=False,
+        )
+        assert len(res_a["hits"]) == 1
+        assert res_a["hits"][0]["title"] == "ProjA Cuticle Note"
+
+        # FastAPI route forwards entity_types and project_id
+        from app.apps.mollab.routers import library as lib_router
+
+        monkeypatch.setattr(lib_router, "get_mollab_connection", lambda: mdb.get_mollab_connection())
+        client = TestClient(app)
+        r = client.post(
+            "/api/mollab/memory/search",
+            json={
+                "query": "cuticle translocation",
+                "entity_types": ["notebook_entry"],
+                "project_id": pid_b,
+                "auto_index": False,
+            },
+        )
+        assert r.status_code == 200, r.text
+        hits = r.json()["hits"]
+        assert len(hits) == 1
+        assert hits[0]["title"] == "ProjB Cuticle Note"
+    finally:
+        conn.close()
+        core_db.DB_PATH = orig_core

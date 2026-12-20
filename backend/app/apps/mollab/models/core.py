@@ -625,6 +625,8 @@ class MemorySearchRequest(BaseModel):
     limit: int = Field(8, ge=1, le=25)
     auto_index: bool = True
     mode: str = "semantic"
+    entity_types: Optional[List[str]] = None
+    project_id: Optional[int] = None
 
 
 class MemorySearchHit(BaseModel):

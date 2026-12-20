@@ -356,6 +356,33 @@ class LiteratureDossierResponse(BaseModel):
     cached: bool = False
 
 
+class LiteratureRerankItem(BaseModel):
+    paper_id: str
+    title: str
+    venue: str = ""
+    authors: str = ""
+    year: str = ""
+    snippet: str = ""
+
+
+class LiteratureRerankRequest(BaseModel):
+    query: str
+    papers: List[LiteratureRerankItem] = Field(default_factory=list)
+
+
+class LiteratureRerankScore(BaseModel):
+    paper_id: str
+    semantic_score: float
+
+
+class LiteratureRerankResponse(BaseModel):
+    query: str
+    provider: str = ""
+    model: str = ""
+    dimensions: int = 768
+    scores: List[LiteratureRerankScore] = Field(default_factory=list)
+
+
 class AgentToolStep(BaseModel):
     tool: str
     status: str

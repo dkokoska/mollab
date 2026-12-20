@@ -1168,6 +1168,33 @@ export interface LiteratureDossierResponse {
   cached: boolean;
 }
 
+export interface LiteratureRerankItem {
+  paper_id: string;
+  title: string;
+  venue?: string;
+  authors?: string;
+  year?: string;
+  snippet?: string;
+}
+
+export interface LiteratureRerankRequest {
+  query: string;
+  papers: LiteratureRerankItem[];
+}
+
+export interface LiteratureRerankScore {
+  paper_id: string;
+  semantic_score: number;
+}
+
+export interface LiteratureRerankResponse {
+  query: string;
+  provider: string;
+  model: string;
+  dimensions: number;
+  scores: LiteratureRerankScore[];
+}
+
 export interface ChemistryPulseSource {
   id: string;
   name: string;

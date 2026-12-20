@@ -1174,6 +1174,80 @@ def call_ollama_embed(
     return _l2_normalize([float(x) for x in raw_vec])
 
 
+def call_ollama_embed_batch(
+    texts: List[str],
+    model: str = DEFAULT_LOCAL_EMBEDDING_MODEL,
+    base_url: str = DEFAULT_LOCAL_EMBEDDING_BASE_URL,
+    dimensions: int = 768,
+    timeout: int = 60,
+) -> List[List[float]]:
+    """Generate L2-normalized local embeddings in a single Ollama /api/embed batch request."""
+    if not texts:
+        return []
+    root = _normalize_ollama_root(base_url)
+    clean_model = (model or DEFAULT_LOCAL_EMBEDDING_MODEL).strip() or DEFAULT_LOCAL_EMBEDDING_MODEL
+    embed_url = f"{root}/api/embed"
+    payload: Dict[str, Any] = {"model": clean_model, "input": texts}
+    if dimensions and dimensions > 0:
+        payload["dimensions"] = int(dimensions)
+
+    try:
+        resp = requests.post(embed_url, json=payload, timeout=timeout)
+    except requests.RequestException as exc:
+        raise ValueError(
+            f"Ollama embedding server unreachable at {root}: {exc}. Ensure Ollama is running."
+        ) from exc
+
+    # Retry without dimensions if older Ollama rejects the parameter
+    if resp.status_code == 400 and "dimension" in (resp.text or "").lower():
+        try:
+            resp = requests.post(embed_url, json={"model": clean_model, "input": texts}, timeout=timeout)
+        except requests.RequestException as exc:
+            raise ValueError(f"Ollama batch embedding retry failed: {exc}") from exc
+
+    # Legacy Ollama fallback (/api/embeddings handles one prompt per request)
+    if resp.status_code == 404:
+        return [
+            call_ollama_embed(
+                t,
+                model=clean_model,
+                base_url=base_url,
+                dimensions=dimensions,
+                timeout=timeout,
+            )
+            for t in texts
+        ]
+
+    if resp.status_code != 200:
+        detail = _extract_http_error(resp, f"Ollama embedding error ({resp.status_code})")
+        if "not found" in detail.lower() or "pull" in detail.lower():
+            raise ValueError(
+                f"Ollama model '{clean_model}' is not available. Run: ollama pull {clean_model}"
+            )
+        raise ValueError(detail)
+
+    try:
+        body = resp.json()
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Ollama returned invalid JSON: {exc}") from exc
+
+    embs = body.get("embeddings") if isinstance(body, dict) else None
+    if isinstance(embs, list) and len(embs) == len(texts):
+        return [_l2_normalize([float(x) for x in v]) for v in embs]
+
+    # Fallback to sequential calls if vector count did not match
+    return [
+        call_ollama_embed(
+            t,
+            model=clean_model,
+            base_url=base_url,
+            dimensions=dimensions,
+            timeout=timeout,
+        )
+        for t in texts
+    ]
+
+
 def probe_local_embedding(
     base_url: Optional[str] = None,
     model: Optional[str] = None,

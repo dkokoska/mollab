@@ -13,6 +13,7 @@ from ...core.llm import (
     EMBEDDING_GEMINI_MODEL,
     call_gemini_embed,
     call_ollama_embed,
+    call_ollama_embed_batch,
     get_active_embedding_config,
     require_gemini_key,
 )
@@ -459,12 +460,17 @@ def search_lab_memory(
     limit: int = 8,
     auto_index: bool = True,
     mode: str = "semantic",
+    entity_types: Optional[List[str]] = None,
+    project_id: Optional[int] = None,
 ) -> Dict[str, Any]:
     clean_q = (query or "").strip()
     clean_smi = (smiles or "").strip()
     clean_mode = (mode or "semantic").strip().lower()
     if clean_mode not in ("semantic", "scaffold_hop"):
         clean_mode = "semantic"
+    allowed_types = {
+        str(t).strip().lower() for t in (entity_types or []) if str(t).strip()
+    }
 
     if not clean_q and not clean_smi:
         raise ValueError("Provide a semantic search query or a SMILES structure.")
@@ -538,6 +544,13 @@ def search_lab_memory(
         eid = str(er["entity_id"])
         hit_smi = str(er["canonical_smiles"] or "")
 
+        if allowed_types and etype.lower() not in allowed_types:
+            continue
+        if project_id is not None:
+            meta_pid = meta.get("project_id")
+            if meta_pid is None or int(meta_pid) != int(project_id):
+                continue
+
         chem_tanimoto: Optional[float] = None
         hop_score: Optional[float] = None
         hop_badge = ""
@@ -599,4 +612,74 @@ def search_lab_memory(
         "dimensions": EMBED_DIMENSIONS,
         "total_indexed": len(emb_rows),
         "hits": scored[:lim],
+    }
+
+
+def rerank_literature_papers(
+    query: str,
+    papers: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Semantically rerank fetched PubMed/OpenAlex papers using the active biomedical embedding model."""
+    clean_q = (query or "").strip()
+    if not clean_q:
+        raise ValueError("Enter a rerank query or focus topic.")
+    items = (papers or [])[:30]
+    if not items:
+        raise ValueError("Provide at least one literature paper to rerank.")
+
+    ctx = _active_embed_context(require_auth=True)
+    paper_texts: List[str] = []
+    for p in items:
+        venue = str(p.get("venue") or "").strip()
+        year = str(p.get("year") or "").strip()
+        authors = str(p.get("authors") or "").strip()
+        meta_bits = []
+        if venue and year:
+            meta_bits.append(f"{venue} ({year})")
+        elif venue:
+            meta_bits.append(venue)
+        elif year:
+            meta_bits.append(year)
+        if authors:
+            meta_bits.append(authors)
+        p_text = "\n".join(
+            part
+            for part in [
+                str(p.get("title") or "").strip(),
+                " — ".join(meta_bits),
+                str(p.get("snippet") or "").strip()[:500],
+            ]
+            if part
+        ) or str(p.get("paper_id") or "")
+        paper_texts.append(p_text)
+
+    if ctx["provider"] == "ollama":
+        vecs = call_ollama_embed_batch(
+            [clean_q, *paper_texts],
+            model=ctx["local_model"],
+            base_url=ctx["local_base_url"],
+            dimensions=EMBED_DIMENSIONS,
+        )
+        q_vec = vecs[0]
+        doc_vecs = vecs[1:]
+    else:
+        q_vec = _embed_payload(ctx, clean_q)
+        doc_vecs = [_embed_payload(ctx, t) for t in paper_texts]
+
+    scores = []
+    for p, dv in zip(items, doc_vecs):
+        scores.append(
+            {
+                "paper_id": str(p.get("paper_id") or ""),
+                "semantic_score": round(_cosine_similarity(q_vec, dv), 4),
+            }
+        )
+    scores.sort(key=lambda item: item["semantic_score"], reverse=True)
+
+    return {
+        "query": clean_q,
+        "provider": ctx["provider"],
+        "model": ctx["model_id"],
+        "dimensions": EMBED_DIMENSIONS,
+        "scores": scores,
     }
