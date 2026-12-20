@@ -2,12 +2,14 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   Activity,
   Bookmark,
+  BookOpen,
   Bot,
   Box,
   ChevronDown,
   Download,
   FlaskConical,
   GitCompare,
+  Globe,
   Printer,
   RefreshCw,
   ScanLine,
@@ -33,6 +35,7 @@ interface ProfilerCommandBarProps {
   onOpenInDocking: (smiles: string, name: string) => void;
   onOpenInLeadLab: (smiles: string, name: string) => void;
   onOpenInAgent: (smiles: string, name: string) => void;
+  onOpenInLiterature?: (smiles: string, name: string, tab?: "dossier" | "deep") => void;
   onAddToCompare: (smiles: string, name: string) => void;
   onDownloadSdf: () => void;
   onDownloadPack?: (packType: "synthesis" | "cadd_physics" | "regulatory") => void;
@@ -57,6 +60,7 @@ export const ProfilerCommandBar: React.FC<ProfilerCommandBarProps> = ({
   onOpenInDocking,
   onOpenInLeadLab,
   onOpenInAgent,
+  onOpenInLiterature,
   onAddToCompare,
   onDownloadSdf,
   onDownloadPack,
@@ -167,6 +171,18 @@ export const ProfilerCommandBar: React.FC<ProfilerCommandBarProps> = ({
               Save
             </button>
 
+            {!IS_STANDALONE && onOpenInLiterature && (
+              <button
+                type="button"
+                onClick={() => onOpenInLiterature(profile.canonical_smiles, profile.name, "dossier")}
+                title={`Search PubMed & OpenAlex prior art with ADMET cross-reference for ${profile.name}`}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 font-semibold whitespace-nowrap shrink-0"
+              >
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                Lit / Prior Art
+              </button>
+            )}
+
             {/* Send to Dropdown */}
             <div className="relative">
               <button
@@ -234,6 +250,35 @@ export const ProfilerCommandBar: React.FC<ProfilerCommandBarProps> = ({
                         <Bot className="w-3.5 h-3.5" />
                         Ask MedChem Agent
                       </button>
+                      {onOpenInLiterature && (
+                        <div className="border-t border-slate-800 mt-1 pt-1">
+                          <div className="px-3 py-1 text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+                            Literature &amp; Prior Art
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenu(null);
+                              onOpenInLiterature(profile.canonical_smiles, profile.name, "dossier");
+                            }}
+                            className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-sky-200 hover:bg-slate-800/80"
+                          >
+                            <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                            Literature Search (PubMed + OpenAlex)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenu(null);
+                              onOpenInLiterature(profile.canonical_smiles, profile.name, "deep");
+                            }}
+                            className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-violet-200 hover:bg-slate-800/80"
+                          >
+                            <Globe className="w-3.5 h-3.5 shrink-0" />
+                            Deep Research Report
+                          </button>
+                        </div>
+                      )}
                     </>
                   )}
                   <div className="border-t border-slate-800 mt-1 pt-1">

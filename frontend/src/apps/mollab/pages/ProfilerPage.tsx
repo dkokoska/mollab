@@ -65,6 +65,7 @@ interface Props {
     sourceLabel?: string
   ) => void;
   onOpenInAgent: (smiles: string, name: string) => void;
+  onOpenInLiterature?: (smiles: string, name: string, tab?: "dossier" | "deep") => void;
   onExplainInAgent?: (prompt: string, smiles?: string, name?: string) => void;
   onAddToCompare: (smiles: string, name: string) => void;
   onOpenPbpkOverlay: (compounds: { name: string; smiles: string }[]) => void;
@@ -110,6 +111,7 @@ export const ProfilerPage: React.FC<Props> = ({
   onOpenInDocking,
   onOpenInLeadLab,
   onOpenInAgent,
+  onOpenInLiterature,
   onExplainInAgent,
   onAddToCompare,
   onOpenPbpkOverlay,
@@ -1001,6 +1003,7 @@ export const ProfilerPage: React.FC<Props> = ({
         onOpenInDocking={onOpenInDocking}
         onOpenInLeadLab={onOpenInLeadLab}
         onOpenInAgent={onOpenInAgent}
+        onOpenInLiterature={onOpenInLiterature}
         onAddToCompare={onAddToCompare}
         onDownloadSdf={async () => {
           if (!profile) return;

@@ -210,6 +210,14 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   const [litExtractRes, setLitExtractRes] = useState<Doc2MolExtractResponse | null>(null);
   const [litDossierRes, setLitDossierRes] = useState<LiteratureDossierResponse | null>(null);
   const [pendingDoc2MolUrl, setPendingDoc2MolUrl] = useState<string | null>(null);
+  const [pendingLiteratureHandoff, setPendingLiteratureHandoff] = useState<{
+    tab: "dossier" | "deep";
+    query: string;
+    smiles: string;
+    name: string;
+    autoRun?: boolean;
+    seq: number;
+  } | null>(null);
   const [pendingDiscoveryHandOff, setPendingDiscoveryHandOff] = useState<{
     qsarExtractionId?: number;
     excludeExtractionId?: number;
@@ -693,6 +701,31 @@ export const MolLabApp: React.FC<AppShellProps> = ({
     }
     setMiniAgentPendingPrompt(prompt);
     setMiniAgentOpen(true);
+  };
+
+  const handleOpenInLiterature = (
+    smiles: string,
+    name: string,
+    targetTab: "dossier" | "deep" = "dossier"
+  ) => {
+    const cleanName = (name || "").trim();
+    const cleanSmiles = (smiles || "").trim();
+    updateActiveCompound(cleanSmiles, cleanName || cleanSmiles.slice(0, 20));
+    const query =
+      targetTab === "dossier"
+        ? cleanName || cleanSmiles
+        : domainProfile.startsWith("agro_")
+        ? `${cleanName || cleanSmiles} herbicide/agrochemical mode of action, plant phloem/xylem SAR, environmental fate, and patent landscape`
+        : `${cleanName || cleanSmiles} SAR, selectivity liabilities, CYP metabolism, and competitive patent landscape`;
+    setPendingLiteratureHandoff({
+      tab: targetTab,
+      query,
+      smiles: cleanSmiles,
+      name: cleanName || cleanSmiles,
+      autoRun: targetTab === "dossier",
+      seq: Date.now(),
+    });
+    onNavigateHash("#/mollab/literature");
   };
 
   const learnSubTab: "connection" | "capabilities" | "cases" | "pathways" | "labs" | "playground" | "atlas" = (() => {
@@ -1867,6 +1900,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
             handleSelectCompound(s, n, "leadlab");
           }}
           onOpenInAgent={(s, n) => handleSelectCompound(s, n, "agent")}
+          onOpenInLiterature={handleOpenInLiterature}
           onExplainInAgent={handleOpenAgentPrompt}
           onAddToCompare={handleAddToCompare}
           onOpenPbpkOverlay={handleOpenPbpkOverlay}
@@ -2009,7 +2043,17 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           dossierRes={litDossierRes}
           onDossierResChange={setLitDossierRes}
           onExtractInDoc2Mol={(url) => setPendingDoc2MolUrl(url)}
-          initialSubTab={isDoc2MolHash || pendingDoc2MolUrl ? "doc2mol" : undefined}
+          incomingHandoff={pendingLiteratureHandoff}
+          onClearIncomingHandoff={() => setPendingLiteratureHandoff(null)}
+          onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
+          onOpenNotebook={() => onNavigateHash("#/mollab/notebook")}
+          initialSubTab={
+            pendingLiteratureHandoff
+              ? pendingLiteratureHandoff.tab
+              : isDoc2MolHash || pendingDoc2MolUrl
+              ? "doc2mol"
+              : undefined
+          }
           doc2molProps={{
             extractRes: litExtractRes,
             onExtractResChange: setLitExtractRes,
