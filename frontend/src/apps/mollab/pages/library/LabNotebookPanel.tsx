@@ -197,6 +197,24 @@ const NOTE_TEMPLATES: NoteTemplate[] = [
     tags: ["bench", "equilibria", "assay"],
     body: "## Assay Setup\n- **Assay Type (Titration / Calibration / 4PL IC50 / Kinetics):** \n- **Buffer & pH Conditions:** \n\n## Fitted Parameters\n- **R² / Goodness of Fit:** \n- **LOD / LOQ or Fitted IC50 / Km / pKa:** \n\n## Next Bench Run\n- [ ] Write verified endpoint back to Project Library experimental record",
   },
+  {
+    id: "kinome_signaling",
+    label: "AlphaFold Kinome Signaling",
+    category: "hypothesis",
+    status: "active_hypothesis",
+    titlePrefix: "Kinome Signaling & Biomarker Audit",
+    tags: ["kinome", "biomarker", "ser-thr"],
+    body: "## Target Ser/Thr Kinase\n- **Gene / UniProt ID:** \n- **Group / Family:** \n- **Scope Check:** Confirmed Ser/Thr (`pSer/pThr`) only — non-`pTyr` (CC BY-NC 4.0)\n\n## Candidate Downstream Biomarkers\n| Substrate | Site | P(k,s) | ETD@10 & Tier | cis-auto? |\n|---|---|---|---|---|\n| | | | | |\n\n## Abstention & Ambiguity Review\n- **Low / Very Low tier flags:** \n- **Δ(p1−p2) < 0.10 shared-regulation sites:** \n\n## Follow-Up\n- [ ] Dock reference inhibitor in matched crystal PDB pocket",
+  },
+  {
+    id: "gis_field_trial",
+    label: "GIS Field Trial Decision",
+    category: "lab_note",
+    status: "active_hypothesis",
+    titlePrefix: "Multi-Site GIS Field Trial Audit",
+    tags: ["gis", "field-trial", "leaching"],
+    body: "## Trial Scope\n- **Active Compound:** \n- **Stations / Plots Evaluated:** 8 global benchmark stations / custom CSV or GeoJSON\n- **Buffer Strip Width (m):** 5 m\n\n## Go / Caution / Stop Breakdown\n| Site | Soil Texture / pH | Q10 DT50 (d) | Max Leaching Depth | Verdict |\n|---|---|---|---|---|\n| | | | | |\n\n## Key Drivers & Mitigation\n- **Cold-soil carryover / TFA breakthrough / slope runoff:** \n- [ ] Re-test with wider vegetative buffer strip or rate adjustment",
+  },
 ];
 
 export const LabNotebookPanel: React.FC<Props> = ({

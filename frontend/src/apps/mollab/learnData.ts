@@ -549,21 +549,21 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
         badge: "New",
         domains: ["agro", "pharma"],
         plainQuestion: "Where do we save findings, attach chemical structures, and keep track of hypotheses validated or ruled out?",
-        plainOutcome: "Provides a dedicated project notebook with 1-click verdict capture from any page, molecule cards, and clean PDF Project Books.",
-        chemistEngine: "Multi-molecule RDKit SVG snapshots + 5 ELN templates + Draft/Hypothesis/Validated/Refuted/Decision tracking + Markdown & Print export.",
-        highlights: ["1-Click Save Verdict", "Hypothesis States", "Project Book PDF"],
+        plainOutcome: "Provides a dedicated project notebook with 1-click verdict capture from any page, molecule cards, Biomed Semantic Search, and clean PDF Project Books.",
+        chemistEngine: "Multi-molecule RDKit SVG snapshots + 10 ELN templates + Biomed Semantic Search (embeddinggemma-biomed) + Draft/Hypothesis/Validated/Refuted/Decision tracking + Markdown & Print export.",
+        highlights: ["10 ELN Templates", "Biomed Semantic", "Project Book PDF"],
         openAction: { label: "Open Lab Notebook", type: "library", librarySubView: "notebook" },
         relatedLabId: "lab_eln_ai_recall",
       },
       {
         id: "cap_discovery_agent",
-        title: "30-Tool Autonomous Discovery Agent",
+        title: "35-Tool Autonomous Discovery Agent",
         badge: "Upgraded",
         domains: ["agro", "pharma"],
         plainQuestion: "Can an AI assistant run real calculations across these engines and remember what our team already logged in the notebook?",
         plainOutcome: "Plans multi-step chemistry analyses using real local tools, searches your saved ELN entries, and explains every trade-off clearly.",
-        chemistEngine: "30 live tools (RDKit, ADMET-AI, Docking, TSR ΔΔG, In Planta, Safeners, Field Lab, Spectra, PhysOrg CIP/UV-Vis, Reactions/IFG, Bench pH/Stock, OPSIN IUPAC, MolScribe OCR, Retrosynthesis & search_lab_notebook) + Cloud/Local GPU.",
-        highlights: ["30 Live Tools", "ELN Memory Recall", "Cloud or Local GPU"],
+        chemistEngine: "35 live tools (RDKit, ADMET-AI, Docking, TSR ΔΔG, AlphaFold Kinome Ser/Thr, In Planta, Safeners, Field Lab, GIS 8-Site Trials, Pharma PK, Salt/BCS Formulation, Spectra, PhysOrg CIP/UV-Vis, Reactions/IFG, Bench pH/Stock, OPSIN IUPAC, MolScribe OCR, Chemistry Pulse, Retrosynthesis & search_lab_notebook) + Cloud Gemini Helium/Carbon or Local MedGemma 2 / Gemma 4 GPU.",
+        highlights: ["35 Live Tools", "ELN Memory Recall", "Gemini / MedGemma 2"],
         openAction: {
           label: "Open Discovery Agent",
           type: "agent",
@@ -1259,6 +1259,21 @@ export const GUIDED_LABS: GuidedLab[] = [
           domain: "agro_herbicide",
         },
       },
+      {
+        id: "field_gis",
+        title: "Map Multi-Site GIS Field Trials (SoilGrids & Q10 DT50)",
+        instruction:
+          "Switch to Field Trial Map (GIS) inside Field Lab, run the 8 global agronomic benchmark stations (or click the Leaflet map / upload a CSV or GeoJSON plot), and compare Go vs. Caution vs. Stop pins.",
+        takeaway:
+          "Real topsoil pH, organic carbon, rainfall, slope, and Q10-scaled soil temperature shift the exact same molecule from Go in warm loam to Stop in sandy high-rain or cold carryover regions.",
+        action: {
+          label: "Open GIS Field Trial Map",
+          type: "pbpk_field",
+          smiles: "O=C(O)COc1ccc(Cl)cc1Cl",
+          name: "2,4-D",
+          domain: "agro_herbicide",
+        },
+      },
     ],
   },
   {
@@ -1324,7 +1339,7 @@ export const GUIDED_LABS: GuidedLab[] = [
     domainTag: "Workspace · ELN & Autonomous Agent",
     duration: "5 min",
     summary:
-      "Turn transient calculations into institutional memory: record structured hypotheses with attached molecule cards in the Computational ELN, export a Project Book PDF, and ask the 30-tool Agent to recall prior findings.",
+      "Turn transient calculations into institutional memory: record structured hypotheses with attached molecule cards in the Computational ELN, export a Project Book PDF, and ask the 35-tool Agent to recall prior findings.",
     seedName: "2,4-D",
     seedSmiles: "O=C(O)COc1ccc(Cl)cc1Cl",
     steps: [
@@ -1362,7 +1377,7 @@ export const GUIDED_LABS: GuidedLab[] = [
         instruction:
           "Open Discovery Agent with the pre-filled ELN recall prompt (and pick Cloud Gemini or Local GPU before sending) to watch search_lab_notebook pull saved project decisions into a fresh analysis.",
         takeaway:
-          "The 30-tool Discovery Agent connects directly to your saved ELN entries—synthesizing past docking, plant translation, and field agronomy runs before proposing next analogs.",
+          "The 35-tool Discovery Agent connects directly to your saved ELN entries—synthesizing past docking, Kinome signaling, plant translation, and GIS field trial runs before proposing next analogs.",
         action: {
           label: "Run ELN Recall in Discovery Agent",
           type: "agent",
@@ -1581,6 +1596,18 @@ export const GUIDED_LABS: GuidedLab[] = [
           smiles: "Cc1ccc(NC(=O)c2ccc(CN3CCN(C)CC3)cc2)cc1Nc1nccc(-c2cccnc2)n1",
           name: "Imatinib",
           domain: "pharma_oncology",
+        },
+      },
+      {
+        id: "ph_kin_3",
+        title: "Explore Ser/Thr Downstream Biomarkers in AlphaFold Kinome",
+        instruction:
+          "Open Docking & Co-Fold → Kinome (note: BCR-ABL1 is a Tyrosine kinase excluded from AlphaFold Kinome's pSer/pThr scope) and query a druggable Ser/Thr kinase like CDK2 (P24941) or BRAF (P15056). Click Inspect Site on a high-confidence hit to see upstream kinase separation.",
+        takeaway:
+          "AlphaFold Kinome (CC BY-NC 4.0) predicts downstream pSer/pThr target-engagement biomarkers with organism-calibrated ETD@10 confidence tiers — always check the tier and explicitly abstain on pTyr sites.",
+        action: {
+          label: "Open AlphaFold Kinome Explorer",
+          type: "docking_kinome",
         },
       },
     ],

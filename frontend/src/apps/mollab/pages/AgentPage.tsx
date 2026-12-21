@@ -122,9 +122,18 @@ const SAMPLE_PROMPTS: SamplePromptSpec[] = [
     category: "Decisions & RAG",
     level: "Intermediate",
     title: "Semantic Memory Recall & Calibrated Triage",
-    whatYouLearn: "Searching Lab Memory with gemini-embedding-2 and ranking candidates via zero-output-token gemini-decision-1.",
+    whatYouLearn: "Searching Lab Memory with local offline embeddinggemma-biomed (or Cloud gemini-embedding-2) and ranking candidates via zero-output-token gemini-decision-1.",
     buildPrompt: (name, smiles) =>
       `Search MolLab's semantic Lab Memory for compounds related to ${name || "the active scaffold"} (${smiles}) with favorable oral ADMET properties, then run calibrated triage (gemini-decision-1) comparing ${name || "Active"} against those nearest library hits.`,
+  },
+  {
+    id: "kinome_signaling_biomarkers",
+    category: "Signaling & Biomarkers",
+    level: "Intermediate",
+    title: "AlphaFold Kinome Ser/Thr Biomarker Audit",
+    whatYouLearn: "Using AlphaFold Kinome (CC BY-NC 4.0, Ser/Thr only) to find downstream pSer/pThr target-engagement sites and check ETD@10 confidence.",
+    buildPrompt: () =>
+      `Use query_alphafold_kinome to find the top downstream pSer/pThr substrates for CDK2 (P24941, excluding cis-autophosphorylation) and GSK3B (P49841), then inspect upstream Ser/Thr kinases on Tau (P10636) site S396. Highlight ETD@10 confidence tiers, Δ(p1−p2) separation, and note CC BY-NC 4.0 / pTyr exclusion.`,
   },
   {
     id: "deep_research_brief",
@@ -155,6 +164,15 @@ const AGRO_SAMPLE_PROMPTS: SamplePromptSpec[] = [
     whatYouLearn: "Optimizing formulation/AMS conditioning for hard water plus 1D soil leaching & TFA risk.",
     buildPrompt: (name, smiles) =>
       `Evaluate Field Lab behavior for ${name || "the active compound"} (${smiles}): test SL/EC formulation delivery in 600 ppm hard water with vs. without AMS, and check 1D soil column retardation, GUS leaching score, TFA precursor risk, and recommended buffer width.`,
+  },
+  {
+    id: "agro_gis_field_trials",
+    category: "GIS Field Trials",
+    level: "Intermediate",
+    title: "Global 8-Site GIS Field Trial & Q10 Carryover Sweep",
+    whatYouLearn: "Simulating SoilGrids v2 topsoil texture, Open-Meteo rainfall/slope, and EFSA FOCUS Q10 temperature-adjusted DT50 across 8 benchmark stations.",
+    buildPrompt: (name, smiles) =>
+      `Run simulate_gis_field_trials for ${name || "the active compound"} (${smiles}) across the 8 global agronomic benchmark stations (buffer width 5 m). Summarize which sites are Go vs. Caution vs. Stop, explain the worst leaching or cold-soil carryover driver (Q10 DT50), and recommend a site-specific mitigation.`,
   },
   {
     id: "agro_docking_tsr",
