@@ -1163,7 +1163,9 @@ export const DockingPage: React.FC<Props> = ({
                 </select>
                 {gpuStatus && (
                   <span className="px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-[10.5px] text-slate-300">
-                    {gpuStatus.boltz_installed
+                    {cofoldEngine === "af3"
+                      ? "AF3 JSON Export → AlphaFold Server + .cif Import"
+                      : gpuStatus.boltz_installed
                       ? "Local GPU Boltz-2 CLI Ready"
                       : "Boltz-2 CLI Not Installed · YAML/AF3 Export + .cif/.pdb Import Ready"}
                   </span>
@@ -1177,7 +1179,7 @@ export const DockingPage: React.FC<Props> = ({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-200 font-semibold disabled:opacity-50"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Prepare YAML &amp; AF3 JSON
+                  Preview YAML &amp; AF3 JSON
                 </button>
                 <button
                   type="button"
@@ -1187,7 +1189,11 @@ export const DockingPage: React.FC<Props> = ({
                 >
                   <Play className="w-3.5 h-3.5" />
                   {cofoldLoading
-                    ? `Running Co-Fold... (${formatElapsed(cofoldElapsed)})`
+                    ? cofoldEngine === "af3"
+                      ? "Preparing AF3 Job..."
+                      : `Running Boltz-2... (${formatElapsed(cofoldElapsed)})`
+                    : cofoldEngine === "af3"
+                    ? "Create AF3 Export Job"
                     : gpuStatus?.boltz_installed
                     ? "Run Boltz-2 on Local GPU"
                     : "Save Prepared Job"}
