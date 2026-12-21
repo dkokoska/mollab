@@ -442,7 +442,7 @@ async def simulate_plant_biokinetics_endpoint(payload: PlantBiokineticsRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/pbpk/pharma-translation")
+@router.post("/pbpk/pharma-translation", response_model=Dict[str, Any])
 async def pharma_clinical_translation_endpoint(payload: PharmaTranslationRequest):
     def _worker():
         conn = get_mollab_connection()
@@ -464,7 +464,7 @@ async def pharma_clinical_translation_endpoint(payload: PharmaTranslationRequest
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/pbpk/pharma-populations")
+@router.post("/pbpk/pharma-populations", response_model=Dict[str, Any])
 async def pharma_populations_endpoint(payload: PharmaPopulationsRequest):
     def _worker():
         conn = get_mollab_connection()

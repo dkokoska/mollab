@@ -15,19 +15,13 @@ from typing import (
 
 from fastapi import (
     APIRouter,
-    File,
-    Form,
     HTTPException,
     Query,
-    UploadFile,
 )
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
-
 
 from ..admet import predict_admet
-from ..quantum import find_xtb_executable
 from ..alerts import (
     ALERT_SUITES_META,
     create_custom_alert,
@@ -36,22 +30,10 @@ from ..alerts import (
     screen_molecule_alerts,
     update_custom_alert,
 )
-from ..assay_feedback import import_wetlab_assay_feedback
 from ..chem import (
     compute_full_rdkit_profile,
     morgan_fp_bytes,
     standardize_smiles,
-)
-from ..custom_datasets import (
-    _MAX_UPLOAD_BYTES as _CUSTOM_DS_MAX_UPLOAD_BYTES,
-    delete_custom_dataset,
-    import_custom_dataset,
-    inspect_zenodo_record,
-    list_custom_datasets,
-    preview_dataset_upload,
-    search_custom_dataset,
-    sync_catalog_dataset,
-    sync_zenodo_dataset,
 )
 from ..db import (
     MOLLAB_DATA_DIR,
@@ -68,8 +50,7 @@ from ..memory import (
 from ..models import (
     AlertScreenRequest,
     AlertScreenResponse,
-    AssayFeedbackImportRequest,
-    AssayFeedbackImportResponse,
+    AttachExperimentalRequest,
     CacheClearResponse,
     CacheStatsResponse,
     CachedPanelsResponse,
@@ -79,34 +60,19 @@ from ..models import (
     CustomAlertCreateRequest,
     CustomAlertRecord,
     CustomAlertUpdateRequest,
-    CustomDatasetPreviewResponse,
-    CustomDatasetRecord,
-    CustomDatasetSearchRequest,
-    CustomDatasetSearchResponse,
-    CustomDatasetsListResponse,
+    DeleteResultResponse,
     MemoryReindexResponse,
     MemorySearchRequest,
     MemorySearchResponse,
     MemoryStatusResponse,
     ProjectCreateRequest,
     ProjectRecord,
-    PublicHarvestImportRequest,
-    PublicHarvestImportResponse,
-    PublicHarvestPresetsResponse,
-    PublicHarvestRequest,
-    PublicHarvestResponse,
-    StarterDeckItem,
-    StarterDeckResponse,
-    ZenodoImportRequest,
-    ZenodoInspectResponse,
+    StructureSearchRequest,
+    StructureSearchResponse,
 )
 from ..pbpk import simulate_pbpk
-from ..public_harvest import (
-    import_harvested_compounds,
-    list_public_harvest_presets,
-    run_public_harvest,
-)
-from ..starter_deck import browse_starter_deck, pick_random_starter
+from ..quantum import find_xtb_executable
+from ..structure_search import run_structure_search
 
 router = APIRouter()
 
@@ -277,7 +243,7 @@ def create_project(payload: ProjectCreateRequest):
     finally:
         conn.close()
 
-@router.delete("/projects/{project_id}")
+@router.delete("/projects/{project_id}", response_model=DeleteResultResponse)
 def delete_project(project_id: int):
     conn = get_mollab_connection()
     try:
@@ -474,15 +440,6 @@ def update_compound(compound_id: int, payload: CompoundUpdateRequest):
         conn.close()
 
 
-class AttachExperimentalRequest(BaseModel):
-    project_id: Optional[int] = None
-    smiles: str = Field(..., min_length=1)
-    name: str = ""
-    experimental: Dict[str, Any] = Field(default_factory=dict)
-    tags: List[str] = Field(default_factory=list)
-    notes: str = ""
-
-
 @router.post("/compounds/attach-experimental", response_model=CompoundRecord)
 def attach_compound_experimental(payload: AttachExperimentalRequest):
     """Merge measured/explored metrics into experimental_json (updating or creating the compound in Project Library)."""
@@ -579,7 +536,7 @@ def attach_compound_experimental(payload: AttachExperimentalRequest):
     finally:
         conn.close()
 
-@router.delete("/compounds/{compound_id}")
+@router.delete("/compounds/{compound_id}", response_model=DeleteResultResponse)
 def delete_compound(compound_id: int):
     conn = get_mollab_connection()
     try:
@@ -707,7 +664,7 @@ def search_lab_semantic_memory(payload: MemorySearchRequest):
     finally:
         conn.close()
 
-@router.get("/alerts/suites")
+@router.get("/alerts/suites", response_model=Dict[str, Any])
 def get_alert_suites():
     return {"suites": ALERT_SUITES_META}
 
@@ -760,7 +717,7 @@ def edit_custom_alert(alert_id: int, payload: CustomAlertUpdateRequest):
     finally:
         conn.close()
 
-@router.delete("/alerts/custom/{alert_id}")
+@router.delete("/alerts/custom/{alert_id}", response_model=DeleteResultResponse)
 def remove_custom_alert(alert_id: int):
     conn = get_mollab_connection()
     try:
@@ -952,608 +909,11 @@ def clear_cache_entries(category: str = Query("all")):
     finally:
         conn.close()
 
-@router.get("/custom-datasets", response_model=CustomDatasetsListResponse)
-def list_custom_datasets_endpoint():
-    conn = get_mollab_connection()
-    try:
-        return list_custom_datasets(conn)
-    finally:
-        conn.close()
-
-@router.post("/custom-datasets/preview", response_model=CustomDatasetPreviewResponse)
-async def preview_custom_dataset_endpoint(
-    file: Optional[UploadFile] = File(None),
-    raw_text: str = Form(""),
-    filename: str = Form(""),
-):
-    file_bytes: Optional[bytes] = None
-    eff_name = filename
-    if file is not None and file.filename:
-        file_bytes = await file.read(_CUSTOM_DS_MAX_UPLOAD_BYTES + 1)
-        if len(file_bytes) > _CUSTOM_DS_MAX_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail="Dataset exceeds 150 MB direct upload limit.")
-        eff_name = file.filename
-    try:
-        return await run_in_threadpool(
-            preview_dataset_upload,
-            file_bytes=file_bytes,
-            filename=eff_name,
-            raw_text=raw_text,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-@router.post("/custom-datasets/import", response_model=CustomDatasetRecord)
-async def import_custom_dataset_endpoint(
-    file: Optional[UploadFile] = File(None),
-    name: str = Form(...),
-    slug: str = Form(""),
-    kind: str = Form("auto"),
-    doi: str = Form(""),
-    paper_doi: str = Form(""),
-    license_str: str = Form(""),
-    description: str = Form(""),
-    smiles_col: str = Form(""),
-    name_col: str = Form(""),
-    target_col: str = Form(""),
-    target_units: str = Form(""),
-    include_descriptors: bool = Form(True),
-    max_rows: int = Form(50000),
-    raw_text: str = Form(""),
-    filename: str = Form(""),
-):
-    file_bytes: Optional[bytes] = None
-    eff_name = filename
-    if file is not None and file.filename:
-        file_bytes = await file.read(_CUSTOM_DS_MAX_UPLOAD_BYTES + 1)
-        if len(file_bytes) > _CUSTOM_DS_MAX_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail="Dataset exceeds 150 MB direct upload limit.")
-        eff_name = file.filename
-
-    def _worker():
-        conn = get_mollab_connection()
-        try:
-            return import_custom_dataset(
-                conn,
-                file_bytes=file_bytes,
-                filename=eff_name,
-                raw_text=raw_text,
-                name=name,
-                slug=slug,
-                kind=kind,
-                doi=doi,
-                paper_doi=paper_doi,
-                license_str=license_str,
-                description=description,
-                smiles_col=smiles_col,
-                name_col=name_col,
-                target_col=target_col,
-                target_units=target_units,
-                include_descriptors=include_descriptors,
-                max_rows=max_rows,
-            )
-        finally:
-            conn.close()
-
-    try:
-        return await run_in_threadpool(_worker)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-@router.get("/custom-datasets/zenodo/inspect", response_model=ZenodoInspectResponse)
-async def inspect_zenodo_endpoint(record: str = Query(...)):
-    try:
-        return await run_in_threadpool(inspect_zenodo_record, record)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-@router.post("/custom-datasets/zenodo/import", response_model=CustomDatasetRecord)
-async def import_zenodo_endpoint(payload: ZenodoImportRequest):
-    def _worker():
-        conn = get_mollab_connection()
-        try:
-            return sync_zenodo_dataset(
-                conn,
-                record_or_doi=payload.record_or_doi,
-                filename=payload.filename,
-                name=payload.name,
-                slug=payload.slug,
-                kind=payload.kind,
-                smiles_col=payload.smiles_col,
-                name_col=payload.name_col,
-                target_col=payload.target_col,
-                paper_doi=payload.paper_doi,
-                max_rows=payload.max_rows,
-            )
-        finally:
-            conn.close()
-
-    try:
-        return await run_in_threadpool(_worker)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-@router.post("/custom-datasets/catalog/{catalog_key}/sync", response_model=CustomDatasetRecord)
-async def sync_catalog_dataset_endpoint(catalog_key: str):
-    def _worker():
-        conn = get_mollab_connection()
-        try:
-            return sync_catalog_dataset(conn, catalog_key)
-        finally:
-            conn.close()
-
-    try:
-        return await run_in_threadpool(_worker)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-@router.post("/custom-datasets/{dataset_id}/search", response_model=CustomDatasetSearchResponse)
-async def search_custom_dataset_endpoint(dataset_id: int, payload: CustomDatasetSearchRequest):
-    def _worker():
-        conn = get_mollab_connection()
-        try:
-            return search_custom_dataset(
-                conn,
-                dataset_id=dataset_id,
-                query_smiles=payload.query_smiles,
-                mode=payload.mode,
-                top_k=payload.top_k,
-                render_svg=True,
-            )
-        finally:
-            conn.close()
-
-    try:
-        return await run_in_threadpool(_worker)
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-@router.delete("/custom-datasets/{dataset_id}")
-def delete_custom_dataset_endpoint(dataset_id: int):
-    conn = get_mollab_connection()
-    try:
-        return {"deleted": delete_custom_dataset(conn, dataset_id), "id": dataset_id}
-    finally:
-        conn.close()
-
-@router.post("/library/assay-feedback", response_model=AssayFeedbackImportResponse)
-async def import_assay_feedback_endpoint(payload: AssayFeedbackImportRequest):
-    def _worker():
-        conn = get_mollab_connection()
-        try:
-            return import_wetlab_assay_feedback(
-                conn,
-                raw_csv_text=payload.raw_csv_text,
-                project_id=payload.project_id,
-                qsar_model_id=payload.qsar_model_id,
-                auto_retrain_qsar=payload.auto_retrain_qsar,
-                retrain_model_name=payload.retrain_model_name,
-                target_col_override=payload.target_col_override,
-                domain_profile=payload.domain_profile,
-            )
-        finally:
-            conn.close()
-
-    try:
-        return await run_in_threadpool(_worker)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@router.get("/harvest/presets", response_model=PublicHarvestPresetsResponse)
-def get_public_harvest_presets_endpoint():
-    return {"presets": list_public_harvest_presets()}
-
-
-@router.post("/harvest/run", response_model=PublicHarvestResponse)
-async def run_public_harvest_endpoint(payload: PublicHarvestRequest):
-    def _worker():
-        conn = get_mollab_connection()
-        try:
-            return run_public_harvest(
-                conn,
-                preset_id=payload.preset_id,
-                query=payload.query,
-                source=payload.source,
-                limit=payload.limit,
-                min_mw=payload.min_mw,
-                max_mw=payload.max_mw,
-                offset=payload.offset,
-                force_refresh=payload.force_refresh,
-            )
-        finally:
-            conn.close()
-
-    try:
-        return await run_in_threadpool(_worker)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@router.post("/harvest/import", response_model=PublicHarvestImportResponse)
-async def import_public_harvest_endpoint(payload: PublicHarvestImportRequest):
-    def _worker():
-        conn = get_mollab_connection()
-        try:
-            return import_harvested_compounds(
-                conn,
-                target=payload.target,
-                project_id=payload.project_id,
-                new_project_name=payload.new_project_name,
-                dataset_name=payload.dataset_name,
-                tags=payload.tags,
-                items=[it.model_dump() for it in payload.items],
-            )
-        finally:
-            conn.close()
-
-    try:
-        return await run_in_threadpool(_worker)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@router.get("/starter-deck", response_model=StarterDeckResponse)
-async def browse_starter_deck_endpoint(
-    source: str = Query("all"),
-    q: str = Query(""),
-    limit: int = Query(18, ge=1, le=48),
-    randomize: bool = Query(False),
-    include_svg: bool = Query(True),
-):
-    def _worker():
-        conn = get_mollab_connection()
-        try:
-            return browse_starter_deck(
-                conn,
-                source=source,
-                q=q,
-                limit=limit,
-                randomize=randomize,
-                include_svg=include_svg,
-            )
-        finally:
-            conn.close()
-
-    return await run_in_threadpool(_worker)
-
-
-@router.get("/starter-deck/random", response_model=StarterDeckItem)
-async def random_starter_deck_endpoint(source: str = Query("all")):
-    def _worker():
-        conn = get_mollab_connection()
-        try:
-            return pick_random_starter(conn, source=source)
-        finally:
-            conn.close()
-
-    return await run_in_threadpool(_worker)
-
-
-class StructureSearchRequest(BaseModel):
-    query_smiles: str = Field(..., min_length=1)
-    mode: str = Field("substructure", description="'substructure' or 'similarity'")
-    source: str = Field("library", description="'library' or 'pubchem'")
-    threshold: float = Field(0.35, ge=0.05, le=1.0)
-    limit: int = Field(20, ge=1, le=50)
-    project_id: Optional[int] = None
-
-
-class StructureSearchHit(BaseModel):
-    name: str
-    smiles: str
-    inchikey: str = ""
-    formula: str = ""
-    mw: float = 0.0
-    clogp: float = 0.0
-    similarity_pct: float = 0.0
-    matched_atoms: List[int] = Field(default_factory=list)
-    source_label: str = "Saved Library"
-    project_name: str = ""
-    moa_group: str = ""
-    pubchem_cid: Optional[int] = None
-    svg: str = ""
-
-
-class StructureSearchResponse(BaseModel):
-    query_smiles: str
-    mode: str
-    source: str
-    total_searched: int = 0
-    hit_count: int = 0
-    cached: bool = False
-    warnings: List[str] = Field(default_factory=list)
-    hits: List[StructureSearchHit] = Field(default_factory=list)
-
-
-def _run_structure_search_sync(payload: StructureSearchRequest) -> Dict[str, Any]:
-    import urllib.parse
-    import urllib.request
-
-    from rdkit import Chem, DataStructs
-    from rdkit.Chem import Crippen, Descriptors, rdMolDescriptors
-
-    from ..chem import compute_morgan_and_maccs, render_svg
-
-    raw_q = (payload.query_smiles or "").strip()
-    mode = (payload.mode or "substructure").strip().lower()
-    if mode not in ("substructure", "similarity"):
-        raise ValueError(f"Unsupported search mode '{mode}'. Use 'substructure' or 'similarity'.")
-    source = (payload.source or "library").strip().lower()
-    if source not in ("library", "pubchem"):
-        raise ValueError(f"Unsupported search source '{source}'. Use 'library' or 'pubchem'.")
-
-    q_mol = Chem.MolFromSmiles(raw_q)
-    q_smarts = None
-    if q_mol is None and mode == "substructure":
-        q_smarts = Chem.MolFromSmarts(raw_q)
-    if q_mol is None and q_smarts is None:
-        raise ValueError(f"Invalid query SMILES/SMARTS: '{raw_q}'.")
-
-    canon_q = Chem.MolToSmiles(q_mol) if q_mol is not None else raw_q
-    q_pattern = q_mol if q_mol is not None else q_smarts
-    q_fp = compute_morgan_and_maccs(q_mol)[0] if q_mol is not None else None
-    highlight_color = (0.13, 0.83, 0.93)
-
-    limit = max(1, min(int(payload.limit), 50))
-    threshold = max(0.05, min(float(payload.threshold), 1.0))
-    warnings: List[str] = []
-
-    if source == "pubchem":
-        if q_mol is None:
-            raise ValueError("PubChem live search requires a valid SMILES structure (not raw SMARTS).")
-        conn = get_mollab_connection()
-        try:
-            cache_key = f"structsearch:{mode}:{canon_q}:{int(round(threshold * 100))}:{limit}"
-            cached_payload = load_cache(conn, cache_key, ttl_seconds=86400)
-            if isinstance(cached_payload, dict):
-                cached_payload["cached"] = True
-                return cached_payload
-
-            encoded = urllib.parse.quote(canon_q, safe="")
-            if mode == "substructure":
-                cid_url = f"https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/fastsubstructure/smiles/{encoded}/cids/JSON?MaxRecords={min(limit, 15)}"
-            else:
-                pct = max(50, min(99, int(round(threshold * 100))))
-                cid_url = f"https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/fastsimilarity_2d/smiles/{encoded}/cids/JSON?Threshold={pct}&MaxRecords={min(limit, 15)}"
-
-            cids: List[int] = []
-            try:
-                req = urllib.request.Request(cid_url, headers={"User-Agent": "MolLab/2.9 (educational)"})
-                with urllib.request.urlopen(req, timeout=10) as resp:
-                    data = json.loads(resp.read().decode("utf-8", errors="replace"))
-                    cids = [int(c) for c in (data.get("IdentifierList", {}).get("CID") or []) if c][: min(limit, 12)]
-            except Exception as exc:
-                warnings.append(f"PubChem lookup unavailable ({exc}). Try 'My Library' search offline.")
-                return {
-                    "query_smiles": canon_q,
-                    "mode": mode,
-                    "source": source,
-                    "total_searched": 0,
-                    "hit_count": 0,
-                    "cached": False,
-                    "warnings": warnings,
-                    "hits": [],
-                }
-
-            hits: List[Dict[str, Any]] = []
-            if cids:
-                cid_str = ",".join(str(c) for c in cids)
-                prop_url = (
-                    f"https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/{cid_str}"
-                    "/property/Title,CanonicalSMILES,IsomericSMILES,MolecularFormula,MolecularWeight,XLogP/JSON"
-                )
-                try:
-                    req2 = urllib.request.Request(prop_url, headers={"User-Agent": "MolLab/2.9 (educational)"})
-                    with urllib.request.urlopen(req2, timeout=10) as resp2:
-                        pdata = json.loads(resp2.read().decode("utf-8", errors="replace"))
-                        props = pdata.get("PropertyTable", {}).get("Properties") or []
-                except Exception as exc:
-                    warnings.append(f"Could not fetch PubChem properties ({exc}).")
-                    props = []
-
-                for p in props:
-                    cid = int(p.get("CID") or 0)
-                    smi = str(p.get("IsomericSMILES") or p.get("CanonicalSMILES") or p.get("ConnectivitySMILES") or "").strip()
-                    if not smi:
-                        continue
-                    mol = Chem.MolFromSmiles(smi)
-                    if mol is None:
-                        continue
-                    matched_atoms: List[int] = []
-                    if mode == "substructure" and q_pattern is not None:
-                        match = mol.GetSubstructMatch(q_pattern)
-                        if match:
-                            matched_atoms = list(match)
-                    sim_pct = 0.0
-                    if q_fp is not None:
-                        fp = compute_morgan_and_maccs(mol)[0]
-                        sim_pct = round(float(DataStructs.TanimotoSimilarity(q_fp, fp)) * 100.0, 1)
-                    if matched_atoms:
-                        svg = render_svg(
-                            mol,
-                            highlight_atoms=matched_atoms,
-                            highlight_atom_colors={a: highlight_color for a in matched_atoms},
-                            width=240,
-                            height=150,
-                        )
-                    else:
-                        svg = render_svg(mol, width=240, height=150)
-                    hits.append({
-                        "name": str(p.get("Title") or f"CID {cid}"),
-                        "smiles": Chem.MolToSmiles(mol),
-                        "inchikey": "",
-                        "formula": str(p.get("MolecularFormula") or rdMolDescriptors.CalcMolFormula(mol)),
-                        "mw": round(float(p.get("MolecularWeight") or Descriptors.MolWt(mol)), 2),
-                        "clogp": round(float(p.get("XLogP") if p.get("XLogP") is not None else Crippen.MolLogP(mol)), 2),
-                        "similarity_pct": sim_pct,
-                        "matched_atoms": matched_atoms,
-                        "source_label": "PubChem Live",
-                        "project_name": "",
-                        "moa_group": "",
-                        "pubchem_cid": cid,
-                        "svg": svg,
-                    })
-
-            hits.sort(key=lambda h: (-float(h["similarity_pct"]), h["name"].lower()))
-            result = {
-                "query_smiles": canon_q,
-                "mode": mode,
-                "source": source,
-                "total_searched": len(cids),
-                "hit_count": len(hits),
-                "cached": False,
-                "warnings": warnings,
-                "hits": hits[:limit],
-            }
-            if hits:
-                save_cache(conn, cache_key, result)
-            return result
-        finally:
-            conn.close()
-
-    # Local Library + Reference Deck search
-    conn = get_mollab_connection()
-    try:
-        candidates: List[Dict[str, Any]] = []
-        seen_keys: set[str] = set()
-
-        if payload.project_id is not None:
-            comp_rows = conn.execute(
-                """
-                SELECT c.name, c.canonical_smiles, c.inchikey,
-                       COALESCE(p.name, '') AS project_name
-                FROM mollab_compounds c
-                LEFT JOIN mollab_projects p ON p.id = c.project_id
-                WHERE c.project_id = ?
-                """,
-                (int(payload.project_id),),
-            ).fetchall()
-        else:
-            comp_rows = conn.execute(
-                """
-                SELECT c.name, c.canonical_smiles, c.inchikey,
-                       COALESCE(p.name, '') AS project_name
-                FROM mollab_compounds c
-                LEFT JOIN mollab_projects p ON p.id = c.project_id
-                """
-            ).fetchall()
-
-        for row in comp_rows:
-            smi = str(row["canonical_smiles"] or "").strip()
-            if not smi or smi in seen_keys:
-                continue
-            seen_keys.add(smi)
-            candidates.append({
-                "name": str(row["name"] or smi),
-                "smiles": smi,
-                "inchikey": str(row["inchikey"] or ""),
-                "moa_group": "",
-                "project_name": str(row["project_name"] or ""),
-                "source_label": "Saved Library",
-                "priority": 0,
-            })
-
-        if payload.project_id is None:
-            try:
-                moa_rows = conn.execute(
-                    """
-                    SELECT active_name, canonical_smiles, inchikey, system, group_code
-                    FROM mollab_agro_moa
-                    WHERE canonical_smiles != ''
-                    LIMIT 1200
-                    """
-                ).fetchall()
-                for row in moa_rows:
-                    smi = str(row["canonical_smiles"] or "").strip()
-                    if not smi or smi in seen_keys:
-                        continue
-                    seen_keys.add(smi)
-                    mg = f"{row['system'] or ''} {row['group_code'] or ''}".strip()
-                    candidates.append({
-                        "name": str(row["active_name"] or smi),
-                        "smiles": smi,
-                        "inchikey": str(row["inchikey"] or ""),
-                        "moa_group": mg,
-                        "project_name": "",
-                        "source_label": "Reference Deck",
-                        "priority": 1,
-                    })
-            except sqlite3.Error:
-                pass
-
-        total_searched = len(candidates)
-        scored: List[tuple[int, float, Dict[str, Any], Any, List[int]]] = []
-        for cand in candidates:
-            mol = Chem.MolFromSmiles(cand["smiles"])
-            if mol is None:
-                continue
-            matched_atoms: List[int] = []
-            sim_pct = 0.0
-            if q_fp is not None:
-                fp = compute_morgan_and_maccs(mol)[0]
-                sim_pct = round(float(DataStructs.TanimotoSimilarity(q_fp, fp)) * 100.0, 1)
-
-            if mode == "substructure":
-                if q_pattern is None:
-                    continue
-                match = mol.GetSubstructMatch(q_pattern)
-                if not match:
-                    continue
-                matched_atoms = list(match)
-            else:
-                if (sim_pct / 100.0) < threshold:
-                    continue
-            scored.append((int(cand["priority"]), -sim_pct, cand, mol, matched_atoms))
-
-        scored.sort(key=lambda item: (item[0], item[1], item[2]["name"].lower()))
-        hits_out: List[Dict[str, Any]] = []
-        for _, neg_sim, cand, mol, matched_atoms in scored[:limit]:
-            if matched_atoms:
-                svg = render_svg(
-                    mol,
-                    highlight_atoms=matched_atoms,
-                    highlight_atom_colors={a: highlight_color for a in matched_atoms},
-                    width=240,
-                    height=150,
-                )
-            else:
-                svg = render_svg(mol, width=240, height=150)
-            hits_out.append({
-                "name": cand["name"],
-                "smiles": cand["smiles"],
-                "inchikey": cand["inchikey"],
-                "formula": str(rdMolDescriptors.CalcMolFormula(mol)),
-                "mw": round(float(Descriptors.MolWt(mol)), 2),
-                "clogp": round(float(Crippen.MolLogP(mol)), 2),
-                "similarity_pct": round(-neg_sim, 1),
-                "matched_atoms": matched_atoms,
-                "source_label": cand["source_label"],
-                "project_name": cand["project_name"],
-                "moa_group": cand["moa_group"],
-                "pubchem_cid": None,
-                "svg": svg,
-            })
-
-        return {
-            "query_smiles": canon_q,
-            "mode": mode,
-            "source": source,
-            "total_searched": total_searched,
-            "hit_count": len(scored),
-            "cached": False,
-            "warnings": warnings,
-            "hits": hits_out,
-        }
-    finally:
-        conn.close()
 
 
 @router.post("/compounds/structure-search", response_model=StructureSearchResponse)
 async def structure_search_endpoint(payload: StructureSearchRequest):
     try:
-        return await run_in_threadpool(_run_structure_search_sync, payload)
+        return await run_in_threadpool(run_structure_search, payload)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -3,6 +3,7 @@ from .docking import *
 from .pbpk_planta import *
 from .regulatory_eln import *
 from .discovery_qsar import *
+from .explore import *
 
 CompareResponse.model_rebuild(_types_namespace=globals())
 CachedPanelsResponse.model_rebuild(_types_namespace=globals())
@@ -322,6 +323,32 @@ __all__ = [
     "CompoundExperimentalEvidenceResponse",
     "ExperimentalQsarRow",
     "ExperimentalQsarExtractResponse",
+    "AttachExperimentalRequest",
+    "StructureSearchRequest",
+    "StructureSearchHit",
+    "StructureSearchResponse",
+    "DeleteResultResponse",
+    "HighlightSvgResponse",
+    "CachedPayloadResponse",
+    "SynonymsResponse",
+    "GpuUnloadResponse",
+    "TitrationRequest",
+    "CalibrationRequest",
+    "KineticsFitRequest",
+    "BenchRecipeRequest",
+    "FormulationRequest",
+    "PhysOrgOverviewRequest",
+    "QuantumOrbitalsRequest",
+    "TorsionScanRequest",
+    "FunctionalGroupRequest",
+    "ReactionSimulateRequest",
+    "FukuiMatchRequest",
+    "ReactionQuizCheckRequest",
+    "SpectraAnalyzeRequest",
+    "SpectraHighlightRequest",
+    "QuantumIrRequest",
+    "SampleDatasetRequest",
+    "MysteryCheckRequest",
     "TtsSpeakRequest",
     "PocketSphereItem",
     "DetectedPocketItem",

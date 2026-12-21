@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any, Dict
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,7 +22,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="MolLab API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="MolLab API", version="2.10.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -40,7 +41,7 @@ app.include_router(live_router)
 app.include_router(mollab_router)
 
 
-@app.get("/api/health")
+@app.get("/api/health", response_model=Dict[str, Any])
 def health():
     return get_health_payload()
 

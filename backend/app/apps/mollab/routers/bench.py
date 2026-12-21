@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Any, Dict
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
 
 from ..bench import (
     BENCH_PRESETS,
@@ -15,67 +14,18 @@ from ..bench import (
     fit_calibration_curve,
 )
 from ..formulation import compute_formulation_profile
+from ..models import (
+    BenchRecipeRequest,
+    CalibrationRequest,
+    FormulationRequest,
+    KineticsFitRequest,
+    TitrationRequest,
+)
 
 router = APIRouter(prefix="/bench", tags=["bench"])
 
 
-class TitrationRequest(BaseModel):
-    smiles: str = Field(..., min_length=1)
-    name: str = ""
-    target_ph: float = 7.4
-    override_pka: Optional[List[float]] = None
-
-
-class CalibrationRequest(BaseModel):
-    csv_text: str = Field(..., min_length=3)
-    weighting: str = "none"
-    conc_unit: str = "µM"
-    signal_unit: str = "mAU"
-    unknown_signals: Optional[List[float]] = None
-
-
-class KineticsFitRequest(BaseModel):
-    model_type: str = "ic50_4pl"
-    csv_text: str = Field(..., min_length=3)
-    x_unit: str = ""
-    y_unit: str = ""
-
-
-class BenchRecipeRequest(BaseModel):
-    mode: str = "stock"
-    smiles: str = ""
-    name: str = ""
-    mw_g_mol: Optional[float] = None
-    target_conc: float = 10.0
-    conc_unit: str = "mM"
-    target_volume: float = 1.0
-    volume_unit: str = "mL"
-    purity_pct: float = 100.0
-    salt_factor: float = 1.0
-    stock_solvent: str = "DMSO"
-    top_assay_conc_um: float = 100.0
-    dilution_factor: float = 3.0
-    dilution_steps: int = 8
-    well_volume_ul: float = 100.0
-    buffer_id: str = "phosphate"
-    buffer_ph: float = 7.4
-    buffer_molarity_mm: float = 50.0
-    buffer_volume_ml: float = 500.0
-
-
-class FormulationRequest(BaseModel):
-    smiles: str = Field(..., min_length=1)
-    name: str = ""
-    lens: str = "pharma"
-    dose_mg: float = 100.0
-    salt_id: str = "free"
-    melting_point_c: Optional[float] = None
-    spray_ph: float = 6.5
-    water_hardness_ppm: float = 150.0
-    adjuvant_id: str = "none"
-
-
-@router.post("/formulation")
+@router.post("/formulation", response_model=Dict[str, Any])
 def run_bench_formulation(req: FormulationRequest):
     try:
         return compute_formulation_profile(
@@ -93,12 +43,12 @@ def run_bench_formulation(req: FormulationRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.get("/presets")
+@router.get("/presets", response_model=Dict[str, Any])
 def read_bench_presets():
     return BENCH_PRESETS
 
 
-@router.post("/titration")
+@router.post("/titration", response_model=Dict[str, Any])
 def run_bench_titration(req: TitrationRequest):
     try:
         return compute_ph_titration(
@@ -111,7 +61,7 @@ def run_bench_titration(req: TitrationRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/calibration")
+@router.post("/calibration", response_model=Dict[str, Any])
 def run_bench_calibration(req: CalibrationRequest):
     try:
         return fit_calibration_curve(
@@ -125,7 +75,7 @@ def run_bench_calibration(req: CalibrationRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/kinetics")
+@router.post("/kinetics", response_model=Dict[str, Any])
 def run_bench_kinetics(req: KineticsFitRequest):
     try:
         return fit_assay_kinetics(
@@ -138,7 +88,7 @@ def run_bench_kinetics(req: KineticsFitRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/recipe")
+@router.post("/recipe", response_model=Dict[str, Any])
 def run_bench_recipe(req: BenchRecipeRequest):
     try:
         return compute_bench_recipe(

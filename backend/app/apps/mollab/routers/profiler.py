@@ -94,6 +94,7 @@ from ..models import (
     ExplainRequest,
     ExplainResponse,
     GpuEnginesStatusResponse,
+    GpuUnloadResponse,
     LeadOptLoopRequest,
     LeadOptLoopResponse,
     MedChemCopilotRequest,
@@ -113,6 +114,7 @@ from ..models import (
     SketchGraphRequest,
     SketchGraphResponse,
     SketchMutationRequest,
+    SynonymsResponse,
     StructureOcrResponse,
     StructureOcrStatusResponse,
     TargetSelectivityRequest,
@@ -201,7 +203,7 @@ async def ocr_structure_image(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
-@router.get("/synonyms")
+@router.get("/synonyms", response_model=SynonymsResponse)
 async def get_compound_synonyms(
     smiles: str = Query(..., min_length=1),
     limit: int = Query(default=8, ge=1, le=20),
@@ -494,7 +496,7 @@ def build_conformers(payload: ConformersRequest):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-@router.get("/enumerate/presets")
+@router.get("/enumerate/presets", response_model=Dict[str, Any])
 def get_enumeration_presets():
     return {"templates": ENUMERATION_TEMPLATES, "r_groups": R_GROUP_LIBRARY}
 
@@ -671,7 +673,7 @@ def run_calibrated_triage(payload: CalibratedTriageRequest):
 def read_gpu_engines_status():
     return get_local_gpu_engines_status()
 
-@router.post("/gpu-engines/unload")
+@router.post("/gpu-engines/unload", response_model=GpuUnloadResponse)
 def unload_gpu_engines():
     return unload_loaded_hf_model()
 

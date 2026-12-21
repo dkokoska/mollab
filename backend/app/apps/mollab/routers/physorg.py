@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
-from typing import List
+from typing import Any, Dict
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field
 
 from ..db import get_mollab_connection
+from ..models import (
+    CachedPayloadResponse,
+    PhysOrgOverviewRequest,
+    QuantumOrbitalsRequest,
+    TorsionScanRequest,
+)
 from ..physorg import (
     PHYSORG_PRESETS,
     compute_physorg_overview,
@@ -20,29 +25,12 @@ from ..physorg import (
 router = APIRouter(prefix="/physorg", tags=["physorg"])
 
 
-class PhysOrgOverviewRequest(BaseModel):
-    smiles: str = Field(..., min_length=1)
-    name: str = ""
-
-
-class QuantumOrbitalsRequest(BaseModel):
-    smiles: str = Field(..., min_length=1)
-    force: bool = False
-
-
-class TorsionScanRequest(BaseModel):
-    smiles: str = Field(..., min_length=1)
-    dihedral_atoms: List[int] = Field(..., min_length=4, max_length=4)
-    refine_xtb: bool = False
-    force: bool = False
-
-
-@router.get("/presets")
+@router.get("/presets", response_model=Dict[str, Any])
 def read_physorg_presets():
     return {"presets": PHYSORG_PRESETS}
 
 
-@router.post("/overview")
+@router.post("/overview", response_model=Dict[str, Any])
 def read_physorg_overview(req: PhysOrgOverviewRequest):
     try:
         return compute_physorg_overview(req.smiles, name=req.name)
@@ -50,7 +38,7 @@ def read_physorg_overview(req: PhysOrgOverviewRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.get("/orbitals/cached")
+@router.get("/orbitals/cached", response_model=CachedPayloadResponse)
 def read_cached_orbitals(smiles: str = Query(...)):
     conn = get_mollab_connection()
     try:
@@ -60,7 +48,7 @@ def read_cached_orbitals(smiles: str = Query(...)):
         conn.close()
 
 
-@router.post("/orbitals")
+@router.post("/orbitals", response_model=Dict[str, Any])
 async def run_quantum_orbitals(req: QuantumOrbitalsRequest):
     def _worker():
         conn = get_mollab_connection()
@@ -77,7 +65,7 @@ async def run_quantum_orbitals(req: QuantumOrbitalsRequest):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@router.post("/torsion")
+@router.post("/torsion", response_model=Dict[str, Any])
 async def run_torsion_scan(req: TorsionScanRequest):
     def _worker():
         conn = get_mollab_connection()

@@ -38,6 +38,7 @@ from ..moa_datasets import sync_agro_moa_dataset
 from ..models import (
     CompoundExperimentalEvidenceResponse,
     CropHazardDatasetsResponse,
+    DeleteResultResponse,
     EnvFateAssessmentResponse,
     EnvFateRequest,
     GhsHazardResponse,
@@ -440,7 +441,7 @@ def list_iuclid_studies_endpoint(
     finally:
         conn.close()
 
-@router.delete("/iuclid/dossiers/{dossier_id}")
+@router.delete("/iuclid/dossiers/{dossier_id}", response_model=DeleteResultResponse)
 def delete_iuclid_dossier_endpoint(dossier_id: int):
     conn = get_mollab_connection()
     try:

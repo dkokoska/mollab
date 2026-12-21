@@ -769,3 +769,51 @@ class ExperimentalQsarExtractResponse(BaseModel):
     wetlab_rows: int = 0
     labeled_text: str = ""
     rows: List[ExperimentalQsarRow] = Field(default_factory=list)
+
+
+# ---- Library Experimental Attachment & 2D Structure Search ----
+
+
+class AttachExperimentalRequest(BaseModel):
+    project_id: Optional[int] = None
+    smiles: str = Field(..., min_length=1)
+    name: str = ""
+    experimental: Dict[str, Any] = Field(default_factory=dict)
+    tags: List[str] = Field(default_factory=list)
+    notes: str = ""
+
+
+class StructureSearchRequest(BaseModel):
+    query_smiles: str = Field(..., min_length=1)
+    mode: str = Field("substructure", description="'substructure' or 'similarity'")
+    source: str = Field("library", description="'library' or 'pubchem'")
+    threshold: float = Field(0.35, ge=0.05, le=1.0)
+    limit: int = Field(20, ge=1, le=50)
+    project_id: Optional[int] = None
+
+
+class StructureSearchHit(BaseModel):
+    name: str
+    smiles: str
+    inchikey: str = ""
+    formula: str = ""
+    mw: float = 0.0
+    clogp: float = 0.0
+    similarity_pct: float = 0.0
+    matched_atoms: List[int] = Field(default_factory=list)
+    source_label: str = "Saved Library"
+    project_name: str = ""
+    moa_group: str = ""
+    pubchem_cid: Optional[int] = None
+    svg: str = ""
+
+
+class StructureSearchResponse(BaseModel):
+    query_smiles: str
+    mode: str
+    source: str
+    total_searched: int = 0
+    hit_count: int = 0
+    cached: bool = False
+    warnings: List[str] = Field(default_factory=list)
+    hits: List[StructureSearchHit] = Field(default_factory=list)

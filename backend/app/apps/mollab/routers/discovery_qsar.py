@@ -76,6 +76,7 @@ from ..models import (
     BricsHopResponse,
     DeepResearchJobResponse,
     DeepResearchRequest,
+    DeleteResultResponse,
     DiscoveryRunSummary,
     Doc2MolExportRequest,
     Doc2MolExtractJobStatus,
@@ -282,7 +283,7 @@ def get_doc2mol_run(extraction_id: int):
     finally:
         conn.close()
 
-@router.delete("/doc2mol/extractions/{extraction_id}")
+@router.delete("/doc2mol/extractions/{extraction_id}", response_model=DeleteResultResponse)
 def delete_doc2mol_run(extraction_id: int):
     conn = get_mollab_connection()
     try:
@@ -417,12 +418,12 @@ def get_latest_dossier(smiles: str = Query(""), query: str = Query("")):
         conn.close()
 
 
-@router.get("/literature/pulse/sources")
+@router.get("/literature/pulse/sources", response_model=Dict[str, Any])
 def get_chemistry_pulse_sources():
     return list_pulse_sources()
 
 
-@router.get("/literature/pulse")
+@router.get("/literature/pulse", response_model=Dict[str, Any])
 def get_chemistry_pulse(
     category: str = Query("all"),
     source_id: str = Query(""),
@@ -474,7 +475,7 @@ def patch_mollab_agent_thread(thread_id: int, payload: AgentThreadRenameRequest)
         conn.close()
 
 
-@router.delete("/agent/threads/{thread_id}")
+@router.delete("/agent/threads/{thread_id}", response_model=DeleteResultResponse)
 def delete_mollab_agent_thread(thread_id: int):
     conn = get_mollab_connection()
     try:
@@ -542,7 +543,7 @@ def get_deep_research_job(job_id: int):
     finally:
         conn.close()
 
-@router.get("/discovery/profiles")
+@router.get("/discovery/profiles", response_model=Dict[str, Any])
 def get_discovery_profiles():
     return {
         "profiles": list(DOMAIN_PROFILE_META.values()),
@@ -621,7 +622,7 @@ def predict_qsar_endpoint(model_id: int, payload: QsarBatchPredictRequest):
     finally:
         conn.close()
 
-@router.delete("/discovery/qsar/models/{model_id}")
+@router.delete("/discovery/qsar/models/{model_id}", response_model=DeleteResultResponse)
 def remove_qsar_model(model_id: int):
     conn = get_mollab_connection()
     try:
@@ -770,7 +771,7 @@ def get_discovery_run_detail(run_id: int):
     finally:
         conn.close()
 
-@router.delete("/discovery/runs/{run_id}")
+@router.delete("/discovery/runs/{run_id}", response_model=DeleteResultResponse)
 def remove_discovery_run(run_id: int):
     conn = get_mollab_connection()
     try:

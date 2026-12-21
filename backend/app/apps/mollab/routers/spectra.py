@@ -2,17 +2,25 @@
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Any, Dict
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field
 
 from ..db import get_mollab_connection
 from ..instrument_io import (
     SAMPLE_INSTRUMENT_DATASETS,
     load_sample_instrument_dataset,
     parse_and_analyze_upload,
+)
+from ..models import (
+    CachedPayloadResponse,
+    HighlightSvgResponse,
+    MysteryCheckRequest,
+    QuantumIrRequest,
+    SampleDatasetRequest,
+    SpectraAnalyzeRequest,
+    SpectraHighlightRequest,
 )
 from ..spectra import (
     SPECTRA_PRESETS,
@@ -27,35 +35,7 @@ from ..spectra import (
 router = APIRouter(prefix="/spectra", tags=["spectra"])
 
 
-class SpectraAnalyzeRequest(BaseModel):
-    smiles: str = Field(..., min_length=1)
-    name: str = ""
-
-
-class SpectraHighlightRequest(BaseModel):
-    smiles: str = Field(..., min_length=1)
-    atom_indices: List[int] = Field(default_factory=list)
-    color: str = "cyan"
-
-
-class QuantumIrRequest(BaseModel):
-    smiles: str = Field(..., min_length=1)
-    force: bool = False
-
-
-class SampleDatasetRequest(BaseModel):
-    dataset_id: str
-    baseline_correct: bool = True
-    prominence_pct: float = 5.0
-    compare_smiles: Optional[str] = None
-
-
-class MysteryCheckRequest(BaseModel):
-    puzzle_id: str
-    guess: str
-
-
-@router.post("/analyze")
+@router.post("/analyze", response_model=Dict[str, Any])
 def analyze_spectra(req: SpectraAnalyzeRequest):
     try:
         return compute_analytical_bundle(req.smiles, name=req.name)
@@ -63,7 +43,7 @@ def analyze_spectra(req: SpectraAnalyzeRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/highlight-svg")
+@router.post("/highlight-svg", response_model=HighlightSvgResponse)
 def highlight_spectra_svg(req: SpectraHighlightRequest):
     try:
         svg = render_highlighted_mol_svg(req.smiles, atom_indices=req.atom_indices, color=req.color)
@@ -72,7 +52,7 @@ def highlight_spectra_svg(req: SpectraHighlightRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.get("/quantum-ir/cached")
+@router.get("/quantum-ir/cached", response_model=CachedPayloadResponse)
 def read_cached_quantum_ir(smiles: str = Query(...)):
     conn = get_mollab_connection()
     try:
@@ -82,7 +62,7 @@ def read_cached_quantum_ir(smiles: str = Query(...)):
         conn.close()
 
 
-@router.post("/quantum-ir")
+@router.post("/quantum-ir", response_model=Dict[str, Any])
 async def run_quantum_ir(req: QuantumIrRequest):
     def _worker():
         conn = get_mollab_connection()
@@ -99,7 +79,7 @@ async def run_quantum_ir(req: QuantumIrRequest):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@router.get("/presets")
+@router.get("/presets", response_model=Dict[str, Any])
 def read_spectra_presets():
     return {
         "presets": SPECTRA_PRESETS,
@@ -107,7 +87,7 @@ def read_spectra_presets():
     }
 
 
-@router.post("/sample-dataset")
+@router.post("/sample-dataset", response_model=Dict[str, Any])
 def run_sample_dataset(req: SampleDatasetRequest):
     try:
         return load_sample_instrument_dataset(
@@ -122,7 +102,7 @@ def run_sample_dataset(req: SampleDatasetRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/upload")
+@router.post("/upload", response_model=Dict[str, Any])
 async def upload_instrument_trace(
     file: UploadFile = File(...),
     modality_hint: str = Form("auto"),
@@ -137,7 +117,8 @@ async def upload_instrument_trace(
         raise HTTPException(status_code=400, detail="Instrument file exceeds 25 MB limit.")
 
     try:
-        return parse_and_analyze_upload(
+        return await run_in_threadpool(
+            parse_and_analyze_upload,
             filename=file.filename or "instrument_data",
             raw_bytes=raw,
             modality_hint=modality_hint,
@@ -149,12 +130,12 @@ async def upload_instrument_trace(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.get("/mystery")
+@router.get("/mystery", response_model=Dict[str, Any])
 def read_mystery_puzzles():
     return {"puzzles": list_mystery_puzzles()}
 
 
-@router.post("/mystery/check")
+@router.post("/mystery/check", response_model=Dict[str, Any])
 def submit_mystery_answer(req: MysteryCheckRequest):
     conn = get_mollab_connection()
     try:

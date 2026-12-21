@@ -349,7 +349,7 @@ class SaveLiveTranscriptRequest(BaseModel):
     cards: List[Dict[str, Any]] = Field(default_factory=list)
 
 
-@router.post("/save-transcript")
+@router.post("/save-transcript", response_model=Dict[str, Any])
 def save_live_transcript(payload: SaveLiveTranscriptRequest):
     clean_app = (payload.app or "mollab").strip().lower()
     if clean_app != "mollab":

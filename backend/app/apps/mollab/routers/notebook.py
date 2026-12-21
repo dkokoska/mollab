@@ -9,6 +9,7 @@ from rdkit.Chem import Crippen, Descriptors, QED, rdMolDescriptors
 from ..chem import render_svg, standardize_smiles
 from ..db import get_mollab_connection
 from ..models import (
+    DeleteResultResponse,
     NotebookEntryCreateRequest,
     NotebookEntryRecord,
     NotebookEntryUpdateRequest,
@@ -388,7 +389,7 @@ def update_notebook_entry(entry_id: int, payload: NotebookEntryUpdateRequest):
         conn.close()
 
 
-@router.delete("/notebook/{entry_id}")
+@router.delete("/notebook/{entry_id}", response_model=DeleteResultResponse)
 def delete_notebook_entry(entry_id: int):
     conn = get_mollab_connection()
     try:
