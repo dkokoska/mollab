@@ -65,7 +65,10 @@ def test_call_ollama_embed_primary_and_legacy_fallback(monkeypatch):
         core_llm.call_ollama_embed("test", base_url="http://169.254.169.254/latest/meta-data")
 
 
-def test_settings_ollama_embedding_and_probe(monkeypatch):
+def test_settings_ollama_embedding_and_probe(tmp_path, monkeypatch):
+    core_db_file = tmp_path / "core_probe.db"
+    monkeypatch.setattr(core_db, "DB_PATH", core_db_file)
+    core_db.init_db(core_db_file)
     client = TestClient(app)
 
     r_save = client.put(
@@ -101,9 +104,6 @@ def test_settings_ollama_embedding_and_probe(monkeypatch):
     assert p["reachable"] is True
     assert p["model_installed"] is True
     assert p["dimensions"] == 768
-
-    # Restore default provider to gemini for isolation
-    client.put("/api/system/settings", json={"embedding_provider": "gemini"})
 
 
 def test_ollama_offline_memory_notebook_and_bio_scaffold_hop(tmp_path, monkeypatch):
