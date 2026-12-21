@@ -783,6 +783,7 @@ _CACHE_CATEGORY_SPECS = [
     ("gpu", "TxGemma & CellGemma", ("txgemma:", "txgemma_cons:", "cellgemma:")),
     ("env_fate", "Environmental Fate & Degradates", ("env_fate:",)),
     ("gis", "GIS Field Trial Telemetry (SoilGrids & Open-Meteo)", ("gis_site:",)),
+    ("kinome", "AlphaFold Kinome Signaling (AFDB)", ("af_kinome:",)),
     ("oecd", "OECD QSAR Toolbox Cache", ("oecd:",)),
 ]
 

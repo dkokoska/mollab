@@ -100,6 +100,16 @@ from ..models import (
     GisFieldTrialRequest,
     GisFieldTrialResponse,
     GisSiteProbeRequest,
+    KinomeKinaseRequest,
+    KinomeKinaseResponse,
+    KinomePresetsResponse,
+    KinomeProteinRequest,
+    KinomeProteinResponse,
+)
+from ..kinome import (
+    list_kinome_presets,
+    query_kinome_kinase_substrates,
+    query_kinome_protein_sites,
 )
 from ..gis_trials import (
     list_gis_benchmark_sites,
@@ -648,6 +658,65 @@ async def screen_pharmacophore_endpoint(payload: PharmacophoreScreenRequest):
 @router.get("/docking/md-status", response_model=MdEngineStatusResponse)
 def md_engine_status_endpoint():
     return get_md_engine_status()
+
+
+@router.get("/kinome/presets", response_model=KinomePresetsResponse)
+def list_kinome_presets_endpoint():
+    return list_kinome_presets()
+
+
+@router.post("/kinome/kinase", response_model=KinomeKinaseResponse)
+async def query_kinome_kinase_endpoint(payload: KinomeKinaseRequest):
+    def _run():
+        conn = get_mollab_connection()
+        try:
+            return query_kinome_kinase_substrates(
+                conn,
+                payload.accession,
+                min_tier=payload.min_tier,
+                min_prob=payload.min_prob,
+                exclude_cis=payload.exclude_cis,
+                top_k=payload.top_k,
+                force=payload.force,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_run)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.post("/kinome/protein", response_model=KinomeProteinResponse)
+async def query_kinome_protein_endpoint(payload: KinomeProteinRequest):
+    def _run():
+        conn = get_mollab_connection()
+        try:
+            return query_kinome_protein_sites(
+                conn,
+                payload.accession,
+                site=payload.site,
+                min_tier=payload.min_tier,
+                top_k=payload.top_k,
+                max_sites=payload.max_sites,
+                force=payload.force,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_run)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @router.post("/docking/md-stability", response_model=PoseStabilityResponse)

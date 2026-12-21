@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Activity,
   AlertTriangle,
   ArrowRight,
   Beaker,
@@ -33,6 +34,7 @@ import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
 import { Viewer3D } from "../components/Viewer3D";
 import { WorkbenchDecisionStrip } from "../components/WorkbenchDecisionStrip";
 import { DockingBatchComparePanel } from "./docking/DockingBatchComparePanel";
+import { KinomeSignalingPanel } from "./docking/KinomeSignalingPanel";
 import { PharmacophorePanel } from "./docking/PharmacophorePanel";
 import { PocketFinderPanel } from "./docking/PocketFinderPanel";
 import { PoseStabilityPanel } from "./docking/PoseStabilityPanel";
@@ -91,7 +93,7 @@ interface Props {
   domainProfile?: DomainProfileId;
   learningMode?: boolean;
   workingSet?: { name: string; smiles: string }[];
-  initialMode?: "docking" | "batch" | "pockets" | "pharmacophore" | "stability" | "tsr" | "selectivity" | "cofolding" | null;
+  initialMode?: "docking" | "batch" | "pockets" | "pharmacophore" | "stability" | "tsr" | "selectivity" | "cofolding" | "kinome" | null;
   onClearInitialMode?: () => void;
   onChangeActive: (smiles: string, name: string) => void;
   onOpenInTranslation?: (smiles: string, name: string) => void;
@@ -177,7 +179,7 @@ export const DockingPage: React.FC<Props> = ({
   onExplainInAgent,
 }) => {
   const [mode, setMode] = useState<
-    "docking" | "batch" | "pockets" | "pharmacophore" | "stability" | "tsr" | "selectivity" | "cofolding"
+    "docking" | "batch" | "pockets" | "pharmacophore" | "stability" | "tsr" | "selectivity" | "cofolding" | "kinome"
   >(initialMode ?? "docking");
   const [mdRes, setMdRes] = useState<PoseStabilityResponse | null>(null);
   const [mdBaselineRes, setMdBaselineRes] = useState<PoseStabilityResponse | null>(null);
@@ -641,6 +643,12 @@ export const DockingPage: React.FC<Props> = ({
             icon: <Sparkles className="w-3.5 h-3.5" />,
             badge: cofoldJobs.length > 0 ? cofoldJobs.length : null,
           },
+          {
+            id: "kinome",
+            label: "Kinome",
+            title: "AlphaFold Kinome Ser/Thr Signaling Explorer (AFDB · CC BY-NC 4.0)",
+            icon: <Activity className="w-3.5 h-3.5" />,
+          },
         ]}
         rightSlot={
           <div className="flex flex-wrap items-center gap-2">
@@ -789,6 +797,26 @@ export const DockingPage: React.FC<Props> = ({
         />
       )}
 
+      {/* AlphaFold Kinome Ser/Thr Signaling Explorer */}
+      {mode === "kinome" && (
+        <KinomeSignalingPanel
+          audience={audience}
+          onDockKinase={(pdbId, smiles, name) => {
+            setSmilesInput(smiles);
+            setNameInput(name);
+            setCustomPdb(pdbId);
+            setTargetFilter("all");
+            onChangeActive(smiles, name);
+            void handleRunDocking(pdbId, false, { smiles, name });
+          }}
+          onExplainInAgent={
+            onExplainInAgent
+              ? (prompt) => onExplainInAgent(prompt, smilesInput, nameInput)
+              : undefined
+          }
+        />
+      )}
+
       {/* Compact Docked Target Bar (auto-collapsed once a pose is loaded) */}
       {mode === "docking" && dockRes && !setupExpanded && (
         <div className="bg-[#0d1424] border border-slate-800 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
@@ -859,6 +887,7 @@ export const DockingPage: React.FC<Props> = ({
         mode !== "stability" &&
         mode !== "tsr" &&
         mode !== "selectivity" &&
+        mode !== "kinome" &&
         !(mode === "docking" && dockRes && !setupExpanded) && (
       <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
         {/* 1-Click Presets */}

@@ -1072,4 +1072,17 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
       "Open global digital soil mapping database providing topsoil (0–15 cm) pH, organic carbon (f_oc), sand/silt/clay texture, and bulk density at any latitude/longitude with zero API key.",
     why: "Feeds realistic site-specific soil sorption (log Koc(pH)), retardation factor (Rf), and runoff tendencies directly into Field Lab leaching and buffer models.",
   },
+  alphafold_kinome: {
+    title: "AlphaFold Kinome (Ser/Thr Signaling)",
+    summary:
+      "Precomputed proteome-wide Ser/Thr (pSer/pThr) kinase-substrate predictions from Google DeepMind and EMBL-EBI (CC BY-NC 4.0, non-commercial use). Queried via public AlphaFold DB REST API with zero local GPU/VRAM required.",
+    why: "Helps medicinal chemists identify downstream pharmacodynamic target-engagement biomarkers when inhibiting a kinase (e.g., CDK2, BRAF, GSK3B, CDK9) or trace which upstream Ser/Thr kinase phosphorylates a protein site. Explicitly excludes Tyrosine (pTyr) kinases.",
+  },
+  etd10_confidence: {
+    title: "ETD@10 Confidence Tier (AlphaFold Kinome)",
+    summary:
+      "Organism-calibrated site reliability score (very low, low, medium, high, very high) measuring expected kinase-assignment fidelity at each pSer/pThr site. Always interpret kinase probability P(k,s) alongside its ETD@10 tier and Δ(top1−top2) separation.",
+    ideal: "High or Very High (human ETD@10 ≥ 2.25 / ≥ 2.75)",
+    why: "Prevents over-interpreting sharp-looking kinase probabilities on poorly resolved or low-confidence phosphorylation sites.",
+  },
 };

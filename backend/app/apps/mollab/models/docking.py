@@ -536,4 +536,151 @@ class PoseStabilityResponse(BaseModel):
     runtime_ms: float = 0.0
 
 
+# ---- AlphaFold Kinome Ser/Thr Signaling Explorer ----
+
+
+class KinomeKinasePreset(BaseModel):
+    uniprot_id: str
+    gene: str
+    name: str
+    group: str
+    family: str
+    therapeutic_area: str
+    pdb_id: str
+    ref_inhibitor_name: str
+    ref_inhibitor_smiles: str
+    note: str
+
+
+class KinomeSubstratePreset(BaseModel):
+    uniprot_id: str
+    gene: str
+    name: str
+    biology: str
+    example_sites: List[str] = Field(default_factory=list)
+    note: str
+
+
+class KinomeOrganismMeta(BaseModel):
+    id: str
+    label: str
+    taxid: int
+    cutoffs: List[float] = Field(default_factory=list)
+
+
+class KinomePresetsResponse(BaseModel):
+    kinases: List[KinomeKinasePreset] = Field(default_factory=list)
+    substrates: List[KinomeSubstratePreset] = Field(default_factory=list)
+    organisms: List[KinomeOrganismMeta] = Field(default_factory=list)
+    confidence_tiers: List[str] = Field(default_factory=list)
+    license_notice: str
+    terms_url: str
+
+
+class KinomeKinaseRequest(BaseModel):
+    accession: str = Field(..., min_length=1)
+    min_tier: Optional[str] = "low"
+    min_prob: float = Field(0.0, ge=0.0, le=1.0)
+    exclude_cis: bool = False
+    top_k: int = Field(30, ge=1, le=100)
+    force: bool = False
+
+
+class KinomeSubstrateHit(BaseModel):
+    substrate_accession: str
+    substrate_description: Optional[str] = None
+    site_1idx: str
+    residue: str = ""
+    pos_1idx: int
+    prob: float
+    etd10: float
+    confidence_tier: str
+    is_cis_autophosphorylation: bool = False
+
+
+class KinomeKinaseResponse(BaseModel):
+    kinase_uniprot: str
+    kinase_gene: str
+    kinase_family: str
+    kinase_group: str
+    kinase_description: Optional[str] = None
+    organism: str
+    min_tier: Optional[str] = None
+    exclude_cis: bool = False
+    data_source: str
+    offline_fallback: bool = False
+    cached: bool = False
+    api_total_proteins: int = 0
+    api_fetched_proteins: int = 0
+    api_page_truncated: bool = False
+    total_sites_passing: int = 0
+    returned_sites_count: int = 0
+    tier_cutoffs: List[float] = Field(default_factory=list)
+    docking_pdb_id: Optional[str] = None
+    docking_inhibitor_name: Optional[str] = None
+    docking_inhibitor_smiles: Optional[str] = None
+    substrates: List[KinomeSubstrateHit] = Field(default_factory=list)
+    warnings: List[str] = Field(default_factory=list)
+    plain_summary: str = ""
+    chemist_summary: str = ""
+    license_notice: str
+    terms_url: str
+    runtime_ms: float = 0.0
+
+
+class KinomeProteinRequest(BaseModel):
+    accession: str = Field(..., min_length=1)
+    site: Optional[str] = None
+    min_tier: Optional[str] = "low"
+    top_k: int = Field(10, ge=1, le=30)
+    max_sites: int = Field(40, ge=1, le=100)
+    force: bool = False
+
+
+class KinomeUpstreamKinase(BaseModel):
+    rank_1idx: int
+    kinase_uniprot: str
+    kinase_gene: str
+    kinase_family: str
+    kinase_group: str
+    prob: float
+    is_cis_autophosphorylation: bool = False
+
+
+class KinomeSiteEntry(BaseModel):
+    site_1idx: str
+    residue: str = ""
+    pos_1idx: int
+    etd10: float
+    confidence_tier: str
+    p_top1: float
+    p_top2: Optional[float] = None
+    separation: Optional[float] = None
+    abstention_flag: bool = False
+    ambiguous_flag: bool = False
+    top_kinases: List[KinomeUpstreamKinase] = Field(default_factory=list)
+
+
+class KinomeProteinResponse(BaseModel):
+    uniprot_id: str
+    substrate_description: Optional[str] = None
+    organism: str
+    queried_site: Optional[str] = None
+    min_tier: Optional[str] = None
+    data_source: str
+    offline_fallback: bool = False
+    cached: bool = False
+    total_matching_sites: int = 0
+    returned_sites_count: int = 0
+    tier_cutoffs: List[float] = Field(default_factory=list)
+    tier_counts: Dict[str, int] = Field(default_factory=dict)
+    sites: List[KinomeSiteEntry] = Field(default_factory=list)
+    warnings: List[str] = Field(default_factory=list)
+    plain_summary: str = ""
+    chemist_summary: str = ""
+    license_notice: str
+    terms_url: str
+    runtime_ms: float = 0.0
+
+
 # ---- Custom / External Dataset Registry & Zenodo Connector ----

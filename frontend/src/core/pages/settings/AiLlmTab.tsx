@@ -350,6 +350,61 @@ export const AiLlmTab: React.FC<Props> = ({
           </div>
         </div>
 
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold mr-1">
+              Recommended Local Models:
+            </span>
+            {(
+              [
+                {
+                  id: "medgemma2:26b",
+                  badge: "Pharma/Clinical · 26B MoE",
+                  title:
+                    "MedGemma 2 26B MoE (~4B active params, 256K ctx) — best local model for Pharma/Clinical reasoning, structured tool calling & citation RAG on 32 GB GPUs (RTX 5090).",
+                },
+                {
+                  id: "medgemma2:4b",
+                  badge: "Pharma Edge · E4B",
+                  title:
+                    "MedGemma 2 E4B (~4–5 GB quantized, 128K ctx) — fast local biomedical multimodal + tool calling.",
+                },
+                {
+                  id: "gemma4:e4b",
+                  badge: "Fast General / Agro",
+                  title: "Gemma 4 E4B — fast everyday local model for agrochemical & general chemistry.",
+                },
+                {
+                  id: "gemma4:latest",
+                  badge: "Balanced All-Rounder",
+                  title: "Gemma 4 default local tag — balanced reasoning for general & agro workflows.",
+                },
+              ] as const
+            ).map((preset) => {
+              const active = localLlmModel.trim().toLowerCase() === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => onChangeLocalLlmModel(preset.id)}
+                  title={preset.title}
+                  className={`px-2 py-0.5 rounded-md border text-[10.5px] transition-colors whitespace-nowrap ${
+                    active
+                      ? "bg-cyan-500/20 border-cyan-400/60 text-cyan-100"
+                      : "bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300"
+                  }`}
+                >
+                  <code className="font-mono font-semibold">{preset.id}</code>{" "}
+                  <span className="text-slate-400">· {preset.badge}</span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[10.5px] text-slate-500">
+            Use <strong className="text-slate-300">MedGemma 2</strong> (HAI-DEF) for local Pharma/Clinical tool calling &amp; citation-grounded RAG; keep <strong className="text-slate-300">Gemma 4</strong> for Agrochemical &amp; general organic/analytical chemistry. Biomedical embeddings (<code className="text-cyan-300">embeddinggemma-biomed</code>) are configured below.
+          </p>
+        </div>
+
         <div className="flex flex-wrap items-center gap-3">
           <input
             type="password"

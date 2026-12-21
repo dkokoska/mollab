@@ -70,6 +70,11 @@ import type {
   GisFieldTrialRequest,
   GisFieldTrialResponse,
   GisSiteProbeRequest,
+  KinomeKinaseRequest,
+  KinomeKinaseResponse,
+  KinomePresetsResponse,
+  KinomeProteinRequest,
+  KinomeProteinResponse,
   FukuiMatchResponse,
   FunctionalGroupsResponse,
   GhsHazardResponse,
@@ -166,6 +171,11 @@ import {
   probeGisFieldSiteOffline,
   simulateGisFieldTrialsOffline,
 } from "./gisOfflineEngine";
+import {
+  listKinomePresetsOffline,
+  queryKinomeKinaseOffline,
+  queryKinomeProteinOffline,
+} from "./kinomeOfflineData";
 import { parseInstrumentFileClient } from "./instrumentParser";
 import {
   diagnosePharmaTranslationLocal,
@@ -2010,6 +2020,15 @@ export const localMolLabApi = {
 
   probeGisFieldSite: async (payload: GisSiteProbeRequest): Promise<GisFieldSiteResult> =>
     probeGisFieldSiteOffline(payload),
+
+  listKinomePresets: async (): Promise<KinomePresetsResponse> =>
+    listKinomePresetsOffline(),
+
+  queryKinomeKinase: async (payload: KinomeKinaseRequest): Promise<KinomeKinaseResponse> =>
+    queryKinomeKinaseOffline(payload),
+
+  queryKinomeProtein: async (payload: KinomeProteinRequest): Promise<KinomeProteinResponse> =>
+    queryKinomeProteinOffline(payload),
 
   listNotebookEntries: async (params?: {
     q?: string;

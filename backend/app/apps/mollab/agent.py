@@ -27,6 +27,7 @@ from .field_agronomy import (
     simulate_soil_column_leaching,
 )
 from .gis_trials import simulate_gis_field_trials
+from .kinome import query_kinome_kinase_substrates, query_kinome_protein_sites
 from .iuclid import get_compound_experimental_evidence
 from .formulation import compute_formulation_profile
 from .literature import build_literature_dossier, start_mollab_deep_research
@@ -438,6 +439,22 @@ AGENT_TOOL_DECLARATIONS: List[Dict[str, Any]] = [
                     "use_live_gis": {"type": "BOOLEAN", "description": "If true, fetch live SoilGrids v2 + Open-Meteo weather/slope (default false for fast benchmark sweep)."},
                 },
                 "required": ["smiles"],
+            },
+        },
+        {
+            "name": "query_alphafold_kinome",
+            "description": "Query AlphaFold Kinome (Google DeepMind / EMBL-EBI, CC BY-NC 4.0) for precomputed Ser/Thr (pSer/pThr) kinase-substrate predictions and ETD@10 confidence tiers. Use mode='kinase' to list top downstream substrates/biomarkers for a Ser/Thr kinase (e.g. P24941/CDK2, P15056/BRAF, P49841/GSK3B, P50750/CDK9), or mode='protein' to profile upstream Ser/Thr kinases for a substrate protein/phosphosite (e.g. P10636/MAPT S396, O00267/SUPT5H T775). Excludes Tyrosine (pTyr) kinases.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "mode": {"type": "STRING", "description": "'kinase' (downstream substrates) or 'protein' (upstream kinases for a substrate/site)."},
+                    "accession": {"type": "STRING", "description": "UniProtKB accession or curated gene symbol (e.g. 'P24941', 'CDK2', 'P10636', 'MAPT', 'O00267')."},
+                    "site": {"type": "STRING", "description": "Optional 1-indexed pSer/pThr site for mode='protein' (e.g. 'S396', 'T775'). Never pass pTyr."},
+                    "min_tier": {"type": "STRING", "description": "Optional minimum ETD@10 tier: 'very low', 'low', 'medium', 'high', or 'very high' (default 'low')."},
+                    "exclude_cis": {"type": "BOOLEAN", "description": "For mode='kinase', exclude self/cis autophosphorylation sites (default false)."},
+                    "top_k": {"type": "INTEGER", "description": "Max hits to return (default 15 for kinase, 5 upstream kinases per site for protein)."},
+                },
+                "required": ["mode", "accession"],
             },
         },
         {
@@ -1416,6 +1433,28 @@ def _execute_agent_tool(
             f"{res.get('go_count')} Go · {res.get('caution_count')} Caution · {res.get('stop_count')} Stop | "
             f"Best: {res.get('best_site_name')} · Worst: {res.get('worst_site_name')}"
         )
+
+    if tool_name == "query_alphafold_kinome":
+        mode = str(args.get("mode") or "kinase").strip().lower()
+        acc = str(args.get("accession") or "").strip()
+        min_tier = str(args.get("min_tier") or "low").strip().lower()
+        if mode == "protein":
+            site_arg = str(args.get("site") or "").strip() or None
+            top_k = int(args.get("top_k") or 5)
+            res = query_kinome_protein_sites(conn, acc, site=site_arg, min_tier=min_tier, top_k=top_k, max_sites=20)
+            s0 = (res.get("sites") or [None])[0]
+            top_k_label = ""
+            if s0 and s0.get("top_kinases"):
+                tk0 = s0["top_kinases"][0]
+                top_k_label = f" | top1 {tk0['kinase_gene']} (P={tk0['prob']:.3f}, {s0['confidence_tier']})"
+            return res, f"AlphaFold Kinome {res.get('uniprot_id')}{(' ' + site_arg) if site_arg else ''}: {res.get('returned_sites_count')} site(s){top_k_label}"
+        else:
+            exclude_cis = bool(args.get("exclude_cis", False))
+            top_k = int(args.get("top_k") or 15)
+            res = query_kinome_kinase_substrates(conn, acc, min_tier=min_tier, exclude_cis=exclude_cis, top_k=top_k)
+            s0 = (res.get("substrates") or [None])[0]
+            top_s_label = f" | top {s0['substrate_accession']} {s0['site_1idx']} (P={s0['prob']:.3f}, {s0['confidence_tier']})" if s0 else ""
+            return res, f"AlphaFold Kinome {res.get('kinase_gene')} ({res.get('kinase_uniprot')}): {res.get('returned_sites_count')} Ser/Thr site(s){top_s_label}"
 
     if tool_name == "run_tsr_resistance_scan":
         smi = str(args.get("smiles") or "").strip()

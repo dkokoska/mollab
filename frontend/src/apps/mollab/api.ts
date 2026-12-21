@@ -76,6 +76,11 @@ import type {
   GisFieldTrialRequest,
   GisFieldTrialResponse,
   GisSiteProbeRequest,
+  KinomeKinaseRequest,
+  KinomeKinaseResponse,
+  KinomePresetsResponse,
+  KinomeProteinRequest,
+  KinomeProteinResponse,
   FukuiMatchResponse,
   FunctionalGroupsResponse,
   GhsHazardResponse,
@@ -1995,6 +2000,29 @@ export const serverMolLabApi = {
           method: "POST",
           body: JSON.stringify(payload),
           timeoutMs: 90_000,
+        }),
+
+  listKinomePresets: () =>
+    IS_STANDALONE
+      ? localMolLabApi.listKinomePresets()
+      : request<KinomePresetsResponse>("/api/mollab/kinome/presets"),
+
+  queryKinomeKinase: (payload: KinomeKinaseRequest) =>
+    IS_STANDALONE
+      ? localMolLabApi.queryKinomeKinase(payload)
+      : request<KinomeKinaseResponse>("/api/mollab/kinome/kinase", {
+          method: "POST",
+          body: JSON.stringify(payload),
+          timeoutMs: 45_000,
+        }),
+
+  queryKinomeProtein: (payload: KinomeProteinRequest) =>
+    IS_STANDALONE
+      ? localMolLabApi.queryKinomeProtein(payload)
+      : request<KinomeProteinResponse>("/api/mollab/kinome/protein", {
+          method: "POST",
+          body: JSON.stringify(payload),
+          timeoutMs: 45_000,
         }),
 
   probeGisFieldSite: (payload: GisSiteProbeRequest) =>

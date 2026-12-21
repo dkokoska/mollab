@@ -8,6 +8,7 @@ export interface LabActionSpec {
     | "pbpk_translation"
     | "pbpk_field"
     | "docking"
+    | "docking_kinome"
     | "leadlab"
     | "spectra"
     | "physorg"
@@ -479,6 +480,21 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
           domain: "agro_fungicide",
         },
         relatedLabId: "lab_tsr_resistance",
+      },
+      {
+        id: "cap_alphafold_kinome",
+        title: "AlphaFold Kinome Signaling (Ser/Thr)",
+        badge: "New",
+        domains: ["pharma"],
+        plainQuestion: "When I inhibit a Ser/Thr kinase, which downstream phosphosites turn off—and which kinase drives a given site?",
+        plainOutcome: "Maps proteome-wide pSer/pThr kinase-substrate cascades with calibrated confidence tiers, non-commercial CC BY-NC 4.0 attribution, and 1-click pocket docking.",
+        chemistEngine: "Public AlphaFold DB Kinome REST API (24h SQLite cache, zero VRAM) + organism-calibrated ETD@10 tiers + pTyr abstention guardrails.",
+        highlights: ["Zero-VRAM AFDB", "ETD@10 Tiers", "Ser/Thr Only"],
+        openAction: {
+          label: "Open Kinome Explorer",
+          type: "docking_kinome",
+        },
+        relatedLabId: "lab_pharma_kinase_resistance",
       },
     ],
   },
@@ -2008,6 +2024,8 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       "cnn_pose_score",
       "cnn_affinity",
       "consensus_docking",
+      "alphafold_kinome",
+      "etd10_confidence",
     ],
     example: {
       label: "Dock Fluxapyroxad",

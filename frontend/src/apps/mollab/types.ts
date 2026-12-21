@@ -4640,3 +4640,149 @@ export interface FormulationResponse {
   plain_summary: string;
   chemist_summary: string;
 }
+
+// ── AlphaFold Kinome Ser/Thr Signaling Explorer ──────────────────────────────
+
+export interface KinomeKinasePreset {
+  uniprot_id: string;
+  gene: string;
+  name: string;
+  group: string;
+  family: string;
+  therapeutic_area: string;
+  pdb_id: string;
+  ref_inhibitor_name: string;
+  ref_inhibitor_smiles: string;
+  note: string;
+}
+
+export interface KinomeSubstratePreset {
+  uniprot_id: string;
+  gene: string;
+  name: string;
+  biology: string;
+  example_sites: string[];
+  note: string;
+}
+
+export interface KinomeOrganismMeta {
+  id: string;
+  label: string;
+  taxid: number;
+  cutoffs: number[];
+}
+
+export interface KinomePresetsResponse {
+  kinases: KinomeKinasePreset[];
+  substrates: KinomeSubstratePreset[];
+  organisms: KinomeOrganismMeta[];
+  confidence_tiers: string[];
+  license_notice: string;
+  terms_url: string;
+}
+
+export interface KinomeKinaseRequest {
+  accession: string;
+  min_tier?: string;
+  min_prob?: number;
+  exclude_cis?: boolean;
+  top_k?: number;
+  force?: boolean;
+}
+
+export interface KinomeSubstrateHit {
+  substrate_accession: string;
+  substrate_description?: string | null;
+  site_1idx: string;
+  residue: string;
+  pos_1idx: number;
+  prob: number;
+  etd10: number;
+  confidence_tier: string;
+  is_cis_autophosphorylation: boolean;
+}
+
+export interface KinomeKinaseResponse {
+  kinase_uniprot: string;
+  kinase_gene: string;
+  kinase_family: string;
+  kinase_group: string;
+  kinase_description?: string | null;
+  organism: string;
+  min_tier?: string | null;
+  exclude_cis: boolean;
+  data_source: string;
+  offline_fallback: boolean;
+  cached: boolean;
+  api_total_proteins: number;
+  api_fetched_proteins: number;
+  api_page_truncated: boolean;
+  total_sites_passing: number;
+  returned_sites_count: number;
+  tier_cutoffs: number[];
+  docking_pdb_id?: string | null;
+  docking_inhibitor_name?: string | null;
+  docking_inhibitor_smiles?: string | null;
+  substrates: KinomeSubstrateHit[];
+  warnings: string[];
+  plain_summary: string;
+  chemist_summary: string;
+  license_notice: string;
+  terms_url: string;
+  runtime_ms: number;
+}
+
+export interface KinomeProteinRequest {
+  accession: string;
+  site?: string | null;
+  min_tier?: string;
+  top_k?: number;
+  max_sites?: number;
+  force?: boolean;
+}
+
+export interface KinomeUpstreamKinase {
+  rank_1idx: number;
+  kinase_uniprot: string;
+  kinase_gene: string;
+  kinase_family: string;
+  kinase_group: string;
+  prob: number;
+  is_cis_autophosphorylation: boolean;
+}
+
+export interface KinomeSiteEntry {
+  site_1idx: string;
+  residue: string;
+  pos_1idx: number;
+  etd10: number;
+  confidence_tier: string;
+  p_top1: number;
+  p_top2?: number | null;
+  separation?: number | null;
+  abstention_flag: boolean;
+  ambiguous_flag: boolean;
+  top_kinases: KinomeUpstreamKinase[];
+}
+
+export interface KinomeProteinResponse {
+  uniprot_id: string;
+  substrate_description?: string | null;
+  organism: string;
+  queried_site?: string | null;
+  min_tier?: string | null;
+  data_source: string;
+  offline_fallback: boolean;
+  cached: boolean;
+  total_matching_sites: number;
+  returned_sites_count: number;
+  tier_cutoffs: number[];
+  tier_counts: Record<string, number>;
+  sites: KinomeSiteEntry[];
+  warnings: string[];
+  plain_summary: string;
+  chemist_summary: string;
+  license_notice: string;
+  terms_url: string;
+  runtime_ms: number;
+}

@@ -72,6 +72,7 @@ interface Props {
       | "pbpk_translation"
       | "pbpk_field"
       | "docking"
+      | "docking_kinome"
       | "leadlab"
       | "agent"
       | "spectra"
@@ -303,6 +304,10 @@ export const LearnPage: React.FC<Props> = ({
       } else {
         onNavigateHash("#/mollab/library");
       }
+      return;
+    }
+    if (action.type === "docking_kinome") {
+      onOpenMolecule("", "", "docking_kinome");
       return;
     }
     if (action.type === "agent") {

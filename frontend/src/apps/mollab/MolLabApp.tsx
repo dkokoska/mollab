@@ -342,7 +342,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   };
   const [editingActiveName, setEditingActiveName] = useState(false);
   const [activeNameDraft, setActiveNameDraft] = useState("");
-  const [pendingDockingMode, setPendingDockingMode] = useState<"batch" | null>(null);
+  const [pendingDockingMode, setPendingDockingMode] = useState<"batch" | "kinome" | null>(null);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [newProjectName, setNewProjectName] = useState("");
@@ -532,6 +532,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
       | "pbpk_translation"
       | "pbpk_field"
       | "docking"
+      | "docking_kinome"
       | "leadlab"
       | "agent"
       | "spectra"
@@ -554,6 +555,9 @@ export const MolLabApp: React.FC<AppShellProps> = ({
       onNavigateHash("#/mollab/pbpk");
     } else if (targetTab === "pbpk") {
       onNavigateHash("#/mollab/pbpk");
+    } else if (targetTab === "docking_kinome") {
+      setPendingDockingMode("kinome");
+      onNavigateHash("#/mollab/docking");
     } else if (targetTab === "docking") {
       onNavigateHash("#/mollab/docking");
     } else if (targetTab === "leadlab") {
