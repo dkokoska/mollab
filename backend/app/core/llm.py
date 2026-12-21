@@ -57,6 +57,12 @@ AVAILABLE_GEMINI_MODELS: List[Dict[str, str]] = [
         "description": "Fast everyday Gemini 4 upgrade ($1.50/$7.50 per 1M tokens)",
     },
     {
+        "id": "gemini-helium",
+        "label": "Gemini Helium",
+        "tier": "Free / High-Efficiency",
+        "description": "High-efficiency multimodal & agentic Gemini model with 1M context ($1.50/$7.50 per 1M tokens)",
+    },
+    {
         "id": "gemini-4-neon",
         "label": "Gemini 4 Neon",
         "tier": "Paid / Frontier",
