@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Flame, FlaskConica
 import { IS_STANDALONE, mollabApi } from "../../api";
 import { SubTabBar } from "../../../../core/components/AlphaTabs";
 import { InfoTooltip } from "../../components/InfoTooltip";
+import { SaveToNotebookButton } from "../../components/SaveToNotebookButton";
 import type {
   CompoundProfileResponse,
   EnvFateAssessmentResponse,
@@ -32,6 +33,10 @@ interface FateMetabolismLensProps {
   setEnvNumApps: (v: number) => void;
   envUseAnchors?: boolean;
   setEnvUseAnchors?: (v: boolean) => void;
+  emaDailyDoseMg?: number;
+  setEmaDailyDoseMg?: (v: number) => void;
+  emaFpen?: number;
+  setEmaFpen?: (v: number) => void;
   onRunEnvFate: (
     overrides?: Partial<{
       rate: number;
@@ -40,6 +45,8 @@ interface FateMetabolismLensProps {
       bufferM: number;
       numApps: number;
       useAnchors: boolean;
+      dailyDoseMg: number;
+      fPen: number;
       force: boolean;
     }>
   ) => void;
@@ -85,6 +92,10 @@ export const FateMetabolismLens: React.FC<FateMetabolismLensProps> = ({
   setEnvNumApps,
   envUseAnchors = true,
   setEnvUseAnchors,
+  emaDailyDoseMg = 100,
+  setEmaDailyDoseMg,
+  emaFpen = 0.01,
+  setEmaFpen,
   onRunEnvFate,
   showStudiesPanel,
   setShowStudiesPanel,
@@ -237,6 +248,136 @@ export const FateMetabolismLens: React.FC<FateMetabolismLensProps> = ({
       />
 
       {/* Section 1: Environmental Fate & Tier-1 Exposure RQ Simulator */}
+      {showFate && !isAgroMode && envFateData?.ema_era && (
+        <div className="bg-[#0d1424] border border-cyan-500/35 rounded-xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-cyan-300" />
+              <InfoTooltip term="ema_era_pec_sw" showIcon>
+                <h3 className="text-sm font-semibold text-slate-100">
+                  EMA ERA Phase I/II Human Pharmaceutical Risk (PEC_surfacewater)
+                </h3>
+              </InfoTooltip>
+              <span
+                className={`px-2 py-0.5 rounded-full border text-[10.5px] font-bold ${
+                  envFateData.ema_era.verdict === "stop"
+                    ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                    : envFateData.ema_era.verdict === "caution"
+                    ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                    : "bg-emerald-500/15 border-emerald-500/45 text-emerald-200"
+                }`}
+              >
+                {envFateData.ema_era.phase_label}
+              </span>
+              {envFateData.ema_era.pbt_screen_triggered && (
+                <span className="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/45 text-rose-200 text-[10px] font-bold">
+                  PBT Trigger (cLogP &gt; 4.5)
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <label className="flex items-center gap-1.5 text-slate-400">
+                <span>Max Dose (mg/d)</span>
+                <input
+                  type="number"
+                  min={0.1}
+                  max={10000}
+                  step={1}
+                  value={emaDailyDoseMg}
+                  onChange={(e) => {
+                    const v = Math.max(0.1, Number(e.target.value) || 1);
+                    setEmaDailyDoseMg?.(v);
+                  }}
+                  className="w-20 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100 font-mono"
+                />
+              </label>
+              <label className="flex items-center gap-1.5 text-slate-400">
+                <span>F_pen</span>
+                <input
+                  type="number"
+                  min={0.0001}
+                  max={0.5}
+                  step={0.005}
+                  value={emaFpen}
+                  onChange={(e) => {
+                    const v = Math.max(0.0001, Math.min(0.5, Number(e.target.value) || 0.01));
+                    setEmaFpen?.(v);
+                  }}
+                  className="w-20 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100 font-mono"
+                />
+              </label>
+              <button
+                type="button"
+                disabled={envFateLoading}
+                onClick={() => onRunEnvFate({ dailyDoseMg: emaDailyDoseMg, fPen: emaFpen, force: false })}
+                className="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-100 font-semibold disabled:opacity-50"
+              >
+                Update ERA
+              </button>
+              <SaveToNotebookButton
+                entryKey={`ema-era:${profile.canonical_smiles}:${envFateData.ema_era.pec_sw_ug_l}`}
+                buildPayload={() => ({
+                  title: `EMA ERA Assessment: ${profile.name} (${envFateData.ema_era?.phase_label})`,
+                  content: `${envFateData.ema_era?.plain_summary}\n\n${envFateData.ema_era?.chemist_detail}`,
+                  category: "lab_note",
+                  active_smiles: profile.canonical_smiles,
+                  active_name: profile.name,
+                  tags: ["ema-era", "pharma-fate", "pec-sw"],
+                })}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]">
+            <div className="p-2 rounded-lg bg-slate-950/70 border border-slate-800">
+              <div className="text-[10px] text-slate-400">Phase I PEC_sw</div>
+              <div className={`font-mono font-bold text-sm ${envFateData.ema_era.phase2_triggered ? "text-amber-300" : "text-emerald-300"}`}>
+                {envFateData.ema_era.pec_sw_ug_l.toFixed(4)} µg/L
+              </div>
+              <div className="text-[9.5px] text-slate-500">Limit: 0.01 µg/L</div>
+            </div>
+            <div className="p-2 rounded-lg bg-slate-950/70 border border-slate-800">
+              <div className="text-[10px] text-slate-400">STP Removal Est.</div>
+              <div className="font-mono font-bold text-sm text-cyan-200">
+                {envFateData.ema_era.stp_removal_pct}%
+              </div>
+              <div className="text-[9.5px] text-slate-500">Sorption + Biodeg</div>
+            </div>
+            <div className="p-2 rounded-lg bg-slate-950/70 border border-slate-800">
+              <div className="text-[10px] text-slate-400">Refined PEC_sw</div>
+              <div className="font-mono font-bold text-sm text-slate-100">
+                {envFateData.ema_era.pec_sw_refined_ug_l.toFixed(4)} µg/L
+              </div>
+              <div className="text-[9.5px] text-slate-500">Post-STP effluent</div>
+            </div>
+            <div className="p-2 rounded-lg bg-slate-950/70 border border-slate-800">
+              <div className="text-[10px] text-slate-400">PNEC_sw (AF=1000)</div>
+              <div className="font-mono font-bold text-sm text-slate-100">
+                {envFateData.ema_era.pnec_sw_ug_l.toFixed(4)} µg/L
+              </div>
+              <div className="text-[9.5px] text-slate-500">Acute-to-chronic</div>
+            </div>
+            <div className="p-2 rounded-lg bg-slate-950/70 border border-slate-800">
+              <div className="text-[10px] text-slate-400">Phase II PEC/PNEC</div>
+              <div className={`font-mono font-bold text-sm ${envFateData.ema_era.rq_phase2 >= 1 ? "text-rose-300" : "text-emerald-300"}`}>
+                {envFateData.ema_era.rq_phase2.toFixed(3)}
+              </div>
+              <div className="text-[9.5px] text-slate-500">Refined: {envFateData.ema_era.rq_refined.toFixed(3)}</div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px]">
+            <div className="p-2.5 rounded-lg bg-emerald-500/5 border border-emerald-500/20 text-slate-200">
+              <strong className="text-emerald-300">Plain English:</strong> {envFateData.ema_era.plain_summary}
+            </div>
+            <div className="p-2.5 rounded-lg bg-cyan-500/5 border border-cyan-500/20 text-slate-200 font-mono text-[10.5px]">
+              <strong className="font-sans text-cyan-300">EMA 2024 Formula:</strong> {envFateData.ema_era.chemist_detail}
+            </div>
+          </div>
+        </div>
+      )}
+
       {showFate && (
         <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">

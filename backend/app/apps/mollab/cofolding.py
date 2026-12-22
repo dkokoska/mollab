@@ -684,6 +684,22 @@ PHARMA_SELECTIVITY_HOMOLOG_PAIRS: List[Dict[str, str]] = [
         "moa_code": "Pharma · EGFR",
         "domain": "pharma",
     },
+    {
+        "target_pdb_id": "1HCK",
+        "target_label": "CDK2 Cell-Cycle Kinase (Ser/Thr)",
+        "offtarget_pdb_id": "3BLQ",
+        "offtarget_label": "CDK9 P-TEFb Paralog (Transcriptional Toxicity)",
+        "moa_code": "Pharma · CDK2/CDK9",
+        "domain": "pharma",
+    },
+    {
+        "target_pdb_id": "4MNE",
+        "target_label": "BRAF V600E Kinase (Ser/Thr)",
+        "offtarget_pdb_id": "5VA2",
+        "offtarget_label": "Human hERG K+ Channel (QT Prolongation Risk)",
+        "moa_code": "Pharma · BRAF/hERG",
+        "domain": "pharma",
+    },
 ]
 
 ALL_SELECTIVITY_HOMOLOG_PAIRS: List[Dict[str, str]] = (

@@ -162,6 +162,8 @@ async def assess_env_fate_endpoint(payload: EnvFateRequest):
                 include_admet=payload.include_admet,
                 max_degradates=payload.max_degradates,
                 use_experimental_anchors=payload.use_experimental_anchors,
+                daily_dose_mg=payload.daily_dose_mg,
+                f_pen=payload.f_pen,
                 force=payload.force,
             )
         finally:

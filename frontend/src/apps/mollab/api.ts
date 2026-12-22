@@ -1349,6 +1349,8 @@ export const serverMolLabApi = {
     include_admet?: boolean;
     max_degradates?: number;
     use_experimental_anchors?: boolean;
+    daily_dose_mg?: number;
+    f_pen?: number;
     force?: boolean;
   }) =>
     request<EnvFateAssessmentResponse>("/api/mollab/env-fate/assess", {
@@ -1987,6 +1989,7 @@ export const serverMolLabApi = {
     rainfall_regime?: string;
     buffer_width_m?: number;
     water_table_depth_cm?: number;
+    nozzle_drift_class?: string;
   }) =>
     IS_STANDALONE
       ? localMolLabApi.simulateSoilColumnLeaching()

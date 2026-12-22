@@ -1290,6 +1290,86 @@ def build_jurisdiction_scorecard(
     return verdicts, studies, mitigations
 
 
+def compute_ema_era_assessment(
+    *,
+    daily_dose_mg: float = 100.0,
+    f_pen: float = 0.01,
+    clogp: float = 2.0,
+    soil_dt50_days: float = 30.0,
+    log_koc_ph65: float = 2.0,
+    min_aq_ec50_mg_l: float = 10.0,
+) -> Dict[str, Any]:
+    """Compute EMA 2024 Phase I / Phase II Tier-A human pharmaceutical ERA (PEC_surfacewater)."""
+    dose = max(0.1, min(10000.0, float(daily_dose_mg)))
+    fp = max(0.0001, min(0.5, float(f_pen)))
+    w_inhab = 200.0  # L / inhabitant / day (EMA default)
+    dilution = 10.0  # STP effluent dilution factor into surface water
+    pec_sw_ug_l = (dose * fp) / (w_inhab * dilution) * 1000.0
+    action_limit_ug_l = 0.01
+    phase2_triggered = pec_sw_ug_l >= action_limit_ug_l
+    pbt_screen_triggered = float(clogp) > 4.5
+
+    # SimpleTreat-inspired STP removal % (sludge sorption from log Koc + biodeg from DT50)
+    sorp_rem = max(0.0, min(65.0, (float(log_koc_ph65) - 1.5) * 20.0))
+    bio_rem = max(0.0, min(70.0, 70.0 * math.exp(-float(soil_dt50_days) / 40.0)))
+    stp_removal_pct = min(92.0, 100.0 * (1.0 - (1.0 - sorp_rem / 100.0) * (1.0 - bio_rem / 100.0)))
+    pec_sw_refined_ug_l = pec_sw_ug_l * (1.0 - stp_removal_pct / 100.0)
+
+    # Phase II Tier A PNEC_sw using default acute-to-chronic AF = 1000
+    ec50_ug_l = max(0.001, float(min_aq_ec50_mg_l) * 1000.0)
+    pnec_sw_ug_l = ec50_ug_l / 1000.0
+    rq_phase2 = pec_sw_ug_l / max(pnec_sw_ug_l, 1e-6)
+    rq_refined = pec_sw_refined_ug_l / max(pnec_sw_ug_l, 1e-6)
+
+    if pbt_screen_triggered or rq_phase2 >= 1.0:
+        verdict = "stop"
+        phase_label = "Phase II + PBT Required" if (phase2_triggered and pbt_screen_triggered) else ("PBT Screen Triggered (log Kow > 4.5)" if pbt_screen_triggered else "Phase II Risk (PEC/PNEC ≥ 1)")
+    elif phase2_triggered:
+        verdict = "caution"
+        phase_label = "Phase II Triggered (PEC_sw ≥ 0.01 µg/L)"
+    else:
+        verdict = "go"
+        phase_label = "Phase I Stop (Below 0.01 µg/L)"
+
+    plain = (
+        f"At {dose:g} mg/day and {(fp * 100):.2f}% market penetration, estimated surface-water exposure is "
+        f"PEC_sw = {pec_sw_ug_l:.4f} µg/L (EMA Phase I limit: 0.01 µg/L). "
+        + (
+            "This triggers Phase II environmental toxicity testing."
+            if phase2_triggered
+            else "No Phase II aquatic risk assessment is triggered based on dose alone."
+        )
+        + (
+            f" Note: cLogP ({clogp:.2f} > 4.5) independently triggers a mandatory PBT/vPvB screen."
+            if pbt_screen_triggered
+            else ""
+        )
+    )
+    chemist = (
+        f"EMA 2024 ERA: PEC_sw=({dose:g}×{fp:g})/(200×10)×1000 = {pec_sw_ug_l:.4f} µg/L | "
+        f"STP removal≈{stp_removal_pct:.1f}% → refined PEC_sw={pec_sw_refined_ug_l:.4f} µg/L | "
+        f"PNEC_sw≈{pnec_sw_ug_l:.4f} µg/L (AF=1000) | PEC/PNEC={rq_phase2:.3f} (refined {rq_refined:.3f}) | "
+        f"PBT trigger={pbt_screen_triggered}."
+    )
+    return {
+        "daily_dose_mg": round(dose, 2),
+        "f_pen": round(fp, 5),
+        "pec_sw_ug_l": round(pec_sw_ug_l, 5),
+        "action_limit_ug_l": action_limit_ug_l,
+        "phase2_triggered": phase2_triggered,
+        "pbt_screen_triggered": pbt_screen_triggered,
+        "stp_removal_pct": round(stp_removal_pct, 1),
+        "pec_sw_refined_ug_l": round(pec_sw_refined_ug_l, 5),
+        "pnec_sw_ug_l": round(pnec_sw_ug_l, 5),
+        "rq_phase2": round(rq_phase2, 4),
+        "rq_refined": round(rq_refined, 4),
+        "verdict": verdict,
+        "phase_label": phase_label,
+        "plain_summary": plain,
+        "chemist_detail": chemist,
+    }
+
+
 def assess_environmental_fate(
     conn: sqlite3.Connection,
     smiles: str,
@@ -1303,6 +1383,8 @@ def assess_environmental_fate(
     include_admet: bool = True,
     max_degradates: int = 12,
     use_experimental_anchors: bool = True,
+    daily_dose_mg: float = 100.0,
+    f_pen: float = 0.01,
     force: bool = False,
 ) -> Dict[str, Any]:
     """Run full Phase 1 Environmental Fate, Degradate Tree, Tier-1 Exposure/RQ, and EU/US/BR Regulatory Assessment."""
@@ -1333,7 +1415,7 @@ def assess_environmental_fate(
     anchor_sig = str(anchor_bundle.get("anchor_signature") or "none") if use_experimental_anchors else "off"
 
     cache_key = (
-        f"env_fate:v2:{canon}:{round(rate,1)}:{pat}:{round(ph,2)}:{apps}:{round(buf,1)}:{dom}:{int(include_admet)}:{max_degradates}:{anchor_sig}"
+        f"env_fate:v3:{canon}:{round(rate,1)}:{pat}:{round(ph,2)}:{apps}:{round(buf,1)}:{dom}:{int(include_admet)}:{max_degradates}:{round(float(daily_dose_mg),1)}:{round(float(f_pen),5)}:{anchor_sig}"
     )
     if not force:
         cached = load_cache(conn, cache_key, ttl_seconds=604800)
@@ -1501,6 +1583,15 @@ def assess_environmental_fate(
         agro_blk=agro_blk,
     )
 
+    ema_era = compute_ema_era_assessment(
+        daily_dose_mg=daily_dose_mg,
+        f_pen=f_pen,
+        clogp=float(prof["descriptors"].get("clogp") or 0.0),
+        soil_dt50_days=float(fate_summary["soil_dt50_days"]),
+        log_koc_ph65=float(fate_summary["log_koc_ph65"]),
+        min_aq_ec50_mg_l=float(exposure.get("aquatic_ec50_mg_l") or 10.0),
+    )
+
     payload = {
         "canonical_smiles": canon,
         "inchikey": prof["inchikey"],
@@ -1518,6 +1609,7 @@ def assess_environmental_fate(
         "degradate_trap_count": trap_count,
         "degradates": degradates,
         "exposure": exposure,
+        "ema_era": ema_era,
         "jurisdictions": jurisdictions,
         "higher_tier_studies": studies,
         "recommended_mitigations": mitigations,

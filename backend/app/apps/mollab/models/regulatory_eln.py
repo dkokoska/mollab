@@ -182,6 +182,8 @@ class EnvFateRequest(BaseModel):
     include_admet: bool = True
     max_degradates: int = Field(12, ge=1, le=20)
     use_experimental_anchors: bool = True
+    daily_dose_mg: float = Field(100.0, ge=0.1, le=10000.0)
+    f_pen: float = Field(0.01, ge=0.0001, le=0.5)
     force: bool = False
 
 
@@ -273,6 +275,24 @@ class EnvMeasuredAnchorItem(BaseModel):
     guideline: str = ""
 
 
+class EmaEraBlock(BaseModel):
+    daily_dose_mg: float
+    f_pen: float
+    pec_sw_ug_l: float
+    action_limit_ug_l: float = 0.01
+    phase2_triggered: bool = False
+    pbt_screen_triggered: bool = False
+    stp_removal_pct: float = 0.0
+    pec_sw_refined_ug_l: float = 0.0
+    pnec_sw_ug_l: float = 0.0
+    rq_phase2: float = 0.0
+    rq_refined: float = 0.0
+    verdict: str = "go"
+    phase_label: str = ""
+    plain_summary: str = ""
+    chemist_detail: str = ""
+
+
 class EnvFateAssessmentResponse(BaseModel):
     canonical_smiles: str
     inchikey: str
@@ -290,6 +310,7 @@ class EnvFateAssessmentResponse(BaseModel):
     degradate_trap_count: int = 0
     degradates: List[EnvDegradateItem] = Field(default_factory=list)
     exposure: ExposureRiskBlock
+    ema_era: Optional[EmaEraBlock] = None
     jurisdictions: List[JurisdictionVerdict] = Field(default_factory=list)
     higher_tier_studies: List[HigherTierStudyItem] = Field(default_factory=list)
     recommended_mitigations: List[str] = Field(default_factory=list)

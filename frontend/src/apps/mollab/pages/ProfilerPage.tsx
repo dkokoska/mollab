@@ -247,6 +247,8 @@ export const ProfilerPage: React.FC<Props> = ({
   const [envUsePattern, setEnvUsePattern] = useState<"foliar_spray" | "soil_incorporated" | "seed_treatment">("foliar_spray");
   const [envSoilPh, setEnvSoilPh] = useState<number>(6.5);
   const [envBufferM, setEnvBufferM] = useState<number>(5);
+  const [emaDailyDoseMg, setEmaDailyDoseMg] = useState<number>(100);
+  const [emaFpen, setEmaFpen] = useState<number>(0.01);
   const [envNumApps, setEnvNumApps] = useState<number>(1);
   const [envUseAnchors, setEnvUseAnchors] = useState<boolean>(true);
   const [envDegradateFilter, setEnvDegradateFilter] = useState<"all" | "hydrolysis" | "microbial" | "photolysis" | "traps">("all");
@@ -750,6 +752,8 @@ export const ProfilerPage: React.FC<Props> = ({
       bufferM: number;
       numApps: number;
       useAnchors: boolean;
+      dailyDoseMg: number;
+      fPen: number;
       force: boolean;
     }>
   ) => {
@@ -761,6 +765,8 @@ export const ProfilerPage: React.FC<Props> = ({
     const buf = overrides?.bufferM ?? envBufferM;
     const apps = overrides?.numApps ?? envNumApps;
     const anchors = overrides?.useAnchors ?? envUseAnchors;
+    const dose = overrides?.dailyDoseMg ?? emaDailyDoseMg;
+    const fpen = overrides?.fPen ?? emaFpen;
     setEnvFateLoading(true);
     setEnvFateErr(null);
     try {
@@ -774,6 +780,8 @@ export const ProfilerPage: React.FC<Props> = ({
         domain_profile: domainProfile,
         include_admet: true,
         use_experimental_anchors: anchors,
+        daily_dose_mg: dose,
+        f_pen: fpen,
         force: overrides?.force ?? false,
       });
       if (reqSeq === profileSeqRef.current) setEnvFateData(res);
@@ -1597,6 +1605,10 @@ export const ProfilerPage: React.FC<Props> = ({
                 setEnvNumApps={setEnvNumApps}
                 envUseAnchors={envUseAnchors}
                 setEnvUseAnchors={setEnvUseAnchors}
+                emaDailyDoseMg={emaDailyDoseMg}
+                setEmaDailyDoseMg={setEmaDailyDoseMg}
+                emaFpen={emaFpen}
+                setEmaFpen={setEmaFpen}
                 onRunEnvFate={(ov) => void handleRunEnvFate(ov)}
                 showStudiesPanel={showStudiesPanel}
                 setShowStudiesPanel={setShowStudiesPanel}

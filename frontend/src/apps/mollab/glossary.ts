@@ -1147,4 +1147,25 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
     ideal: "SI ≥ 20× (wide window) · RF ≤ 3× (resilient)",
     why: "Quantifies safety margins and directly validates Docking selectivity and TSR ΔΔG predictions.",
   },
+  ema_era_pec_sw: {
+    title: "EMA ERA PEC_surfacewater (Human Pharma)",
+    summary:
+      "European Medicines Agency (2024) Phase I predicted surface-water concentration: PEC_sw = (DOSEai × F_pen) / (200 L/inhab/d × 10) × 1000 (µg/L). Values ≥ 0.01 µg/L trigger Phase II aquatic toxicity testing; log Kow > 4.5 independently triggers PBT/vPvB screening.",
+    ideal: "PEC_sw < 0.01 µg/L (Phase I Stop) & log Kow ≤ 4.5",
+    why: "Human pharmaceuticals excreted into wastewater require formal EU environmental risk assessment during marketing authorization.",
+  },
+  nozzle_drift_reduction: {
+    title: "Spray Nozzle Drift Reduction (JKI 50/75/90%)",
+    summary:
+      "Coarse-droplet air-induction spray nozzles rated to reduce off-target downwind spray drift by 50%, 75%, or 90% relative to FOCUS Ganzelmeier standard flat-fan baselines.",
+    ideal: "75–90% drift-reducing nozzle near water bodies",
+    why: "Pairs with vegetative buffer strips to meet EU/EPA aquatic and non-target plant risk limits.",
+  },
+  soil_ph_koc_sweep: {
+    title: "Soil pH 4.5–8.5 Sorption & GUS Sweep",
+    summary:
+      "Evaluates how field soil pH shifts ionization state, organic-carbon sorption (log Koc), and Gustafson GUS leaching score across acidic to alkaline soils.",
+    ideal: "ΔGUS < 0.6 (pH-stable mobility across regions)",
+    why: "Weak acids (e.g., 2,4-D, sulfonylureas) become anionic and sharply more mobile in alkaline soils (pH > 7).",
+  },
 };

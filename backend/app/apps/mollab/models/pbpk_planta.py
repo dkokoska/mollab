@@ -644,6 +644,23 @@ class SoilLeachingRequest(BaseModel):
     rainfall_regime: str = Field(default="normal")
     buffer_width_m: float = Field(default=5.0, ge=0.0, le=30.0)
     water_table_depth_cm: float = Field(default=120.0, ge=30.0, le=300.0)
+    nozzle_drift_class: str = Field(default="standard")
+
+
+class NozzleDriftOption(BaseModel):
+    nozzle_class: str
+    label: str
+    reduction_pct: float
+    drift_pct: float
+
+
+class SoilPhSweepPoint(BaseModel):
+    soil_ph: float
+    log_koc: float
+    gus_score: float
+    gus_class: str
+    retardation_factor: float
+    parent_max_depth_cm: float
 
 
 class SoilDepthPoint(BaseModel):
@@ -676,6 +693,14 @@ class SoilLeachingResponse(BaseModel):
     verdict: str
     verdict_label: str
     depth_profile: List[SoilDepthPoint] = Field(default_factory=list)
+    nozzle_drift_class: str = "standard"
+    nozzle_drift_reduction_pct: float = 0.0
+    baseline_drift_pct: float = 0.0
+    mitigated_drift_pct: float = 0.0
+    nozzle_comparison: List[NozzleDriftOption] = Field(default_factory=list)
+    ph_sensitivity_sweep: List[SoilPhSweepPoint] = Field(default_factory=list)
+    ph_sensitivity_delta_gus: float = 0.0
+    ionizable_ph_warning: bool = False
     warnings: List[str] = Field(default_factory=list)
     layperson_summary: str
     chemist_summary: str

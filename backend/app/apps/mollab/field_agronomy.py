@@ -682,6 +682,17 @@ def simulate_soil_column_leaching(payload: Dict[str, Any]) -> Dict[str, Any]:
     rainfall_regime = (payload.get("rainfall_regime") or "normal").strip()
     buffer_width_m = max(0.0, min(30.0, float(payload.get("buffer_width_m", 5.0))))
     water_table_depth_cm = max(30.0, min(300.0, float(payload.get("water_table_depth_cm", 120.0))))
+    nozzle_drift_class = str(payload.get("nozzle_drift_class") or "standard").strip().lower()
+    nozzle_specs = [
+        ("standard", "Standard Flat-Fan (0%)", 0.0),
+        ("air_50", "50% Air-Induction (JKI)", 50.0),
+        ("air_75", "75% Low-Drift (JKI)", 75.0),
+        ("air_90", "90% Ultra-Low-Drift (JKI)", 90.0),
+    ]
+    nozzle_map = {k: red for k, _, red in nozzle_specs}
+    if nozzle_drift_class not in nozzle_map:
+        nozzle_drift_class = "standard"
+    nozzle_reduction_pct = nozzle_map[nozzle_drift_class]
 
     profile = compute_full_rdkit_profile(smiles, domain_profile="agro_herbicide")
     mol = profile.get("mol")
@@ -771,7 +782,52 @@ def simulate_soil_column_leaching(payload: Dict[str, Any]) -> Dict[str, Any]:
     elif runoff_edge_of_field_pct > 4.0 or tfa_warning:
         recommended_min_buffer_m = 10.0
 
+    # FOCUS Ganzelmeier field-crop spray drift % at buffer distance & nozzle reduction
+    baseline_drift_pct = round(min(2.77, 2.77 * (max(1.0, buffer_width_m) ** -0.97)), 3)
+    mitigated_drift_pct = round(baseline_drift_pct * (1.0 - nozzle_reduction_pct / 100.0), 3)
+    nozzle_comparison = [
+        {
+            "nozzle_class": k,
+            "label": lbl,
+            "reduction_pct": red,
+            "drift_pct": round(baseline_drift_pct * (1.0 - red / 100.0), 3),
+        }
+        for k, lbl, red in nozzle_specs
+    ]
+
+    # Soil pH 4.5 -> 8.5 ionization / sorption / GUS sensitivity sweep
+    ph_sensitivity_sweep: List[Dict[str, Any]] = []
+    for ph_pt in (4.5, 5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5):
+        lk_pt = float(compute_log_koc_at_ph(clogp, acidic_pka, basic_pka, ph_pt, canon))
+        koc_pt = 10.0 ** lk_pt
+        kd_pt = koc_pt * soil["f_oc"]
+        rf_pt = max(1.02, 1.0 + (soil["rho_b"] * kd_pt) / soil["theta_v"])
+        gus_pt = float(compute_gus(dt50_days, lk_pt))
+        peak_pt = min(220.0, (pore_front_cm / rf_pt) * 0.85)
+        max_depth_pt = min(240.0, peak_pt * 1.9 + 6.0)
+        ph_sensitivity_sweep.append(
+            {
+                "soil_ph": ph_pt,
+                "log_koc": round(lk_pt, 2),
+                "gus_score": round(gus_pt, 2),
+                "gus_class": classify_gus(gus_pt),
+                "retardation_factor": round(rf_pt, 2),
+                "parent_max_depth_cm": round(max_depth_pt, 0),
+            }
+        )
+    gus_vals = [p["gus_score"] for p in ph_sensitivity_sweep]
+    ph_sensitivity_delta_gus = round(max(gus_vals) - min(gus_vals), 2) if gus_vals else 0.0
+    ionizable_ph_warning = ph_sensitivity_delta_gus >= 0.6
+
     warnings: List[str] = []
+    if baseline_drift_pct > 0.5 and nozzle_drift_class == "standard":
+        warnings.append(
+            f"Off-target spray drift at {max(1.0, buffer_width_m):.0f} m is {baseline_drift_pct:.2f}% with a standard nozzle — switching to 75–90% air-induction nozzles drops drift to {baseline_drift_pct * 0.25:.2f}–{baseline_drift_pct * 0.10:.2f}%."
+        )
+    if ionizable_ph_warning:
+        warnings.append(
+            f"High pH-dependent leaching swing (ΔGUS = {ph_sensitivity_delta_gus:.2f} across soil pH 4.5–8.5): verify local field soil pH before extrapolating mobility."
+        )
     if tfa_warning:
         warnings.append(
             "PFAS/TFA precursor (-CF3 group detected): parent breakdown forms Trifluoroacetic Acid (TFA), a non-degrading mobile anion that bypasses clay/OM sorption and reaches groundwater."
@@ -839,6 +895,14 @@ def simulate_soil_column_leaching(payload: Dict[str, Any]) -> Dict[str, Any]:
         "verdict": verdict,
         "verdict_label": verdict_label,
         "depth_profile": depth_profile,
+        "nozzle_drift_class": nozzle_drift_class,
+        "nozzle_drift_reduction_pct": nozzle_reduction_pct,
+        "baseline_drift_pct": baseline_drift_pct,
+        "mitigated_drift_pct": mitigated_drift_pct,
+        "nozzle_comparison": nozzle_comparison,
+        "ph_sensitivity_sweep": ph_sensitivity_sweep,
+        "ph_sensitivity_delta_gus": ph_sensitivity_delta_gus,
+        "ionizable_ph_warning": ionizable_ph_warning,
         "warnings": warnings,
         "layperson_summary": layperson_summary,
         "chemist_summary": chemist_summary,

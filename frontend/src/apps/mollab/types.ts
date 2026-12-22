@@ -1982,6 +1982,24 @@ export interface EnvMeasuredAnchorItem {
   guideline: string;
 }
 
+export interface EmaEraBlock {
+  daily_dose_mg: number;
+  f_pen: number;
+  pec_sw_ug_l: number;
+  action_limit_ug_l: number;
+  phase2_triggered: boolean;
+  pbt_screen_triggered: boolean;
+  stp_removal_pct: number;
+  pec_sw_refined_ug_l: number;
+  pnec_sw_ug_l: number;
+  rq_phase2: number;
+  rq_refined: number;
+  verdict: "go" | "caution" | "stop" | string;
+  phase_label: string;
+  plain_summary: string;
+  chemist_detail: string;
+}
+
 export interface EnvFateAssessmentResponse {
   canonical_smiles: string;
   inchikey: string;
@@ -1999,6 +2017,7 @@ export interface EnvFateAssessmentResponse {
   degradate_trap_count: number;
   degradates: EnvDegradateItem[];
   exposure: ExposureRiskBlock;
+  ema_era?: EmaEraBlock | null;
   jurisdictions: JurisdictionVerdict[];
   higher_tier_studies: HigherTierStudyItem[];
   recommended_mitigations: string[];
@@ -2785,6 +2804,22 @@ export interface SoilDepthPoint {
   tfa_degradate_pct: number;
 }
 
+export interface NozzleDriftOption {
+  nozzle_class: string;
+  label: string;
+  reduction_pct: number;
+  drift_pct: number;
+}
+
+export interface SoilPhSweepPoint {
+  soil_ph: number;
+  log_koc: number;
+  gus_score: number;
+  gus_class: string;
+  retardation_factor: number;
+  parent_max_depth_cm: number;
+}
+
 export interface SoilLeachingResponse {
   canonical_smiles: string;
   soil_texture: string;
@@ -2809,6 +2844,14 @@ export interface SoilLeachingResponse {
   verdict: "go" | "caution" | "stop" | string;
   verdict_label: string;
   depth_profile: SoilDepthPoint[];
+  nozzle_drift_class?: string;
+  nozzle_drift_reduction_pct?: number;
+  baseline_drift_pct?: number;
+  mitigated_drift_pct?: number;
+  nozzle_comparison?: NozzleDriftOption[];
+  ph_sensitivity_sweep?: SoilPhSweepPoint[];
+  ph_sensitivity_delta_gus?: number;
+  ionizable_ph_warning?: boolean;
   warnings: string[];
   layperson_summary: string;
   chemist_summary: string;
