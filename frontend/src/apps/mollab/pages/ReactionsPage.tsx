@@ -9,6 +9,7 @@ import {
   Orbit,
   Play,
   RefreshCw,
+  Scale,
   ShieldAlert,
   Sparkles,
   Square,
@@ -30,6 +31,7 @@ import type {
   ReactionReagentItem,
   ReactionSimulateResponse,
   ReactionTemplateMeta,
+  StoichiometryHandoff,
 } from "../types";
 import { ReactionQuizTab } from "./reactions/ReactionQuizTab";
 
@@ -46,6 +48,8 @@ interface Props {
   onOpenInSpectra: (smiles: string, name: string) => void;
   onOpenInPhysOrg: (smiles: string, name: string) => void;
   onOpenInProfiler: (smiles: string, name: string) => void;
+  onSendToStoichiometry?: (handoff: Omit<StoichiometryHandoff, "seq">) => void;
+  onOpenInLeadLab?: (smiles: string, name: string) => void;
   onLibraryChanged?: () => void;
 }
 
@@ -57,6 +61,8 @@ export const ReactionsPage: React.FC<Props> = ({
   onOpenInSpectra,
   onOpenInPhysOrg,
   onOpenInProfiler,
+  onSendToStoichiometry,
+  onOpenInLeadLab,
   onLibraryChanged,
 }) => {
   const [subTab, setSubTab] = useState<ReactionsTabId>("mix");
@@ -718,6 +724,58 @@ export const ReactionsPage: React.FC<Props> = ({
                               <FlaskConical className="w-3 h-3 shrink-0" />
                               <span>Profiler</span>
                             </button>
+                            {onSendToStoichiometry && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const prodTitle = `${rxn.name.split("(")[0].trim()} Product`;
+                                  const reagents: StoichiometryHandoff["reagents"] = [
+                                    {
+                                      name: simRes.reactant_a.name || "Reactant A",
+                                      smiles: simRes.reactant_a.canonical_smiles,
+                                      mw: simRes.reactant_a.mw || 150,
+                                      eq: 1.0,
+                                      role: "limiting",
+                                      purityPct: 98,
+                                    },
+                                  ];
+                                  if (simRes.reactant_b) {
+                                    reagents.push({
+                                      name: simRes.reactant_b.name || "Reactant B",
+                                      smiles: simRes.reactant_b.canonical_smiles,
+                                      mw: simRes.reactant_b.mw || 120,
+                                      eq: 1.15,
+                                      role: "reagent",
+                                      purityPct: 98,
+                                    });
+                                  }
+                                  onSendToStoichiometry({
+                                    title: rxn.name,
+                                    productName: prodTitle,
+                                    productSmiles: prod.canonical_smiles,
+                                    productMw: prod.mw,
+                                    reagents,
+                                    solvent: rxn.conditions || undefined,
+                                  });
+                                }}
+                                title="Scale this reaction in Bench → Stoichiometry & Yield"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-[10.5px] font-semibold whitespace-nowrap shrink-0"
+                              >
+                                <Scale className="w-3 h-3 shrink-0" />
+                                <span>Stoichiometry →</span>
+                              </button>
+                            )}
+                            {onOpenInLeadLab && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenInLeadLab(prod.canonical_smiles, `${rxn.name.split("(")[0].trim()} Product`)}
+                                title="Open product in Lead Lab"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-950 hover:bg-indigo-500/15 border border-slate-700 text-indigo-200 text-[10.5px] font-semibold whitespace-nowrap shrink-0"
+                              >
+                                <Sparkles className="w-3 h-3 shrink-0" />
+                                <span>Lead Lab</span>
+                              </button>
+                            )}
                           </div>
                         </div>
                       ))}

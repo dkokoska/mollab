@@ -12,6 +12,7 @@ import {
   History,
   Play,
   RefreshCw,
+  Scale,
   ShieldAlert,
   Sparkles,
   Wand2,
@@ -47,6 +48,7 @@ import type {
   LeadTriageResponse,
   QsarModelSummary,
   RetrosynthesisResponse,
+  StoichiometryHandoff,
 } from "../types";
 
 type AudienceMode = "dual" | "plain" | "chemist";
@@ -69,6 +71,8 @@ interface Props {
   onOpenProfiler: (smiles: string, name: string) => void;
   onAddToCompare: (smiles: string, name: string) => void;
   onSendToCompare?: (items: { name: string; smiles: string }[]) => void;
+  onSendToStoichiometry?: (handoff: Omit<StoichiometryHandoff, "seq">) => void;
+  onOpenBenchFormulation?: (smiles: string, name: string) => void;
   onLibraryChanged?: () => void;
   onOpenPbpkOverlay: (compounds: { name: string; smiles: string }[]) => void;
 }
@@ -85,6 +89,8 @@ export const LeadLabPage: React.FC<Props> = ({
   onOpenProfiler,
   onAddToCompare,
   onSendToCompare,
+  onSendToStoichiometry,
+  onOpenBenchFormulation,
   onLibraryChanged,
   onOpenPbpkOverlay,
 }) => {
@@ -1165,18 +1171,18 @@ export const LeadLabPage: React.FC<Props> = ({
                     </div>
 
                     <div className="space-y-1.5 pt-1">
-                      <div className="grid grid-cols-4 gap-1">
+                      <div className={`grid gap-1 ${onOpenBenchFormulation ? "grid-cols-5" : "grid-cols-4"}`}>
                         <button
                           type="button"
                           onClick={() => onOpenProfiler(cand.canonical_smiles, cand.name)}
-                          className="px-1.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 text-[10px] font-semibold"
+                          className="px-1 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 text-[10px] font-semibold whitespace-nowrap"
                         >
                           Profile
                         </button>
                         <button
                           type="button"
                           onClick={() => void handleRunRetro(cand.canonical_smiles, cand.name, false)}
-                          className="px-1.5 py-1 rounded bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/40 text-violet-200 text-[10px] font-semibold"
+                          className="px-1 py-1 rounded bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/40 text-violet-200 text-[10px] font-semibold whitespace-nowrap"
                         >
                           Synth
                         </button>
@@ -1188,14 +1194,24 @@ export const LeadLabPage: React.FC<Props> = ({
                               { name: cand.name, smiles: cand.canonical_smiles },
                             ])
                           }
-                          className="px-1.5 py-1 rounded bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-[10px] font-semibold"
+                          className="px-1 py-1 rounded bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-[10px] font-semibold whitespace-nowrap"
                         >
                           PBPK
                         </button>
+                        {onOpenBenchFormulation && (
+                          <button
+                            type="button"
+                            title="Open in Bench → Formulation"
+                            onClick={() => onOpenBenchFormulation(cand.canonical_smiles, cand.name)}
+                            className="px-1 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-[10px] font-semibold whitespace-nowrap"
+                          >
+                            Form
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onAddToCompare(cand.canonical_smiles, cand.name)}
-                          className="px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px]"
+                          className="px-1 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] whitespace-nowrap"
                         >
                           + Comp
                         </button>
@@ -1503,9 +1519,69 @@ export const LeadLabPage: React.FC<Props> = ({
                     </span>
                     <span className="text-sm font-semibold text-slate-100">{st.reaction_name}</span>
                   </div>
-                  <span className="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-cyan-200 font-semibold">
-                    Est. Yield: {st.expected_yield}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-cyan-200 font-semibold">
+                      Est. Yield: {st.expected_yield}
+                    </span>
+                    {onSendToStoichiometry && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const smList = (st.reactants_smiles || "")
+                            .split(".")
+                            .map((x) => x.trim())
+                            .filter(Boolean);
+                          const bySmi = new Map(
+                            retroRes.starting_materials.map((m) => [m.smiles.trim(), m])
+                          );
+                          const reagents: StoichiometryHandoff["reagents"] = smList.map((smi, ri) => {
+                            const mat = bySmi.get(smi);
+                            return {
+                              name: mat?.name || `Reactant ${ri + 1}`,
+                              smiles: smi,
+                              mw: mat?.mw && mat.mw > 0 ? mat.mw : 150,
+                              eq: ri === 0 ? 1.0 : 1.15,
+                              role: ri === 0 ? "limiting" : "reagent",
+                              purityPct: 98,
+                            };
+                          });
+                          if (reagents.length === 0) {
+                            reagents.push({
+                              name: "Starting Material",
+                              smiles: st.reactants_smiles,
+                              mw: 150,
+                              eq: 1.0,
+                              role: "limiting",
+                              purityPct: 98,
+                            });
+                          }
+                          const isFinal = idx === retroRes.steps.length - 1;
+                          const prodMw =
+                            isFinal && triage?.mw && triage.mw > 0
+                              ? triage.mw
+                              : Math.max(
+                                  100,
+                                  reagents.reduce((acc, r) => acc + r.mw, 0) * 0.9
+                                );
+                          onSendToStoichiometry({
+                            title: `Step ${st.step_number}: ${st.reaction_name}`,
+                            productName: isFinal
+                              ? retroRes.target_name || "Target Product"
+                              : `Intermediate ${st.step_number}`,
+                            productSmiles: st.product_smiles,
+                            productMw: Number(prodMw.toFixed(2)),
+                            reagents,
+                            solvent: st.solvent || undefined,
+                          });
+                        }}
+                        title="Pre-fill this step in Bench → Stoichiometry & Yield"
+                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-[11px] font-semibold whitespace-nowrap shrink-0"
+                      >
+                        <Scale className="w-3 h-3 shrink-0" />
+                        <span>Scale in Bench Stoichiometry →</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-11 gap-3 items-center">

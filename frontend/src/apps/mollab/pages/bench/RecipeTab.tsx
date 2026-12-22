@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Beaker, Calculator } from "lucide-react";
+import { AlertTriangle, Beaker, Calculator, Scale } from "lucide-react";
+import { SubTabBar } from "../../../../core/components/AlphaTabs";
 import { mollabApi } from "../../api";
 import { SaveToNotebookButton } from "../../components/SaveToNotebookButton";
+import { StoichiometrySubPanel } from "./StoichiometrySubPanel";
 import type {
   BenchBufferRecipeResponse,
   BenchBufferSystem,
   BenchStockRecipeResponse,
+  StoichiometryHandoff,
 } from "../../types";
 
 type AudienceMode = "dual" | "plain" | "chemist";
@@ -16,6 +19,7 @@ interface Props {
   activeProjectId?: number | "";
   audience: AudienceMode;
   buffers: BenchBufferSystem[];
+  requestedRecipeMode?: { mode: "stock" | "stoich"; handoff?: StoichiometryHandoff; seq: number } | null;
 }
 
 export const RecipeTab: React.FC<Props> = ({
@@ -24,7 +28,17 @@ export const RecipeTab: React.FC<Props> = ({
   activeProjectId,
   audience,
   buffers,
+  requestedRecipeMode = null,
 }) => {
+  const [subMode, setSubMode] = useState<"stock" | "stoich">(requestedRecipeMode?.mode ?? "stock");
+  const [stoichHandoff, setStoichHandoff] = useState<StoichiometryHandoff | null>(
+    requestedRecipeMode?.handoff ?? null
+  );
+  useEffect(() => {
+    if (!requestedRecipeMode) return;
+    setSubMode(requestedRecipeMode.mode);
+    if (requestedRecipeMode.handoff) setStoichHandoff(requestedRecipeMode.handoff);
+  }, [requestedRecipeMode]);
   // Stock + Serial dilution inputs
   const [targetConc, setTargetConc] = useState(10);
   const [concUnit, setConcUnit] = useState("mM");
@@ -98,11 +112,29 @@ export const RecipeTab: React.FC<Props> = ({
 
   return (
     <div className="space-y-4">
-      {err && (
-        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/35 text-xs text-rose-200">{err}</div>
-      )}
+      <SubTabBar
+        ariaLabel="Bench recipe and stoichiometry modes"
+        activeId={subMode}
+        onChange={setSubMode}
+        tabs={[
+          { id: "stock", label: "Stock & Buffer Prep", icon: <Beaker className="w-3.5 h-3.5" /> },
+          { id: "stoich", label: "Reaction Stoichiometry & Yield", icon: <Scale className="w-3.5 h-3.5" /> },
+        ]}
+      />
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+      {subMode === "stoich" ? (
+        <StoichiometrySubPanel
+          activeProjectId={activeProjectId}
+          audience={audience}
+          incomingHandoff={stoichHandoff}
+        />
+      ) : (
+        <>
+          {err && (
+            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/35 text-xs text-rose-200">{err}</div>
+          )}
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
         {/* Left: MW-Aware Stock & Serial Dilution Plate Planner */}
         <div className="xl:col-span-7 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -451,6 +483,8 @@ export const RecipeTab: React.FC<Props> = ({
           )}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };

@@ -9,8 +9,10 @@ import {
   FlaskConical,
   Play,
   RefreshCw,
+  Scale,
   Sparkles,
   Square,
+  Target,
   Waves,
 } from "lucide-react";
 import {
@@ -35,6 +37,7 @@ import { useAudienceMode } from "../useAudienceMode";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   AnalyticalBundleResponse,
+  DomainProfileId,
   IrBand,
   MsFragmentPeak,
   NmrCarbonSignal,
@@ -44,10 +47,11 @@ import type {
   SampleInstrumentDatasetMeta,
   SpectraPresetItem,
 } from "../types";
+import { HrmsAndHplcPanel } from "./spectra/HrmsAndHplcPanel";
 import { InstrumentTab } from "./spectra/InstrumentTab";
 import { MysteryGameTab } from "./spectra/MysteryGameTab";
 
-type SpectraTabId = "ir" | "ms" | "nmr" | "instrument" | "mystery";
+export type SpectraTabId = "ir" | "ms" | "nmr" | "lcms" | "instrument" | "mystery";
 type AudienceMode = "dual" | "plain" | "chemist";
 
 const SPECTRA_AUDIENCE_KEY = "mollab_spectra_audience_v1";
@@ -56,7 +60,11 @@ interface Props {
   activeSmiles: string;
   activeName: string;
   activeProjectId?: number | "";
+  domainProfile?: DomainProfileId;
+  requestedSubTab?: { tab: SpectraTabId; seq: number } | null;
   onChangeActive: (smiles: string, name: string) => void;
+  onOpenProfiler?: (smiles: string, name: string) => void;
+  onOpenBenchCalibration?: () => void;
   onLibraryChanged?: () => void;
 }
 
@@ -72,10 +80,17 @@ export const SpectraPage: React.FC<Props> = ({
   activeSmiles,
   activeName,
   activeProjectId,
+  domainProfile = "pharma",
+  requestedSubTab = null,
   onChangeActive,
+  onOpenProfiler,
+  onOpenBenchCalibration,
   onLibraryChanged,
 }) => {
-  const [subTab, setSubTab] = useState<SpectraTabId>("ir");
+  const [subTab, setSubTab] = useState<SpectraTabId>(requestedSubTab?.tab ?? "ir");
+  useEffect(() => {
+    if (requestedSubTab?.tab) setSubTab(requestedSubTab.tab);
+  }, [requestedSubTab]);
   const [audience, setAudience] = useAudienceMode();
 
   const [bundle, setBundle] = useState<AnalyticalBundleResponse | null>(null);
@@ -349,6 +364,29 @@ export const SpectraPage: React.FC<Props> = ({
               ))}
             </div>
 
+            {onOpenProfiler && (
+              <button
+                type="button"
+                onClick={() => onOpenProfiler(bundle?.canonical_smiles || activeSmiles, activeName || bundle?.name || "")}
+                title="Open active compound in Profiler"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-emerald-500/15 border border-slate-700 text-emerald-200 text-[11px] font-semibold whitespace-nowrap shrink-0"
+              >
+                <FlaskConical className="w-3.5 h-3.5 shrink-0" />
+                <span>Profiler</span>
+              </button>
+            )}
+            {onOpenBenchCalibration && (
+              <button
+                type="button"
+                onClick={onOpenBenchCalibration}
+                title="Jump to Bench Calibration & Standard Curves"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-amber-500/15 border border-slate-700 text-amber-200 text-[11px] font-semibold whitespace-nowrap shrink-0"
+              >
+                <Scale className="w-3.5 h-3.5 shrink-0" />
+                <span>Bench Cal</span>
+              </button>
+            )}
+
             {bundle && (
               <SaveToNotebookButton
                 entryKey={`spectra:${bundle.canonical_smiles}`}
@@ -456,6 +494,12 @@ export const SpectraPage: React.FC<Props> = ({
             badge: bundle ? `${bundle.nmr.unique_proton_signals}/${bundle.nmr.unique_carbon_signals}` : undefined,
           },
           {
+            id: "lcms",
+            label: "HRMS & HPLC Scout",
+            icon: <Target className="w-3.5 h-3.5" />,
+            dot: "cyan",
+          },
+          {
             id: "instrument",
             label: "Instrument Data & HPLC",
             icon: <FileSpreadsheet className="w-3.5 h-3.5" />,
@@ -470,7 +514,7 @@ export const SpectraPage: React.FC<Props> = ({
         ]}
       />
 
-      {err && subTab !== "instrument" && subTab !== "mystery" && (
+      {err && subTab !== "lcms" && subTab !== "instrument" && subTab !== "mystery" && (
         <div className="rounded-xl bg-rose-500/12 border border-rose-500/35 px-4 py-3 flex items-center justify-between gap-3 text-xs text-rose-200">
           <span>{err}</span>
           <button
@@ -1078,7 +1122,19 @@ export const SpectraPage: React.FC<Props> = ({
         </div>
       )}
 
-      {/* ── TAB 4: INSTRUMENT DATA & CHROMATOGRAPHY ─────────────────────────── */}
+      {/* ── TAB 4: HRMS EXACT MASS WATCHLIST & HPLC METHOD SCOUT ─────────────── */}
+      {subTab === "lcms" && (
+        <HrmsAndHplcPanel
+          activeSmiles={bundle?.canonical_smiles || activeSmiles}
+          activeName={activeName || bundle?.name || ""}
+          activeProjectId={activeProjectId}
+          domainProfile={domainProfile}
+          audience={audience}
+          onSelectSpecies={(smi, nm) => onChangeActive(smi, nm)}
+        />
+      )}
+
+      {/* ── TAB 5: INSTRUMENT DATA & CHROMATOGRAPHY ─────────────────────────── */}
       {subTab === "instrument" && (
         <InstrumentTab
           activeSmiles={bundle?.canonical_smiles || activeSmiles}

@@ -8,6 +8,7 @@ import type {
   BenchPresetsResponse,
   DomainProfileId,
   PbpkMeasuredOverrideHandoff,
+  StoichiometryHandoff,
   WetlabAssayPresetsResponse,
 } from "../types";
 import { useAudienceMode } from "../useAudienceMode";
@@ -38,7 +39,13 @@ interface Props {
   activeName: string;
   activeProjectId?: number | "";
   domainProfile?: DomainProfileId;
-  requestedSubTab?: { tab: BenchTabId; plateSubMode?: "plate_qc" | "paired_dr" | "enzymology" | "dsf" | "synergy"; seq: number } | null;
+  requestedSubTab?: {
+    tab: BenchTabId;
+    plateSubMode?: "plate_qc" | "paired_dr" | "enzymology" | "dsf" | "synergy";
+    recipeMode?: "stock" | "stoich";
+    stoichHandoff?: StoichiometryHandoff;
+    seq: number;
+  } | null;
   onOpenFieldLab?: () => void;
   onSendToPbpk?: (handoff: Omit<PbpkMeasuredOverrideHandoff, "seq">) => void;
   onAnchorEnvFate?: (smiles: string, name: string) => void;
@@ -277,6 +284,11 @@ export const BenchPage: React.FC<Props> = ({
           activeProjectId={activeProjectId}
           audience={audience}
           buffers={presets.buffers}
+          requestedRecipeMode={
+            requestedSubTab?.tab === "recipes" && requestedSubTab?.recipeMode
+              ? { mode: requestedSubTab.recipeMode, handoff: requestedSubTab.stoichHandoff, seq: requestedSubTab.seq }
+              : null
+          }
         />
       )}
 

@@ -280,6 +280,12 @@ export const MolLabApp: React.FC<AppShellProps> = ({
       | "plate_potency"
       | "env_fate";
     plateSubMode?: "plate_qc" | "paired_dr" | "enzymology" | "dsf" | "synergy";
+    recipeMode?: "stock" | "stoich";
+    stoichHandoff?: import("./types").StoichiometryHandoff;
+    seq: number;
+  } | null>(null);
+  const [requestedSpectraSubTab, setRequestedSpectraSubTab] = useState<{
+    tab: "ir" | "ms" | "nmr" | "lcms" | "instrument" | "mystery";
     seq: number;
   } | null>(null);
   const [requestedPbpkOverrides, setRequestedPbpkOverrides] = useState<{
@@ -1905,7 +1911,17 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           activeSmiles={activeSmiles}
           activeName={activeName}
           activeProjectId={activeProjectId}
+          domainProfile={domainProfile}
+          requestedSubTab={requestedSpectraSubTab}
           onChangeActive={(s, n) => updateActiveCompound(s, n)}
+          onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
+          onOpenBenchCalibration={() => {
+            setRequestedBenchTab((prev) => ({
+              tab: "calibration",
+              seq: (prev?.seq ?? 0) + 1,
+            }));
+            onNavigateHash("#/mollab/bench");
+          }}
           onLibraryChanged={refreshProjects}
         />
       )}
@@ -1928,6 +1944,17 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           onOpenInSpectra={(s, n) => handleSelectCompound(s, n, "spectra")}
           onOpenInPhysOrg={(s, n) => handleSelectCompound(s, n, "physorg")}
           onOpenInProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
+          onSendToStoichiometry={(handoff) => {
+            const seq = Date.now();
+            setRequestedBenchTab({
+              tab: "recipes",
+              recipeMode: "stoich",
+              stoichHandoff: { ...handoff, seq },
+              seq,
+            });
+            onNavigateHash("#/mollab/bench");
+          }}
+          onOpenInLeadLab={(s, n) => handleSelectCompound(s, n, "leadlab")}
           onLibraryChanged={refreshProjects}
         />
       )}
@@ -2128,6 +2155,24 @@ export const MolLabApp: React.FC<AppShellProps> = ({
             addToWorkingSet(items);
             onNavigateHash("#/mollab/compare");
           }}
+          onSendToStoichiometry={(handoff) => {
+            const seq = Date.now();
+            setRequestedBenchTab({
+              tab: "recipes",
+              recipeMode: "stoich",
+              stoichHandoff: { ...handoff, seq },
+              seq,
+            });
+            onNavigateHash("#/mollab/bench");
+          }}
+          onOpenBenchFormulation={(s, n) => {
+            updateActiveCompound(s, n);
+            setRequestedBenchTab((prev) => ({
+              tab: "formulation",
+              seq: (prev?.seq ?? 0) + 1,
+            }));
+            onNavigateHash("#/mollab/bench");
+          }}
           onLibraryChanged={refreshProjects}
           onOpenPbpkOverlay={handleOpenPbpkOverlay}
         />
@@ -2277,8 +2322,16 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           if (cmd.type === "route") {
             onNavigateHash(cmd.hash);
           } else if (cmd.type === "bench") {
-            setRequestedBenchTab({ tab: cmd.tab as any, plateSubMode: cmd.plateSubMode as any, seq });
+            setRequestedBenchTab({
+              tab: cmd.tab as any,
+              plateSubMode: cmd.plateSubMode as any,
+              recipeMode: cmd.recipeMode,
+              seq,
+            });
             onNavigateHash("#/mollab/bench");
+          } else if (cmd.type === "spectra") {
+            setRequestedSpectraSubTab({ tab: cmd.tab, seq });
+            onNavigateHash("#/mollab/spectra");
           } else if (cmd.type === "qsar") {
             setPendingQsarSubTab(cmd.subTab);
             onNavigateHash("#/mollab/qsar");

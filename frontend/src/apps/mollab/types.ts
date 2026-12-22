@@ -1100,6 +1100,102 @@ export interface LeadLabHistoryResponse {
   retrosynthesis: LeadLabHistoryItem[];
 }
 
+// ── Wave B: HRMS Watchlist, HPLC Method Scout & Stoichiometry Handoff ────────
+
+export interface HrmsAdductItem {
+  label: string;
+  polarity: "pos" | "neg" | string;
+  mz: number;
+}
+
+export interface HrmsWatchlistSpecies {
+  name: string;
+  kind: "parent" | "metabolite" | "degradate" | string;
+  transform: string;
+  formula: string;
+  exact_mass: number;
+  smiles: string;
+  svg: string;
+  adducts: HrmsAdductItem[];
+}
+
+export interface HrmsMatchItem {
+  species_name: string;
+  kind: string;
+  smiles: string;
+  formula: string;
+  adduct: string;
+  polarity: string;
+  calc_mz: number;
+  observed_mz: number;
+  delta_da: number;
+  delta_ppm: number;
+  within_tol: boolean;
+  match_grade: string;
+}
+
+export interface HrmsWatchlistResponse {
+  parent_name: string;
+  parent_formula: string;
+  parent_exact_mass: number;
+  domain_profile: string;
+  polarity: string;
+  ppm_tol: number;
+  observed_mz?: number | null;
+  watchlist: HrmsWatchlistSpecies[];
+  matches: HrmsMatchItem[];
+  plain_summary: string;
+  chemist_detail: string;
+}
+
+export interface HplcGradientPoint {
+  time_min: number;
+  pct_b: number;
+  phase: string;
+}
+
+export interface HplcScoutResponse {
+  name: string;
+  canonical_smiles: string;
+  column: string;
+  mode: "RP-HPLC" | "HILIC" | string;
+  mobile_phase_a: string;
+  mobile_phase_b: string;
+  recommended_ph: string;
+  gradient_start_b_pct: number;
+  gradient_end_b_pct: number;
+  gradient_time_min: number;
+  ionization_polarity: string;
+  uv_wavelength_nm: string;
+  retention_class: string;
+  domain_qc_title: string;
+  domain_qc_notes: string[];
+  gradient_points: HplcGradientPoint[];
+  plain_summary: string;
+  chemist_detail: string;
+}
+
+export interface StoichiometryReagentRow {
+  name: string;
+  smiles?: string;
+  mw: number;
+  eq: number;
+  role: "limiting" | "reagent" | "catalyst" | "solvent";
+  purityPct?: number;
+  density?: number;
+}
+
+export interface StoichiometryHandoff {
+  title: string;
+  productName: string;
+  productSmiles: string;
+  productMw?: number;
+  reagents: StoichiometryReagentRow[];
+  solvent?: string;
+  expectedYieldPct?: number;
+  seq: number;
+}
+
 export interface Doc2MolCompound {
   compound_id: string;
   name: string;

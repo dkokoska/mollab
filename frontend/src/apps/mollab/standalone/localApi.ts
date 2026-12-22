@@ -15,6 +15,8 @@ import type {
   BricsHopResponse,
   BioisostereResponse,
   DmtaParityResponse,
+  HplcScoutResponse,
+  HrmsWatchlistResponse,
   LeadLabHistoryResponse,
   LeadTriageResponse,
   AdmeAssayRequest,
@@ -3296,4 +3298,131 @@ export const localMolLabApi = {
     lead_opt: [],
     retrosynthesis: [],
   }),
+
+  computeHrmsWatchlist: async (payload: {
+    smiles: string;
+    name?: string;
+    domain_profile?: string;
+    observed_mz?: number | null;
+    polarity?: "pos" | "neg" | "both";
+    ppm_tol?: number;
+  }): Promise<HrmsWatchlistResponse> => {
+    const OCL = await import("openchemlib");
+    const mol = OCL.Molecule.fromSmiles((payload.smiles || "").trim());
+    const mf = mol.getMolecularFormula();
+    const em = Number(mf.absoluteWeight || mf.relativeWeight || 200);
+    const pol = payload.polarity || "pos";
+    const tol = payload.ppm_tol ?? 10;
+    const mkAdducts = (m: number) => {
+      const pos = [
+        { label: "[M+H]+", polarity: "pos", mz: Number((m + 1.007276).toFixed(5)) },
+        { label: "[M+Na]+", polarity: "pos", mz: Number((m + 22.989218).toFixed(5)) },
+        { label: "[M+NH4]+", polarity: "pos", mz: Number((m + 18.033823).toFixed(5)) },
+      ];
+      const neg = [
+        { label: "[M-H]-", polarity: "neg", mz: Number((m - 1.007276).toFixed(5)) },
+        { label: "[M+FA-H]-", polarity: "neg", mz: Number((m + 44.998201).toFixed(5)) },
+        { label: "[M+Cl]-", polarity: "neg", mz: Number((m + 34.969402).toFixed(5)) },
+      ];
+      return pol === "neg" ? neg : pol === "both" ? [...pos, ...neg] : pos;
+    };
+    const parentAds = mkAdducts(em);
+    const plusOAds = mkAdducts(em + 15.994915);
+    const watchlist = [
+      {
+        name: payload.name || mf.formula || "Parent",
+        kind: "parent",
+        transform: "Parent Compound",
+        formula: mf.formula || "",
+        exact_mass: Number(em.toFixed(5)),
+        smiles: payload.smiles,
+        svg: "",
+        adducts: parentAds,
+      },
+      {
+        name: "Hydroxylation (+O)",
+        kind: (payload.domain_profile || "").startsWith("agro_") ? "degradate" : "metabolite",
+        transform: "Predicted +O Mass Shift",
+        formula: `${mf.formula || ""}+O`,
+        exact_mass: Number((em + 15.994915).toFixed(5)),
+        smiles: payload.smiles,
+        svg: "",
+        adducts: plusOAds,
+      },
+    ];
+    const matches =
+      payload.observed_mz && payload.observed_mz > 0
+        ? watchlist
+            .flatMap((sp) =>
+              sp.adducts.map((ad) => {
+                const deltaDa = payload.observed_mz! - ad.mz;
+                const deltaPpm = (deltaDa / ad.mz) * 1e6;
+                return {
+                  species_name: sp.name,
+                  kind: sp.kind,
+                  smiles: sp.smiles,
+                  formula: sp.formula,
+                  adduct: ad.label,
+                  polarity: ad.polarity,
+                  calc_mz: ad.mz,
+                  observed_mz: payload.observed_mz!,
+                  delta_da: Number(deltaDa.toFixed(5)),
+                  delta_ppm: Number(deltaPpm.toFixed(2)),
+                  within_tol: Math.abs(deltaPpm) <= tol,
+                  match_grade: Math.abs(deltaPpm) < 3 ? "Exact (<3 ppm)" : Math.abs(deltaPpm) <= tol ? `Match (≤${tol} ppm)` : "Outside",
+                };
+              })
+            )
+            .sort((a, b) => Math.abs(a.delta_ppm) - Math.abs(b.delta_ppm))
+        : [];
+    return {
+      parent_name: payload.name || mf.formula || "Parent",
+      parent_formula: mf.formula || "",
+      parent_exact_mass: Number(em.toFixed(5)),
+      domain_profile: payload.domain_profile || "agro_herbicide",
+      polarity: pol,
+      ppm_tol: tol,
+      observed_mz: payload.observed_mz ?? null,
+      watchlist,
+      matches,
+      plain_summary: "Offline OpenChemLib exact-mass calculation (+O reference shift). Use live server for full CYP metabolite & soil degradate trees.",
+      chemist_detail: `Monoisotopic exact mass = ${em.toFixed(5)} Da (${mf.formula}).`,
+    };
+  },
+
+  computeHplcMethodScout: async (payload: {
+    smiles: string;
+    name?: string;
+    domain_profile?: string;
+  }): Promise<HplcScoutResponse> => {
+    const isAgro = (payload.domain_profile || "").startsWith("agro_");
+    return {
+      name: payload.name || "Active Molecule",
+      canonical_smiles: payload.smiles,
+      column: "C18 BEH (2.1 × 100 mm, 1.7 µm)",
+      mode: "RP-HPLC",
+      mobile_phase_a: "H2O + 0.1% Formic Acid",
+      mobile_phase_b: "MeCN + 0.1% Formic Acid",
+      recommended_ph: "pH 2.7 (0.1% Formic Acid)",
+      gradient_start_b_pct: 15,
+      gradient_end_b_pct: 95,
+      gradient_time_min: 7.5,
+      ionization_polarity: "ESI+",
+      uv_wavelength_nm: "254 nm / 220 nm",
+      retention_class: "Standard Reversed-Phase (Offline default)",
+      domain_qc_title: isAgro ? "Agro Residue QC (QuEChERS / EU MRL)" : "Pharma Purity QC (ICH Q3A/Q3B)",
+      domain_qc_notes: isAgro
+        ? ["Target EU MRL default LOQ: 0.01 mg/kg in matrix.", "Use matrix-matched calibration standards."]
+        : ["Quantify impurities down to 0.05%–0.10% relative area by UV/CAD."],
+      gradient_points: [
+        { time_min: 0, pct_b: 15, phase: "Initial Hold" },
+        { time_min: 0.8, pct_b: 15, phase: "Gradient Start" },
+        { time_min: 6.0, pct_b: 95, phase: "High-B Ramp" },
+        { time_min: 7.5, pct_b: 95, phase: "Wash Hold" },
+        { time_min: 9.0, pct_b: 15, phase: "Re-equilibrate" },
+      ],
+      plain_summary: "Offline baseline RP-C18 scouting method (connect live server for full pKa/cLogP-driven HILIC & column selection).",
+      chemist_detail: "Offline default method: C18 BEH, 0.1% formic acid, 15→95% MeCN.",
+    };
+  },
 };

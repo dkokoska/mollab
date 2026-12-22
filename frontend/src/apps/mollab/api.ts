@@ -25,6 +25,8 @@ import type {
   BricsHopResponse,
   BioisostereResponse,
   DmtaParityResponse,
+  HplcScoutResponse,
+  HrmsWatchlistResponse,
   LeadLabHistoryResponse,
   LeadTriageResponse,
   AdmeAssayRequest,
@@ -2516,6 +2518,29 @@ export const serverMolLabApi = {
     domain_profile?: string;
   }) =>
     request<RGroupSarResponse>("/api/mollab/compare/rgroup-sar", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  computeHrmsWatchlist: (payload: {
+    smiles: string;
+    name?: string;
+    domain_profile?: string;
+    observed_mz?: number | null;
+    polarity?: "pos" | "neg" | "both";
+    ppm_tol?: number;
+  }) =>
+    request<HrmsWatchlistResponse>("/api/mollab/spectra/hrms-watchlist", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  computeHplcMethodScout: (payload: {
+    smiles: string;
+    name?: string;
+    domain_profile?: string;
+  }) =>
+    request<HplcScoutResponse>("/api/mollab/spectra/hplc-scout", {
       method: "POST",
       body: JSON.stringify(payload),
     }),

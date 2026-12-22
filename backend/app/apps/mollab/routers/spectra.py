@@ -7,6 +7,10 @@ from typing import Any, Dict
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
 
+from ..analytical_tools import (
+    compute_hplc_method_scout,
+    compute_hrms_watchlist,
+)
 from ..db import get_mollab_connection
 from ..instrument_io import (
     SAMPLE_INSTRUMENT_DATASETS,
@@ -16,6 +20,10 @@ from ..instrument_io import (
 from ..models import (
     CachedPayloadResponse,
     HighlightSvgResponse,
+    HplcScoutRequest,
+    HplcScoutResponse,
+    HrmsWatchlistRequest,
+    HrmsWatchlistResponse,
     MysteryCheckRequest,
     QuantumIrRequest,
     SampleDatasetRequest,
@@ -77,6 +85,37 @@ async def run_quantum_ir(req: QuantumIrRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/hrms-watchlist", response_model=HrmsWatchlistResponse)
+def run_hrms_watchlist(req: HrmsWatchlistRequest):
+    conn = get_mollab_connection()
+    try:
+        return compute_hrms_watchlist(
+            conn,
+            req.smiles,
+            name=req.name,
+            domain_profile=req.domain_profile,
+            observed_mz=req.observed_mz,
+            polarity=req.polarity,
+            ppm_tol=req.ppm_tol,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/hplc-scout", response_model=HplcScoutResponse)
+def run_hplc_scout(req: HplcScoutRequest):
+    try:
+        return compute_hplc_method_scout(
+            req.smiles,
+            name=req.name,
+            domain_profile=req.domain_profile,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/presets", response_model=Dict[str, Any])

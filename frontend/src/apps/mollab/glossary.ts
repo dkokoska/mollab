@@ -1210,4 +1210,25 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
     ideal: "AE ≥ 45–65%, LLS ≤ 4, 0 ICH M7 alerts",
     why: "Many potent agrochemical and oral drug leads fail on manufacturing $/kg cost or mutagenic impurity purge burden rather than biology.",
   },
+  hrms_ppm_error: {
+    title: "HRMS Exact Mass & Δppm Error",
+    summary:
+      "Measures agreement between an observed high-resolution mass spectrometer peak (Q-TOF / Orbitrap) and a calculated monoisotopic adduct: Δppm = ((m/z_obs − m/z_calc) / m/z_calc) × 10⁶.",
+    ideal: "|Δppm| < 3 ppm (exact) · ≤ 5–10 ppm (confident assignment)",
+    why: "Confirms parent identity and flags predicted CYP metabolites or soil/aqueous degradates in real LC-HRMS chromatograms.",
+  },
+  hplc_method_scout: {
+    title: "HPLC / LC-MS Method Scout (RP vs. HILIC)",
+    summary:
+      "Selects column chemistry, mobile-phase pH buffer, organic gradient, ESI polarity, and UV/CAD detection based on cLogP, TPSA, acidic/basic pKa, and aromatic chromophores.",
+    ideal: "k' 2–10 with sharp peak shape & low ion suppression",
+    why: "Gives analytical chemists a fast first-pass LC method tailored for Pharma ICH Q3A/Q3B impurity QC or Agro QuEChERS residue testing (0.01 mg/kg EU MRL).",
+  },
+  limiting_reagent_stoich: {
+    title: "Reaction Stoichiometry & Process Mass Intensity (PMI)",
+    summary:
+      "Scales every reagent, catalyst, and solvent from the limiting reactant's mmol and purity. Reports theoretical & isolated % yield, atom economy, and PMI (total input mass / product mass).",
+    ideal: "Clear limiting reagent · PMI < 25 for lab scale-up",
+    why: "Prevents weighing/volume errors at the bench and feeds directly into ELN experiment tables.",
+  },
 };

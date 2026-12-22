@@ -225,3 +225,91 @@ class SampleDatasetRequest(BaseModel):
 class MysteryCheckRequest(BaseModel):
     puzzle_id: str
     guess: str
+
+
+class HrmsWatchlistRequest(BaseModel):
+    smiles: str = Field(..., min_length=1)
+    name: str = ""
+    domain_profile: str = "agro_herbicide"
+    observed_mz: Optional[float] = None
+    polarity: str = "pos"
+    ppm_tol: float = Field(10.0, ge=0.5, le=250.0)
+
+
+class HrmsAdductItem(BaseModel):
+    label: str
+    polarity: str
+    mz: float
+
+
+class HrmsWatchlistSpecies(BaseModel):
+    name: str
+    kind: str
+    transform: str = ""
+    formula: str = ""
+    exact_mass: float
+    smiles: str
+    svg: str = ""
+    adducts: List[HrmsAdductItem] = Field(default_factory=list)
+
+
+class HrmsMatchItem(BaseModel):
+    species_name: str
+    kind: str
+    smiles: str
+    formula: str = ""
+    adduct: str
+    polarity: str
+    calc_mz: float
+    observed_mz: float
+    delta_da: float
+    delta_ppm: float
+    within_tol: bool = False
+    match_grade: str = ""
+
+
+class HrmsWatchlistResponse(BaseModel):
+    parent_name: str
+    parent_formula: str
+    parent_exact_mass: float
+    domain_profile: str
+    polarity: str
+    ppm_tol: float
+    observed_mz: Optional[float] = None
+    watchlist: List[HrmsWatchlistSpecies] = Field(default_factory=list)
+    matches: List[HrmsMatchItem] = Field(default_factory=list)
+    plain_summary: str = ""
+    chemist_detail: str = ""
+
+
+class HplcScoutRequest(BaseModel):
+    smiles: str = Field(..., min_length=1)
+    name: str = ""
+    domain_profile: str = "agro_herbicide"
+
+
+class HplcGradientPoint(BaseModel):
+    time_min: float
+    pct_b: int
+    phase: str
+
+
+class HplcScoutResponse(BaseModel):
+    name: str
+    canonical_smiles: str
+    column: str
+    mode: str
+    mobile_phase_a: str
+    mobile_phase_b: str
+    recommended_ph: str
+    gradient_start_b_pct: int
+    gradient_end_b_pct: int
+    gradient_time_min: float
+    ionization_polarity: str
+    uv_wavelength_nm: str
+    retention_class: str
+    domain_qc_title: str
+    domain_qc_notes: List[str] = Field(default_factory=list)
+    gradient_points: List[HplcGradientPoint] = Field(default_factory=list)
+    plain_summary: str = ""
+    chemist_detail: str = ""

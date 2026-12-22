@@ -408,4 +408,12 @@ __all__ = [
     "RetroScorecard",
     "LeadLabHistoryItem",
     "LeadLabHistoryResponse",
+    "HrmsWatchlistRequest",
+    "HrmsAdductItem",
+    "HrmsWatchlistSpecies",
+    "HrmsMatchItem",
+    "HrmsWatchlistResponse",
+    "HplcScoutRequest",
+    "HplcGradientPoint",
+    "HplcScoutResponse",
 ]
