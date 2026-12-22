@@ -72,6 +72,8 @@ const TOP_PILL_BASE =
 const TOP_PILL_IDLE =
   "bg-slate-900/90 hover:bg-slate-800/90 border-slate-700/80 hover:border-slate-600 text-slate-200 hover:text-white";
 const TOP_PILL_ACTIVE = "bg-slate-800 border-cyan-500/55 text-white";
+const TOP_CONTEXT_IDLE =
+  "bg-transparent hover:bg-slate-800/75 border-transparent hover:border-slate-700/70 text-slate-300 hover:text-white";
 
 const LENS_DESCRIPTIONS: Record<DomainProfileId, string> = {
   agro_herbicide: "Weed control · Plant cuticle/phloem uptake, bee & soil fate",
@@ -115,19 +117,144 @@ function loadWorkspaceState(): PersistedWorkspaceState {
   }
 }
 
-const TopBarSaveNoteButton: React.FC = () => {
+const TopBarExportMenu: React.FC<{
+  open: boolean;
+  setOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  menuRef: React.RefObject<HTMLDivElement>;
+  showSaveNote: boolean;
+  dossierBusy: boolean;
+  activeName: string;
+  onOpenDossierPack: () => void;
+  isStandalone: boolean;
+  onExportJson: () => void;
+  onImportJson: () => void;
+  onRestorePack: () => void;
+  onStartClean: () => void;
+}> = ({
+  open,
+  setOpen,
+  menuRef,
+  showSaveNote,
+  dossierBusy,
+  activeName,
+  onOpenDossierPack,
+  isStandalone,
+  onExportJson,
+  onImportJson,
+  onRestorePack,
+  onStartClean,
+}) => {
   const capture = useNotebookCapture();
-  if (!capture) return null;
+  const canSaveNote = showSaveNote && Boolean(capture);
   return (
-    <button
-      type="button"
-      onClick={() => capture.openCapture()}
-      title="Open unified Save to Lab Notebook popout filed under your active Project"
-      className={`${TOP_PILL_BASE} ${TOP_PILL_IDLE}`}
-    >
-      <Bookmark className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-      <span>Save Note</span>
-    </button>
+    <div className="relative" ref={menuRef}>
+      <button
+        type="button"
+        data-tour="dossier-btn"
+        disabled={dossierBusy}
+        onClick={() => setOpen((v) => !v)}
+        title={`Save note to Lab Notebook, export Executive Dossier PDF for ${activeName}${
+          isStandalone ? ", or manage local workspace JSON" : ""
+        }`}
+        className={`${TOP_PILL_BASE} ${open ? TOP_PILL_ACTIVE : TOP_PILL_IDLE} disabled:opacity-50`}
+      >
+        <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+        <span>{dossierBusy ? "Building..." : canSaveNote ? "Save / PDF" : "Dossier PDF"}</span>
+        <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" />
+      </button>
+
+      {open && (
+        <div className="absolute right-0 mt-1.5 w-64 rounded-xl bg-[#0d1424] border border-slate-700 shadow-2xl p-1.5 z-40 space-y-0.5 text-[11px]">
+          {canSaveNote && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                capture?.openCapture();
+              }}
+              className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-800 text-slate-100 flex items-start gap-2 transition"
+            >
+              <Bookmark className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="font-semibold">Save Note to Lab Notebook</div>
+                <div className="text-[10px] text-slate-400 leading-snug">
+                  Capture snapshot under your active Project
+                </div>
+              </div>
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={dossierBusy}
+            onClick={() => {
+              setOpen(false);
+              onOpenDossierPack();
+            }}
+            className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-800 text-slate-100 flex items-start gap-2 transition disabled:opacity-50"
+          >
+            <FileText className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="font-semibold">Executive Dossier PDF</div>
+              <div className="text-[10px] text-slate-400 leading-snug truncate">
+                Printable HTML / PDF for {activeName}
+              </div>
+            </div>
+          </button>
+
+          {isStandalone && (
+            <div className="pt-1.5 mt-1 border-t border-slate-800 space-y-0.5">
+              <div className="px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+                Portable Workspace
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onExportJson();
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 flex items-center gap-2 transition"
+              >
+                <Download className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span>Export Workspace JSON</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onImportJson();
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 flex items-center gap-2 transition"
+              >
+                <Upload className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span>Import Workspace JSON</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onRestorePack();
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-emerald-300 flex items-center gap-2 transition"
+              >
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span>Restore Demo Pack</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onStartClean();
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-300 flex items-center gap-2 transition"
+              >
+                <Trash2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span>Start Clean Workspace</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 };
 
@@ -394,12 +521,23 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   const [pendingDockingMode, setPendingDockingMode] = useState<"batch" | "kinome" | null>(null);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [newProjectName, setNewProjectName] = useState("");
   const [newProjectBusy, setNewProjectBusy] = useState(false);
   const newProjectRef = useRef<HTMLDivElement>(null);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!seedsMenuOpen && !workingMenuOpen && !lensMenuOpen && !newProjectOpen && !projectMenuOpen) return;
+    if (
+      !seedsMenuOpen &&
+      !workingMenuOpen &&
+      !lensMenuOpen &&
+      !newProjectOpen &&
+      !projectMenuOpen &&
+      !exportMenuOpen
+    ) {
+      return;
+    }
     const onDocClick = (e: MouseEvent) => {
       if (seedsMenuOpen && seedsMenuRef.current && !seedsMenuRef.current.contains(e.target as Node)) {
         setSeedsMenuOpen(false);
@@ -418,6 +556,9 @@ export const MolLabApp: React.FC<AppShellProps> = ({
       if (lensMenuOpen && lensMenuRef.current && !lensMenuRef.current.contains(e.target as Node)) {
         setLensMenuOpen(false);
       }
+      if (exportMenuOpen && exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
     };
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -426,6 +567,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
         setLensMenuOpen(false);
         setNewProjectOpen(false);
         setProjectMenuOpen(false);
+        setExportMenuOpen(false);
       }
     };
     document.addEventListener("mousedown", onDocClick);
@@ -434,7 +576,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
       document.removeEventListener("mousedown", onDocClick);
       window.removeEventListener("keydown", onEsc);
     };
-  }, [seedsMenuOpen, workingMenuOpen, lensMenuOpen]);
+  }, [seedsMenuOpen, workingMenuOpen, lensMenuOpen, newProjectOpen, projectMenuOpen, exportMenuOpen]);
   const portablePack = IS_STANDALONE ? getPortablePackInfo() : null;
   const [compareSeeds, setCompareSeeds] = useState<{ name: string; smiles: string }[]>(() => {
     if (IS_STANDALONE) {
@@ -866,6 +1008,23 @@ export const MolLabApp: React.FC<AppShellProps> = ({
               <span className="text-[13px] font-semibold text-slate-100 tracking-tight">
                 {WORKSPACE_SECTION_LABELS[activeTab] || "MolLab Workbench"}
               </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setOcrInitialFile(null);
+                  setOcrInitialMode("draw");
+                  setOcrModalOpen(true);
+                }}
+                title={
+                  IS_STANDALONE
+                    ? "Draw a 2D chemical structure offline with OpenChemLib"
+                    : "Draw a 2D chemical structure or paste/upload a structure image into SMILES"
+                }
+                className={`${TOP_PILL_BASE} ${TOP_CONTEXT_IDLE} ml-1`}
+              >
+                <PenTool className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>{IS_STANDALONE ? "Draw" : "Draw / Scan"}</span>
+              </button>
             </div>
           ) : (
           <div className="flex flex-wrap items-center gap-2 min-w-0">
@@ -909,7 +1068,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
               ) : (
               <div className="relative" ref={seedsMenuRef}>
                 <div
-                  className={`inline-flex items-center h-8 rounded-lg border transition max-w-[260px] 2xl:max-w-[360px] ${
+                  className={`inline-flex items-center h-8 rounded-lg border transition max-w-[340px] 2xl:max-w-[430px] overflow-hidden ${
                     seedsMenuOpen
                       ? "bg-slate-800 border-emerald-400/70"
                       : "bg-slate-900/90 border-emerald-500/40 hover:border-emerald-400/65"
@@ -918,8 +1077,8 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                   <button
                     type="button"
                     onClick={() => setSeedsMenuOpen((v) => !v)}
-                    title={`Switch molecule, synonyms, or starter seeds (${activeName} — ${activeSmiles})`}
-                    className="inline-flex items-center gap-1.5 h-full pl-2.5 pr-1.5 text-left min-w-0 flex-1 leading-none"
+                    title={`Switch molecule, rename, view synonyms, or starter seeds (${activeName} — ${activeSmiles})`}
+                    className="inline-flex items-center gap-1.5 h-full pl-2.5 pr-2 text-left min-w-0 flex-1 leading-none max-w-[230px] 2xl:max-w-[320px]"
                   >
                     <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)] shrink-0" />
                     <span className="text-[12px] font-bold text-white tracking-tight truncate">
@@ -931,18 +1090,47 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                     type="button"
                     onClick={() => {
                       setSeedsMenuOpen(false);
-                      setActiveNameDraft(activeName);
-                      setEditingActiveName(true);
+                      setOcrInitialFile(null);
+                      setOcrInitialMode("draw");
+                      setOcrModalOpen(true);
                     }}
-                    title="Assign a custom lab code or display name (e.g. ML-204)"
-                    className="h-full px-2 inline-flex items-center text-slate-400 hover:text-emerald-200 shrink-0 border-l border-slate-700/80"
+                    title={
+                      IS_STANDALONE
+                        ? "Draw a 2D chemical structure offline with OpenChemLib"
+                        : "Draw a 2D chemical structure or paste/upload a structure image into SMILES"
+                    }
+                    className="h-full px-2.5 inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/15 hover:text-white shrink-0 border-l border-slate-700/80 whitespace-nowrap transition"
                   >
-                    <Pencil className="w-3 h-3" />
+                    <PenTool className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span>{IS_STANDALONE ? "Draw" : "Draw / Scan"}</span>
                   </button>
                 </div>
 
                 {seedsMenuOpen && (
                   <div className="absolute left-0 mt-1.5 w-80 sm:w-96 max-h-[75vh] overflow-y-auto rounded-xl bg-[#0d1424] border border-slate-700 shadow-2xl p-3 z-40 space-y-3 text-[11px]">
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Active Molecule
+                        </div>
+                        <div className="text-[11.5px] font-semibold text-white truncate">
+                          {activeName}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSeedsMenuOpen(false);
+                          setActiveNameDraft(activeName);
+                          setEditingActiveName(true);
+                        }}
+                        title="Assign a custom lab code or display name (e.g. ML-204)"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 hover:text-emerald-200 text-[10.5px] font-semibold shrink-0 transition"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>Rename</span>
+                      </button>
+                    </div>
                     {!IS_STANDALONE && (
                       <div className="space-y-1.5 pb-2.5 border-b border-slate-800/80">
                         <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-emerald-300">
@@ -1238,66 +1426,24 @@ export const MolLabApp: React.FC<AppShellProps> = ({
 
         <div className="flex flex-wrap items-center gap-1">
           {IS_STANDALONE && (
-            <div className="flex flex-wrap items-center gap-1">
-              <button
-                type="button"
-                onClick={downloadWorkspaceSnapshot}
-                title="Export local workspace JSON"
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] text-slate-200 transition"
-              >
-                <Download className="w-3 h-3" /> Export JSON
-              </button>
-              <button
-                type="button"
-                onClick={() => workspaceFileInputRef.current?.click()}
-                title="Import workspace JSON"
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] text-slate-200 transition"
-              >
-                <Upload className="w-3 h-3" /> Import JSON
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  restorePortablePack();
-                  void refreshProjects();
-                  setPortableNotice("Sample campaign restored.");
-                }}
-                title="Restore embedded pack compounds & projects"
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] text-emerald-300 transition"
-              >
-                <RotateCcw className="w-3 h-3" /> Restore Pack
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  startCleanPortableWorkspace();
-                  void refreshProjects();
-                  setPortableNotice("Started clean workspace.");
-                }}
-                title="Clear seeded library into a blank workspace"
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] text-slate-300 transition"
-              >
-                <Trash2 className="w-3 h-3" /> Start Clean
-              </button>
-              <input
-                ref={workspaceFileInputRef}
-                type="file"
-                accept=".json"
-                className="hidden"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = "";
-                  if (!file) return;
-                  try {
-                    await importWorkspaceSnapshot(file);
-                    await refreshProjects();
-                    setPortableNotice(`Imported ${file.name}`);
-                  } catch (err) {
-                    setPortableNotice(err instanceof Error ? err.message : "Import failed");
-                  }
-                }}
-              />
-            </div>
+            <input
+              ref={workspaceFileInputRef}
+              type="file"
+              accept=".json"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (!file) return;
+                try {
+                  await importWorkspaceSnapshot(file);
+                  await refreshProjects();
+                  setPortableNotice(`Imported ${file.name}`);
+                } catch (err) {
+                  setPortableNotice(err instanceof Error ? err.message : "Import failed");
+                }
+              }}
+            />
           )}
           {!isDoc2MolHash && (
             <div className="relative" ref={lensMenuRef}>
@@ -1305,7 +1451,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                 type="button"
                 onClick={() => setLensMenuOpen((v) => !v)}
                 title="Switch the scoring rulebook between Crop Protection (Herbicide/Fungicide/Insecticide) and Pharma"
-                className={`${TOP_PILL_BASE} ${lensMenuOpen ? TOP_PILL_ACTIVE : TOP_PILL_IDLE}`}
+                className={`${TOP_PILL_BASE} ${lensMenuOpen ? TOP_PILL_ACTIVE : TOP_CONTEXT_IDLE}`}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                 <span className="hidden 2xl:inline text-slate-400">Lens:</span>
@@ -1354,49 +1500,40 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           )}
           {(projects.length > 0 || !IS_STANDALONE) && (
             <div className="relative" ref={newProjectRef}>
-              <div className="inline-flex items-center h-8 rounded-lg bg-slate-900/90 border border-slate-700/80 divide-x divide-slate-700/80 overflow-hidden text-[11px]">
-                {projects.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProjectMenuOpen((v) => !v);
-                      setNewProjectOpen(false);
-                    }}
-                    title="Active Project folder — organizes saved Library compounds and sets the default Project for Save to Notebook"
-                    className={`inline-flex items-center gap-1 h-full px-2 leading-none transition whitespace-nowrap ${
-                      projectMenuOpen
-                        ? "bg-slate-800 text-white"
-                        : "text-slate-200 hover:bg-slate-800/90 hover:text-white"
-                    }`}
-                  >
-                    <FolderOpen className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <button
+                type="button"
+                onClick={() => {
+                  if (projects.length > 0) {
+                    setProjectMenuOpen((v) => !v);
+                    setNewProjectOpen(false);
+                  } else {
+                    setNewProjectOpen((v) => !v);
+                  }
+                }}
+                title="Active Project folder — organizes saved Library compounds and sets the default Project for Save to Notebook"
+                className={`${TOP_PILL_BASE} ${
+                  projectMenuOpen || newProjectOpen ? TOP_PILL_ACTIVE : TOP_CONTEXT_IDLE
+                }`}
+              >
+                {projects.length > 0 ? (
+                  <FolderOpen className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                ) : (
+                  <FolderPlus className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                )}
+                {projects.length > 0 ? (
+                  <>
                     <span className="hidden 2xl:inline text-slate-400 font-medium shrink-0">Project:</span>
-                    <span className="font-semibold text-slate-100 truncate max-w-[115px] 2xl:max-w-[150px]">
+                    <span className="font-semibold text-slate-100 truncate max-w-[120px] 2xl:max-w-[160px]">
                       {projects.find((p) => p.id === activeProjectId)?.name || "Select Project"}
                     </span>
                     <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" />
-                  </button>
+                  </>
+                ) : (
+                  <span className="font-semibold text-slate-200">+ New Project</span>
                 )}
-                {!IS_STANDALONE && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProjectMenuOpen(false);
-                      setNewProjectOpen((v) => !v);
-                    }}
-                    title="Create new Project folder"
-                    className={`inline-flex items-center justify-center h-full px-2 transition ${
-                      newProjectOpen
-                        ? "bg-slate-800 text-cyan-200"
-                        : "hover:bg-slate-800/90 text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    <FolderPlus className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
+              </button>
               {projectMenuOpen && projects.length > 0 && (
-                <div className="absolute right-0 top-full mt-1.5 w-64 max-h-72 overflow-y-auto rounded-xl bg-[#0d1424] border border-slate-700 shadow-2xl p-1.5 z-40 space-y-0.5 text-[11px]">
+                <div className="absolute right-0 top-full mt-1.5 w-64 max-h-80 overflow-y-auto rounded-xl bg-[#0d1424] border border-slate-700 shadow-2xl p-1.5 z-40 space-y-0.5 text-[11px]">
                   <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                     Active Project Folder
                   </div>
@@ -1422,9 +1559,59 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                       </button>
                     );
                   })}
+                  {!IS_STANDALONE && (
+                    <div className="border-t border-slate-800 pt-1.5 mt-1.5">
+                      {!newProjectOpen ? (
+                        <button
+                          type="button"
+                          onClick={() => setNewProjectOpen(true)}
+                          className="w-full text-left px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 text-cyan-300 hover:bg-slate-800 font-semibold transition"
+                        >
+                          <FolderPlus className="w-3.5 h-3.5 shrink-0" />
+                          <span>New Project Folder</span>
+                        </button>
+                      ) : (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            const clean = newProjectName.trim();
+                            if (!clean || newProjectBusy) return;
+                            setNewProjectBusy(true);
+                            try {
+                              const created = await mollabApi.createProject({ name: clean });
+                              await refreshProjects();
+                              setActiveProjectId(created.id);
+                              setNewProjectName("");
+                              setNewProjectOpen(false);
+                              setProjectMenuOpen(false);
+                            } finally {
+                              setNewProjectBusy(false);
+                            }
+                          }}
+                          className="flex items-center gap-1.5 px-1 py-0.5"
+                        >
+                          <input
+                            type="text"
+                            autoFocus
+                            value={newProjectName}
+                            onChange={(e) => setNewProjectName(e.target.value)}
+                            placeholder="New project name..."
+                            className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 focus:outline-none focus:border-cyan-500/60"
+                          />
+                          <button
+                            type="submit"
+                            disabled={newProjectBusy || !newProjectName.trim()}
+                            className="px-2 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold disabled:opacity-50 shrink-0"
+                          >
+                            {newProjectBusy ? "..." : "Create"}
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
-              {newProjectOpen && !IS_STANDALONE && (
+              {newProjectOpen && projects.length === 0 && !IS_STANDALONE && (
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
@@ -1462,6 +1649,34 @@ export const MolLabApp: React.FC<AppShellProps> = ({
               )}
             </div>
           )}
+          <span className="hidden sm:block h-4 w-px bg-slate-800 mx-0.5" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={() => setCommandOpen(true)}
+            title="Quick Jump to any tool, sub-tab, lens, or molecule (Ctrl+K)"
+            className={`${TOP_PILL_BASE} ${TOP_PILL_IDLE}`}
+          >
+            <Search className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span className="hidden 2xl:inline">Jump</span>
+            <kbd className="px-1 py-0 text-[9px] font-mono rounded bg-slate-950 border border-slate-700 text-slate-400">
+              Ctrl+K
+            </kbd>
+          </button>
+          <span className="hidden sm:block h-4 w-px bg-slate-800 mx-0.5" aria-hidden="true" />
+          {activeComputeJobs.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigateHash(activeComputeJobs[0].routeHash)}
+              title={`Active job: ${activeComputeJobs.map((j) => j.label).join(", ")} — click to jump back`}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/55 text-[11px] font-semibold text-indigo-100 whitespace-nowrap animate-pulse"
+            >
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-300 shrink-0" />
+              <span className="max-w-[125px] truncate">{activeComputeJobs[0].label}</span>
+              <span className="font-mono text-[10px] text-indigo-200 tabular-nums">
+                {formatElapsed(Math.max(0, Math.floor((computeNowMs - activeComputeJobs[0].startedAt) / 1000)))}
+              </span>
+            </button>
+          )}
           <div className="relative" ref={workingMenuRef}>
             <button
               type="button"
@@ -1469,15 +1684,35 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                 setWorkingMenuOpen((v) => !v);
                 setWorkingNotice(null);
               }}
-              className={`${TOP_PILL_BASE} ${workingMenuOpen ? TOP_PILL_ACTIVE : TOP_PILL_IDLE}`}
-              title="Temporary tray of molecules carried across pages to compare, overlay, or export together"
+              className={`${TOP_PILL_BASE} ${
+                workingMenuOpen
+                  ? TOP_PILL_ACTIVE
+                  : workingSet.length > 0
+                  ? "bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-500/45 text-cyan-100"
+                  : TOP_CONTEXT_IDLE
+              }`}
+              title={
+                workingSet.length > 0
+                  ? `Compare Tray (${workingSet.length} pinned) — compare, overlay, or export together`
+                  : "Compare Tray (empty) — pin molecules to compare, overlay, or export together"
+              }
             >
-              <Layers className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              <span>Compare Tray</span>
-              <span className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] font-mono text-slate-200 tabular-nums">
+              <Layers
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  workingSet.length > 0 ? "text-cyan-300" : "text-slate-400"
+                }`}
+              />
+              {workingSet.length > 0 && <span>Tray</span>}
+              <span
+                className={`px-1.5 py-0.5 rounded border text-[10px] font-mono tabular-nums ${
+                  workingSet.length > 0
+                    ? "bg-cyan-500/20 border-cyan-400/45 text-cyan-100 font-semibold"
+                    : "bg-slate-800/80 border-slate-700 text-slate-400"
+                }`}
+              >
                 {workingSet.length}
               </span>
-              <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" />
+              {workingSet.length > 0 && <ChevronDown className="w-3 h-3 text-cyan-300 shrink-0" />}
             </button>
 
             {workingMenuOpen && (
@@ -1704,51 +1939,6 @@ export const MolLabApp: React.FC<AppShellProps> = ({
               </div>
             )}
           </div>
-          <span className="hidden sm:block h-4 w-px bg-slate-800 mx-0.5" aria-hidden="true" />
-          {activeComputeJobs.length > 0 && (
-            <button
-              type="button"
-              onClick={() => onNavigateHash(activeComputeJobs[0].routeHash)}
-              title={`Active job: ${activeComputeJobs.map((j) => j.label).join(", ")} — click to jump back`}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/55 text-[11px] font-semibold text-indigo-100 whitespace-nowrap animate-pulse"
-            >
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-300 shrink-0" />
-              <span className="max-w-[125px] truncate">{activeComputeJobs[0].label}</span>
-              <span className="font-mono text-[10px] text-indigo-200 tabular-nums">
-                {formatElapsed(Math.max(0, Math.floor((computeNowMs - activeComputeJobs[0].startedAt) / 1000)))}
-              </span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setCommandOpen(true)}
-            title="Quick Jump to any tool, sub-tab, lens, or molecule (Ctrl+K)"
-            className={`${TOP_PILL_BASE} ${TOP_PILL_IDLE}`}
-          >
-            <Search className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span className="hidden 2xl:inline">Jump</span>
-            <kbd className="px-1 py-0 text-[9px] font-mono rounded bg-slate-950 border border-slate-700 text-slate-400">
-              Ctrl+K
-            </kbd>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setOcrInitialFile(null);
-              setOcrInitialMode("draw");
-              setOcrModalOpen(true);
-            }}
-            title={
-              IS_STANDALONE
-                ? "Draw a 2D chemical structure offline with OpenChemLib"
-                : "Draw a 2D chemical structure or paste/upload a structure image into SMILES"
-            }
-            className={`${TOP_PILL_BASE} ${TOP_PILL_IDLE}`}
-          >
-            <PenTool className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>{IS_STANDALONE ? "Draw Structure" : "Draw / Scan"}</span>
-          </button>
-          {activeTab !== "mollab_notebook" && <TopBarSaveNoteButton />}
           {!IS_STANDALONE && activeTab !== "mollab_agent" && (
             <button
               type="button"
@@ -1760,21 +1950,32 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                   : TOP_PILL_IDLE
               }`}
             >
-              <Bot className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <Bot className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               <span>Ask Agent</span>
             </button>
           )}
-          <button
-            type="button"
-            data-tour="dossier-btn"
-            disabled={dossierBusy}
-            onClick={() => void handleOpenDossierPack()}
-            title={`Open printable Executive Dossier PDF for ${activeName} (HTML / Save PDF)`}
-            className={`${TOP_PILL_BASE} ${TOP_PILL_IDLE} disabled:opacity-50`}
-          >
-            <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <span>{dossierBusy ? "Building..." : "Dossier PDF"}</span>
-          </button>
+          <TopBarExportMenu
+            open={exportMenuOpen}
+            setOpen={setExportMenuOpen}
+            menuRef={exportMenuRef}
+            showSaveNote={activeTab !== "mollab_notebook"}
+            dossierBusy={dossierBusy}
+            activeName={activeName}
+            onOpenDossierPack={() => void handleOpenDossierPack()}
+            isStandalone={IS_STANDALONE}
+            onExportJson={downloadWorkspaceSnapshot}
+            onImportJson={() => workspaceFileInputRef.current?.click()}
+            onRestorePack={() => {
+              restorePortablePack();
+              void refreshProjects();
+              setPortableNotice("Sample campaign restored.");
+            }}
+            onStartClean={() => {
+              startCleanPortableWorkspace();
+              void refreshProjects();
+              setPortableNotice("Started clean workspace.");
+            }}
+          />
           {IS_STANDALONE && portableNotice && (
             <span className="text-[11px] text-emerald-300 font-medium">{portableNotice}</span>
           )}
