@@ -4787,3 +4787,197 @@ export interface KinomeProteinResponse {
   terms_url: string;
   runtime_ms: number;
 }
+
+// ---- Wet-Lab Assay Suite (ADME, Plate & Potency, OECD Env-Fate) ----
+
+export interface PbpkMeasuredOverrideHandoff {
+  cl_int_ul_min_mg?: number;
+  fup?: number;
+  fa?: number;
+  sourceLabel?: string;
+  seq: number;
+}
+
+export interface WetlabAssayPresetBase {
+  id: string;
+  name: string;
+  domain: "pharma" | "agro";
+  note: string;
+  csv_text?: string;
+}
+
+export interface WetlabAssayPresetsResponse {
+  adme: {
+    microsomal: Array<WetlabAssayPresetBase & { species: string; protein_mg_ml: number; csv_text: string }>;
+    permeability: Array<
+      WetlabAssayPresetBase & {
+        assay_format: "caco2" | "mdck_mdr1" | "pampa";
+        c0_donor: number;
+        c_acceptor_ab: number;
+        c_donor_end_ab: number;
+        c_acceptor_ba: number;
+        c_donor_end_ba: number;
+        area_cm2: number;
+        vol_acceptor_ml: number;
+        vol_donor_ml: number;
+        time_sec: number;
+      }
+    >;
+    ppb: Array<
+      WetlabAssayPresetBase & {
+        c_buffer: number;
+        c_plasma: number;
+        c_t0: number;
+        dilution_factor: number;
+      }
+    >;
+  };
+  plate_potency: {
+    plate_qc: Array<
+      WetlabAssayPresetBase & {
+        pos_ctrl_col: number;
+        neg_ctrl_col: number;
+        hit_threshold_pct: number;
+        signal_direction: "inhibition" | "activation";
+        csv_text: string;
+      }
+    >;
+    paired_dr: Array<
+      WetlabAssayPresetBase & {
+        comparison_mode: "selectivity" | "resistance";
+        label_a: string;
+        label_b: string;
+        x_unit: string;
+        y_unit: string;
+        csv_text: string;
+      }
+    >;
+    enzymology: Array<
+      WetlabAssayPresetBase & {
+        ic50_nm: number;
+        substrate_um: number;
+        km_um: number;
+        mechanism: "competitive" | "noncompetitive" | "uncompetitive";
+        alpha: number;
+        enzyme_conc_nm: number;
+        csv_text: string;
+      }
+    >;
+    dsf: Array<WetlabAssayPresetBase & { csv_text: string }>;
+  };
+  env_fate: {
+    focus_dt50: Array<WetlabAssayPresetBase & { csv_text: string }>;
+    freundlich_koc: Array<
+      WetlabAssayPresetBase & { oc_pct: number; smiles?: string; csv_text: string }
+    >;
+    hydrolysis_ph: Array<WetlabAssayPresetBase & { csv_text: string }>;
+  };
+}
+
+export interface AdmeAssayRequest {
+  assay_type: "microsomal" | "permeability" | "ppb";
+  csv_text?: string;
+  species?: string;
+  protein_mg_ml?: number;
+  assay_format?: string;
+  c0_donor?: number;
+  c_acceptor_ab?: number;
+  c_donor_end_ab?: number;
+  c_acceptor_ba?: number;
+  c_donor_end_ba?: number;
+  area_cm2?: number;
+  vol_acceptor_ml?: number;
+  vol_donor_ml?: number;
+  time_sec?: number;
+  c_buffer?: number;
+  c_plasma?: number;
+  c_t0?: number;
+  dilution_factor?: number;
+}
+
+export interface AdmeAssayResponse {
+  assay_type: "microsomal" | "permeability" | "ppb";
+  verdict: "go" | "caution" | "stop";
+  decision_badge: string;
+  metrics: Record<string, any>;
+  obs_points?: Array<Record<string, number>>;
+  curve_points?: Array<Record<string, any>>;
+  plain_summary: string;
+  chemist_detail: string;
+  pbpk_override?: { cl_int_ul_min_mg?: number; fup?: number; fa?: number };
+  library_writeback: Record<string, number>;
+}
+
+export interface PlatePotencyAssayRequest {
+  assay_type: "plate_qc" | "paired_dr" | "enzymology" | "dsf";
+  csv_text?: string;
+  pos_ctrl_col?: number;
+  neg_ctrl_col?: number;
+  hit_threshold_pct?: number;
+  signal_direction?: "inhibition" | "activation";
+  comparison_mode?: "selectivity" | "resistance";
+  label_a?: string;
+  label_b?: string;
+  x_unit?: string;
+  y_unit?: string;
+  ic50_nm?: number;
+  substrate_um?: number;
+  km_um?: number;
+  mechanism?: "competitive" | "noncompetitive" | "uncompetitive";
+  alpha?: number;
+  enzyme_conc_nm?: number;
+}
+
+export interface PlateWellItem {
+  well: string;
+  row: number;
+  col: number;
+  role: "pos_ctrl" | "neg_ctrl" | "sample";
+  raw: number;
+  pct_effect: number;
+  is_hit: boolean;
+}
+
+export interface PlatePotencyAssayResponse {
+  assay_type: "plate_qc" | "paired_dr" | "enzymology" | "dsf";
+  verdict: "go" | "caution" | "stop";
+  decision_badge: string;
+  metrics: Record<string, any>;
+  wells?: PlateWellItem[];
+  hits?: Array<{ well: string; raw: number; pct_effect: number }>;
+  obs_points?: Array<Record<string, any>>;
+  curve_points?: Array<Record<string, any>>;
+  plain_summary: string;
+  chemist_detail: string;
+  library_writeback: Record<string, number>;
+}
+
+export interface EnvFateAssayRequest {
+  assay_type: "focus_dt50" | "freundlich_koc" | "hydrolysis_ph";
+  csv_text: string;
+  oc_pct?: number;
+  smiles?: string;
+}
+
+export interface FocusModelResult {
+  model: "SFO" | "FOMC" | "DFOP";
+  dt50_days: number | null;
+  dt90_days: number | null;
+  r2: number;
+  chi2_err_pct: number;
+  params: Record<string, number>;
+}
+
+export interface EnvFateAssayResponse {
+  assay_type: "focus_dt50" | "freundlich_koc" | "hydrolysis_ph";
+  verdict: "go" | "caution" | "stop";
+  decision_badge: string;
+  metrics: Record<string, any>;
+  models?: FocusModelResult[];
+  obs_points?: Array<Record<string, any>>;
+  curve_points?: Array<Record<string, any>>;
+  plain_summary: string;
+  chemist_detail: string;
+  library_writeback: Record<string, number>;
+  env_anchor?: { soil_dt50?: number; log_koc?: number };
+}

@@ -1085,4 +1085,66 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
     ideal: "High or Very High (human ETD@10 ≥ 2.25 / ≥ 2.75)",
     why: "Prevents over-interpreting sharp-looking kinase probabilities on poorly resolved or low-confidence phosphorylation sites.",
   },
+  z_prime_factor: {
+    title: "Z'-Factor (HTS Plate Quality)",
+    summary:
+      "Standard screening assay quality metric comparing separation and spread between positive and negative controls: Z' = 1 − 3(σ_pos + σ_neg) / |µ_pos − µ_neg|.",
+    ideal: "Z' ≥ 0.50 (Excellent screening window)",
+    why: "Detects noisy plates, reagent drift, or narrow dynamic range before trusting hit picks.",
+  },
+  efflux_ratio: {
+    title: "Efflux Ratio (B→A / A→B)",
+    summary:
+      "Ratio of basolateral-to-apical vs. apical-to-basolateral apparent permeability in Caco-2 or MDCK-MDR1 monolayers.",
+    ideal: "< 2.0 (passive crossing, low P-gp risk)",
+    why: "Values ≥ 2.0 indicate active P-gp efflux pumping the compound out, reducing oral absorption and brain penetration.",
+  },
+  red_ppb_fup: {
+    title: "RED Plasma Free Fraction (fup)",
+    summary:
+      "Rapid Equilibrium Dialysis measurement of the unbound drug fraction in plasma (C_buffer / C_plasma), with dilution correction for diluted plasma assays.",
+    ideal: "Assessed alongside free exposure (Cu,max) vs. IC50",
+    why: "Only the unbound fraction engages the target, crosses membranes, and is cleared by hepatic enzymes.",
+  },
+  cheng_prusoff_ki: {
+    title: "Cheng–Prusoff Inhibition Constant (Ki)",
+    summary:
+      "Converts assay-dependent IC50 into a substrate-independent binding constant Ki using [S], Km, and inhibition mechanism (e.g., Ki = IC50 / (1 + [S]/Km) for competitive inhibitors).",
+    ideal: "Lower Ki (higher pKi = −log₁₀ Ki)",
+    why: "Allows fair potency comparison across assays run at different ATP or substrate concentrations.",
+  },
+  morrison_tight_binding: {
+    title: "Morrison Tight-Binding Equation",
+    summary:
+      "Quadratic inhibition model accounting for enzyme depletion when inhibitor potency approaches active enzyme concentration (IC50 < 10 × [E]).",
+    why: "Prevents classic IC50 fits from artificially hitting a floor at [E]/2 and underestimating true Ki.",
+  },
+  dsf_thermal_shift: {
+    title: "DSF Thermal Shift (ΔTm)",
+    summary:
+      "Difference in protein unfolding midpoint temperature (Tm,ligand − Tm,apo) measured by Differential Scanning Fluorimetry.",
+    ideal: "ΔTm ≥ +2–3 °C confirms direct stabilization",
+    why: "Fast, label-free orthogonal validation of physical target binding after docking or HTS.",
+  },
+  focus_dt50: {
+    title: "FOCUS Kinetics DT50 / DT90",
+    summary:
+      "EFSA FOCUS standardized dissipation fitting comparing Single First-Order (SFO), First-Order Multi-Compartment (FOMC), and Double First-Order in Parallel (DFOP) soil degradation models via χ² error %.",
+    ideal: "DT50 < 40 d (Non-Persistent); P > 120 d, vP > 180 d",
+    why: "Captures biphasic soil-bound tails that single-exponential fits miss and directly anchors GIS carryover maps.",
+  },
+  freundlich_isotherm: {
+    title: "OECD 106 Freundlich Isotherm (Kf, 1/n, Koc)",
+    summary:
+      "Equilibrium batch soil adsorption model relating sorbed concentration Cs = Kf · Cw^(1/n), normalized by organic carbon fraction to yield Kfoc and log Koc.",
+    ideal: "log Koc > 2.7 for low groundwater leaching",
+    why: "Replaces predicted sorption with measured field-soil binding to refine GUS leaching and runoff risk.",
+  },
+  selectivity_index_gr50: {
+    title: "Selectivity Index (SI) & Resistance Factor (RF)",
+    summary:
+      "Fold ratio between paired 4PL dose-response curves: crop/off-target vs. weed/on-target IC50/GR50 (SI) or resistant/mutant vs. susceptible/WT IC50 (RF).",
+    ideal: "SI ≥ 20× (wide window) · RF ≤ 3× (resilient)",
+    why: "Quantifies safety margins and directly validates Docking selectivity and TSR ΔΔG predictions.",
+  },
 };

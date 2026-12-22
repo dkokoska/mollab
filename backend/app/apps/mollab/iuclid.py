@@ -1070,10 +1070,20 @@ def get_compound_experimental_evidence(
     seen_wl: set[Tuple[str, str]] = set()
     wl_labels = {
         "ic50_nm": ("Human Health / Target Assay", "Target IC50", "nM"),
+        "ki_nm": ("Human Health / Target Assay", "Inhibition Constant Ki", "nM"),
+        "selectivity_index": ("Human Health / Target Assay", "Selectivity Index", "fold"),
+        "resistance_factor": ("Resistance / TSR", "Resistance Factor (RF)", "fold"),
+        "tm_shift_c": ("Biophysical Binding", "DSF Thermal Shift ΔTm", "°C"),
         "sol_um": ("Physical Chemical Properties", "Aqueous Solubility", "µM"),
         "clint": ("Human Health Hazards", "Microsomal CLint", "µL/min/mg"),
+        "fup": ("ADME / PK", "Plasma Free Fraction (fup)", "fraction"),
+        "papp_ab": ("ADME / PK", "Apparent Permeability Papp (A->B)", "1e-6 cm/s"),
+        "efflux_ratio": ("ADME / PK", "Efflux Ratio (B->A / A->B)", "ratio"),
         "measured_logs": ("Physical Chemical Properties", "Measured LogS", "log mol/L"),
         "soil_dt50": ("Environmental Fate and Transport", "Measured Soil DT50", "d"),
+        "log_koc": ("Environmental Fate and Transport", "Soil Koc", "log L/kg"),
+        "soil_koc": ("Environmental Fate and Transport", "Soil Koc", "L/kg"),
+        "hydrolysis_dt50_ph7": ("Environmental Fate and Transport", "Hydrolysis DT50 (pH 7)", "d"),
     }
     for cr in comp_rows:
         try:

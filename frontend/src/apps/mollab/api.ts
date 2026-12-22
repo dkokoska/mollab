@@ -23,8 +23,15 @@ import type {
   BenchCalibrationResponse,
   BenchKineticsResponse,
   BricsHopResponse,
+  AdmeAssayRequest,
+  AdmeAssayResponse,
+  EnvFateAssayRequest,
+  EnvFateAssayResponse,
   FormulationRequest,
   FormulationResponse,
+  PlatePotencyAssayRequest,
+  PlatePotencyAssayResponse,
+  WetlabAssayPresetsResponse,
   StructureSearchRequest,
   StructureSearchResponse,
   CacheClearResponse,
@@ -2428,6 +2435,27 @@ export const serverMolLabApi = {
 
   analyzeFormulation: (payload: FormulationRequest) =>
     request<FormulationResponse>("/api/mollab/bench/formulation", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getWetlabAssayPresets: () =>
+    request<WetlabAssayPresetsResponse>("/api/mollab/bench/assays/presets"),
+
+  fitAdmeAssay: (payload: AdmeAssayRequest) =>
+    request<AdmeAssayResponse>("/api/mollab/bench/adme", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  fitPlatePotencyAssay: (payload: PlatePotencyAssayRequest) =>
+    request<PlatePotencyAssayResponse>("/api/mollab/bench/plate-potency", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  fitEnvFateAssay: (payload: EnvFateAssayRequest) =>
+    request<EnvFateAssayResponse>("/api/mollab/bench/env-fate", {
       method: "POST",
       body: JSON.stringify(payload),
     }),

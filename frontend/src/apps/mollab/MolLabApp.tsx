@@ -252,7 +252,22 @@ export const MolLabApp: React.FC<AppShellProps> = ({
     seq: number;
   } | null>(null);
   const [requestedBenchTab, setRequestedBenchTab] = useState<{
-    tab: "titration" | "calibration" | "kinetics" | "recipes" | "formulation";
+    tab:
+      | "titration"
+      | "calibration"
+      | "kinetics"
+      | "recipes"
+      | "formulation"
+      | "adme"
+      | "plate_potency"
+      | "env_fate";
+    seq: number;
+  } | null>(null);
+  const [requestedPbpkOverrides, setRequestedPbpkOverrides] = useState<{
+    cl_int_ul_min_mg?: number;
+    fup?: number;
+    fa?: number;
+    sourceLabel?: string;
     seq: number;
   } | null>(null);
   const litDossierSeqRef = useRef(0);
@@ -1885,6 +1900,26 @@ export const MolLabApp: React.FC<AppShellProps> = ({
             }));
             onNavigateHash("#/mollab/pbpk");
           }}
+          onSendToPbpk={(handoff) => {
+            setRequestedPbpkOverrides((prev) => ({
+              ...handoff,
+              seq: (prev?.seq ?? 0) + 1,
+            }));
+            setRequestedPbpkEngineMode((prev) => ({
+              mode: "human",
+              seq: (prev?.seq ?? 0) + 1,
+            }));
+            onNavigateHash("#/mollab/pbpk");
+          }}
+          onAnchorEnvFate={(s, n) => {
+            updateActiveCompound(s, n);
+            setRequestedProfilerLens((prev) => ({
+              lens: "fate_reg",
+              fateSubTab: "fate",
+              seq: (prev?.seq ?? 0) + 1,
+            }));
+            onNavigateHash("#/mollab/profiler");
+          }}
           onChangeActive={(s, n) => updateActiveCompound(s, n)}
           onOpenInProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onOpenInSpectra={(s, n) => handleSelectCompound(s, n, "spectra")}
@@ -1955,6 +1990,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           learningMode={learningMode}
           initialOverlay={pbpkOverlaySeeds}
           requestedEngineMode={requestedPbpkEngineMode}
+          requestedOverrides={requestedPbpkOverrides}
           onClearInitialOverlay={() => setPbpkOverlaySeeds([])}
           onChangeActive={(s, n) => updateActiveCompound(s, n)}
           onOpenInLeadLab={(s, n, objectiveOverride, sourceLabel) => {

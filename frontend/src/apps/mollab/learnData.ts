@@ -152,14 +152,14 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
       },
       {
         id: "cap_bench_lab",
-        title: "Bench & Equilibria Lab (pH Titration · Calibration · 4PL IC50 · Buffers)",
-        badge: "New",
+        title: "Bench, Equilibria & Wet-Lab Assays (ADME · Z' · FOCUS DT50)",
+        badge: "Upgraded",
         domains: ["agro", "pharma"],
-        plainQuestion: "What ionization form dominates in stomach vs. soil vs. plant sap—and what are my assay's LOD/LOQ and IC50?",
-        plainOutcome: "Charts live pH 0–14 microspecies & LogD morphing, fits calibration LOD/LOQ and 4PL/Michaelis–Menten/Arrhenius curves, and builds MW-aware stock & buffer recipes.",
-        chemistEngine: "RDKit Henderson–Hasselbalch microspecies + ICH Q2(R1) weighted OLS LOD/LOQ + SciPy TRF 4PL/MM/Arrhenius curve fitting + 8-system buffer builder.",
-        highlights: ["pH 0–14 Microspecies", "ICH LOD/LOQ & 4PL IC50", "MW Stock & Buffer Builder"],
-        openAction: { label: "Open Bench & Equilibria", type: "hash", hash: "#/mollab/bench" },
+        plainQuestion: "How do I fit raw wet-lab assays and push measured CLint, fup, Ki, SI/RF, DT50, and Koc straight back into MolLab?",
+        plainOutcome: "Covers pH 0–14 microspecies, calibration LOD/LOQ, 4PL/MM/Arrhenius, buffers, plus Microsomal CLint, Caco-2/PAMPA, RED fup, 96-well Z' QC, Paired 4PL (SI/RF), Cheng–Prusoff/Morrison Ki, DSF ΔTm, and OECD 307/106/111 Env-Fate.",
+        chemistEngine: "SciPy nonlinear curve fitting + well-stirred liver CLint scaling + FOCUS χ² SFO/FOMC/DFOP + 1-click closed-loop handoff to Human PBPK overrides, Profiler Env-Fate anchors, GIS maps, and Library experimental records.",
+        highlights: ["ADME → PBPK Override", "96-Well Z' & DSF ΔTm", "OECD 307/106/111 → GIS"],
+        openAction: { label: "Open Bench & Wet-Lab", type: "hash", hash: "#/mollab/bench" },
         relatedLabId: "lab_bench_explore",
       },
     ],
@@ -550,14 +550,14 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
         domains: ["agro", "pharma"],
         plainQuestion: "Where do we save findings, attach chemical structures, and keep track of hypotheses validated or ruled out?",
         plainOutcome: "Provides a dedicated project notebook with 1-click verdict capture from any page, molecule cards, Biomed Semantic Search, and clean PDF Project Books.",
-        chemistEngine: "Multi-molecule RDKit SVG snapshots + 10 ELN templates + Biomed Semantic Search (embeddinggemma-biomed) + Draft/Hypothesis/Validated/Refuted/Decision tracking + Markdown & Print export.",
-        highlights: ["10 ELN Templates", "Biomed Semantic", "Project Book PDF"],
+        chemistEngine: "Multi-molecule RDKit SVG snapshots + 12 ELN templates + Biomed Semantic Search (embeddinggemma-biomed) + Draft/Hypothesis/Validated/Refuted/Decision tracking + Markdown & Print export.",
+        highlights: ["12 ELN Templates", "Biomed Semantic", "Project Book PDF"],
         openAction: { label: "Open Lab Notebook", type: "library", librarySubView: "notebook" },
         relatedLabId: "lab_eln_ai_recall",
       },
       {
         id: "cap_discovery_agent",
-        title: "35-Tool Autonomous Discovery Agent",
+        title: "38-Tool Autonomous Discovery Agent",
         badge: "Upgraded",
         domains: ["agro", "pharma"],
         plainQuestion: "Can an AI assistant run real calculations across these engines and remember what our team already logged in the notebook?",
@@ -1339,7 +1339,7 @@ export const GUIDED_LABS: GuidedLab[] = [
     domainTag: "Workspace · ELN & Autonomous Agent",
     duration: "5 min",
     summary:
-      "Turn transient calculations into institutional memory: record structured hypotheses with attached molecule cards in the Computational ELN, export a Project Book PDF, and ask the 35-tool Agent to recall prior findings.",
+      "Turn transient calculations into institutional memory: record structured hypotheses with attached molecule cards in the Computational ELN, export a Project Book PDF, and ask the 38-tool Agent to recall prior findings.",
     seedName: "2,4-D",
     seedSmiles: "O=C(O)COc1ccc(Cl)cc1Cl",
     steps: [
@@ -1377,7 +1377,7 @@ export const GUIDED_LABS: GuidedLab[] = [
         instruction:
           "Open Discovery Agent with the pre-filled ELN recall prompt (and pick Cloud Gemini or Local GPU before sending) to watch search_lab_notebook pull saved project decisions into a fresh analysis.",
         takeaway:
-          "The 35-tool Discovery Agent connects directly to your saved ELN entries—synthesizing past docking, Kinome signaling, plant translation, and GIS field trial runs before proposing next analogs.",
+          "The 38-tool Discovery Agent connects directly to your saved ELN entries—synthesizing past docking, Kinome signaling, plant translation, and GIS field trial runs before proposing next analogs.",
         action: {
           label: "Run ELN Recall in Discovery Agent",
           type: "agent",
@@ -1550,10 +1550,28 @@ export const GUIDED_LABS: GuidedLab[] = [
         id: "bench_2",
         title: "Fit 4PL IC50 and Save potency to Project Library",
         instruction:
-          "Switch to Kinetics & IC50, run the ALS Herbicide 4PL preset, and click Write IC50 to Project Library to attach measured potency to your compound card.",
+          "Switch to Kinetics, run the ALS Herbicide 4PL preset, and click Write IC50 to Project Library to attach measured potency to your compound card.",
         takeaway:
           "Measured IC50, Km, and pKa values feed directly back into Project Library cards for QSAR training and Lab Notebook audit trails.",
         action: { label: "Open Project Library", type: "library", librarySubView: "library" },
+      },
+      {
+        id: "bench_adme_pbpk",
+        title: "Fit Microsomal CLint & Push Override to Human PBPK",
+        instruction:
+          "Open Bench → ADME Assays, click Verapamil (High CL · HLM), then click Send to PBPK Overrides → to watch Human 8-Organ PBPK re-simulate with the measured wet-lab CLint.",
+        takeaway:
+          "Closing the DMTA loop replaces ML ADMET priors with your exact bench clearance, permeability (fa), and RED free fraction (fup).",
+        action: { label: "Open Bench & Wet-Lab", type: "hash", hash: "#/mollab/bench" },
+      },
+      {
+        id: "bench_focus_dt50",
+        title: "Anchor OECD 307 FOCUS DT50 into Env Fate & GIS",
+        instruction:
+          "Switch to Bench → Env-Fate Assays, load the Biphasic Triazole (DFOP) preset, compare SFO vs. FOMC vs. DFOP χ² error %, and click Save & Anchor Env Fate →.",
+        takeaway:
+          "Anchored DT50 and log Koc immediately override default predicted values inside Profiler Soil/Water Fate and multi-site GIS field trials.",
+        action: { label: "Open Bench & Wet-Lab", type: "hash", hash: "#/mollab/bench" },
       },
     ],
   },

@@ -384,4 +384,7 @@ __all__ = [
     "StructureOcrStatusResponse",
     "StructureOcrCandidate",
     "StructureOcrResponse",
+    "AdmeAssayRequest",
+    "PlatePotencyAssayRequest",
+    "EnvFateAssayRequest",
 ]

@@ -95,6 +95,54 @@ class FormulationRequest(BaseModel):
     adjuvant_id: str = "none"
 
 
+class AdmeAssayRequest(BaseModel):
+    assay_type: str = "microsomal"
+    csv_text: str = ""
+    species: str = "human"
+    protein_mg_ml: float = 0.5
+    assay_format: str = "caco2"
+    c0_donor: float = 10.0
+    c_acceptor_ab: float = 0.0
+    c_donor_end_ab: float = 0.0
+    c_acceptor_ba: float = 0.0
+    c_donor_end_ba: float = 0.0
+    area_cm2: float = 0.33
+    vol_acceptor_ml: float = 0.8
+    vol_donor_ml: float = 0.25
+    time_sec: float = 7200.0
+    c_buffer: float = 0.0
+    c_plasma: float = 0.0
+    c_t0: float = 0.0
+    dilution_factor: float = 1.0
+
+
+class PlatePotencyAssayRequest(BaseModel):
+    assay_type: str = "plate_qc"
+    csv_text: str = ""
+    pos_ctrl_col: int = 1
+    neg_ctrl_col: int = 12
+    hit_threshold_pct: float = 50.0
+    signal_direction: str = "inhibition"
+    comparison_mode: str = "selectivity"
+    label_a: str = "On-Target"
+    label_b: str = "Off-Target"
+    x_unit: str = "nM"
+    y_unit: str = "% Activity"
+    ic50_nm: float = 50.0
+    substrate_um: float = 50.0
+    km_um: float = 10.0
+    mechanism: str = "competitive"
+    alpha: float = 1.0
+    enzyme_conc_nm: float = 0.0
+
+
+class EnvFateAssayRequest(BaseModel):
+    assay_type: str = "focus_dt50"
+    csv_text: str = ""
+    oc_pct: float = 2.0
+    smiles: str = ""
+
+
 # ---- 3D Physical Organic Lab ----
 
 

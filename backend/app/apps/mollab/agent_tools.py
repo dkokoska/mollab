@@ -42,6 +42,7 @@ from .reactions import analyze_functional_groups, simulate_reaction
 from .retrosynthesis import plan_retrosynthesis
 from .spectra import compute_analytical_bundle
 from .triage import triage_analogs_calibrated
+from .wetlab_assays import fit_adme_assay, fit_env_fate_assay, fit_plate_potency_assay
 
 
 
@@ -562,6 +563,59 @@ AGENT_TOOL_DECLARATIONS: List[Dict[str, Any]] = [
                     "stock_vol_ml": {"type": "NUMBER", "description": "Desired stock volume in mL (default 1.0)."},
                 },
                 "required": ["smiles"],
+            },
+        },
+        {
+            "name": "fit_adme_assay",
+            "description": "Fit wet-lab ADME assays: microsomal stability (t1/2, CLint, Eh), Caco-2/MDCK-MDR1/PAMPA permeability (Papp, Efflux Ratio, P-gp flag, fa), or RED plasma protein binding (fup with dilution correction).",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "assay_type": {"type": "STRING", "description": "'microsomal', 'permeability', or 'ppb'."},
+                    "csv_text": {"type": "STRING", "description": "Optional CSV data (time_min,area for microsomal; direction,c0,ca,cd for permeability; c_buf,c_plasma,c_t0 for ppb)."},
+                    "species": {"type": "STRING", "description": "'human' or 'rat' (for microsomal)."},
+                    "protein_mg_ml": {"type": "NUMBER", "description": "Microsomal protein concentration in mg/mL (default 0.5)."},
+                    "assay_format": {"type": "STRING", "description": "'caco2', 'mdck_mdr1', or 'pampa' (for permeability)."},
+                    "c0_donor": {"type": "NUMBER", "description": "Initial donor concentration (for permeability)."},
+                    "c_acceptor_ab": {"type": "NUMBER", "description": "A->B acceptor concentration."},
+                    "c_acceptor_ba": {"type": "NUMBER", "description": "B->A acceptor concentration."},
+                    "c_buffer": {"type": "NUMBER", "description": "RED buffer chamber concentration."},
+                    "c_plasma": {"type": "NUMBER", "description": "RED plasma chamber concentration."},
+                    "dilution_factor": {"type": "NUMBER", "description": "Plasma dilution factor (default 1.0)."},
+                },
+                "required": ["assay_type"],
+            },
+        },
+        {
+            "name": "fit_plate_potency_assay",
+            "description": "Analyze wet-lab HTS/potency assays: 96-well plate QC (Z'-factor, S/B, edge effect, hits), paired 4PL dose-response (Selectivity Index or Resistance Factor RF), Cheng-Prusoff Ki & Morrison tight-binding, or DSF thermal shift (ΔTm).",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "assay_type": {"type": "STRING", "description": "'plate_qc', 'paired_dr', 'enzymology', or 'dsf'."},
+                    "csv_text": {"type": "STRING", "description": "Assay CSV matrix or curve points."},
+                    "comparison_mode": {"type": "STRING", "description": "'selectivity' or 'resistance' (for paired_dr)."},
+                    "ic50_nm": {"type": "NUMBER", "description": "Measured IC50 in nM (for enzymology)."},
+                    "substrate_um": {"type": "NUMBER", "description": "Substrate [S] in µM (for enzymology)."},
+                    "km_um": {"type": "NUMBER", "description": "Substrate Km in µM (for enzymology)."},
+                    "mechanism": {"type": "STRING", "description": "'competitive', 'noncompetitive', or 'uncompetitive'."},
+                    "enzyme_conc_nm": {"type": "NUMBER", "description": "Enzyme concentration [E] in nM for Morrison tight-binding fit."},
+                },
+                "required": ["assay_type"],
+            },
+        },
+        {
+            "name": "fit_env_fate_assay",
+            "description": "Fit OECD environmental fate wet-lab studies: OECD 307/308 FOCUS kinetics (SFO, FOMC, DFOP DT50/DT90 with chi2 error %), OECD 106 Freundlich soil sorption isotherm (Kf, 1/n, log Koc), or OECD 111 pH 4/7/9 hydrolysis.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "assay_type": {"type": "STRING", "description": "'focus_dt50', 'freundlich_koc', or 'hydrolysis_ph'."},
+                    "csv_text": {"type": "STRING", "description": "Assay CSV timepoints or isotherm points."},
+                    "oc_pct": {"type": "NUMBER", "description": "Soil organic carbon % for OECD 106 (default 2.0)."},
+                    "smiles": {"type": "STRING", "description": "Optional SMILES to compare measured vs predicted log Koc."},
+                },
+                "required": ["assay_type", "csv_text"],
             },
         },
 ]
@@ -1698,6 +1752,44 @@ def _execute_agent_tool(
             f"{tit['target_summary']['dominant_label']} ({tit['target_summary']['dominant_pct']}%), "
             f"LogD={tit['target_summary']['logd']}, {conc_mm:g} mM ({vol_ml:g} mL)={rec['mass_mg']} mg"
         )
+
+    if tool_name == "fit_adme_assay":
+        res = fit_adme_assay(
+            str(args.get("assay_type") or "microsomal"),
+            csv_text=str(args.get("csv_text") or ""),
+            species=str(args.get("species") or "human"),
+            protein_mg_ml=float(args.get("protein_mg_ml") or 0.5),
+            assay_format=str(args.get("assay_format") or "caco2"),
+            c0_donor=float(args.get("c0_donor") or 10.0),
+            c_acceptor_ab=float(args.get("c_acceptor_ab") or 0.0),
+            c_acceptor_ba=float(args.get("c_acceptor_ba") or 0.0),
+            c_buffer=float(args.get("c_buffer") or 0.0),
+            c_plasma=float(args.get("c_plasma") or 0.0),
+            dilution_factor=float(args.get("dilution_factor") or 1.0),
+        )
+        return res, f"ADME Assay ({res['assay_type']}): {res['decision_badge']}"
+
+    if tool_name == "fit_plate_potency_assay":
+        res = fit_plate_potency_assay(
+            str(args.get("assay_type") or "plate_qc"),
+            csv_text=str(args.get("csv_text") or ""),
+            comparison_mode=str(args.get("comparison_mode") or "selectivity"),
+            ic50_nm=float(args.get("ic50_nm") or 50.0),
+            substrate_um=float(args.get("substrate_um") or 50.0),
+            km_um=float(args.get("km_um") or 10.0),
+            mechanism=str(args.get("mechanism") or "competitive"),
+            enzyme_conc_nm=float(args.get("enzyme_conc_nm") or 0.0),
+        )
+        return res, f"Plate & Potency ({res['assay_type']}): {res['decision_badge']}"
+
+    if tool_name == "fit_env_fate_assay":
+        res = fit_env_fate_assay(
+            str(args.get("assay_type") or "focus_dt50"),
+            csv_text=str(args.get("csv_text") or ""),
+            oc_pct=float(args.get("oc_pct") or 2.0),
+            smiles=str(args.get("smiles") or ""),
+        )
+        return res, f"Env-Fate Assay ({res['assay_type']}): {res['decision_badge']}"
 
     raise ValueError(f"Unknown agent tool '{tool_name}'.")
 

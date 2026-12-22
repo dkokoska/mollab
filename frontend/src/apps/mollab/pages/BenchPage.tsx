@@ -1,17 +1,33 @@
 import React, { useEffect, useState } from "react";
-import { Activity, Beaker, Droplets, FlaskConical, LineChart as LineChartIcon, Scale, Sliders, Waves, Zap } from "lucide-react";
+import { Activity, Beaker, Droplets, FlaskConical, Grid3X3, LineChart as LineChartIcon, Scale, Sliders, Sprout, Waves, Zap } from "lucide-react";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { mollabApi } from "../api";
 import { WatchReadStrip } from "../components/WatchReadStrip";
 import { WATCH_READ_BY_TOPIC } from "../watchReadData";
-import type { BenchPresetsResponse, DomainProfileId } from "../types";
+import type {
+  BenchPresetsResponse,
+  DomainProfileId,
+  PbpkMeasuredOverrideHandoff,
+  WetlabAssayPresetsResponse,
+} from "../types";
+import { AdmeAssaysTab } from "./bench/AdmeAssaysTab";
 import { CalibrationTab } from "./bench/CalibrationTab";
+import { EnvFateAssaysTab } from "./bench/EnvFateAssaysTab";
 import { FormulationTab } from "./bench/FormulationTab";
 import { KineticsTab } from "./bench/KineticsTab";
+import { PlatePotencyTab } from "./bench/PlatePotencyTab";
 import { RecipeTab } from "./bench/RecipeTab";
 import { TitrationTab } from "./bench/TitrationTab";
 
-type BenchTabId = "titration" | "calibration" | "kinetics" | "recipes" | "formulation";
+type BenchTabId =
+  | "titration"
+  | "calibration"
+  | "kinetics"
+  | "recipes"
+  | "formulation"
+  | "adme"
+  | "plate_potency"
+  | "env_fate";
 type AudienceMode = "dual" | "plain" | "chemist";
 
 const BENCH_AUDIENCE_KEY = "mollab_bench_audience_v1";
@@ -23,6 +39,8 @@ interface Props {
   domainProfile?: DomainProfileId;
   requestedSubTab?: { tab: BenchTabId; seq: number } | null;
   onOpenFieldLab?: () => void;
+  onSendToPbpk?: (handoff: Omit<PbpkMeasuredOverrideHandoff, "seq">) => void;
+  onAnchorEnvFate?: (smiles: string, name: string) => void;
   onChangeActive: (smiles: string, name: string) => void;
   onOpenInProfiler: (smiles: string, name: string) => void;
   onOpenInSpectra: (smiles: string, name: string) => void;
@@ -37,6 +55,8 @@ export const BenchPage: React.FC<Props> = ({
   domainProfile = "agro_herbicide",
   requestedSubTab = null,
   onOpenFieldLab,
+  onSendToPbpk,
+  onAnchorEnvFate,
   onChangeActive,
   onOpenInProfiler,
   onOpenInSpectra,
@@ -64,11 +84,20 @@ export const BenchPage: React.FC<Props> = ({
     kinetics: [],
     buffers: [],
   });
+  const [wetlabPresets, setWetlabPresets] = useState<WetlabAssayPresetsResponse>({
+    adme: { microsomal: [], permeability: [], ppb: [] },
+    plate_potency: { plate_qc: [], paired_dr: [], enzymology: [], dsf: [] },
+    env_fate: { focus_dt50: [], freundlich_koc: [], hydrolysis_ph: [] },
+  });
 
   useEffect(() => {
     mollabApi
       .getBenchPresets()
       .then((res) => setPresets(res))
+      .catch(() => {});
+    mollabApi
+      .getWetlabAssayPresets()
+      .then((res) => setWetlabPresets(res))
       .catch(() => {});
   }, []);
 
@@ -163,38 +192,59 @@ export const BenchPage: React.FC<Props> = ({
         tabs={[
           {
             id: "titration",
-            label: "pH 0–14 Titration",
-            title: "Henderson–Hasselbalch microspecies abundance, LogD(pH), and compartment speciation",
+            label: "Titration",
+            title: "pH 0–14 Henderson–Hasselbalch microspecies abundance, LogD(pH), and compartment speciation",
             icon: <Sliders className="w-3.5 h-3.5" />,
             dot: "cyan",
           },
           {
             id: "calibration",
-            label: "Calibration & LOD/LOQ",
+            label: "Calibration",
             title: "Weighted or unweighted OLS standard curves with ICH Q2(R1) LOD/LOQ",
             icon: <LineChartIcon className="w-3.5 h-3.5" />,
             dot: "emerald",
           },
           {
             id: "kinetics",
-            label: "Kinetics & 4PL IC50",
+            label: "Kinetics",
             title: "4PL dose-response IC50, Michaelis–Menten saturation, and Arrhenius stability fitting",
             icon: <Activity className="w-3.5 h-3.5" />,
             dot: "amber",
           },
           {
             id: "recipes",
-            label: "Stock & Buffer Builder",
+            label: "Recipes",
             title: "MW-aware serial dilution plate planner and Henderson–Hasselbalch lab buffers",
             icon: <Beaker className="w-3.5 h-3.5" />,
             dot: "rose",
           },
           {
             id: "formulation",
-            label: "Formulation & Salts",
+            label: "Formulation",
             title: "Salt selection (ΔpKa rule), Yalkowsky GSE pH-solubility, BCS Class I–IV, and Agro Spray-Tank adjuvants",
             icon: <Droplets className="w-3.5 h-3.5" />,
             dot: "cyan",
+          },
+          {
+            id: "adme",
+            label: "ADME Assays",
+            title: "Microsomal t½ → CLint & Eh, Caco-2/MDCK-MDR1/PAMPA Papp & Efflux Ratio, and RED Plasma Protein Binding (fup)",
+            icon: <Activity className="w-3.5 h-3.5" />,
+            dot: "cyan",
+          },
+          {
+            id: "plate_potency",
+            label: "Plate & Potency",
+            title: "96-Well Plate QC (Z'-factor & edge drift), Paired 4PL (SI / RF), Cheng–Prusoff Ki & Morrison, and DSF Thermal Shift (ΔTm)",
+            icon: <Grid3X3 className="w-3.5 h-3.5" />,
+            dot: "amber",
+          },
+          {
+            id: "env_fate",
+            label: "Env-Fate Assays",
+            title: "OECD 307/308 FOCUS DT50 (SFO/FOMC/DFOP), OECD 106 Freundlich Koc, and OECD 111 pH 4/7/9 Hydrolysis",
+            icon: <Sprout className="w-3.5 h-3.5" />,
+            dot: "emerald",
           },
         ]}
       />
@@ -250,6 +300,45 @@ export const BenchPage: React.FC<Props> = ({
           domainProfile={domainProfile}
           onOpenFieldLab={onOpenFieldLab}
           audience={audience}
+        />
+      )}
+
+      {subTab === "adme" && (
+        <AdmeAssaysTab
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          activeProjectId={activeProjectId}
+          domainProfile={domainProfile}
+          audience={audience}
+          presets={wetlabPresets.adme}
+          onSendToPbpk={onSendToPbpk}
+          onLibraryChanged={onLibraryChanged}
+        />
+      )}
+
+      {subTab === "plate_potency" && (
+        <PlatePotencyTab
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          activeProjectId={activeProjectId}
+          domainProfile={domainProfile}
+          audience={audience}
+          presets={wetlabPresets.plate_potency}
+          onLibraryChanged={onLibraryChanged}
+        />
+      )}
+
+      {subTab === "env_fate" && (
+        <EnvFateAssaysTab
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          activeProjectId={activeProjectId}
+          domainProfile={domainProfile}
+          audience={audience}
+          presets={wetlabPresets.env_fate}
+          onAnchorEnvFate={onAnchorEnvFate}
+          onOpenFieldLab={onOpenFieldLab}
+          onLibraryChanged={onLibraryChanged}
         />
       )}
     </div>

@@ -13,8 +13,15 @@ import type {
   BenchStockRecipeResponse,
   BenchTitrationResponse,
   BricsHopResponse,
+  AdmeAssayRequest,
+  AdmeAssayResponse,
+  EnvFateAssayRequest,
+  EnvFateAssayResponse,
   FormulationRequest,
   FormulationResponse,
+  PlatePotencyAssayRequest,
+  PlatePotencyAssayResponse,
+  WetlabAssayPresetsResponse,
   StructureSearchHit,
   StructureSearchRequest,
   StructureSearchResponse,
@@ -166,6 +173,12 @@ import {
   runBenchTitrationLocal,
 } from "./benchEngine";
 import { computeFormulationOffline } from "./formulationEngine";
+import {
+  OFFLINE_WETLAB_PRESETS,
+  fitAdmeAssayLocal,
+  fitEnvFateAssayLocal,
+  fitPlatePotencyAssayLocal,
+} from "./wetlabAssaysEngine";
 import {
   OFFLINE_GIS_BENCHMARK_SITES,
   probeGisFieldSiteOffline,
@@ -3053,4 +3066,15 @@ export const localMolLabApi = {
       base_pkas: [],
     });
   },
+
+  getWetlabAssayPresets: async (): Promise<WetlabAssayPresetsResponse> => OFFLINE_WETLAB_PRESETS,
+
+  fitAdmeAssay: async (payload: AdmeAssayRequest): Promise<AdmeAssayResponse> =>
+    fitAdmeAssayLocal(payload),
+
+  fitPlatePotencyAssay: async (payload: PlatePotencyAssayRequest): Promise<PlatePotencyAssayResponse> =>
+    fitPlatePotencyAssayLocal(payload),
+
+  fitEnvFateAssay: async (payload: EnvFateAssayRequest): Promise<EnvFateAssayResponse> =>
+    fitEnvFateAssayLocal(payload),
 };

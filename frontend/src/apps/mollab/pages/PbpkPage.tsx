@@ -22,7 +22,7 @@ import { PharmaTranslationPanel } from "./pbpk/PharmaTranslationPanel";
 import { PlantBiokineticsPanel } from "./pbpk/PlantBiokineticsPanel";
 import { PlantTranslationPanel } from "./pbpk/PlantTranslationPanel";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
-import type { DomainProfileId, PbpkOverlayResponse, PbpkResponse } from "../types";
+import type { DomainProfileId, PbpkMeasuredOverrideHandoff, PbpkOverlayResponse, PbpkResponse } from "../types";
 
 interface Props {
   activeSmiles: string;
@@ -34,6 +34,7 @@ interface Props {
     mode: "plant" | "translation" | "field" | "human" | "pharma_translation" | "pharma_pop";
     seq: number;
   } | null;
+  requestedOverrides?: PbpkMeasuredOverrideHandoff | null;
   onClearInitialOverlay: () => void;
   onChangeActive: (smiles: string, name: string) => void;
   onOpenInLeadLab?: (
@@ -66,6 +67,7 @@ export const PbpkPage: React.FC<Props> = ({
   learningMode = false,
   initialOverlay,
   requestedEngineMode = null,
+  requestedOverrides = null,
   onClearInitialOverlay,
   onChangeActive,
   onOpenInLeadLab,
@@ -165,10 +167,36 @@ export const PbpkPage: React.FC<Props> = ({
     "plant" | "translation" | "field" | "human" | "pharma_translation" | "pharma_pop"
   >(requestedEngineMode?.mode || (isAgro ? "plant" : "human"));
   const [showOtherDomainTabs, setShowOtherDomainTabs] = useState(false);
+  const [measuredOverrideBanner, setMeasuredOverrideBanner] = useState<string | null>(null);
   useEffect(() => {
     setEngineMode(isAgro ? "plant" : "human");
     setShowOtherDomainTabs(false);
   }, [isAgro]);
+  useEffect(() => {
+    if (!requestedOverrides) return;
+    setEngineMode("human");
+    setShowOverrides(true);
+    setUseAdmetPriors(false);
+    if (requestedOverrides.cl_int_ul_min_mg != null) {
+      setClIntOverride(String(requestedOverrides.cl_int_ul_min_mg));
+    }
+    if (requestedOverrides.fup != null) {
+      setFupOverride(String(requestedOverrides.fup));
+    }
+    if (requestedOverrides.fa != null) {
+      setFaOverride(String(requestedOverrides.fa));
+    }
+    setMeasuredOverrideBanner(
+      requestedOverrides.sourceLabel || "Loaded measured wet-lab overrides from Bench ADME Assays."
+    );
+    void runSimulation({
+      useAdmetPriors: false,
+      clInt: requestedOverrides.cl_int_ul_min_mg,
+      fup: requestedOverrides.fup,
+      fa: requestedOverrides.fa,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestedOverrides]);
   useEffect(() => {
     if (requestedEngineMode?.mode) {
       setEngineMode(requestedEngineMode.mode);
@@ -191,6 +219,10 @@ export const PbpkPage: React.FC<Props> = ({
       name?: string;
       mec?: number | null;
       mtc?: number | null;
+      useAdmetPriors?: boolean;
+      clInt?: number | null;
+      fup?: number | null;
+      fa?: number | null;
     }) => {
       const seq = ++reqSeqRef.current;
       setLoading(true);
@@ -235,10 +267,11 @@ export const PbpkPage: React.FC<Props> = ({
             num_doses: effectiveDoses,
             sim_hours: simHours,
             body_weight_kg: bodyWeightKg,
-            use_admet_priors: useAdmetPriors,
-            fup: optFloat(fupOverride),
-            cl_int_ul_min_mg: optFloat(clIntOverride),
-            fa: optFloat(faOverride),
+            use_admet_priors: overrideOpts?.useAdmetPriors ?? useAdmetPriors,
+            fup: overrideOpts?.fup !== undefined ? overrideOpts.fup : optFloat(fupOverride),
+            cl_int_ul_min_mg:
+              overrideOpts?.clInt !== undefined ? overrideOpts.clInt : optFloat(clIntOverride),
+            fa: overrideOpts?.fa !== undefined ? overrideOpts.fa : optFloat(faOverride),
             ka_per_hr: optFloat(kaOverride),
             rbp: optFloat(rbpOverride),
             renal_gfr_scale: renalGfrScale,
@@ -540,6 +573,20 @@ export const PbpkPage: React.FC<Props> = ({
         </div>
       )}
       {/* Regimen & ODE Parameter Form */}
+      {measuredOverrideBanner && (
+        <div className="bg-cyan-500/10 border border-cyan-500/35 rounded-xl px-4 py-2 text-xs text-cyan-100 flex items-center justify-between gap-2">
+          <span>
+            <strong className="text-cyan-200">Measured Wet-Lab Override Active:</strong> {measuredOverrideBanner}
+          </span>
+          <button
+            type="button"
+            onClick={() => setMeasuredOverrideBanner(null)}
+            className="text-[11px] text-cyan-300 hover:text-white underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
         <SubTabBar
           ariaLabel="Human PBPK modes"

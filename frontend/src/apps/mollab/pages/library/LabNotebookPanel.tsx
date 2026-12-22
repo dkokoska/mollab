@@ -215,6 +215,24 @@ const NOTE_TEMPLATES: NoteTemplate[] = [
     tags: ["gis", "field-trial", "leaching"],
     body: "## Trial Scope\n- **Active Compound:** \n- **Stations / Plots Evaluated:** 8 global benchmark stations / custom CSV or GeoJSON\n- **Buffer Strip Width (m):** 5 m\n\n## Go / Caution / Stop Breakdown\n| Site | Soil Texture / pH | Q10 DT50 (d) | Max Leaching Depth | Verdict |\n|---|---|---|---|---|\n| | | | | |\n\n## Key Drivers & Mitigation\n- **Cold-soil carryover / TFA breakthrough / slope runoff:** \n- [ ] Re-test with wider vegetative buffer strip or rate adjustment",
   },
+  {
+    id: "adme_bench_assay",
+    label: "ADME Bench Assay & PBPK Handoff",
+    category: "lab_note",
+    status: "validated",
+    titlePrefix: "ADME Bench Assay & PBPK Override",
+    tags: ["bench", "adme", "pbpk"],
+    body: "## Assay Conditions\n- **Assay (Microsomal CLint / Caco-2 / MDCK-MDR1 / PAMPA / RED fup):** \n- **Species / Protein Conc / Dilution Factor:** \n\n## Measured Parameters\n- **t½ / CLint (µL/min/mg) / Eh:** \n- **Papp A→B / Efflux Ratio / P-gp Flag:** \n- **RED fup / Recovery QC (%):** \n\n## Closed-Loop Handoff\n- [ ] Saved to Project Library experimental record\n- [ ] Pushed to Human 8-Organ PBPK overrides & compared vs. ADMET-AI priors",
+  },
+  {
+    id: "oecd_env_fate_assay",
+    label: "OECD Env-Fate Kinetics & Isotherm",
+    category: "lab_note",
+    status: "validated",
+    titlePrefix: "OECD 307/106/111 Env-Fate Study",
+    tags: ["bench", "oecd", "env-fate"],
+    body: "## Study Guideline\n- **OECD Guideline (307 Soil DT50 / 106 Batch Koc / 111 Hydrolysis):** \n- **Soil OC % / Temp / pH Conditions:** \n\n## Fitted Endpoints\n- **Recommended FOCUS Model (SFO / FOMC / DFOP) & χ² Error %:** \n- **DT50 / DT90 (d):** \n- **Freundlich Kf / 1/n / log Koc (vs. RDKit Pred):** \n\n## Regulatory & GIS Follow-Up\n- [ ] Anchored into Profiler Soil/Water Fate\n- [ ] Stress-tested across 8 benchmark sites on GIS Field Trial Map",
+  },
 ];
 
 export const LabNotebookPanel: React.FC<Props> = ({

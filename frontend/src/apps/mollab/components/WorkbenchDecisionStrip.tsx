@@ -84,9 +84,9 @@ export const WorkbenchDecisionStrip: React.FC<WorkbenchDecisionStripProps> = ({
     <div
       className={`bg-[#0d1424] border rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs ${vStyle.border}`}
     >
-      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+      <div className="flex items-center gap-2.5 min-w-[200px] flex-1 overflow-hidden">
         <span
-          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-bold text-[11px] shrink-0 ${vStyle.pill}`}
+          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-bold text-[11px] whitespace-nowrap shrink-0 ${vStyle.pill}`}
         >
           <VIcon className="w-3.5 h-3.5" />
           {verdictLabel}

@@ -14,11 +14,20 @@ from ..bench import (
     fit_calibration_curve,
 )
 from ..formulation import compute_formulation_profile
+from ..wetlab_assays import (
+    WETLAB_ASSAY_PRESETS,
+    fit_adme_assay,
+    fit_env_fate_assay,
+    fit_plate_potency_assay,
+)
 from ..models import (
+    AdmeAssayRequest,
     BenchRecipeRequest,
     CalibrationRequest,
+    EnvFateAssayRequest,
     FormulationRequest,
     KineticsFitRequest,
+    PlatePotencyAssayRequest,
     TitrationRequest,
 )
 
@@ -111,6 +120,77 @@ def run_bench_recipe(req: BenchRecipeRequest):
             buffer_ph=req.buffer_ph,
             buffer_molarity_mm=req.buffer_molarity_mm,
             buffer_volume_ml=req.buffer_volume_ml,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/assays/presets", response_model=Dict[str, Any])
+def read_wetlab_assay_presets():
+    return WETLAB_ASSAY_PRESETS
+
+
+@router.post("/adme", response_model=Dict[str, Any])
+def run_bench_adme_assay(req: AdmeAssayRequest):
+    try:
+        return fit_adme_assay(
+            req.assay_type,
+            csv_text=req.csv_text,
+            species=req.species,
+            protein_mg_ml=req.protein_mg_ml,
+            assay_format=req.assay_format,
+            c0_donor=req.c0_donor,
+            c_acceptor_ab=req.c_acceptor_ab,
+            c_donor_end_ab=req.c_donor_end_ab,
+            c_acceptor_ba=req.c_acceptor_ba,
+            c_donor_end_ba=req.c_donor_end_ba,
+            area_cm2=req.area_cm2,
+            vol_acceptor_ml=req.vol_acceptor_ml,
+            vol_donor_ml=req.vol_donor_ml,
+            time_sec=req.time_sec,
+            c_buffer=req.c_buffer,
+            c_plasma=req.c_plasma,
+            c_t0=req.c_t0,
+            dilution_factor=req.dilution_factor,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/plate-potency", response_model=Dict[str, Any])
+def run_bench_plate_potency_assay(req: PlatePotencyAssayRequest):
+    try:
+        return fit_plate_potency_assay(
+            req.assay_type,
+            csv_text=req.csv_text,
+            pos_ctrl_col=req.pos_ctrl_col,
+            neg_ctrl_col=req.neg_ctrl_col,
+            hit_threshold_pct=req.hit_threshold_pct,
+            signal_direction=req.signal_direction,
+            comparison_mode=req.comparison_mode,
+            label_a=req.label_a,
+            label_b=req.label_b,
+            x_unit=req.x_unit,
+            y_unit=req.y_unit,
+            ic50_nm=req.ic50_nm,
+            substrate_um=req.substrate_um,
+            km_um=req.km_um,
+            mechanism=req.mechanism,
+            alpha=req.alpha,
+            enzyme_conc_nm=req.enzyme_conc_nm,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/env-fate", response_model=Dict[str, Any])
+def run_bench_env_fate_assay(req: EnvFateAssayRequest):
+    try:
+        return fit_env_fate_assay(
+            req.assay_type,
+            csv_text=req.csv_text,
+            oc_pct=req.oc_pct,
+            smiles=req.smiles,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
