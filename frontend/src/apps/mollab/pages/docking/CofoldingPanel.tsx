@@ -2,6 +2,7 @@ import React from "react";
 import { Download, FileUp, Loader2, Play, ShieldAlert } from "lucide-react";
 import { mollabApi } from "../../api";
 import { Viewer3D } from "../../components/Viewer3D";
+import { useTrackComputeJob } from "../../computeTracker";
 import { formatElapsed, useElapsedSeconds } from "../../useElapsedSeconds";
 import type {
   CofoldingJobResponse,
@@ -100,6 +101,8 @@ export const CofoldingPanel: React.FC<Props> = ({
   downloadTextFile,
 }) => {
   const pairElapsed = useElapsedSeconds(pairLoading);
+  useTrackComputeJob(cofoldLoading, "docking-cofold", "Boltz-2 Co-Fold", "#/mollab/docking");
+  useTrackComputeJob(pairLoading, "docking-pair-cofold", "Paired Co-Fold", "#/mollab/docking");
   const activePairPreset = selectivityPairs.find((p) => p.target_pdb_id === selectedPairTarget);
   return (
     <div className="space-y-3 pt-1 border-t border-slate-800/80">

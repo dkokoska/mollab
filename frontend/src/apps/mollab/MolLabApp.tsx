@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { Bookmark, Bot, Check, ChevronDown, Cpu, Dices, Download, FileText, FolderOpen, FolderPlus, GitCompare, Globe, Layers, PenTool, Pencil, Printer, RotateCcw, ScanLine, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
+import { Bookmark, Bot, Check, ChevronDown, Cpu, Dices, Download, FileText, FolderOpen, FolderPlus, GitCompare, Globe, Layers, Loader2, PenTool, Pencil, Printer, RotateCcw, ScanLine, Search, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
 import type { AppShellProps } from "../../core/types";
 import {
   DOMAIN_PROFILES,
@@ -25,6 +25,9 @@ import type {
   ProjectRecord,
   WorkingSetItem,
 } from "./types";
+import { CommandPaletteModal, type CommandDeepLink } from "./components/CommandPaletteModal";
+import { useActiveComputeJobs } from "./computeTracker";
+import { formatElapsed } from "./useElapsedSeconds";
 import { LiveWalkthroughPlayer, type WalkthroughStepSpec } from "./components/LiveWalkthroughPlayer";
 import { MiniAgentDrawer } from "./components/MiniAgentDrawer";
 import { NotebookCaptureProvider, useNotebookCapture } from "./components/NotebookCaptureContext";
@@ -231,8 +234,23 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   const [pendingLibrarySubView, setPendingLibrarySubView] = useState<
     "library" | "harvest" | "alerts" | "datasets" | "iuclid" | null
   >(null);
-  const [pendingQsarSubTab, setPendingQsarSubTab] = useState<"studio" | "wetlab" | null>(null);
+  const [pendingQsarSubTab, setPendingQsarSubTab] = useState<"studio" | "wetlab" | "parity" | null>(null);
   const [pendingQsarDoc2MolId, setPendingQsarDoc2MolId] = useState<number | null>(null);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [requestedCompareLens, setRequestedCompareLens] = useState<{ lens: "matrix" | "pareto" | "mmp" | "rgroup" | "all"; seq: number } | null>(null);
+  const [requestedLeadLabTab, setRequestedLeadLabTab] = useState<{ tab: "optimizer" | "bioisosteres" | "retro"; seq: number } | null>(null);
+  const { jobs: activeComputeJobs, nowMs: computeNowMs } = useActiveComputeJobs();
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
   const [starterDeckOpen, setStarterDeckOpen] = useState(false);
   const [ocrModalOpen, setOcrModalOpen] = useState(false);
@@ -261,6 +279,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
       | "adme"
       | "plate_potency"
       | "env_fate";
+    plateSubMode?: "plate_qc" | "paired_dr" | "enzymology" | "dsf" | "synergy";
     seq: number;
   } | null>(null);
   const [requestedPbpkOverrides, setRequestedPbpkOverrides] = useState<{
@@ -1675,6 +1694,32 @@ export const MolLabApp: React.FC<AppShellProps> = ({
             )}
           </div>
           <span className="hidden sm:block h-4 w-px bg-slate-800 mx-0.5" aria-hidden="true" />
+          {activeComputeJobs.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigateHash(activeComputeJobs[0].routeHash)}
+              title={`Active job: ${activeComputeJobs.map((j) => j.label).join(", ")} — click to jump back`}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/55 text-[11px] font-semibold text-indigo-100 whitespace-nowrap animate-pulse"
+            >
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-300 shrink-0" />
+              <span className="max-w-[125px] truncate">{activeComputeJobs[0].label}</span>
+              <span className="font-mono text-[10px] text-indigo-200 tabular-nums">
+                {formatElapsed(Math.max(0, Math.floor((computeNowMs - activeComputeJobs[0].startedAt) / 1000)))}
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setCommandOpen(true)}
+            title="Quick Jump to any tool, sub-tab, lens, or molecule (Ctrl+K)"
+            className={`${TOP_PILL_BASE} ${TOP_PILL_IDLE}`}
+          >
+            <Search className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span className="hidden 2xl:inline">Jump</span>
+            <kbd className="px-1 py-0 text-[9px] font-mono rounded bg-slate-950 border border-slate-700 text-slate-400">
+              Ctrl+K
+            </kbd>
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -1813,6 +1858,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
             setOcrInitialMode("scan");
             setOcrModalOpen(true);
           }}
+          onOpenCommandPalette={() => setCommandOpen(true)}
           onNavigateHash={onNavigateHash}
         />
       )}
@@ -2023,6 +2069,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           domainProfile={domainProfile}
           projects={projects}
           activeProjectId={activeProjectId}
+          requestedLens={requestedCompareLens}
           onUpdateSeeds={setCompareSeeds}
           onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onOpenPbpkOverlay={handleOpenPbpkOverlay}
@@ -2070,6 +2117,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           activeName={activeName}
           domainProfile={domainProfile}
           activeProjectId={activeProjectId}
+          requestedTab={requestedLeadLabTab}
           incomingHandoff={pendingLeadLabHandoff}
           onClearIncomingHandoff={() => setPendingLeadLabHandoff(null)}
           onChangeActive={(s, n) => updateActiveCompound(s, n)}
@@ -2218,6 +2266,51 @@ export const MolLabApp: React.FC<AppShellProps> = ({
         />
       )}
       </Suspense>
+
+      <CommandPaletteModal
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        projects={projects}
+        domainProfile={domainProfile}
+        onExecute={(cmd: CommandDeepLink) => {
+          const seq = Date.now();
+          if (cmd.type === "route") {
+            onNavigateHash(cmd.hash);
+          } else if (cmd.type === "bench") {
+            setRequestedBenchTab({ tab: cmd.tab as any, plateSubMode: cmd.plateSubMode as any, seq });
+            onNavigateHash("#/mollab/bench");
+          } else if (cmd.type === "qsar") {
+            setPendingQsarSubTab(cmd.subTab);
+            onNavigateHash("#/mollab/qsar");
+          } else if (cmd.type === "compare") {
+            setRequestedCompareLens({ lens: cmd.lens, seq });
+            onNavigateHash("#/mollab/compare");
+          } else if (cmd.type === "leadlab") {
+            setRequestedLeadLabTab({ tab: cmd.tab, seq });
+            onNavigateHash("#/mollab/leadlab");
+          } else if (cmd.type === "docking") {
+            setPendingDockingMode(cmd.mode as any);
+            onNavigateHash("#/mollab/docking");
+          } else if (cmd.type === "pbpk") {
+            setRequestedPbpkEngineMode({ mode: cmd.mode, seq });
+            onNavigateHash("#/mollab/pbpk");
+          } else if (cmd.type === "profiler_tab") {
+            setRequestedProfilerLens({ lens: cmd.tab as StoryLensId, seq });
+            onNavigateHash("#/mollab/profiler");
+          } else if (cmd.type === "domain") {
+            handleSelectDomainProfile(cmd.profile);
+          } else if (cmd.type === "draw") {
+            setOcrInitialFile(null);
+            setOcrInitialMode("draw");
+            setOcrModalOpen(true);
+          } else if (cmd.type === "molecule") {
+            handleSelectCompound(cmd.smiles, cmd.name, "profiler");
+          } else if (cmd.type === "project") {
+            setActiveProjectId(cmd.id);
+            onNavigateHash("#/mollab/library");
+          }
+        }}
+      />
 
       <LiveWalkthroughPlayer
         open={walkthroughOpen}

@@ -10,6 +10,7 @@ import type {
   PbpkMeasuredOverrideHandoff,
   WetlabAssayPresetsResponse,
 } from "../types";
+import { useAudienceMode } from "../useAudienceMode";
 import { AdmeAssaysTab } from "./bench/AdmeAssaysTab";
 import { CalibrationTab } from "./bench/CalibrationTab";
 import { EnvFateAssaysTab } from "./bench/EnvFateAssaysTab";
@@ -37,7 +38,7 @@ interface Props {
   activeName: string;
   activeProjectId?: number | "";
   domainProfile?: DomainProfileId;
-  requestedSubTab?: { tab: BenchTabId; seq: number } | null;
+  requestedSubTab?: { tab: BenchTabId; plateSubMode?: "plate_qc" | "paired_dr" | "enzymology" | "dsf" | "synergy"; seq: number } | null;
   onOpenFieldLab?: () => void;
   onSendToPbpk?: (handoff: Omit<PbpkMeasuredOverrideHandoff, "seq">) => void;
   onAnchorEnvFate?: (smiles: string, name: string) => void;
@@ -69,15 +70,7 @@ export const BenchPage: React.FC<Props> = ({
       setSubTab(requestedSubTab.tab);
     }
   }, [requestedSubTab]);
-  const [audience, setAudience] = useState<AudienceMode>(() => {
-    try {
-      const saved = window.localStorage.getItem(BENCH_AUDIENCE_KEY);
-      if (saved === "dual" || saved === "plain" || saved === "chemist") return saved;
-    } catch {
-      // ignore
-    }
-    return "dual";
-  });
+  const [audience, setAudience] = useAudienceMode();
   const [presets, setPresets] = useState<BenchPresetsResponse>({
     titration: [],
     calibration: [],
@@ -103,11 +96,6 @@ export const BenchPage: React.FC<Props> = ({
 
   const setAudienceSafe = (mode: AudienceMode) => {
     setAudience(mode);
-    try {
-      window.localStorage.setItem(BENCH_AUDIENCE_KEY, mode);
-    } catch {
-      // ignore
-    }
   };
 
   return (
@@ -324,6 +312,7 @@ export const BenchPage: React.FC<Props> = ({
           domainProfile={domainProfile}
           audience={audience}
           presets={wetlabPresets.plate_potency}
+          requestedSubMode={requestedSubTab?.tab === "plate_potency" && requestedSubTab?.plateSubMode ? { mode: requestedSubTab.plateSubMode, seq: requestedSubTab.seq } : null}
           onLibraryChanged={onLibraryChanged}
         />
       )}

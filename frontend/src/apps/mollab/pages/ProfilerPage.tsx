@@ -5,6 +5,7 @@ import { DOMAIN_PROFILES, IS_STANDALONE, mollabApi } from "../api";
 import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
 import { WorkbenchDecisionStrip } from "../components/WorkbenchDecisionStrip";
 import { openPrintableDossier } from "../dossierPrint";
+import { useAudienceMode } from "../useAudienceMode";
 import { useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   AdmetEndpointItem,
@@ -156,15 +157,10 @@ export const ProfilerPage: React.FC<Props> = ({
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [railExpanded, setRailExpanded] = useState(false);
   const [briefCollapsed, setBriefCollapsed] = useState<boolean>(() => loadBriefCollapsed());
-  const [audience, setAudience] = useState<ProfilerAudienceMode>(() => loadProfilerAudience());
+  const [audience, setAudience] = useAudienceMode();
 
   const handleChangeAudience = (next: ProfilerAudienceMode) => {
     setAudience(next);
-    try {
-      window.localStorage.setItem(PROFILER_AUDIENCE_STORAGE_KEY, next);
-    } catch {
-      // ignore storage errors
-    }
   };
 
   const [showAllDescriptors, setShowAllDescriptors] = useState(false);

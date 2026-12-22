@@ -16,6 +16,8 @@ import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
 import { Viewer3D } from "../components/Viewer3D";
 import { WatchReadStrip } from "../components/WatchReadStrip";
 import { WATCH_READ_BY_TOPIC } from "../watchReadData";
+import { useTrackComputeJob } from "../computeTracker";
+import { useAudienceMode } from "../useAudienceMode";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   PhysOrgOverviewResponse,
@@ -48,15 +50,7 @@ export const PhysOrgPage: React.FC<Props> = ({
   onChangeActive,
 }) => {
   const [subTab, setSubTab] = useState<PhysOrgTabId>("orbitals");
-  const [audience, setAudience] = useState<AudienceMode>(() => {
-    try {
-      const saved = window.localStorage.getItem(PHYSORG_AUDIENCE_KEY);
-      if (saved === "dual" || saved === "plain" || saved === "chemist") return saved;
-    } catch {
-      // ignore
-    }
-    return "dual";
-  });
+  const [audience, setAudience] = useAudienceMode();
 
   const [presets, setPresets] = useState<PhysOrgPresetItem[]>([]);
   const [overview, setOverview] = useState<PhysOrgOverviewResponse | null>(null);
@@ -76,6 +70,7 @@ export const PhysOrgPage: React.FC<Props> = ({
   const [vibAmplitude, setVibAmplitude] = useState<number>(0.45);
   const qirAbortRef = useRef<AbortController | null>(null);
   const qirElapsed = useElapsedSeconds(qirLoading);
+  useTrackComputeJob(qirLoading, "physorg-qir", "GFN2-xTB 3D IR", "#/mollab/physorg");
 
   useEffect(() => {
     mollabApi
@@ -244,14 +239,7 @@ export const PhysOrgPage: React.FC<Props> = ({
                 <button
                   key={m.id}
                   type="button"
-                  onClick={() => {
-                    setAudience(m.id);
-                    try {
-                      window.localStorage.setItem(PHYSORG_AUDIENCE_KEY, m.id);
-                    } catch {
-                      // ignore
-                    }
-                  }}
+                  onClick={() => setAudience(m.id)}
                   className={`px-2 py-1 rounded font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     audience === m.id
                       ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"

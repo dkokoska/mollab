@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { mollabApi } from "../api";
+import { useAudienceMode } from "../useAudienceMode";
 import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
 import { WatchReadStrip } from "../components/WatchReadStrip";
 import { WATCH_READ_BY_TOPIC } from "../watchReadData";
@@ -59,15 +60,7 @@ export const ReactionsPage: React.FC<Props> = ({
   onLibraryChanged,
 }) => {
   const [subTab, setSubTab] = useState<ReactionsTabId>("mix");
-  const [audience, setAudience] = useState<AudienceMode>(() => {
-    try {
-      const saved = window.localStorage.getItem(RXN_AUDIENCE_KEY);
-      if (saved === "dual" || saved === "plain" || saved === "chemist") return saved;
-    } catch {
-      // ignore
-    }
-    return "dual";
-  });
+  const [audience, setAudience] = useAudienceMode();
 
   const [presets, setPresets] = useState<ReactionPresetItem[]>([]);
   const [reagents, setReagents] = useState<ReactionReagentItem[]>([]);
@@ -290,14 +283,7 @@ export const ReactionsPage: React.FC<Props> = ({
                 <button
                   key={m.id}
                   type="button"
-                  onClick={() => {
-                    setAudience(m.id);
-                    try {
-                      window.localStorage.setItem(RXN_AUDIENCE_KEY, m.id);
-                    } catch {
-                      // ignore
-                    }
-                  }}
+                  onClick={() => setAudience(m.id)}
                   className={`px-2 py-1 rounded font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     audience === m.id
                       ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"

@@ -39,6 +39,7 @@ import { KinomeSignalingPanel } from "./docking/KinomeSignalingPanel";
 import { PharmacophorePanel } from "./docking/PharmacophorePanel";
 import { PocketFinderPanel } from "./docking/PocketFinderPanel";
 import { PoseStabilityPanel } from "./docking/PoseStabilityPanel";
+import { useAudienceMode } from "../useAudienceMode";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   CofoldingJobResponse,
@@ -228,7 +229,7 @@ export const DockingPage: React.FC<Props> = ({
   const [pharmaFeatures, setPharmaFeatures] = useState<PharmacophoreFeatureItem[]>([]);
   const [pharmaScreenRes, setPharmaScreenRes] = useState<PharmacophoreScreenResponse | null>(null);
   const [selectedPharmaHit, setSelectedPharmaHit] = useState<PharmacophoreHitItem | null>(null);
-  const [audience, setAudience] = useState<DockingAudience>(() => loadDockAudience());
+  const [audience, setAudience] = useAudienceMode();
   const [dockLens, setDockLens] = useState<"plif" | "conformers">("plif");
   const [plifView, setPlifView] = useState<"both" | "map2d" | "table">("both");
   const [setupExpanded, setSetupExpanded] = useState(false);
@@ -738,14 +739,7 @@ export const DockingPage: React.FC<Props> = ({
                 <button
                   key={m.id}
                   type="button"
-                  onClick={() => {
-                    setAudience(m.id);
-                    try {
-                      window.localStorage.setItem(DOCK_AUDIENCE_KEY, m.id);
-                    } catch {
-                      // ignore
-                    }
-                  }}
+                  onClick={() => setAudience(m.id)}
                   className={`px-2 py-0.5 rounded font-semibold transition-colors ${
                     audience === m.id
                       ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"

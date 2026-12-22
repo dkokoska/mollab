@@ -26,6 +26,7 @@ import {
 import { mollabApi } from "../../api";
 import { SaveToNotebookButton } from "../../components/SaveToNotebookButton";
 import { Viewer3D } from "../../components/Viewer3D";
+import { useTrackComputeJob } from "../../computeTracker";
 import { formatElapsed, useElapsedSeconds } from "../../useElapsedSeconds";
 import type {
   DockingTargetItem,
@@ -94,6 +95,7 @@ export const PoseStabilityPanel: React.FC<Props> = ({
   const [viewTarget, setViewTarget] = useState<"primary" | "baseline">("primary");
   const [err, setErr] = useState<string | null>(null);
   const elapsed = useElapsedSeconds(loading);
+  useTrackComputeJob(loading, "docking-openmm-md", "OpenMM Pose MD", "#/mollab/docking");
 
   // Movie Player Controls
   const [frameIdx, setFrameIdx] = useState(0);

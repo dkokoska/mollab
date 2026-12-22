@@ -14,6 +14,7 @@ import {
   YAxis,
 } from "recharts";
 import { EXAMPLE_AGRO_ACTIVES, EXAMPLE_DRUGS, mollabApi } from "../api";
+import { AudienceModeToggle } from "../useAudienceMode";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { WorkbenchDecisionStrip } from "../components/WorkbenchDecisionStrip";
 import { FieldLabPanel } from "./pbpk/FieldLabPanel";
@@ -490,6 +491,7 @@ export const PbpkPage: React.FC<Props> = ({
         tabs={visibleTabs}
         rightSlot={
           <div className="flex flex-wrap items-center gap-2">
+            <AudienceModeToggle ariaLabel="PBPK explanation mode" />
             <button
               type="button"
               onClick={() => setShowOtherDomainTabs((v) => !v)}

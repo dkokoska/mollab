@@ -30,6 +30,8 @@ import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
 import { Viewer3D } from "../components/Viewer3D";
 import { WatchReadStrip } from "../components/WatchReadStrip";
 import { WATCH_READ_BY_TOPIC } from "../watchReadData";
+import { useTrackComputeJob } from "../computeTracker";
+import { useAudienceMode } from "../useAudienceMode";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   AnalyticalBundleResponse,
@@ -74,15 +76,7 @@ export const SpectraPage: React.FC<Props> = ({
   onLibraryChanged,
 }) => {
   const [subTab, setSubTab] = useState<SpectraTabId>("ir");
-  const [audience, setAudience] = useState<AudienceMode>(() => {
-    try {
-      const saved = window.localStorage.getItem(SPECTRA_AUDIENCE_KEY);
-      if (saved === "dual" || saved === "plain" || saved === "chemist") return saved;
-    } catch {
-      // ignore
-    }
-    return "dual";
-  });
+  const [audience, setAudience] = useAudienceMode();
 
   const [bundle, setBundle] = useState<AnalyticalBundleResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -104,6 +98,7 @@ export const SpectraPage: React.FC<Props> = ({
   const [selectedQModeIdx, setSelectedQModeIdx] = useState<number>(0);
   const qirAbortRef = useRef<AbortController | null>(null);
   const qirElapsed = useElapsedSeconds(qirLoading);
+  useTrackComputeJob(qirLoading, "spectra-qir", "GFN2-xTB Quantum IR", "#/mollab/spectra");
 
   // MS sub-state
   const [adductMode, setAdductMode] = useState<"pos" | "neg">("pos");
@@ -342,14 +337,7 @@ export const SpectraPage: React.FC<Props> = ({
                 <button
                   key={m.id}
                   type="button"
-                  onClick={() => {
-                    setAudience(m.id);
-                    try {
-                      window.localStorage.setItem(SPECTRA_AUDIENCE_KEY, m.id);
-                    } catch {
-                      // ignore
-                    }
-                  }}
+                  onClick={() => setAudience(m.id)}
                   className={`px-2 py-1 rounded font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     audience === m.id
                       ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"

@@ -67,6 +67,7 @@ const STANDALONE_TABS = new Set([
   "mollab_pbpk",
   "mollab_compare",
   "mollab_qsar",
+  "mollab_leadlab",
   "mollab_library",
   "mollab_notebook",
 ]);

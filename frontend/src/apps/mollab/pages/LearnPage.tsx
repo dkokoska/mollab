@@ -27,6 +27,7 @@ import { MOLLAB_GLOSSARY } from "../glossary";
 import { ATLAS_CATEGORIES, GUIDED_LABS, PLATFORM_CAPABILITY_STAGES, PLAYGROUND_SEEDS } from "../learnData";
 import type { LabActionSpec } from "../learnData";
 import { PATHWAY_MOA_MAP } from "../pathwayData";
+import { useAudienceMode } from "../useAudienceMode";
 import { getWatchReadForLab } from "../watchReadData";
 import { CaseStudiesTab } from "./learn/CaseStudiesTab";
 import { DiscoveryConnectionTab } from "./learn/DiscoveryConnectionTab";
@@ -117,7 +118,7 @@ export const LearnPage: React.FC<Props> = ({
 }) => {
   const [subTab, setSubTab] = useState<LearnSubTab>(initialSubTab);
   const [focusStageId, setFocusStageId] = useState<string | null>(null);
-  const [audience, setAudience] = useState<LearnAudience>(() => loadLearnAudience());
+  const [audience, setAudience] = useAudienceMode();
 
   // Sync sub-tab when navigated via URL query (?tab=connection|capabilities|pathways|labs|playground|atlas)
   useEffect(() => {
@@ -482,14 +483,7 @@ export const LearnPage: React.FC<Props> = ({
                   <button
                     key={m.id}
                     type="button"
-                    onClick={() => {
-                      setAudience(m.id);
-                      try {
-                        window.localStorage.setItem(LEARN_AUDIENCE_KEY, m.id);
-                      } catch {
-                        // ignore
-                      }
-                    }}
+                    onClick={() => setAudience(m.id)}
                     className={`px-2 py-0.5 rounded font-semibold transition-colors ${
                       audience === m.id
                         ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"

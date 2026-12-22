@@ -34,6 +34,8 @@ import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
 import { BioisosterePanel } from "./leadlab/BioisosterePanel";
 import { LeadTriageStrip } from "./leadlab/LeadTriageStrip";
 import { RetroScorecardStrip } from "./leadlab/RetroScorecardStrip";
+import { useTrackComputeJob } from "../computeTracker";
+import { useAudienceMode } from "../useAudienceMode";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   BioisostereResponse,
@@ -55,6 +57,7 @@ interface Props {
   activeName: string;
   domainProfile?: DomainProfileId;
   activeProjectId?: number | "";
+  requestedTab?: { tab: "optimizer" | "bioisosteres" | "retro"; seq: number } | null;
   incomingHandoff?: {
     smiles: string;
     name: string;
@@ -75,6 +78,7 @@ export const LeadLabPage: React.FC<Props> = ({
   activeName,
   domainProfile = "agro_herbicide",
   activeProjectId,
+  requestedTab = null,
   incomingHandoff,
   onClearIncomingHandoff,
   onChangeActive,
@@ -84,16 +88,11 @@ export const LeadLabPage: React.FC<Props> = ({
   onLibraryChanged,
   onOpenPbpkOverlay,
 }) => {
-  const [tab, setTab] = useState<"optimizer" | "bioisosteres" | "retro">("optimizer");
-  const [audience, setAudience] = useState<AudienceMode>(() => {
-    try {
-      const v = window.localStorage.getItem(LEADLAB_AUD_KEY);
-      if (v === "plain" || v === "chemist" || v === "dual") return v;
-    } catch {
-      // ignore
-    }
-    return "dual";
-  });
+  const [tab, setTab] = useState<"optimizer" | "bioisosteres" | "retro">(requestedTab?.tab ?? "optimizer");
+  useEffect(() => {
+    if (requestedTab?.tab) setTab(requestedTab.tab);
+  }, [requestedTab]);
+  const [audience, setAudience] = useAudienceMode();
   const [smilesInput, setSmilesInput] = useState(activeSmiles);
   const [nameInput, setNameInput] = useState(activeName);
   const [handoffBanner, setHandoffBanner] = useState<string | null>(null);
@@ -151,6 +150,9 @@ export const LeadLabPage: React.FC<Props> = ({
   const optElapsed = useElapsedSeconds(optLoading);
   const retroElapsed = useElapsedSeconds(retroLoading);
   const cofoldValElapsed = useElapsedSeconds(Boolean(cofoldValBusySmiles));
+  useTrackComputeJob(optLoading, "leadlab-opt", "Lead Opt Loop", "#/mollab/leadlab");
+  useTrackComputeJob(retroLoading, "leadlab-retro", "Retrosynthesis", "#/mollab/leadlab");
+  useTrackComputeJob(Boolean(cofoldValBusySmiles), "leadlab-cofold", "Boltz-2 Selectivity", "#/mollab/leadlab");
 
   const optSeqRef = useRef(0);
   const retroSeqRef = useRef(0);
@@ -468,14 +470,7 @@ export const LeadLabPage: React.FC<Props> = ({
                 <button
                   key={m.id}
                   type="button"
-                  onClick={() => {
-                    setAudience(m.id);
-                    try {
-                      window.localStorage.setItem(LEADLAB_AUD_KEY, m.id);
-                    } catch {
-                      // ignore
-                    }
-                  }}
+                  onClick={() => setAudience(m.id)}
                   className={`px-2 py-0.5 rounded font-semibold transition-colors ${
                     audience === m.id
                       ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"

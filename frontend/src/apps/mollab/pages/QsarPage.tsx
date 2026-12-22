@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Brain, FlaskConical, Target } from "lucide-react";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
+import { useAudienceMode } from "../useAudienceMode";
 import { DmtaParityPanel } from "./library/DmtaParityPanel";
 import { QsarStudioPanel } from "./library/QsarStudioPanel";
 import { WetLabAssayLoopPanel } from "./library/WetLabAssayLoopPanel";
@@ -49,7 +50,7 @@ export const QsarPage: React.FC<Props> = ({
   onOpenDiscovery,
 }) => {
   const [subTab, setSubTab] = useState<QsarSubTab>(initialSubTab || "studio");
-  const [audience, setAudience] = useState<QsarAudience>(() => loadQsarAudience());
+  const [audience, setAudience] = useAudienceMode();
 
   useEffect(() => {
     if (initialSubTab) {
@@ -98,14 +99,7 @@ export const QsarPage: React.FC<Props> = ({
                 <button
                   key={m.id}
                   type="button"
-                  onClick={() => {
-                    setAudience(m.id);
-                    try {
-                      window.localStorage.setItem(QSAR_AUDIENCE_KEY, m.id);
-                    } catch {
-                      // ignore
-                    }
-                  }}
+                  onClick={() => setAudience(m.id)}
                   className={`px-2 py-0.5 rounded font-semibold transition-colors ${
                     audience === m.id
                       ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"

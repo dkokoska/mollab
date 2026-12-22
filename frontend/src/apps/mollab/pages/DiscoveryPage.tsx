@@ -28,6 +28,7 @@ import { EXAMPLE_AGRO_ACTIVES, EXAMPLE_DRUGS, IS_STANDALONE, mollabApi } from ".
 import { InfoTooltip } from "../components/InfoTooltip";
 import { QsarInspectorPanel } from "../components/QsarInspectorPanel";
 import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
+import { useAudienceMode } from "../useAudienceMode";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   CustomDatasetRecord,
@@ -258,7 +259,7 @@ export const DiscoveryPage: React.FC<Props> = ({
   const [strictAlertSuites, setStrictAlertSuites] = useState(false);
   const [runAdmet, setRunAdmet] = useState(true);
   const [topN, setTopN] = useState(30);
-  const [audience, setAudience] = useState<DiscoveryAudience>(() => loadDiscoveryAudience());
+  const [audience, setAudience] = useAudienceMode();
   const [activeMissionPreset, setActiveMissionPreset] = useState<MissionPresetId | null>(null);
   const [showAdvancedControls, setShowAdvancedControls] = useState(false);
 
@@ -888,14 +889,7 @@ export const DiscoveryPage: React.FC<Props> = ({
               <button
                 key={m.id}
                 type="button"
-                onClick={() => {
-                  setAudience(m.id);
-                  try {
-                    window.localStorage.setItem(DISCOVERY_AUDIENCE_KEY, m.id);
-                  } catch {
-                    // ignore
-                  }
-                }}
+                onClick={() => setAudience(m.id)}
                 className={`px-2 py-0.5 rounded font-semibold transition-colors ${
                   audience === m.id
                     ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"

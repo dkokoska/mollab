@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import {
   Activity,
   ArrowRight,
+  Beaker,
   BookOpen,
   Bot,
   Box,
@@ -13,13 +14,18 @@ import {
   GitCompare,
   GraduationCap,
   Layers,
+  Orbit,
   PlayCircle,
   Radar,
+  Scale,
   ScanLine,
   Search,
   Sparkles,
   Sprout,
+  Tractor,
+  Waves,
   Wrench,
+  Zap,
 } from "lucide-react";
 import { coreApi } from "../../../core/api";
 import { PageTabBar, type AlphaTabItem } from "../../../core/components/AlphaTabs";
@@ -59,6 +65,7 @@ interface Props {
   onOpenStarterDeck?: () => void;
   onSurpriseMe?: () => void;
   onOpenStructureOcr?: (file?: File | null) => void;
+  onOpenCommandPalette?: () => void;
   onNavigateHash: (hash: string) => void;
 }
 
@@ -85,6 +92,7 @@ export const HomePage: React.FC<Props> = ({
   onOpenStarterDeck,
   onSurpriseMe,
   onOpenStructureOcr,
+  onOpenCommandPalette,
   onNavigateHash,
 }) => {
   const [queryInput, setQueryInput] = useState(() =>
@@ -376,6 +384,124 @@ export const HomePage: React.FC<Props> = ({
               + Harvest New
             </button>
           )}
+          {onOpenCommandPalette && (
+            <button
+              type="button"
+              onClick={onOpenCommandPalette}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-300 font-medium transition"
+            >
+              <Search className="w-3 h-3 text-emerald-400" />
+              <span>Jump Anywhere</span>
+              <kbd className="px-1 py-0 text-[9px] font-mono rounded bg-slate-950 border border-slate-700 text-slate-400">
+                Ctrl+K
+              </kbd>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* 1b. Start by Chemist Role (surfaces Explore + Bench + Analytical + Comp + Env) */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+            Start by Chemist Role ({isAgro ? "Agro / Crop Lens" : "Pharma / MedChem Lens"})
+          </span>
+          <span className="text-[10.5px] text-slate-500 hidden sm:inline">
+            Direct jumps across Explore, Profile, Optimize &amp; Field Lab
+          </span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+          {/* Bench / Synthetic */}
+          <div className="bg-[#0d1424] border border-slate-800 hover:border-amber-500/35 rounded-xl p-3.5 space-y-2.5 transition">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-100">Bench / Synthetic</span>
+              <Beaker className="w-4 h-4 text-amber-300" />
+            </div>
+            <p className="text-[11px] text-slate-400 leading-snug">
+              {isAgro
+                ? "Bioisosteres, BRICS synthesis CoG, spray-tank formulation & safener combos."
+                : "Bioisosteres, BRICS/AI routes, ICH M7 checks, salt/BCS & Bliss synergy."}
+            </p>
+            <div className="flex flex-wrap gap-1">
+              <button type="button" onClick={() => onNavigateHash("#/mollab/leadlab")} className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-amber-200 font-medium">
+                Lead Lab &amp; Retro
+              </button>
+              <button type="button" onClick={() => onNavigateHash("#/mollab/bench")} className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-slate-200">
+                Bench &amp; Synergy
+              </button>
+              <button type="button" onClick={() => onNavigateHash("#/mollab/reactions")} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-slate-300">
+                <Zap className="w-2.5 h-2.5 text-amber-300" /> Reactions
+              </button>
+            </div>
+          </div>
+
+          {/* Analytical */}
+          <div className="bg-[#0d1424] border border-slate-800 hover:border-cyan-500/35 rounded-xl p-3.5 space-y-2.5 transition">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-100">Analytical Chemist</span>
+              <Waves className="w-4 h-4 text-cyan-300" />
+            </div>
+            <p className="text-[11px] text-slate-400 leading-snug">
+              IR/xTB vibrations, ESI adducts, ¹H/¹³C NMR, HPLC/mzML &amp; calibration LOD/LOQ.
+            </p>
+            <div className="flex flex-wrap gap-1">
+              <button type="button" onClick={() => onNavigateHash("#/mollab/spectra")} className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-cyan-200 font-medium">
+                IR / MS / NMR
+              </button>
+              <button type="button" onClick={() => onNavigateHash("#/mollab/physorg")} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-slate-200">
+                <Orbit className="w-2.5 h-2.5 text-violet-300" /> 3D Orbitals
+              </button>
+              <button type="button" onClick={() => onNavigateHash("#/mollab/bench")} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-slate-300">
+                <Scale className="w-2.5 h-2.5 text-cyan-300" /> Calibration
+              </button>
+            </div>
+          </div>
+
+          {/* Computational */}
+          <div className="bg-[#0d1424] border border-slate-800 hover:border-violet-500/35 rounded-xl p-3.5 space-y-2.5 transition">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-100">Computational / CADD</span>
+              <Brain className="w-4 h-4 text-violet-300" />
+            </div>
+            <p className="text-[11px] text-slate-400 leading-snug">
+              32 PDB targets, Boltz-2 selectivity pairs, OpenMM MD, R-Group SAR &amp; DMTA Parity.
+            </p>
+            <div className="flex flex-wrap gap-1">
+              <button type="button" onClick={() => onNavigateHash("#/mollab/docking")} className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-violet-200 font-medium">
+                Dock &amp; Co-Fold
+              </button>
+              <button type="button" onClick={() => onNavigateHash("#/mollab/compare")} className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-slate-200">
+                R-Group SAR
+              </button>
+              <button type="button" onClick={() => onNavigateHash("#/mollab/qsar")} className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-slate-300">
+                QSAR &amp; Parity
+              </button>
+            </div>
+          </div>
+
+          {/* Environmental / Regulatory */}
+          <div className="bg-[#0d1424] border border-slate-800 hover:border-emerald-500/35 rounded-xl p-3.5 space-y-2.5 transition">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-100">Env / Regulatory</span>
+              <Tractor className="w-4 h-4 text-emerald-300" />
+            </div>
+            <p className="text-[11px] text-slate-400 leading-snug">
+              {isAgro
+                ? "EU/US/Brazil verdicts, PMT/TFA, nozzle drift, soil pH & GIS field trials."
+                : "EMA 2024 ERA PEC_sw, OECD 308 fate, human PopPK & Redfern hERG safety."}
+            </p>
+            <div className="flex flex-wrap gap-1">
+              <button type="button" onClick={() => onNavigateHash("#/mollab/profiler")} className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-emerald-200 font-medium">
+                {isAgro ? "Env Fate & Reg" : "EMA ERA & Fate"}
+              </button>
+              <button type="button" onClick={() => onNavigateHash("#/mollab/pbpk")} className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-slate-200">
+                {isAgro ? "Field Lab & GIS" : "Clinical PBPK"}
+              </button>
+              <button type="button" onClick={() => onNavigateHash("#/mollab/bench")} className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-slate-300">
+                OECD Assays
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 

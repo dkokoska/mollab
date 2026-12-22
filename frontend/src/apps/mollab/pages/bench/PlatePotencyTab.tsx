@@ -47,6 +47,7 @@ interface Props {
   domainProfile?: DomainProfileId;
   audience: AudienceMode;
   presets: WetlabAssayPresetsResponse["plate_potency"];
+  requestedSubMode?: { mode: PlateSubMode; seq: number } | null;
   onLibraryChanged?: () => void;
 }
 
@@ -72,10 +73,14 @@ export const PlatePotencyTab: React.FC<Props> = ({
   domainProfile = "pharma",
   audience,
   presets,
+  requestedSubMode = null,
   onLibraryChanged,
 }) => {
   const isAgro = domainProfile.startsWith("agro_");
-  const [subMode, setSubMode] = useState<PlateSubMode>("plate_qc");
+  const [subMode, setSubMode] = useState<PlateSubMode>(requestedSubMode?.mode ?? "plate_qc");
+  useEffect(() => {
+    if (requestedSubMode?.mode) setSubMode(requestedSubMode.mode);
+  }, [requestedSubMode]);
   const [res, setRes] = useState<PlatePotencyAssayResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);

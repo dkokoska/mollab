@@ -4,6 +4,7 @@ import { DOMAIN_PROFILES, mollabApi } from "../api";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { CompareParetoPanel } from "./compare/CompareParetoPanel";
 import { RGroupSarMatrixPanel } from "./compare/RGroupSarMatrixPanel";
+import { AudienceModeToggle } from "../useAudienceMode";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import { WorkbenchDecisionStrip } from "../components/WorkbenchDecisionStrip";
@@ -90,6 +91,7 @@ interface Props {
   domainProfile?: DomainProfileId;
   projects: ProjectRecord[];
   activeProjectId?: number | "";
+  requestedLens?: { lens: "matrix" | "pareto" | "mmp" | "rgroup" | "all"; seq: number } | null;
   onUpdateSeeds: (items: { name: string; smiles: string }[]) => void;
   onOpenProfiler: (smiles: string, name: string) => void;
   onOpenPbpkOverlay: (compounds: { name: string; smiles: string }[]) => void;
@@ -102,6 +104,7 @@ export const ComparePage: React.FC<Props> = ({
   domainProfile = "agro_herbicide",
   projects,
   activeProjectId = "",
+  requestedLens = null,
   onUpdateSeeds,
   onOpenProfiler,
   onOpenPbpkOverlay,
@@ -115,7 +118,12 @@ export const ComparePage: React.FC<Props> = ({
   const [doseMg, setDoseMg] = useState(100);
   const [qsarModels, setQsarModels] = useState<QsarModelSummary[]>([]);
   const [selectedQsarId, setSelectedQsarId] = useState<number | "">("");
-  const [compareLens, setCompareLens] = useState<"matrix" | "pareto" | "mmp" | "rgroup" | "all">("matrix");
+  const [compareLens, setCompareLens] = useState<"matrix" | "pareto" | "mmp" | "rgroup" | "all">(
+    requestedLens?.lens ?? "matrix"
+  );
+  useEffect(() => {
+    if (requestedLens?.lens) setCompareLens(requestedLens.lens);
+  }, [requestedLens]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>(
     activeProjectId ? String(activeProjectId) : ""
   );
@@ -968,15 +976,18 @@ export const ComparePage: React.FC<Props> = ({
             { id: "all", label: "Show All" },
           ]}
           rightSlot={
-            data ? (
-              <span className="text-[11px] text-slate-400">
-                Parent: <strong className="text-slate-200">{data.reference_name}</strong>
-              </span>
-            ) : (
-              <span className="text-[11px] text-slate-400">
-                Open R-Group SAR Grid for instant 3×4 series decomposition
-              </span>
-            )
+            <div className="flex flex-wrap items-center gap-2">
+              <AudienceModeToggle ariaLabel="Analog comparison explanation mode" />
+              {data ? (
+                <span className="text-[11px] text-slate-400">
+                  Parent: <strong className="text-slate-200">{data.reference_name}</strong>
+                </span>
+              ) : (
+                <span className="text-[11px] text-slate-400 hidden xl:inline">
+                  Open R-Group SAR Grid for instant 3×4 series decomposition
+                </span>
+              )}
+            </div>
           }
         />
       </div>
