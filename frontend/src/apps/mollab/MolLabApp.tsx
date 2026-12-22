@@ -248,7 +248,11 @@ export const MolLabApp: React.FC<AppShellProps> = ({
     seq: number;
   } | null>(null);
   const [requestedPbpkEngineMode, setRequestedPbpkEngineMode] = useState<{
-    mode: "plant" | "translation" | "field" | "human";
+    mode: "plant" | "translation" | "field" | "human" | "pharma_translation" | "pharma_pop";
+    seq: number;
+  } | null>(null);
+  const [requestedBenchTab, setRequestedBenchTab] = useState<{
+    tab: "titration" | "calibration" | "kinetics" | "recipes" | "formulation";
     seq: number;
   } | null>(null);
   const litDossierSeqRef = useRef(0);
@@ -1872,6 +1876,15 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           activeSmiles={activeSmiles}
           activeName={activeName}
           activeProjectId={activeProjectId}
+          domainProfile={domainProfile}
+          requestedSubTab={requestedBenchTab}
+          onOpenFieldLab={() => {
+            setRequestedPbpkEngineMode((prev) => ({
+              mode: "field",
+              seq: (prev?.seq ?? 0) + 1,
+            }));
+            onNavigateHash("#/mollab/pbpk");
+          }}
           onChangeActive={(s, n) => updateActiveCompound(s, n)}
           onOpenInProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onOpenInSpectra={(s, n) => handleSelectCompound(s, n, "spectra")}
@@ -1891,6 +1904,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           onChangeProjectId={setActiveProjectId}
           onChangeActive={(s, n) => updateActiveCompound(s, n)}
           onOpenInPbpk={(s, n) => handleSelectCompound(s, n, "pbpk")}
+          onOpenGisFieldMap={(s, n) => handleSelectCompound(s, n, "pbpk_field")}
           onOpenInDocking={(s, n) => handleSelectCompound(s, n, "docking")}
           onOpenInLeadLab={(s, n, objectiveOverride, sourceLabel) => {
             if (objectiveOverride) {
@@ -1955,6 +1969,13 @@ export const MolLabApp: React.FC<AppShellProps> = ({
             handleSelectCompound(s, n, "leadlab");
           }}
           onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
+          onOpenBenchFormulation={() => {
+            setRequestedBenchTab((prev) => ({
+              tab: "formulation",
+              seq: (prev?.seq ?? 0) + 1,
+            }));
+            onNavigateHash("#/mollab/bench");
+          }}
         />
       )}
 
@@ -2132,6 +2153,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           projects={projects}
           activeProjectId={activeProjectId}
           projectSyncNonce={projectSyncNonce}
+          domainProfile={domainProfile}
           initialSubView={pendingLibrarySubView}
           onClearIncomingTab={() => {
             setPendingLibrarySubView(null);

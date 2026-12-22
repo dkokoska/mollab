@@ -2152,6 +2152,7 @@ export interface CofoldingSelectivityPairPreset {
   offtarget_pdb_id: string;
   offtarget_label: string;
   moa_code: string;
+  domain?: "agro" | "pharma" | string;
 }
 
 export interface CofoldingSelectivityPairResponse {

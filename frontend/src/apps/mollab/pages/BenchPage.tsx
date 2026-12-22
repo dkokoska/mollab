@@ -4,7 +4,7 @@ import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { mollabApi } from "../api";
 import { WatchReadStrip } from "../components/WatchReadStrip";
 import { WATCH_READ_BY_TOPIC } from "../watchReadData";
-import type { BenchPresetsResponse } from "../types";
+import type { BenchPresetsResponse, DomainProfileId } from "../types";
 import { CalibrationTab } from "./bench/CalibrationTab";
 import { FormulationTab } from "./bench/FormulationTab";
 import { KineticsTab } from "./bench/KineticsTab";
@@ -20,6 +20,9 @@ interface Props {
   activeSmiles: string;
   activeName: string;
   activeProjectId?: number | "";
+  domainProfile?: DomainProfileId;
+  requestedSubTab?: { tab: BenchTabId; seq: number } | null;
+  onOpenFieldLab?: () => void;
   onChangeActive: (smiles: string, name: string) => void;
   onOpenInProfiler: (smiles: string, name: string) => void;
   onOpenInSpectra: (smiles: string, name: string) => void;
@@ -31,13 +34,21 @@ export const BenchPage: React.FC<Props> = ({
   activeSmiles,
   activeName,
   activeProjectId,
+  domainProfile = "agro_herbicide",
+  requestedSubTab = null,
+  onOpenFieldLab,
   onChangeActive,
   onOpenInProfiler,
   onOpenInSpectra,
   onOpenInReactions,
   onLibraryChanged,
 }) => {
-  const [subTab, setSubTab] = useState<BenchTabId>("titration");
+  const [subTab, setSubTab] = useState<BenchTabId>(requestedSubTab?.tab ?? "titration");
+  useEffect(() => {
+    if (requestedSubTab?.tab) {
+      setSubTab(requestedSubTab.tab);
+    }
+  }, [requestedSubTab]);
   const [audience, setAudience] = useState<AudienceMode>(() => {
     try {
       const saved = window.localStorage.getItem(BENCH_AUDIENCE_KEY);
@@ -236,6 +247,8 @@ export const BenchPage: React.FC<Props> = ({
           activeSmiles={activeSmiles}
           activeName={activeName}
           activeProjectId={activeProjectId}
+          domainProfile={domainProfile}
+          onOpenFieldLab={onOpenFieldLab}
           audience={audience}
         />
       )}

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Flame, FlaskConical, RefreshCw, ShieldCheck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Flame, FlaskConical, MapPin, RefreshCw, ShieldCheck } from "lucide-react";
 import { IS_STANDALONE, mollabApi } from "../../api";
 import { SubTabBar } from "../../../../core/components/AlphaTabs";
 import { InfoTooltip } from "../../components/InfoTooltip";
@@ -14,6 +14,7 @@ import type { FateSubTab } from "./shared";
 
 interface FateMetabolismLensProps {
   profile: CompoundProfileResponse;
+  isAgroMode?: boolean;
   fateSubTab: FateSubTab;
   setFateSubTab: (sub: FateSubTab) => void;
   envFateData: EnvFateAssessmentResponse | null;
@@ -61,10 +62,12 @@ interface FateMetabolismLensProps {
     objectiveOverride?: string,
     sourceLabel?: string
   ) => void;
+  onOpenGisFieldMap?: (smiles: string, name: string) => void;
 }
 
 export const FateMetabolismLens: React.FC<FateMetabolismLensProps> = ({
   profile,
+  isAgroMode = true,
   fateSubTab,
   setFateSubTab,
   envFateData,
@@ -97,6 +100,7 @@ export const FateMetabolismLens: React.FC<FateMetabolismLensProps> = ({
   onRunProfile,
   onAddToCompare,
   onOpenInLeadLab,
+  onOpenGisFieldMap,
 }) => {
   const showFate = fateSubTab === "fate" || fateSubTab === "all";
   const showMetab = fateSubTab === "metabolism" || fateSubTab === "all";
@@ -142,34 +146,63 @@ export const FateMetabolismLens: React.FC<FateMetabolismLensProps> = ({
         ariaLabel="Fate and regulatory sections"
         activeId={fateSubTab}
         onChange={setFateSubTab}
-        tabs={[
-          {
-            id: "fate",
-            label: "Soil/Water Fate",
-            badge: envFateData ? `GUS ${envFateData.exposure.gus_at_ph}` : null,
-          },
-          {
-            id: "metabolism",
-            label: "Degradates & CYP",
-            badge: envFateData
-              ? envFateData.degradate_trap_count > 0
-                ? `${envFateData.degradate_trap_count} Trap${envFateData.degradate_trap_count > 1 ? "s" : ""}`
-                : envFateData.degradates.length
-              : metabData
-              ? metabData.metabolites.length
-              : null,
-            dot: envFateData && envFateData.degradate_trap_count > 0 ? "rose" : null,
-          },
-          {
-            id: "regulatory",
-            label: "EU / EPA / ANVISA",
-            badge: envFateData ? envFateData.jurisdictions.length : null,
-          },
-          {
-            id: "all",
-            label: "Show All",
-          },
-        ]}
+        tabs={
+          isAgroMode
+            ? [
+                {
+                  id: "fate",
+                  label: "Soil/Water Fate",
+                  badge: envFateData ? `GUS ${envFateData.exposure.gus_at_ph}` : null,
+                },
+                {
+                  id: "metabolism",
+                  label: "Degradates & CYP",
+                  badge: envFateData
+                    ? envFateData.degradate_trap_count > 0
+                      ? `${envFateData.degradate_trap_count} Trap${envFateData.degradate_trap_count > 1 ? "s" : ""}`
+                      : envFateData.degradates.length
+                    : metabData
+                    ? metabData.metabolites.length
+                    : null,
+                  dot: envFateData && envFateData.degradate_trap_count > 0 ? "rose" : null,
+                },
+                {
+                  id: "regulatory",
+                  label: "EU / EPA / ANVISA",
+                  badge: envFateData ? envFateData.jurisdictions.length : null,
+                },
+                {
+                  id: "all",
+                  label: "Show All",
+                },
+              ]
+            : [
+                {
+                  id: "metabolism",
+                  label: "Phase I CYP & Degradates",
+                  badge: metabData
+                    ? metabData.metabolites.length
+                    : envFateData
+                    ? envFateData.degradates.length
+                    : null,
+                  dot: envFateData && envFateData.degradate_trap_count > 0 ? "rose" : null,
+                },
+                {
+                  id: "fate",
+                  label: "Env Fate (EMA ERA)",
+                  badge: envFateData ? `GUS ${envFateData.exposure.gus_at_ph}` : null,
+                },
+                {
+                  id: "regulatory",
+                  label: "Regulatory",
+                  badge: envFateData ? envFateData.jurisdictions.length : null,
+                },
+                {
+                  id: "all",
+                  label: "Show All",
+                },
+              ]
+        }
         rightSlot={
           <div className="flex items-center gap-2.5">
             {setEnvUseAnchors && (
@@ -213,9 +246,28 @@ export const FateMetabolismLens: React.FC<FateMetabolismLensProps> = ({
                 Environmental Fate (PMT/GUS) &amp; Tier-1 Exposure RQ Simulator
               </h3>
             </div>
-            {envFateLoading && (
-              <span className="text-[11px] text-cyan-300">Simulating environmental fate...</span>
-            )}
+            <div className="flex items-center gap-2">
+              {envFateLoading && (
+                <span className="text-[11px] text-cyan-300">Simulating environmental fate...</span>
+              )}
+              {isAgroMode && onOpenGisFieldMap && (
+                <button
+                  type="button"
+                  onClick={() => onOpenGisFieldMap(profile.canonical_smiles, profile.name)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap transition ${
+                    envFateData &&
+                    (envFateData.exposure.gus_at_ph > 2.8 ||
+                      envFateData.pmt_status !== "Pass" ||
+                      envFateData.degradate_trap_count > 0)
+                      ? "bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/55 text-amber-100"
+                      : "bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/40 text-emerald-200"
+                  }`}
+                >
+                  <MapPin className="w-3.5 h-3.5 shrink-0" />
+                  <span>Stress-Test on GIS Map →</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {envFateErr && (

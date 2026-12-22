@@ -113,7 +113,7 @@ function loadDockAudience(): DockingAudience {
   return "dual";
 }
 
-const DOCKING_PRESETS: {
+const AGRO_DOCKING_PRESETS: {
   label: string;
   name: string;
   smiles: string;
@@ -143,11 +143,37 @@ const DOCKING_PRESETS: {
     smiles: "Cn1cc(C(=O)Nc2ccccc2-c2cc(F)c(F)c(F)c2)c(C(F)F)n1",
     pdbId: "5N56",
   },
+];
+
+const PHARMA_DOCKING_PRESETS: {
+  label: string;
+  name: string;
+  smiles: string;
+  pdbId: string;
+}[] = [
   {
     label: "Celecoxib → COX-2 (3LN1)",
     name: "Celecoxib",
     smiles: "Cc1ccc(-c2cc(C(F)(F)F)nn2-c2ccc(S(N)(=O)=O)cc2)cc1",
     pdbId: "3LN1",
+  },
+  {
+    label: "Imatinib → BCR-ABL1 (1IEP)",
+    name: "Imatinib",
+    smiles: "Cc1ccc(NC(=O)c2ccc(CN3CCN(C)CC3)cc2)cc1Nc1nccc(-c2cccnc2)n1",
+    pdbId: "1IEP",
+  },
+  {
+    label: "Erlotinib → EGFR (1M17)",
+    name: "Erlotinib",
+    smiles: "C#Cc1cccc(Nc2ncnc3cc(OCCOC)c(OCCOC)cc23)c1",
+    pdbId: "1M17",
+  },
+  {
+    label: "Donepezil → hAChE (4EY7)",
+    name: "Donepezil",
+    smiles: "COc1cc2c(cc1OC)C(=O)C(CC1CCN(Cc3ccccc3)CC1)C2",
+    pdbId: "4EY7",
   },
 ];
 
@@ -273,13 +299,38 @@ export const DockingPage: React.FC<Props> = ({
     }
   }, [initialMode, onClearInitialMode]);
 
+  const isAgroDomain = domainProfile.startsWith("agro_");
+  const orderedDockingPresets = isAgroDomain
+    ? [...AGRO_DOCKING_PRESETS, ...PHARMA_DOCKING_PRESETS.slice(0, 1)]
+    : [...PHARMA_DOCKING_PRESETS, ...AGRO_DOCKING_PRESETS.slice(0, 1)];
+  const orderedSelectivityPairs = React.useMemo(() => {
+    const primary = selectivityPairs.filter((p) =>
+      isAgroDomain ? (p.domain ?? "agro") === "agro" : p.domain === "pharma"
+    );
+    const secondary = selectivityPairs.filter((p) =>
+      isAgroDomain ? p.domain === "pharma" : (p.domain ?? "agro") === "agro"
+    );
+    return { primary, secondary };
+  }, [selectivityPairs, isAgroDomain]);
+
   useEffect(() => {
     if (prevDomainRef.current !== domainProfile) {
       prevDomainRef.current = domainProfile;
       setSelectedPdb(defaultPdbForDomain(domainProfile));
       setCustomPdb("");
+      const nextIsAgro = domainProfile.startsWith("agro_");
+      const preferredDefault = nextIsAgro ? "6J63" : "3LN1";
+      const match = selectivityPairs.find((p) => p.target_pdb_id === preferredDefault);
+      if (match) {
+        setSelectedPairTarget(match.target_pdb_id);
+      } else {
+        const firstForDomain = selectivityPairs.find((p) =>
+          nextIsAgro ? (p.domain ?? "agro") === "agro" : p.domain === "pharma"
+        );
+        if (firstForDomain) setSelectedPairTarget(firstForDomain.target_pdb_id);
+      }
     }
-  }, [domainProfile]);
+  }, [domainProfile, selectivityPairs]);
 
   useEffect(() => {
     setSmilesInput(activeSmiles);
@@ -321,7 +372,18 @@ export const DockingPage: React.FC<Props> = ({
       .listCofoldingSelectivityPairs()
       .then((pairs) => {
         setSelectivityPairs(pairs);
-        if (pairs.length > 0) setSelectedPairTarget(pairs[0].target_pdb_id);
+        if (pairs.length > 0) {
+          const preferred = domainProfile.startsWith("agro_") ? "6J63" : "3LN1";
+          const match =
+            pairs.find((p) => p.target_pdb_id === preferred) ||
+            pairs.find((p) =>
+              domainProfile.startsWith("agro_")
+                ? (p.domain ?? "agro") === "agro"
+                : p.domain === "pharma"
+            ) ||
+            pairs[0];
+          setSelectedPairTarget(match.target_pdb_id);
+        }
       })
       .catch(() => {});
   }, []);
@@ -580,27 +642,27 @@ export const DockingPage: React.FC<Props> = ({
         tabs={[
           {
             id: "docking",
-            label: "Pocket Docking",
+            label: "Docking",
             title: "Single-ligand 3D Pocket Docking",
             icon: <Box className="w-3.5 h-3.5" />,
             badge: dockRes?.poses?.length ?? null,
           },
           {
             id: "batch",
-            label: "Batch Compare",
+            label: "Batch",
             title: "Batch Docking Comparison",
             icon: <Layers className="w-3.5 h-3.5" />,
           },
           {
             id: "pockets",
-            label: "Pocket Finder",
+            label: "Pockets",
             title: "3D Binding Pocket Finder",
             icon: <Radar className="w-3.5 h-3.5" />,
             badge: pocketRes?.pockets?.length ?? null,
           },
           {
             id: "pharmacophore",
-            label: "Pharmacophore",
+            label: "3D Ph4",
             title: "3D Pharmacophore Extraction & Screening",
             icon: <Crosshair className="w-3.5 h-3.5" />,
             badge: pharmaScreenRes
@@ -611,7 +673,7 @@ export const DockingPage: React.FC<Props> = ({
           },
           {
             id: "stability",
-            label: "Pose Stability",
+            label: "MD",
             title: "OpenMM Pose Stability Molecular Dynamics",
             icon: <Play className="w-3.5 h-3.5" />,
             badge: mdRes ? `${Math.round(mdRes.stability_score)}/100` : null,
@@ -638,7 +700,7 @@ export const DockingPage: React.FC<Props> = ({
           },
           {
             id: "cofolding",
-            label: "Co-Folding",
+            label: "Co-Fold",
             title: "Co-Folding (Boltz-2 / AlphaFold 3)",
             icon: <Sparkles className="w-3.5 h-3.5" />,
             badge: cofoldJobs.length > 0 ? cofoldJobs.length : null,
@@ -646,7 +708,9 @@ export const DockingPage: React.FC<Props> = ({
           {
             id: "kinome",
             label: "Kinome",
-            title: "AlphaFold Kinome Ser/Thr Signaling Explorer (AFDB · CC BY-NC 4.0)",
+            title: isAgroDomain
+              ? "AlphaFold Kinome Ser/Thr Signaling Explorer (Human & model organisms — AFDB CC BY-NC 4.0)"
+              : "AlphaFold Kinome Ser/Thr Signaling Explorer (AFDB · CC BY-NC 4.0)",
             icon: <Activity className="w-3.5 h-3.5" />,
           },
         ]}
@@ -897,7 +961,7 @@ export const DockingPage: React.FC<Props> = ({
               <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold mr-1">
                 Quick Benchmark Presets:
               </span>
-              {DOCKING_PRESETS.map((p) => (
+              {orderedDockingPresets.map((p) => (
                 <button
                   key={p.label}
                   type="button"
@@ -1259,7 +1323,7 @@ export const DockingPage: React.FC<Props> = ({
                     Target vs. Off-Target Co-Fold Selectivity Validation (Boltz-2)
                   </span>
                   <div className="text-[10.5px] text-slate-400">
-                    Runs or prepares paired Boltz-2 inputs for primary agro target vs. mammalian homolog to measure ΔipTM margin.
+                    Runs or prepares paired Boltz-2 inputs for primary on-target vs. paralog/off-target homolog to measure ΔipTM selectivity margin.
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1268,14 +1332,34 @@ export const DockingPage: React.FC<Props> = ({
                     onChange={(e) => setSelectedPairTarget(e.target.value)}
                     className="px-2.5 py-1 rounded bg-slate-950 border border-slate-700 text-indigo-100 text-[11px]"
                   >
-                    {(selectivityPairs.length > 0
-                      ? selectivityPairs
-                      : [{ target_pdb_id: "6J63", target_label: "Plant HPPD (HRAC 27)", offtarget_pdb_id: "3ISQ", offtarget_label: "Human HPPD Homolog", moa_code: "HRAC 27" }]
-                    ).map((p) => (
-                      <option key={p.target_pdb_id} value={p.target_pdb_id}>
-                        {p.target_pdb_id} ({p.target_label}) vs {p.offtarget_pdb_id} ({p.offtarget_label})
+                    {selectivityPairs.length > 0 ? (
+                      <>
+                        {orderedSelectivityPairs.primary.length > 0 && (
+                          <optgroup label={isAgroDomain ? "Agro / Crop Protection Pairs" : "Pharma / MedChem Pairs"}>
+                            {orderedSelectivityPairs.primary.map((p) => (
+                              <option key={p.target_pdb_id} value={p.target_pdb_id}>
+                                {p.target_pdb_id} ({p.target_label}) vs {p.offtarget_pdb_id} ({p.offtarget_label})
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                        {orderedSelectivityPairs.secondary.length > 0 && (
+                          <optgroup label={isAgroDomain ? "Pharma / MedChem Pairs" : "Agro / Crop Protection Pairs"}>
+                            {orderedSelectivityPairs.secondary.map((p) => (
+                              <option key={p.target_pdb_id} value={p.target_pdb_id}>
+                                {p.target_pdb_id} ({p.target_label}) vs {p.offtarget_pdb_id} ({p.offtarget_label})
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                      </>
+                    ) : (
+                      <option value={isAgroDomain ? "6J63" : "3LN1"}>
+                        {isAgroDomain
+                          ? "6J63 (Plant HPPD (HRAC 27)) vs 3ISQ (Human HPPD Homolog)"
+                          : "3LN1 (COX-2) vs 1EQG (COX-1)"}
                       </option>
-                    ))}
+                    )}
                   </select>
                   <button
                     type="button"

@@ -43,6 +43,7 @@ interface Props {
     sourceLabel?: string
   ) => void;
   onOpenProfiler?: (smiles: string, name: string) => void;
+  onOpenBenchFormulation?: () => void;
 }
 
 const ORGAN_SERIES = [
@@ -69,6 +70,7 @@ export const PbpkPage: React.FC<Props> = ({
   onChangeActive,
   onOpenInLeadLab,
   onOpenProfiler,
+  onOpenBenchFormulation,
 }) => {
   const isAgro = domainProfile.startsWith("agro_");
   const defaultAgroOverlay = `${EXAMPLE_AGRO_ACTIVES[0].name},${EXAMPLE_AGRO_ACTIVES[0].smiles}\n${EXAMPLE_AGRO_ACTIVES[1].name},${EXAMPLE_AGRO_ACTIVES[1].smiles}`;
@@ -162,14 +164,26 @@ export const PbpkPage: React.FC<Props> = ({
   const [engineMode, setEngineMode] = useState<
     "plant" | "translation" | "field" | "human" | "pharma_translation" | "pharma_pop"
   >(requestedEngineMode?.mode || (isAgro ? "plant" : "human"));
+  const [showOtherDomainTabs, setShowOtherDomainTabs] = useState(false);
   useEffect(() => {
     setEngineMode(isAgro ? "plant" : "human");
+    setShowOtherDomainTabs(false);
   }, [isAgro]);
   useEffect(() => {
     if (requestedEngineMode?.mode) {
       setEngineMode(requestedEngineMode.mode);
+      const isAgroTab =
+        requestedEngineMode.mode === "plant" ||
+        requestedEngineMode.mode === "translation" ||
+        requestedEngineMode.mode === "field";
+      const isPharmaClinicalTab =
+        requestedEngineMode.mode === "pharma_translation" ||
+        requestedEngineMode.mode === "pharma_pop";
+      if ((isAgro && isPharmaClinicalTab) || (!isAgro && isAgroTab)) {
+        setShowOtherDomainTabs(true);
+      }
     }
-  }, [requestedEngineMode]);
+  }, [requestedEngineMode, isAgro]);
 
   const runSimulation = useCallback(
     async (overrideOpts?: {
@@ -417,6 +431,21 @@ export const PbpkPage: React.FC<Props> = ({
     },
   ];
 
+  const operatorPbpkTab = {
+    id: "human" as const,
+    label: "Operator PBPK",
+    title: "Mammalian operator / bystander systemic exposure & Margin of Safety",
+    icon: <Activity className="w-3.5 h-3.5" />,
+  };
+  const clinicalOnlyTabs = [pharmaTabs[1], pharmaTabs[2]];
+  const visibleTabs = isAgro
+    ? showOtherDomainTabs
+      ? [...agroTabs, operatorPbpkTab, ...clinicalOnlyTabs]
+      : [...agroTabs, operatorPbpkTab]
+    : showOtherDomainTabs
+    ? [...pharmaTabs, ...agroTabs]
+    : pharmaTabs;
+
   return (
     <div className="space-y-4">
       <PageTabBar
@@ -425,23 +454,38 @@ export const PbpkPage: React.FC<Props> = ({
         onChange={setEngineMode}
         wrap
         compact
-        tabs={isAgro ? [...agroTabs, ...pharmaTabs] : [...pharmaTabs, ...agroTabs]}
+        tabs={visibleTabs}
         rightSlot={
-          <span className="text-[11px] text-slate-400">
-            {engineMode === "plant"
-              ? "Briggs TSCF xylem + Kleier phloem trapping & rainfastness"
-              : engineMode === "translation"
-              ? "6-barrier bottleneck, crop selectivity, pro-masks & gap stats"
-              : engineMode === "field"
-              ? "Tank-mix chelation/antagonism, multi-year TSR/NTSR resistance & soil column leaching"
-              : engineMode === "pharma_translation"
-              ? "6-barrier oral/CNS diagnostic, target-occupancy dose & FDA FIH allometry"
-              : engineMode === "pharma_pop"
-              ? "Monte Carlo virtual patient cohort (N=100) & 7-phenotype PGx exposure matrix"
-              : isAgro
-              ? "Operator / bystander systemic plasma & organ Margin of Safety"
-              : "Mechanistic 8-organ human PK (Oral, IV, SC/IM depot & Unbound Cu)"}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowOtherDomainTabs((v) => !v)}
+              className="px-2 py-0.5 rounded-md border border-slate-700 bg-slate-900/80 hover:bg-slate-800 text-[10.5px] font-semibold text-slate-300 whitespace-nowrap"
+            >
+              {showOtherDomainTabs
+                ? isAgro
+                  ? "Hide Clinical Pharma"
+                  : "Hide Plant / Field"
+                : isAgro
+                ? "+ Clinical Pharma"
+                : "+ Plant / Field"}
+            </button>
+            <span className="hidden xl:inline text-[11px] text-slate-400">
+              {engineMode === "plant"
+                ? "Briggs TSCF xylem + Kleier phloem trapping & rainfastness"
+                : engineMode === "translation"
+                ? "6-barrier bottleneck, crop selectivity, pro-masks & gap stats"
+                : engineMode === "field"
+                ? "Tank-mix chelation/antagonism, multi-year TSR/NTSR resistance & soil column leaching"
+                : engineMode === "pharma_translation"
+                ? "6-barrier oral/CNS diagnostic, target-occupancy dose & FDA FIH allometry"
+                : engineMode === "pharma_pop"
+                ? "Monte Carlo virtual patient cohort (N=100) & 7-phenotype PGx exposure matrix"
+                : isAgro
+                ? "Operator / bystander systemic plasma & organ Margin of Safety"
+                : "Mechanistic 8-organ human PK (Oral, IV, SC/IM depot & Unbound Cu)"}
+            </span>
+          </div>
         }
       />
 
@@ -465,6 +509,7 @@ export const PbpkPage: React.FC<Props> = ({
           activeSmiles={activeSmiles}
           activeName={activeName}
           onChangeActive={onChangeActive}
+          onOpenBenchFormulation={onOpenBenchFormulation}
         />
       ) : engineMode === "pharma_translation" ? (
         <PharmaTranslationPanel

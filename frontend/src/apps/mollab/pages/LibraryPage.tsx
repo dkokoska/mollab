@@ -43,6 +43,7 @@ import type {
   MemoryStatusResponse,
   ProjectRecord,
   ReadAcrossResponse,
+  DomainProfileId,
   ZenodoInspectResponse,
 } from "../types";
 
@@ -50,6 +51,7 @@ interface Props {
   projects: ProjectRecord[];
   activeProjectId?: number | "";
   projectSyncNonce?: number;
+  domainProfile?: DomainProfileId;
   initialSubView?: "library" | "harvest" | "alerts" | "datasets" | "iuclid" | null;
   onClearIncomingTab?: () => void;
   onProjectsChanged: () => void;
@@ -135,12 +137,33 @@ const SMARTS_STARTER_TEMPLATES: SmartsStarterTemplate[] = [
       "Known CYP ring-opening to reactive thiourea/epoxide metabolites; test 2-aminopyridine, 2-aminooxazole, or 5-substituted thiazole.",
     testSmiles: "Nc1ccc(S(=O)(=O)Nc2nccs2)cc1",
   },
+  {
+    label: "Aniline / Nitroaromatic",
+    name: "Aniline / Nitroaromatic (AMES Mutagenicity Risk)",
+    smarts: "[$([NX3H2,NX3H1][c]),$([c][N+](=O)[O-])]",
+    severity: "high",
+    domain: "pharma",
+    remediation:
+      "Classic ICH M7 / AMES bioactivation alert via nitroreductase or CYP N-hydroxylation; replace nitro with CN/CF3/SO2Me or shield/replace aniline with amino-pyridine.",
+    testSmiles: "O=[N+]([O-])c1ccc(N)cc1",
+  },
+  {
+    label: "Michael Acceptor",
+    name: "Michael Acceptor (Covalent Reactivity Alert)",
+    smarts: "[#6]=[#6]C(=O)[#6,#7,#8]",
+    severity: "medium",
+    domain: "pharma",
+    remediation:
+      "Electrophilic α,β-unsaturated carbonyl reacts with GSH/off-target cysteines; intentional only for targeted covalent inhibitors (verify kinome selectivity) — otherwise saturate or use nitrile/boronate warhead.",
+    testSmiles: "C=CC(=O)Nc1ccccc1",
+  },
 ];
 
 export const LibraryPage: React.FC<Props> = ({
   projects,
   activeProjectId,
   projectSyncNonce,
+  domainProfile = "agro_herbicide",
   initialSubView,
   onClearIncomingTab,
   onProjectsChanged,
@@ -1345,7 +1368,14 @@ export const LibraryPage: React.FC<Props> = ({
               </div>
               <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
                 <span className="text-slate-400 font-semibold mr-0.5">Quick-Try Templates:</span>
-                {SMARTS_STARTER_TEMPLATES.map((tpl) => (
+                {[...SMARTS_STARTER_TEMPLATES]
+                  .sort((a, b) => {
+                    const isAgro = domainProfile.startsWith("agro_");
+                    const score = (d: SmartsStarterTemplate["domain"]) =>
+                      d === (isAgro ? "agro" : "pharma") ? 0 : d === "all" ? 1 : 2;
+                    return score(a.domain) - score(b.domain);
+                  })
+                  .map((tpl) => (
                   <button
                     key={tpl.label}
                     type="button"

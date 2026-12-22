@@ -13,6 +13,7 @@ interface Props {
   activeSmiles: string;
   activeName: string;
   onChangeActive?: (smiles: string, name: string) => void;
+  onOpenBenchFormulation?: () => void;
 }
 
 type FieldSubTab = "formulation" | "resistance" | "soil" | "gis";
@@ -21,6 +22,7 @@ export const FieldLabPanel: React.FC<Props> = ({
   activeSmiles,
   activeName,
   onChangeActive,
+  onOpenBenchFormulation,
 }) => {
   const [subTab, setSubTab] = useState<FieldSubTab>("formulation");
   const [audience, setAudience] = useState<FieldAudienceMode>("dual");
@@ -90,6 +92,7 @@ export const FieldLabPanel: React.FC<Props> = ({
           activeName={activeName}
           audience={audience}
           onChangeActive={onChangeActive}
+          onOpenBenchFormulation={onOpenBenchFormulation}
         />
       )}
       {subTab === "resistance" && (

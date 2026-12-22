@@ -169,130 +169,213 @@ export const MoleculeInspectorRail: React.FC<MoleculeInspectorRailProps> = ({
           </button>
         )}
 
-        {(triageSummary.euFlagged || triageSummary.cutoffCount > 0) && (
-          <button
-            type="button"
-            onClick={() =>
-              onJumpToLens("safety", triageSummary.cutoffCount > 0 ? "alerts" : "ecotox")
-            }
-            className={`px-2 py-0.5 rounded-md border font-semibold transition hover:brightness-110 ${
-              triageSummary.euFlagged || (triageSummary.cutoffCount > 0 && triageSummary.highCutoff)
-                ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
-                : "bg-amber-500/15 border-amber-500/45 text-amber-200"
-            }`}
-          >
-            {triageSummary.euFlagged
-              ? hazardDs?.efsa_regulatory.exact_match?.regulatory_status || "EU Watchlist"
-              : `${triageSummary.cutoffCount} EU Cut-Off${triageSummary.cutoffCount > 1 ? "s" : ""}`}
-          </button>
-        )}
+        {domainProfile.startsWith("pharma") ? (
+          <>
+            {triageSummary.hergProb != null && (
+              <button
+                type="button"
+                onClick={() => onJumpToLens("safety", "admet")}
+                className={`px-2 py-0.5 rounded-md border font-semibold transition hover:brightness-110 ${
+                  triageSummary.hergProb >= 0.65
+                    ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                    : triageSummary.hergProb >= 0.4
+                    ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                    : "bg-emerald-500/15 border-emerald-500/35 text-emerald-300"
+                }`}
+                title="ADMET-AI hERG cardiac QT liability probability"
+              >
+                hERG {Math.round(triageSummary.hergProb * 100)}%
+              </button>
+            )}
+            {triageSummary.diliProb != null && (
+              <button
+                type="button"
+                onClick={() => onJumpToLens("safety", "admet")}
+                className={`px-2 py-0.5 rounded-md border font-semibold transition hover:brightness-110 ${
+                  triageSummary.diliProb >= 0.7
+                    ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                    : triageSummary.diliProb >= 0.45
+                    ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                    : "bg-emerald-500/15 border-emerald-500/35 text-emerald-300"
+                }`}
+                title="ADMET-AI Drug-Induced Liver Injury probability"
+              >
+                DILI {Math.round(triageSummary.diliProb * 100)}%
+              </button>
+            )}
+            {triageSummary.amesProb != null && (
+              <button
+                type="button"
+                onClick={() => onJumpToLens("safety", "admet")}
+                className={`px-2 py-0.5 rounded-md border font-semibold transition hover:brightness-110 ${
+                  triageSummary.amesProb >= 0.7
+                    ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                    : triageSummary.amesProb >= 0.45
+                    ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                    : "bg-slate-900 border-slate-800 text-slate-300"
+                }`}
+                title="ADMET-AI AMES mutagenicity probability"
+              >
+                AMES {Math.round(triageSummary.amesProb * 100)}%
+              </button>
+            )}
+            {triageSummary.cyp3a4Prob != null && triageSummary.cyp3a4Prob >= 0.5 && (
+              <button
+                type="button"
+                onClick={() => onJumpToLens("safety", "admet")}
+                className={`px-2 py-0.5 rounded-md border font-semibold transition hover:brightness-110 ${
+                  triageSummary.cyp3a4Prob >= 0.65
+                    ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                    : "bg-slate-900 border-slate-800 text-slate-300"
+                }`}
+                title="ADMET-AI CYP3A4 inhibition / DDI risk"
+              >
+                CYP3A4 {Math.round(triageSummary.cyp3a4Prob * 100)}%
+              </button>
+            )}
+            {domainProfile === "pharma_cns" && triageSummary.cnsMpo != null && (
+              <button
+                type="button"
+                onClick={() => onJumpToLens("envelope")}
+                className={`px-2 py-0.5 rounded-md border font-semibold transition hover:brightness-110 ${
+                  triageSummary.cnsMpo >= 4.0
+                    ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-300"
+                    : "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                }`}
+                title="Pfizer CNS MPO (≥ 4.0 desirable for brain penetration)"
+              >
+                CNS MPO {triageSummary.cnsMpo.toFixed(1)}
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            {(triageSummary.euFlagged || triageSummary.cutoffCount > 0) && (
+              <button
+                type="button"
+                onClick={() =>
+                  onJumpToLens("safety", triageSummary.cutoffCount > 0 ? "alerts" : "ecotox")
+                }
+                className={`px-2 py-0.5 rounded-md border font-semibold transition hover:brightness-110 ${
+                  triageSummary.euFlagged || (triageSummary.cutoffCount > 0 && triageSummary.highCutoff)
+                    ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                    : "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                }`}
+              >
+                {triageSummary.euFlagged
+                  ? hazardDs?.efsa_regulatory.exact_match?.regulatory_status || "EU Watchlist"
+                  : `${triageSummary.cutoffCount} EU Cut-Off${triageSummary.cutoffCount > 1 ? "s" : ""}`}
+              </button>
+            )}
 
-        {hazardDs?.bee_toxicity.dataset_synced && (
-          <button
-            type="button"
-            onClick={() => onJumpToLens("safety", "ecotox")}
-            className={`px-2 py-0.5 rounded-md border font-semibold transition hover:brightness-110 ${
-              triageSummary.beeRisk === "High"
-                ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
-                : triageSummary.beeRisk === "Moderate"
-                ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
-                : "bg-emerald-500/15 border-emerald-500/35 text-emerald-300"
-            }`}
-          >
-            Bee {triageSummary.beeRisk}
-            {triageSummary.beeProb != null ? ` (${Math.round(triageSummary.beeProb * 100)}%)` : ""}
-          </button>
-        )}
+            {hazardDs?.bee_toxicity.dataset_synced && (
+              <button
+                type="button"
+                onClick={() => onJumpToLens("safety", "ecotox")}
+                className={`px-2 py-0.5 rounded-md border font-semibold transition hover:brightness-110 ${
+                  triageSummary.beeRisk === "High"
+                    ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                    : triageSummary.beeRisk === "Moderate"
+                    ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                    : "bg-emerald-500/15 border-emerald-500/35 text-emerald-300"
+                }`}
+              >
+                Bee {triageSummary.beeRisk}
+                {triageSummary.beeProb != null ? ` (${Math.round(triageSummary.beeProb * 100)}%)` : ""}
+              </button>
+            )}
 
-        {hazardDs?.epa_ecotox?.dataset_synced && (
-          <button
-            type="button"
-            onClick={() => onJumpToLens("safety", "ecotox")}
-            className={`px-2 py-0.5 rounded-md border font-semibold transition hover:brightness-110 ${
-              triageSummary.aqRisk.includes("High")
-                ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
-                : triageSummary.aqRisk.includes("Moderate")
-                ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
-                : triageSummary.aqRisk.includes("Low")
-                ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-300"
-                : "bg-slate-900 border-slate-800 text-slate-300"
-            }`}
-          >
-            Aq {triageSummary.aqRisk.replace("Neighbor ", "~")}
-            {triageSummary.minAqMgL != null
-              ? ` (${triageSummary.minAqMgL < 0.01 ? triageSummary.minAqMgL.toExponential(1) : triageSummary.minAqMgL.toFixed(2)} mg/L)`
-              : ""}
-          </button>
-        )}
+            {hazardDs?.epa_ecotox?.dataset_synced && (
+              <button
+                type="button"
+                onClick={() => onJumpToLens("safety", "ecotox")}
+                className={`px-2 py-0.5 rounded-md border font-semibold transition hover:brightness-110 ${
+                  triageSummary.aqRisk.includes("High")
+                    ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                    : triageSummary.aqRisk.includes("Moderate")
+                    ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                    : triageSummary.aqRisk.includes("Low")
+                    ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-300"
+                    : "bg-slate-900 border-slate-800 text-slate-300"
+                }`}
+              >
+                Aq {triageSummary.aqRisk.replace("Neighbor ", "~")}
+                {triageSummary.minAqMgL != null
+                  ? ` (${triageSummary.minAqMgL < 0.01 ? triageSummary.minAqMgL.toExponential(1) : triageSummary.minAqMgL.toFixed(2)} mg/L)`
+                  : ""}
+              </button>
+            )}
 
-        {triageSummary.edRisk !== "Unknown" && (
-          <button
-            type="button"
-            onClick={() => onJumpToLens("safety", "alerts")}
-            className={`px-2 py-0.5 rounded-md border font-semibold transition hover:brightness-110 ${
-              triageSummary.edRisk === "High"
-                ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
-                : triageSummary.edRisk === "Moderate"
-                ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
-                : "bg-slate-900 border-slate-800 text-slate-300"
-            }`}
-          >
-            ED {triageSummary.edRisk}
-          </button>
-        )}
+            {triageSummary.edRisk !== "Unknown" && (
+              <button
+                type="button"
+                onClick={() => onJumpToLens("safety", "alerts")}
+                className={`px-2 py-0.5 rounded-md border font-semibold transition hover:brightness-110 ${
+                  triageSummary.edRisk === "High"
+                    ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                    : triageSummary.edRisk === "Moderate"
+                    ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                    : "bg-slate-900 border-slate-800 text-slate-300"
+                }`}
+              >
+                ED {triageSummary.edRisk}
+              </button>
+            )}
 
-        {profile.agro?.mammalian_safety_score != null && (
-          <span
-            className={`px-2 py-0.5 rounded-md border font-semibold ${
-              profile.agro.mammalian_safety_score >= 65
-                ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-300"
-                : profile.agro.mammalian_safety_score >= 45
-                ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
-                : "bg-rose-500/15 border-rose-500/45 text-rose-200"
-            }`}
-            title="ADMET-AI Mammalian Safety composite (0-100, higher is safer)"
-          >
-            Mam {profile.agro.mammalian_safety_score}/100
-          </span>
-        )}
+            {profile.agro?.mammalian_safety_score != null && (
+              <span
+                className={`px-2 py-0.5 rounded-md border font-semibold ${
+                  profile.agro.mammalian_safety_score >= 65
+                    ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-300"
+                    : profile.agro.mammalian_safety_score >= 45
+                    ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                    : "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                }`}
+                title="ADMET-AI Mammalian Safety composite (0-100, higher is safer)"
+              >
+                Mam {profile.agro.mammalian_safety_score}/100
+              </span>
+            )}
 
-        {triageSummary.pmtStatus && triageSummary.pmtStatus !== "Pass" && (
-          <button
-            type="button"
-            onClick={() => onJumpToLens("fate_reg", "fate")}
-            className="px-2 py-0.5 rounded-md border font-semibold bg-rose-500/15 border-rose-500/45 text-rose-200 transition hover:brightness-110"
-            title="EU CLP PMT / vPvM or degradate flag — view Fate & Regulatory lens"
-          >
-            {triageSummary.pmtStatus}
-          </button>
-        )}
+            {triageSummary.pmtStatus && triageSummary.pmtStatus !== "Pass" && (
+              <button
+                type="button"
+                onClick={() => onJumpToLens("fate_reg", "fate")}
+                className="px-2 py-0.5 rounded-md border font-semibold bg-rose-500/15 border-rose-500/45 text-rose-200 transition hover:brightness-110"
+                title="EU CLP PMT / vPvM or degradate flag — view Fate & Regulatory lens"
+              >
+                {triageSummary.pmtStatus}
+              </button>
+            )}
 
-        {triageSummary.gusScore != null && (
-          <button
-            type="button"
-            onClick={() => onJumpToLens("fate_reg", "fate")}
-            className={`px-2 py-0.5 rounded-md border font-semibold transition hover:brightness-110 ${
-              triageSummary.gusScore > 2.8
-                ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
-                : triageSummary.gusScore >= 1.8
-                ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
-                : "bg-slate-900 border-slate-800 text-slate-300"
-            }`}
-            title="Groundwater Ubiquity Score (GUS)"
-          >
-            GUS {triageSummary.gusScore}
-          </button>
-        )}
+            {triageSummary.gusScore != null && (
+              <button
+                type="button"
+                onClick={() => onJumpToLens("fate_reg", "fate")}
+                className={`px-2 py-0.5 rounded-md border font-semibold transition hover:brightness-110 ${
+                  triageSummary.gusScore > 2.8
+                    ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                    : triageSummary.gusScore >= 1.8
+                    ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
+                    : "bg-slate-900 border-slate-800 text-slate-300"
+                }`}
+                title="Groundwater Ubiquity Score (GUS)"
+              >
+                GUS {triageSummary.gusScore}
+              </button>
+            )}
 
-        {triageSummary.trapCount > 0 && (
-          <button
-            type="button"
-            onClick={() => onJumpToLens("fate_reg", "metabolism")}
-            className="px-2 py-0.5 rounded-md border font-semibold bg-rose-500/15 border-rose-500/45 text-rose-200 transition hover:brightness-110"
-            title="Degradate Killer Traps detected — view Metabolism & Degradates"
-          >
-            {triageSummary.trapCount} Deg. Trap{triageSummary.trapCount > 1 ? "s" : ""}
-          </button>
+            {triageSummary.trapCount > 0 && (
+              <button
+                type="button"
+                onClick={() => onJumpToLens("fate_reg", "metabolism")}
+                className="px-2 py-0.5 rounded-md border font-semibold bg-rose-500/15 border-rose-500/45 text-rose-200 transition hover:brightness-110"
+                title="Degradate Killer Traps detected — view Metabolism & Degradates"
+              >
+                {triageSummary.trapCount} Deg. Trap{triageSummary.trapCount > 1 ? "s" : ""}
+              </button>
+            )}
+          </>
         )}
 
         {ghsData?.found ? (

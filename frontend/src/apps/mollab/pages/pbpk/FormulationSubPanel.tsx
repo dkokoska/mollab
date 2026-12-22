@@ -23,6 +23,7 @@ interface Props {
   activeName: string;
   audience: FieldAudienceMode;
   onChangeActive?: (smiles: string, name: string) => void;
+  onOpenBenchFormulation?: () => void;
 }
 
 const PRESETS = [
@@ -77,6 +78,7 @@ export const FormulationSubPanel: React.FC<Props> = ({
   activeName,
   audience,
   onChangeActive,
+  onOpenBenchFormulation,
 }) => {
   const [formulationType, setFormulationType] = useState("auto");
   const [adjuvant, setAdjuvant] = useState("none");
@@ -156,15 +158,28 @@ export const FormulationSubPanel: React.FC<Props> = ({
               <span className="text-slate-200 font-medium">{activeName || activeSmiles}</span>.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => void runOptimization()}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition-colors disabled:opacity-50"
-          >
-            <Play className="w-3.5 h-3.5" />
-            {loading ? "Evaluating..." : "Run Tank-Mix Check"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenBenchFormulation && (
+              <button
+                type="button"
+                onClick={onOpenBenchFormulation}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-sky-200 text-[11px] font-medium whitespace-nowrap"
+                title="Jump to Bench → Formulation & Salts for salt selection (ΔpKa) and pH–solubility curves"
+              >
+                <Beaker className="w-3.5 h-3.5 shrink-0" />
+                Bench → Salts &amp; pH Curves
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void runOptimization()}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition-colors disabled:opacity-50"
+            >
+              <Play className="w-3.5 h-3.5" />
+              {loading ? "Evaluating..." : "Run Tank-Mix Check"}
+            </button>
+          </div>
         </div>
 
         {/* Presets */}

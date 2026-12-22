@@ -12,7 +12,7 @@ import {
 } from "recharts";
 import { mollabApi } from "../../api";
 import { SaveToNotebookButton } from "../../components/SaveToNotebookButton";
-import type { FormulationResponse } from "../../types";
+import type { DomainProfileId, FormulationResponse } from "../../types";
 
 type AudienceMode = "dual" | "plain" | "chemist";
 
@@ -20,6 +20,8 @@ interface Props {
   activeSmiles: string;
   activeName: string;
   activeProjectId?: number | "";
+  domainProfile?: DomainProfileId;
+  onOpenFieldLab?: () => void;
   audience: AudienceMode;
 }
 
@@ -134,9 +136,12 @@ export const FormulationTab: React.FC<Props> = ({
   activeSmiles,
   activeName,
   activeProjectId,
+  domainProfile = "agro_herbicide",
+  onOpenFieldLab,
   audience,
 }) => {
-  const [lens, setLens] = useState<"pharma" | "agro">("pharma");
+  const defaultLens: "pharma" | "agro" = domainProfile.startsWith("agro_") ? "agro" : "pharma";
+  const [lens, setLens] = useState<"pharma" | "agro">(defaultLens);
   const [saltId, setSaltId] = useState<string>("free");
   const [doseMg, setDoseMg] = useState<number>(100);
   const [mpOverride, setMpOverride] = useState<string>("");
@@ -183,6 +188,16 @@ export const FormulationTab: React.FC<Props> = ({
     },
     [activeSmiles, activeName, lens, saltId, doseMg, mpOverride, sprayPh, hardnessPpm, adjuvantId]
   );
+
+  useEffect(() => {
+    const nextLens: "pharma" | "agro" = domainProfile.startsWith("agro_") ? "agro" : "pharma";
+    setLens((prev) => {
+      if (prev === nextLens) return prev;
+      void runAnalysis({ lens: nextLens });
+      return nextLens;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [domainProfile]);
 
   useEffect(() => {
     setSaltId("free");
@@ -246,6 +261,16 @@ export const FormulationTab: React.FC<Props> = ({
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
               Recalculate
             </button>
+            {lens === "agro" && onOpenFieldLab && (
+              <button
+                type="button"
+                onClick={onOpenFieldLab}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 text-[11px] font-semibold whitespace-nowrap"
+              >
+                <Sprout className="w-3.5 h-3.5 shrink-0" />
+                Open Field Lab Tank Mix &amp; GIS →
+              </button>
+            )}
           </div>
 
           <SaveToNotebookButton

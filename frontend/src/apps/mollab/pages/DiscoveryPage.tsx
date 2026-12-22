@@ -24,7 +24,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
-import { EXAMPLE_AGRO_ACTIVES, IS_STANDALONE, mollabApi } from "../api";
+import { EXAMPLE_AGRO_ACTIVES, EXAMPLE_DRUGS, IS_STANDALONE, mollabApi } from "../api";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { QsarInspectorPanel } from "../components/QsarInspectorPanel";
 import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
@@ -77,10 +77,11 @@ function loadDiscoveryAudience(): DiscoveryAudience {
   return "dual";
 }
 
-const MISSION_PRESET_INFO: Record<
-  "tsr_hop" | "reg_safe" | "in_planta" | "diversity" | "qsar_series",
-  { label: string; plain: string }
-> = {
+type AgroMissionPreset = "tsr_hop" | "reg_safe" | "in_planta" | "diversity" | "qsar_series";
+type PharmaMissionPreset = "oral_leads" | "cns_bbb" | "oncology_bro5" | "clean_admet" | "qsar_series";
+type MissionPresetId = AgroMissionPreset | PharmaMissionPreset;
+
+const MISSION_PRESET_INFO: Record<AgroMissionPreset, { label: string; plain: string }> = {
   tsr_hop: {
     label: "TSR Scaffold Hop",
     plain: "Hunts new core scaffolds that keep 3D target shape to bypass resistance & competitor patents.",
@@ -102,6 +103,62 @@ const MISSION_PRESET_INFO: Record<
     plain: "Scores new analogs against your trained local QSAR potency/property model.",
   },
 };
+
+const PHARMA_MISSION_PRESET_INFO: Record<PharmaMissionPreset, { label: string; plain: string }> = {
+  oral_leads: {
+    label: "Oral Lead-Like",
+    plain: "Prioritizes drug-like oral scaffolds with clean alerts, 3D shape similarity, and ADMET-AI triage.",
+  },
+  cns_bbb: {
+    label: "CNS / BBB-Penetrant",
+    plain: "Tunes discovery toward CNS-friendly 3D scaffolds with scaffold diversity and strict alert pruning.",
+  },
+  oncology_bro5: {
+    label: "Oncology / bRo5",
+    plain: "Explores broader beyond-Rule-of-5 kinase & PPI scaffolds using 3D USRCAT hopping and ADMET-AI scoring.",
+  },
+  clean_admet: {
+    label: "Clean ADMET / Low hERG",
+    plain: "Applies strict medicinal-chemistry alert suites and ADMET-AI safety scoring to suppress toxic liabilities.",
+  },
+  qsar_series: {
+    label: "QSAR-Guided Series",
+    plain: "Scores new analogs against your trained local QSAR potency/property model.",
+  },
+};
+
+const PHARMA_TARGET_PRESETS = [
+  {
+    code: "3LN1",
+    target: "COX-2",
+    smiles: "Cc1ccc(-c2cc(C(F)(F)F)nn2-c2ccc(S(N)(=O)=O)cc2)cc1",
+    tip: "Side-pocket sulfonamide selectivity over COX-1 (Val523 vs Ile523) reduces GI ulcer risk.",
+  },
+  {
+    code: "1IEP",
+    target: "BCR-ABL1",
+    smiles: "Cc1ccc(NC(=O)c2ccc(CN3CCN(C)CC3)cc2)cc1Nc1nccc(-c2cccnc2)n1",
+    tip: "Type-II DFG-out hinge + back-pocket binding; watch gatekeeper T315I resistance.",
+  },
+  {
+    code: "1M17",
+    target: "EGFR",
+    smiles: "C#Cc1cccc(Nc2ncnc3cc(OCCOC)c(OCCOC)cc23)c1",
+    tip: "Quinazoline hinge binder; clinical T790M gatekeeper drives 3rd-gen covalent/allosteric hops.",
+  },
+  {
+    code: "4EY7",
+    target: "hAChE",
+    smiles: "COc1cc2c(cc1OC)C(=O)C(CC1CCN(Cc3ccccc3)CC1)C2",
+    tip: "Dual CAS/PAS gorge binder; keep CNS MPO ≥ 4 and avoid hERG basic-amine liability.",
+  },
+  {
+    code: "4LXZ",
+    target: "HDAC2",
+    smiles: "O=C(CCCCCCC(=O)Nc1ccccc1)NO",
+    tip: "Zn²⁺-chelating hydroxamate ZBG + aromatic cap; monitor AMES mutagenicity & PK clearance.",
+  },
+];
 
 const AGRO_MOA_PRESETS = [
   {
@@ -202,9 +259,7 @@ export const DiscoveryPage: React.FC<Props> = ({
   const [runAdmet, setRunAdmet] = useState(true);
   const [topN, setTopN] = useState(30);
   const [audience, setAudience] = useState<DiscoveryAudience>(() => loadDiscoveryAudience());
-  const [activeMissionPreset, setActiveMissionPreset] = useState<
-    "tsr_hop" | "reg_safe" | "in_planta" | "diversity" | "qsar_series" | null
-  >(null);
+  const [activeMissionPreset, setActiveMissionPreset] = useState<MissionPresetId | null>(null);
   const [showAdvancedControls, setShowAdvancedControls] = useState(false);
 
   // MoA Catalog & Results Triage Controls
@@ -316,22 +371,24 @@ export const DiscoveryPage: React.FC<Props> = ({
         ? "Broad Agro"
         : "Broad Pharma";
 
-      const presetSuffix =
-        activeMissionPreset === "tsr_hop"
-          ? "TSR Hop"
-          : activeMissionPreset === "reg_safe"
-          ? "Reg-Safe"
-          : activeMissionPreset === "in_planta"
-          ? "Foliar-Ready"
-          : activeMissionPreset === "diversity"
-          ? "Diversity"
-          : activeMissionPreset === "qsar_series"
-          ? "QSAR"
-          : trimmedMoa && selectedCustomObjs.length === 1
-          ? shortDatasetLabel(selectedCustomObjs[0].name)
-          : isAgro
-          ? "Agro"
-          : "Pharma";
+      const presetLabelMap: Record<MissionPresetId, string> = {
+        tsr_hop: "TSR Hop",
+        reg_safe: "Reg-Safe",
+        in_planta: "Foliar-Ready",
+        diversity: "Diversity",
+        oral_leads: "Oral Lead-Like",
+        cns_bbb: "CNS/BBB",
+        oncology_bro5: "Oncology bRo5",
+        clean_admet: "Clean ADMET",
+        qsar_series: "QSAR",
+      };
+      const presetSuffix = activeMissionPreset
+        ? presetLabelMap[activeMissionPreset]
+        : trimmedMoa && selectedCustomObjs.length === 1
+        ? shortDatasetLabel(selectedCustomObjs[0].name)
+        : isAgro
+        ? "Agro"
+        : "Pharma";
 
       const effRunName =
         runName.trim() ||
@@ -586,17 +643,77 @@ export const DiscoveryPage: React.FC<Props> = ({
   };
 
   const isAgro = domainProfile.startsWith("agro_");
+  const prevIsAgroRef = useRef(isAgro);
 
-  const applyMissionPreset = (
-    preset: "tsr_hop" | "reg_safe" | "in_planta" | "diversity" | "qsar_series"
-  ) => {
+  useEffect(() => {
+    if (prevIsAgroRef.current !== isAgro) {
+      prevIsAgroRef.current = isAgro;
+      setActiveMissionPreset(null);
+      setSelectedMoaCode("");
+      setMoaGroupCode("");
+    }
+  }, [isAgro]);
+
+  const applyMissionPreset = (preset: MissionPresetId) => {
     setActiveMissionPreset(preset);
-    const domainSeeds = EXAMPLE_AGRO_ACTIVES.filter((a) =>
-      isAgro ? a.domainProfile === domainProfile : true
-    )
-      .slice(0, 3)
-      .map((a) => a.smiles);
+    const domainSeeds = isAgro
+      ? EXAMPLE_AGRO_ACTIVES.filter((a) => a.domainProfile === domainProfile)
+          .slice(0, 3)
+          .map((a) => a.smiles)
+      : EXAMPLE_DRUGS.slice(0, 3).map((d) => d.smiles);
     const seedList = activeSmiles ? [activeSmiles, ...domainSeeds.filter((s) => s !== activeSmiles)] : domainSeeds;
+
+    if (preset === "oral_leads") {
+      setIncludeStarter(true);
+      setIncludeLocalAgroPool(false);
+      setBricsSeedsText(seedList.slice(0, 3).join("\n"));
+      if (activeSmiles) setReferenceSmiles(activeSmiles);
+      setUse3dUsrcat(true);
+      setRewardScaffoldHops(false);
+      setPruneHighAlerts(true);
+      setStrictAlertSuites(false);
+      setRunAdmet(true);
+      setMaxPerScaffold(3);
+      return;
+    }
+
+    if (preset === "cns_bbb") {
+      setIncludeStarter(true);
+      setIncludeLocalAgroPool(false);
+      setBricsSeedsText(seedList.slice(0, 3).join("\n"));
+      if (activeSmiles) setReferenceSmiles(activeSmiles);
+      setUse3dUsrcat(true);
+      setRewardScaffoldHops(true);
+      setPruneHighAlerts(true);
+      setStrictAlertSuites(true);
+      setRunAdmet(true);
+      setMaxPerScaffold(2);
+      return;
+    }
+
+    if (preset === "oncology_bro5") {
+      setIncludeStarter(true);
+      setIncludeLocalAgroPool(false);
+      setBricsSeedsText(seedList.slice(0, 3).join("\n"));
+      if (activeSmiles) setReferenceSmiles(activeSmiles);
+      setUse3dUsrcat(true);
+      setRewardScaffoldHops(true);
+      setPruneHighAlerts(false);
+      setStrictAlertSuites(false);
+      setRunAdmet(true);
+      setMaxPerScaffold(2);
+      return;
+    }
+
+    if (preset === "clean_admet") {
+      setIncludeStarter(true);
+      setIncludeLocalAgroPool(false);
+      setPruneHighAlerts(true);
+      setStrictAlertSuites(true);
+      setRunAdmet(true);
+      setMaxPerScaffold(3);
+      return;
+    }
 
     if (preset === "tsr_hop") {
       setIncludeStarter(true);
@@ -850,23 +967,29 @@ export const DiscoveryPage: React.FC<Props> = ({
                 <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-300 mr-1">
                   Mission Presets:
                 </span>
-                {(
-                  ["tsr_hop", "reg_safe", "in_planta", "diversity", "qsar_series"] as const
-                ).map((presetId) => (
-                  <button
-                    key={presetId}
-                    type="button"
-                    onClick={() => applyMissionPreset(presetId)}
-                    title={MISSION_PRESET_INFO[presetId].plain}
-                    className={`px-2.5 py-1 rounded-lg border text-[10.5px] font-semibold transition ${
-                      activeMissionPreset === presetId
-                        ? "bg-emerald-500/20 border-emerald-400 text-emerald-100"
-                        : "bg-slate-950/80 hover:bg-slate-800 border-slate-700 text-slate-300"
-                    }`}
-                  >
-                    {MISSION_PRESET_INFO[presetId].label}
-                  </button>
-                ))}
+                {(isAgro
+                  ? (["tsr_hop", "reg_safe", "in_planta", "diversity", "qsar_series"] as MissionPresetId[])
+                  : (["oral_leads", "cns_bbb", "oncology_bro5", "clean_admet", "qsar_series"] as MissionPresetId[])
+                ).map((presetId) => {
+                  const meta = isAgro
+                    ? MISSION_PRESET_INFO[presetId as AgroMissionPreset]
+                    : PHARMA_MISSION_PRESET_INFO[presetId as PharmaMissionPreset];
+                  return (
+                    <button
+                      key={presetId}
+                      type="button"
+                      onClick={() => applyMissionPreset(presetId)}
+                      title={meta.plain}
+                      className={`px-2.5 py-1 rounded-lg border text-[10.5px] font-semibold transition ${
+                        activeMissionPreset === presetId
+                          ? "bg-emerald-500/20 border-emerald-400 text-emerald-100"
+                          : "bg-slate-950/80 hover:bg-slate-800 border-slate-700 text-slate-300"
+                      }`}
+                    >
+                      {meta.label}
+                    </button>
+                  );
+                })}
               </div>
               <button
                 type="button"
@@ -876,13 +999,56 @@ export const DiscoveryPage: React.FC<Props> = ({
                 Reset Defaults
               </button>
             </div>
-            {audience !== "chemist" && activeMissionPreset && (
-              <div className="text-[11px] text-emerald-200/90">
-                <strong>{MISSION_PRESET_INFO[activeMissionPreset].label}:</strong>{" "}
-                {MISSION_PRESET_INFO[activeMissionPreset].plain}
-              </div>
-            )}
+            {audience !== "chemist" && activeMissionPreset && (() => {
+              const activeMeta = isAgro
+                ? MISSION_PRESET_INFO[activeMissionPreset as AgroMissionPreset]
+                : PHARMA_MISSION_PRESET_INFO[activeMissionPreset as PharmaMissionPreset];
+              return activeMeta ? (
+                <div className="text-[11px] text-emerald-200/90">
+                  <strong>{activeMeta.label}:</strong> {activeMeta.plain}
+                </div>
+              ) : null;
+            })()}
           </div>
+
+          {!isAgro && (
+            <div className="bg-slate-900/60 border border-slate-800 rounded-lg px-3 py-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-semibold text-cyan-300 mr-1">Pharma Target Focus:</span>
+                  {PHARMA_TARGET_PRESETS.map((tgt) => {
+                    const sel = selectedMoaCode === tgt.code;
+                    return (
+                      <button
+                        key={tgt.code}
+                        type="button"
+                        onClick={() => {
+                          setSelectedMoaCode(sel ? "" : tgt.code);
+                          setReferenceSmiles(sel ? "" : tgt.smiles);
+                        }}
+                        className={`px-2 py-0.5 rounded border transition font-medium ${
+                          sel
+                            ? "bg-cyan-500/20 border-cyan-500/50 text-cyan-200"
+                            : "bg-slate-950 border-slate-800 text-slate-300 hover:border-cyan-500/40"
+                        }`}
+                      >
+                        {tgt.target} · {tgt.code}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              {selectedMoaCode && (
+                <div className="text-[10.5px] text-cyan-200/90">
+                  <strong>
+                    {PHARMA_TARGET_PRESETS.find((t) => t.code === selectedMoaCode)?.target} (
+                    {selectedMoaCode}) Context:
+                  </strong>{" "}
+                  {PHARMA_TARGET_PRESETS.find((t) => t.code === selectedMoaCode)?.tip}
+                </div>
+              )}
+            </div>
+          )}
 
           {isAgro && (
             <div className="bg-slate-900/60 border border-slate-800 rounded-lg px-3 py-2.5 space-y-2">

@@ -57,6 +57,7 @@ interface Props {
   onChangeProjectId?: (id: number | "") => void;
   onChangeActive: (smiles: string, name: string) => void;
   onOpenInPbpk: (smiles: string, name: string) => void;
+  onOpenGisFieldMap?: (smiles: string, name: string) => void;
   onOpenInDocking: (smiles: string, name: string) => void;
   onOpenInLeadLab: (
     smiles: string,
@@ -108,6 +109,7 @@ export const ProfilerPage: React.FC<Props> = ({
   activeProjectId = "",
   onChangeActive,
   onOpenInPbpk,
+  onOpenGisFieldMap,
   onOpenInDocking,
   onOpenInLeadLab,
   onOpenInAgent,
@@ -130,7 +132,13 @@ export const ProfilerPage: React.FC<Props> = ({
   // Split-workbench Story-Arc Lens navigation
   const [storyLens, setStoryLens] = useState<StoryLensId>("envelope");
   const [safetySubTab, setSafetySubTab] = useState<SafetySubTab>("hazards");
-  const [fateSubTab, setFateSubTab] = useState<FateSubTab>("fate");
+  const [fateSubTab, setFateSubTab] = useState<FateSubTab>(() =>
+    domainProfile.startsWith("agro_") ? "fate" : "metabolism"
+  );
+
+  useEffect(() => {
+    setFateSubTab(domainProfile.startsWith("agro_") ? "fate" : "metabolism");
+  }, [domainProfile]);
 
   useEffect(() => {
     if (!requestedLens) return;
@@ -926,6 +934,74 @@ export const ProfilerPage: React.FC<Props> = ({
     const ghsDanger = Boolean(ghsData?.found && ghsData.signal_word === "Danger");
     const ghsWarning = Boolean(ghsData?.found && ghsData.signal_word === "Warning");
 
+    const findEp = (key: string): number | null => {
+      const hit = profile.admet?.endpoints?.find(
+        (ep) => ep.key.toLowerCase() === key.toLowerCase()
+      );
+      return hit && typeof hit.value === "number" ? hit.value : null;
+    };
+    const hergProb = findEp("hERG");
+    const diliProb = findEp("DILI");
+    const amesProb = findEp("AMES");
+    const cyp3a4Prob = findEp("CYP3A4_Veith");
+    const cnsMpo = profile.descriptors.cns_mpo;
+    const lipinskiPass = profile.rules.lipinski_pass;
+
+    if (!isAgroMode) {
+      const pharmaHigh =
+        highAlertCount > 0 ||
+        (hergProb != null && hergProb >= 0.65) ||
+        (diliProb != null && diliProb >= 0.7) ||
+        (amesProb != null && amesProb >= 0.7) ||
+        ghsDanger;
+      const pharmaMod =
+        !pharmaHigh &&
+        (totalAlerts > 0 ||
+          (hergProb != null && hergProb >= 0.4) ||
+          (diliProb != null && diliProb >= 0.45) ||
+          (amesProb != null && amesProb >= 0.45) ||
+          (cyp3a4Prob != null && cyp3a4Prob >= 0.65) ||
+          (domainProfile === "pharma_cns" && cnsMpo < 4.0) ||
+          (domainProfile === "pharma" && !lipinskiPass) ||
+          ghsWarning);
+      const overallVerdict: TriageSummary["overallVerdict"] = pharmaHigh
+        ? "High Concern"
+        : pharmaMod
+        ? "Caution"
+        : "Clean";
+      const badgeCount =
+        totalAlerts +
+        (hergProb != null && hergProb >= 0.4 ? 1 : 0) +
+        (diliProb != null && diliProb >= 0.45 ? 1 : 0) +
+        (amesProb != null && amesProb >= 0.45 ? 1 : 0) +
+        (cyp3a4Prob != null && cyp3a4Prob >= 0.65 ? 1 : 0);
+      return {
+        highAlertCount,
+        totalAlerts,
+        cutoffCount: 0,
+        highCutoff: false,
+        euFlagged: false,
+        beeRisk: "Not Synced",
+        beeProb: null,
+        aqRisk: "Not Synced",
+        minAqMgL: null,
+        edRisk: "Unknown",
+        pmtStatus: "Pass",
+        gusScore: null,
+        trapCount: 0,
+        ghsDanger,
+        ghsWarning,
+        hergProb,
+        diliProb,
+        amesProb,
+        cyp3a4Prob,
+        cnsMpo,
+        lipinskiPass,
+        overallVerdict,
+        badgeCount,
+      };
+    }
+
     const pmtHigh = pmtStatus === "vPvM" || pmtStatus === "PMT" || pmtStatus.includes("TFA");
     const pmtMod = !pmtHigh && pmtStatus !== "Pass";
 
@@ -982,10 +1058,16 @@ export const ProfilerPage: React.FC<Props> = ({
       trapCount,
       ghsDanger,
       ghsWarning,
+      hergProb,
+      diliProb,
+      amesProb,
+      cyp3a4Prob,
+      cnsMpo,
+      lipinskiPass,
       overallVerdict,
       badgeCount,
     };
-  }, [profile, hazardDs, ghsData, envFateData]);
+  }, [profile, hazardDs, ghsData, envFateData, isAgroMode, domainProfile]);
 
   return (
     <div className="space-y-4">
@@ -1530,6 +1612,8 @@ export const ProfilerPage: React.FC<Props> = ({
                 onRunProfile={(s, n, force) => void runProfile(s, n, force)}
                 onAddToCompare={onAddToCompare}
                 onOpenInLeadLab={onOpenInLeadLab}
+                isAgroMode={isAgroMode}
+                onOpenGisFieldMap={onOpenGisFieldMap}
               />
             )}
 

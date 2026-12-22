@@ -321,6 +321,7 @@ class CofoldingSelectivityPairPreset(BaseModel):
     offtarget_pdb_id: str
     offtarget_label: str
     moa_code: str = ""
+    domain: str = "agro"
 
 
 class CofoldingSelectivityPairRequest(BaseModel):

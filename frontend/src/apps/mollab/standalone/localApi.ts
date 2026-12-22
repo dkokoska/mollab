@@ -1414,7 +1414,64 @@ export const localMolLabApi = {
 
   listCofoldingJobs: async (): Promise<CofoldingJobResponse[]> => [],
 
-  listCofoldingSelectivityPairs: async (): Promise<CofoldingSelectivityPairPreset[]> => [],
+  listCofoldingSelectivityPairs: async (): Promise<CofoldingSelectivityPairPreset[]> => [
+    {
+      target_pdb_id: "6J63",
+      target_label: "Plant HPPD (HRAC 27)",
+      offtarget_pdb_id: "3ISQ",
+      offtarget_label: "Human HPPD Homolog (Tyrosinemia Risk)",
+      moa_code: "HRAC 27",
+      domain: "agro",
+    },
+    {
+      target_pdb_id: "4WMZ",
+      target_label: "Fungal CYP51 (FRAC 3)",
+      offtarget_pdb_id: "1TQN",
+      offtarget_label: "Human CYP3A4 (DDI / Endocrine Risk)",
+      moa_code: "FRAC 3",
+      domain: "agro",
+    },
+    {
+      target_pdb_id: "1QON",
+      target_label: "Insect AChE (IRAC 1A/1B)",
+      offtarget_pdb_id: "4EY7",
+      offtarget_label: "Human AChE Homolog (Mammalian Neurotox)",
+      moa_code: "IRAC 1A/1B",
+      domain: "agro",
+    },
+    {
+      target_pdb_id: "3LN1",
+      target_label: "COX-2 (Inflammation)",
+      offtarget_pdb_id: "1EQG",
+      offtarget_label: "COX-1 Constitutive Paralog (GI Ulcer Risk)",
+      moa_code: "Pharma · COX-2",
+      domain: "pharma",
+    },
+    {
+      target_pdb_id: "2V5Z",
+      target_label: "Human MAO-B (Parkinson's CNS)",
+      offtarget_pdb_id: "2Z5X",
+      offtarget_label: "Human MAO-A Paralog (Cheese-Effect Risk)",
+      moa_code: "Pharma · MAO-B",
+      domain: "pharma",
+    },
+    {
+      target_pdb_id: "1IEP",
+      target_label: "BCR-ABL1 Kinase (Oncology)",
+      offtarget_pdb_id: "5VA2",
+      offtarget_label: "Human hERG Channel (QT Prolongation Risk)",
+      moa_code: "Pharma · ABL1",
+      domain: "pharma",
+    },
+    {
+      target_pdb_id: "1M17",
+      target_label: "EGFR Kinase (Oncology)",
+      offtarget_pdb_id: "1TQN",
+      offtarget_label: "Human CYP3A4 (Hepatic DDI Risk)",
+      moa_code: "Pharma · EGFR",
+      domain: "pharma",
+    },
+  ],
 
   runCofoldingSelectivityPair: async (): Promise<CofoldingSelectivityPairResponse> =>
     requireLiveServer("Boltz-2 Target vs. Off-Target Co-Folding Validation"),

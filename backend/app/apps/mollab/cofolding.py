@@ -575,6 +575,7 @@ AGRO_SELECTIVITY_HOMOLOG_PAIRS: List[Dict[str, str]] = [
         "offtarget_pdb_id": "3ISQ",
         "offtarget_label": "Human HPPD Homolog (Tyrosinemia Risk)",
         "moa_code": "HRAC 27",
+        "domain": "agro",
     },
     {
         "target_pdb_id": "4WMZ",
@@ -582,6 +583,7 @@ AGRO_SELECTIVITY_HOMOLOG_PAIRS: List[Dict[str, str]] = [
         "offtarget_pdb_id": "1TQN",
         "offtarget_label": "Human CYP3A4 (DDI / Endocrine Risk)",
         "moa_code": "FRAC 3",
+        "domain": "agro",
     },
     {
         "target_pdb_id": "1QON",
@@ -589,6 +591,7 @@ AGRO_SELECTIVITY_HOMOLOG_PAIRS: List[Dict[str, str]] = [
         "offtarget_pdb_id": "4EY7",
         "offtarget_label": "Human AChE Homolog (Mammalian Neurotox)",
         "moa_code": "IRAC 1A/1B",
+        "domain": "agro",
     },
     {
         "target_pdb_id": "1YHY",
@@ -596,6 +599,7 @@ AGRO_SELECTIVITY_HOMOLOG_PAIRS: List[Dict[str, str]] = [
         "offtarget_pdb_id": "1TQN",
         "offtarget_label": "Human CYP3A4 Off-Target",
         "moa_code": "HRAC 2",
+        "domain": "agro",
     },
     {
         "target_pdb_id": "1SEZ",
@@ -603,6 +607,7 @@ AGRO_SELECTIVITY_HOMOLOG_PAIRS: List[Dict[str, str]] = [
         "offtarget_pdb_id": "5VA2",
         "offtarget_label": "Human hERG Channel Off-Target",
         "moa_code": "HRAC 14",
+        "domain": "agro",
     },
     {
         "target_pdb_id": "2FBW",
@@ -610,6 +615,7 @@ AGRO_SELECTIVITY_HOMOLOG_PAIRS: List[Dict[str, str]] = [
         "offtarget_pdb_id": "1TQN",
         "offtarget_label": "Human CYP3A4 Off-Target",
         "moa_code": "FRAC 7",
+        "domain": "agro",
     },
     {
         "target_pdb_id": "1SQB",
@@ -617,6 +623,7 @@ AGRO_SELECTIVITY_HOMOLOG_PAIRS: List[Dict[str, str]] = [
         "offtarget_pdb_id": "5VA2",
         "offtarget_label": "Human hERG Channel Off-Target",
         "moa_code": "FRAC 11",
+        "domain": "agro",
     },
     {
         "target_pdb_id": "3C79",
@@ -624,6 +631,7 @@ AGRO_SELECTIVITY_HOMOLOG_PAIRS: List[Dict[str, str]] = [
         "offtarget_pdb_id": "5VA2",
         "offtarget_label": "Human hERG Channel Off-Target",
         "moa_code": "IRAC 4A",
+        "domain": "agro",
     },
     {
         "target_pdb_id": "2P1N",
@@ -631,6 +639,7 @@ AGRO_SELECTIVITY_HOMOLOG_PAIRS: List[Dict[str, str]] = [
         "offtarget_pdb_id": "1TQN",
         "offtarget_label": "Human CYP3A4 Off-Target",
         "moa_code": "HRAC 4",
+        "domain": "agro",
     },
     {
         "target_pdb_id": "1UYR",
@@ -638,13 +647,53 @@ AGRO_SELECTIVITY_HOMOLOG_PAIRS: List[Dict[str, str]] = [
         "offtarget_pdb_id": "1TQN",
         "offtarget_label": "Human CYP3A4 Off-Target",
         "moa_code": "HRAC 1",
+        "domain": "agro",
     },
 ]
-_PAIR_BY_TARGET = {p["target_pdb_id"]: p for p in AGRO_SELECTIVITY_HOMOLOG_PAIRS}
+
+PHARMA_SELECTIVITY_HOMOLOG_PAIRS: List[Dict[str, str]] = [
+    {
+        "target_pdb_id": "3LN1",
+        "target_label": "COX-2 (Inflammation)",
+        "offtarget_pdb_id": "1EQG",
+        "offtarget_label": "COX-1 Constitutive Paralog (GI Ulcer Risk)",
+        "moa_code": "Pharma · COX-2",
+        "domain": "pharma",
+    },
+    {
+        "target_pdb_id": "2V5Z",
+        "target_label": "Human MAO-B (Parkinson's CNS)",
+        "offtarget_pdb_id": "2Z5X",
+        "offtarget_label": "Human MAO-A Paralog (Cheese-Effect Risk)",
+        "moa_code": "Pharma · MAO-B",
+        "domain": "pharma",
+    },
+    {
+        "target_pdb_id": "1IEP",
+        "target_label": "BCR-ABL1 Kinase (Oncology)",
+        "offtarget_pdb_id": "5VA2",
+        "offtarget_label": "Human hERG Channel (QT Prolongation Risk)",
+        "moa_code": "Pharma · ABL1",
+        "domain": "pharma",
+    },
+    {
+        "target_pdb_id": "1M17",
+        "target_label": "EGFR Kinase (Oncology)",
+        "offtarget_pdb_id": "1TQN",
+        "offtarget_label": "Human CYP3A4 (Hepatic DDI Risk)",
+        "moa_code": "Pharma · EGFR",
+        "domain": "pharma",
+    },
+]
+
+ALL_SELECTIVITY_HOMOLOG_PAIRS: List[Dict[str, str]] = (
+    AGRO_SELECTIVITY_HOMOLOG_PAIRS + PHARMA_SELECTIVITY_HOMOLOG_PAIRS
+)
+_PAIR_BY_TARGET = {p["target_pdb_id"]: p for p in ALL_SELECTIVITY_HOMOLOG_PAIRS}
 
 
 def list_selectivity_homolog_pairs() -> List[Dict[str, str]]:
-    return [dict(p) for p in AGRO_SELECTIVITY_HOMOLOG_PAIRS]
+    return [dict(p) for p in ALL_SELECTIVITY_HOMOLOG_PAIRS]
 
 
 def run_cofolding_selectivity_pair(

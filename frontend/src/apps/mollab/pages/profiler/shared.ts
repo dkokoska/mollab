@@ -32,6 +32,12 @@ export interface TriageSummary {
   trapCount: number;
   ghsDanger: boolean;
   ghsWarning: boolean;
+  hergProb?: number | null;
+  diliProb?: number | null;
+  amesProb?: number | null;
+  cyp3a4Prob?: number | null;
+  cnsMpo?: number | null;
+  lipinskiPass?: boolean | null;
   overallVerdict: "High Concern" | "Caution" | "Clean";
   badgeCount: number;
 }

@@ -393,10 +393,46 @@ export const ComparePage: React.FC<Props> = ({
     e.target.value = "";
   };
 
+  const orderedParetoMetrics = useMemo(() => {
+    const agroKeys: MetricKey[] = [
+      "qsar_pred",
+      "herbicide_score",
+      "mammalian_safety_score",
+      "bee_tox_prob",
+      "min_aquatic_mg_l",
+      "endocrine_risk_score",
+      "log_koc",
+      "log_bcf",
+    ];
+    const pharmaKeys: MetricKey[] = [
+      "qsar_pred",
+      "qed",
+      "pbpk_bioavail_pct",
+      "herg_prob",
+      "dili_prob",
+      "cns_mpo",
+      "bbb_prob",
+      "hia_prob",
+      "sa_score",
+      "clogp",
+      "tpsa",
+      "mw",
+    ];
+    const priority = isAgroMode ? agroKeys : pharmaKeys;
+    return [...PARETO_METRICS].sort((a, b) => {
+      const ia = priority.indexOf(a.key);
+      const ib = priority.indexOf(b.key);
+      if (ia >= 0 && ib >= 0) return ia - ib;
+      if (ia >= 0) return -1;
+      if (ib >= 0) return 1;
+      return 0;
+    });
+  }, [isAgroMode]);
+
   const paretoPoints = useMemo(() => {
     if (!data || data.rows.length === 0) return [];
-    const xMeta = PARETO_METRICS.find((m) => m.key === paretoX) ?? PARETO_METRICS[0];
-    const yMeta = PARETO_METRICS.find((m) => m.key === paretoY) ?? PARETO_METRICS[1];
+    const xMeta = orderedParetoMetrics.find((m) => m.key === paretoX) ?? orderedParetoMetrics[0];
+    const yMeta = orderedParetoMetrics.find((m) => m.key === paretoY) ?? orderedParetoMetrics[1];
     const pts = data.rows
       .map((r) => {
         const xVal = getRowMetric(r, paretoX, domainProfile);
@@ -1494,7 +1530,7 @@ export const ComparePage: React.FC<Props> = ({
                     onChange={(e) => setParetoX(e.target.value as MetricKey)}
                     className="px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-200"
                   >
-                    {PARETO_METRICS.map((m) => (
+                    {orderedParetoMetrics.map((m) => (
                       <option key={m.key} value={m.key}>
                         X: {m.label} ({m.higherIsBetter ? "Max" : "Min"})
                       </option>
@@ -1505,7 +1541,7 @@ export const ComparePage: React.FC<Props> = ({
                     onChange={(e) => setParetoY(e.target.value as MetricKey)}
                     className="px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-200"
                   >
-                    {PARETO_METRICS.map((m) => (
+                    {orderedParetoMetrics.map((m) => (
                       <option key={m.key} value={m.key}>
                         Y: {m.label} ({m.higherIsBetter ? "Max" : "Min"})
                       </option>

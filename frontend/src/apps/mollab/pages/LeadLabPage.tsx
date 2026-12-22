@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -29,6 +29,7 @@ import { InfoTooltip } from "../components/InfoTooltip";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
   CofoldingSelectivityPairResponse,
+  DockingTargetItem,
   DomainProfileId,
   LeadOptLoopResponse,
   QsarModelSummary,
@@ -51,25 +52,6 @@ interface Props {
   onAddToCompare: (smiles: string, name: string) => void;
   onOpenPbpkOverlay: (compounds: { name: string; smiles: string }[]) => void;
 }
-
-const TARGET_PDB_OPTIONS = [
-  { id: "6J63", label: "6J63 · HPPD (HRAC 27 Herbicide)" },
-  { id: "1YHY", label: "1YHY · ALS / AHAS (HRAC 2)" },
-  { id: "1SEZ", label: "1SEZ · PPO (HRAC 14)" },
-  { id: "1G6S", label: "1G6S · EPSPS (HRAC 9)" },
-  { id: "2P1N", label: "2P1N · TIR1 Auxin (HRAC 4)" },
-  { id: "1UYR", label: "1UYR · ACCase CT (HRAC 1)" },
-  { id: "2FBW", label: "2FBW · SDHI Complex II (FRAC 7)" },
-  { id: "1SQB", label: "1SQB · Cytochrome bc1 Qo (FRAC 11)" },
-  { id: "4WMZ", label: "4WMZ · Fungal CYP51 (FRAC 3)" },
-  { id: "3C79", label: "3C79 · AChBP / nAChR (IRAC 4A)" },
-  { id: "1QON", label: "1QON · Insect AChE (IRAC 1A/1B)" },
-  { id: "3LN1", label: "3LN1 · COX-2 (Human)" },
-  { id: "1M17", label: "1M17 · EGFR Kinase (Human)" },
-  { id: "1UDT", label: "1UDT · PDE5A (Human)" },
-  { id: "2RH1", label: "2RH1 · β2-AR (Human)" },
-  { id: "6LU7", label: "6LU7 · SARS-CoV-2 Mpro" },
-];
 
 export const LeadLabPage: React.FC<Props> = ({
   activeSmiles,
@@ -105,7 +87,9 @@ export const LeadLabPage: React.FC<Props> = ({
     domainProfile.startsWith("agro_") ? "6J63" : "3LN1"
   );
   const [useDeepReasoning, setUseDeepReasoning] = useState(false);
-  const [enforceRegSafeGates, setEnforceRegSafeGates] = useState(true);
+  const isAgro = domainProfile.startsWith("agro_");
+  const [dockingTargets, setDockingTargets] = useState<DockingTargetItem[]>([]);
+  const [enforceRegSafeGates, setEnforceRegSafeGates] = useState(() => domainProfile.startsWith("agro_"));
   const [avoidPmtVpvm, setAvoidPmtVpvm] = useState(true);
   const [avoidTfaTriazole, setAvoidTfaTriazole] = useState(true);
   const [maxGus, setMaxGus] = useState(2.8);
@@ -177,28 +161,56 @@ export const LeadLabPage: React.FC<Props> = ({
       .catch(() => {
         // non-fatal
       });
+    mollabApi
+      .listDockingTargets()
+      .then(setDockingTargets)
+      .catch(() => {
+        // non-fatal
+      });
   }, []);
 
+  const orderedTargetGroups = useMemo(() => {
+    const agro = dockingTargets.filter((t) => t.domain === "agro");
+    const pharma = dockingTargets.filter((t) => t.domain !== "agro");
+    return isAgro
+      ? [
+          { label: `Agro / Crop Protection (${agro.length})`, items: agro },
+          { label: `Pharma / Human Targets (${pharma.length})`, items: pharma },
+        ]
+      : [
+          { label: `Pharma / Human Targets (${pharma.length})`, items: pharma },
+          { label: `Agro / Crop Protection (${agro.length})`, items: agro },
+        ];
+  }, [dockingTargets, isAgro]);
+
+  const handoffObjectiveRef = useRef(false);
   useEffect(() => {
     if (!incomingHandoff) return;
     setTab("optimizer");
     if (incomingHandoff.smiles) setSmilesInput(incomingHandoff.smiles);
     if (incomingHandoff.name) setNameInput(incomingHandoff.name);
-    if (incomingHandoff.objective) setObjective(incomingHandoff.objective);
+    if (incomingHandoff.objective) {
+      handoffObjectiveRef.current = true;
+      setObjective(incomingHandoff.objective);
+    }
     setHandoffBanner(incomingHandoff.sourceLabel || "Profiler Liability Remediation");
     onClearIncomingHandoff?.();
   }, [incomingHandoff, onClearIncomingHandoff]);
 
   useEffect(() => {
     const match = DOMAIN_PROFILES.find((d) => d.id === domainProfile);
-    if (match) {
+    if (match && !handoffObjectiveRef.current) {
       setObjective((prev) => {
         const isDefault = DOMAIN_PROFILES.some((d) => d.defaultObjective === prev);
         return isDefault ? match.defaultObjective : prev;
       });
     }
+    handoffObjectiveRef.current = false;
+    setEnforceRegSafeGates(domainProfile.startsWith("agro_"));
     setDockingPdb((prev) => {
-      if (domainProfile.startsWith("agro_") && prev === "3LN1") return "6J63";
+      if (domainProfile.startsWith("agro_") && (prev === "3LN1" || prev === "1IEP" || prev === "4EY7")) return "6J63";
+      if (domainProfile === "pharma_cns" && prev === "6J63") return "4EY7";
+      if (domainProfile === "pharma_oncology" && prev === "6J63") return "1IEP";
       if (!domainProfile.startsWith("agro_") && prev === "6J63") return "3LN1";
       return prev;
     });
@@ -225,10 +237,10 @@ export const LeadLabPage: React.FC<Props> = ({
         target_f_min: targetF,
         target_cns_mpo_min: useCnsTarget ? targetCns : null,
         use_deep_reasoning: useDeepReasoning,
-        enforce_reg_safe_gates: enforceRegSafeGates,
-        avoid_pmt_vpvm: avoidPmtVpvm,
-        avoid_tfa_triazole: avoidTfaTriazole,
-        max_gus: maxGus,
+        enforce_reg_safe_gates: isAgro && enforceRegSafeGates,
+        avoid_pmt_vpvm: isAgro && enforceRegSafeGates ? avoidPmtVpvm : false,
+        avoid_tfa_triazole: isAgro && enforceRegSafeGates ? avoidTfaTriazole : false,
+        max_gus: isAgro && enforceRegSafeGates ? maxGus : 10,
         qsar_model_id: selectedQsarId === "" ? null : Number(selectedQsarId),
         force,
       });
@@ -293,8 +305,6 @@ export const LeadLabPage: React.FC<Props> = ({
     optRes?.generations.find((g) => g.generation === activeGenTab) ??
     optRes?.generations[0] ??
     null;
-
-  const isAgro = domainProfile.startsWith("agro_");
 
   return (
     <div className="space-y-4">
@@ -512,13 +522,24 @@ export const LeadLabPage: React.FC<Props> = ({
                 <select
                   value={dockingPdb}
                   onChange={(e) => setDockingPdb(e.target.value)}
-                  className="px-2.5 py-1 rounded bg-slate-900 border border-slate-700 text-cyan-200"
+                  className="px-2.5 py-1 rounded bg-slate-900 border border-slate-700 text-cyan-200 max-w-[300px]"
                 >
-                  {TARGET_PDB_OPTIONS.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label}
-                    </option>
-                  ))}
+                  {dockingTargets.length > 0 ? (
+                    orderedTargetGroups
+                      .filter((g) => g.items.length > 0)
+                      .map((g) => (
+                        <optgroup key={g.label} label={g.label}>
+                          {g.items.map((t) => (
+                            <option key={t.pdb_id} value={t.pdb_id}>
+                              {t.pdb_id} · {t.name}
+                              {t.moa_code ? ` (${t.moa_code})` : ""}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))
+                  ) : (
+                    <option value={dockingPdb}>{dockingPdb}</option>
+                  )}
                 </select>
               )}
               {qsarModels.length > 0 && (
