@@ -846,7 +846,13 @@ export const localMolLabApi = {
   },
 
   compare: async (payload: {
-    compounds: { name?: string; smiles: string }[];
+    compounds: {
+      name?: string;
+      smiles: string;
+      measured_value?: number | null;
+      measured_unit?: string | null;
+      measured_label?: string | null;
+    }[];
     reference_index?: number;
     include_admet?: boolean;
     include_pbpk?: boolean;
@@ -855,13 +861,44 @@ export const localMolLabApi = {
     domain_profile?: DomainProfileId;
     qsar_model_id?: number | null;
   }): Promise<CompareResponse> => {
-    const validEntries: { idx: number; profile: CompoundProfileResponse }[] = [];
+    const validEntries: {
+      idx: number;
+      profile: CompoundProfileResponse;
+      measured_value?: number | null;
+      measured_unit?: string | null;
+      measured_pchembl?: number | null;
+    }[] = [];
     const errors: string[] = [];
 
     payload.compounds.forEach((item, idx) => {
       try {
         const prof = requirePackedProfile(item.smiles, item.name);
-        validEntries.push({ idx, profile: prof });
+        let mPchembl: number | null = null;
+        let mUnit = (item.measured_unit || "").trim() || null;
+        if (item.measured_value != null && Number.isFinite(Number(item.measured_value))) {
+          const fv = Number(item.measured_value);
+          const uLow = (mUnit || "").toLowerCase();
+          if (uLow === "nm" && fv > 0) mPchembl = Number((9 - Math.log10(fv)).toFixed(2));
+          else if ((uLow === "um" || uLow === "µm") && fv > 0) mPchembl = Number((6 - Math.log10(fv)).toFixed(2));
+          else if (uLow === "mm" && fv > 0) mPchembl = Number((3 - Math.log10(fv)).toFixed(2));
+          else if (["pchembl", "pic50", "pki", "pec50"].includes(uLow)) mPchembl = Number(fv.toFixed(2));
+          else if (fv > 0) {
+            if (fv > 15) {
+              mPchembl = Number((9 - Math.log10(fv)).toFixed(2));
+              if (!mUnit) mUnit = "nM";
+            } else {
+              mPchembl = Number(fv.toFixed(2));
+              if (!mUnit) mUnit = "pChEMBL";
+            }
+          }
+        }
+        validEntries.push({
+          idx,
+          profile: prof,
+          measured_value: item.measured_value ?? null,
+          measured_unit: mUnit,
+          measured_pchembl: mPchembl,
+        });
       } catch (e) {
         errors.push(`Row ${idx + 1} (${item.name || item.smiles.slice(0, 20)}): ${e instanceof Error ? e.message : "Not in portable pack"}`);
       }
@@ -947,6 +984,9 @@ export const localMolLabApi = {
         aquatic_ecotox_level: hz.aquatic_ecotox_level ?? null,
         min_aquatic_mg_l: hz.min_aquatic_mg_l ?? null,
         dtxsid: hz.dtxsid ?? null,
+        measured_value: e.measured_value ?? null,
+        measured_unit: e.measured_unit ?? null,
+        measured_pchembl: e.measured_pchembl ?? null,
         error: null,
       };
     });

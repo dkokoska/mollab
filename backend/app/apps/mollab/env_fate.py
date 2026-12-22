@@ -1298,8 +1298,11 @@ def compute_ema_era_assessment(
     soil_dt50_days: float = 30.0,
     log_koc_ph65: float = 2.0,
     min_aq_ec50_mg_l: float = 10.0,
+    ec50_algae_mg_l: Optional[float] = None,
+    ec50_daphnia_mg_l: Optional[float] = None,
+    lc50_fish_mg_l: Optional[float] = None,
 ) -> Dict[str, Any]:
-    """Compute EMA 2024 Phase I / Phase II Tier-A human pharmaceutical ERA (PEC_surfacewater)."""
+    """Compute EMA 2024 Phase I / Phase II Tier-A human pharmaceutical ERA (PEC_surfacewater, multi-trophic PNEC, GW & Sediment)."""
     dose = max(0.1, min(10000.0, float(daily_dose_mg)))
     fp = max(0.0001, min(0.5, float(f_pen)))
     w_inhab = 200.0  # L / inhabitant / day (EMA default)
@@ -1315,15 +1318,63 @@ def compute_ema_era_assessment(
     stp_removal_pct = min(92.0, 100.0 * (1.0 - (1.0 - sorp_rem / 100.0) * (1.0 - bio_rem / 100.0)))
     pec_sw_refined_ug_l = pec_sw_ug_l * (1.0 - stp_removal_pct / 100.0)
 
-    # Phase II Tier A PNEC_sw using default acute-to-chronic AF = 1000
-    ec50_ug_l = max(0.001, float(min_aq_ec50_mg_l) * 1000.0)
-    pnec_sw_ug_l = ec50_ug_l / 1000.0
+    # Phase II Tier A multi-trophic PNEC_sw using default acute-to-chronic AF = 1000
+    base_mg_l = max(0.000001, float(min_aq_ec50_mg_l))
+    alg_mg_l = max(0.000001, float(ec50_algae_mg_l)) if ec50_algae_mg_l else base_mg_l * 1.15
+    dap_mg_l = max(0.000001, float(ec50_daphnia_mg_l)) if ec50_daphnia_mg_l else base_mg_l * 1.0
+    fsh_mg_l = max(0.000001, float(lc50_fish_mg_l)) if lc50_fish_mg_l else base_mg_l * 1.35
+
+    pnec_algae_ug_l = (alg_mg_l * 1000.0) / 1000.0  # == mg/L numerically since *1000 / 1000
+    pnec_daphnia_ug_l = (dap_mg_l * 1000.0) / 1000.0
+    pnec_fish_ug_l = (fsh_mg_l * 1000.0) / 1000.0
+    trophic_map = [
+        ("Algae", pnec_algae_ug_l),
+        ("Daphnia", pnec_daphnia_ug_l),
+        ("Fish", pnec_fish_ug_l),
+    ]
+    limiting_trophic_level, pnec_sw_ug_l = min(trophic_map, key=lambda x: x[1])
     rq_phase2 = pec_sw_ug_l / max(pnec_sw_ug_l, 1e-6)
     rq_refined = pec_sw_refined_ug_l / max(pnec_sw_ug_l, 1e-6)
 
-    if pbt_screen_triggered or rq_phase2 >= 1.0:
+    # Groundwater screening: EMA default PEC_gw = 0.25 * PEC_sw
+    pec_gw_ug_l = 0.25 * pec_sw_ug_l
+    pnec_gw_ug_l = pnec_daphnia_ug_l
+    rq_gw = pec_gw_ug_l / max(pnec_gw_ug_l, 1e-6)
+
+    # Sediment EqP screening (EMA/TGD simplified suspended-matter partitioning)
+    koc = 10.0 ** max(-1.0, min(7.0, float(log_koc_ph65)))
+    eqp_factor = 0.05 * koc + 1.0
+    pec_sed_ug_kg = pec_sw_refined_ug_l * eqp_factor
+    pnec_sed_ug_kg = pnec_sw_ug_l * eqp_factor
+    rq_sed = pec_sed_ug_kg / max(pnec_sed_ug_kg, 1e-6)
+    if float(log_koc_ph65) >= 3.0:
+        # EMA EqP factor of 10 applies to lipophilic substances for benthic ingestion route
+        rq_sed *= 10.0
+
+    required_oecd_studies: List[str] = []
+    if phase2_triggered:
+        required_oecd_studies.extend(
+            [
+                "OECD 201 (Algae Growth)",
+                "OECD 211 (Daphnia Reproduction)",
+                "OECD 210 (Fish Early-Life Stage)",
+                "OECD 106 (Adsorption/Desorption)",
+                "OECD 308 (Water/Sediment Fate)",
+            ]
+        )
+    if pbt_screen_triggered:
+        required_oecd_studies.append("OECD 305 (Fish Bioconcentration / PBT)")
+
+    if pbt_screen_triggered or rq_phase2 >= 1.0 or rq_sed >= 1.0:
         verdict = "stop"
-        phase_label = "Phase II + PBT Required" if (phase2_triggered and pbt_screen_triggered) else ("PBT Screen Triggered (log Kow > 4.5)" if pbt_screen_triggered else "Phase II Risk (PEC/PNEC ≥ 1)")
+        if phase2_triggered and pbt_screen_triggered:
+            phase_label = "Phase II + PBT Required"
+        elif pbt_screen_triggered:
+            phase_label = "PBT Screen Triggered (log Kow > 4.5)"
+        elif rq_phase2 >= 1.0:
+            phase_label = "Phase II Risk (PEC/PNEC ≥ 1)"
+        else:
+            phase_label = "Sediment Risk (EqP RQ ≥ 1)"
     elif phase2_triggered:
         verdict = "caution"
         phase_label = "Phase II Triggered (PEC_sw ≥ 0.01 µg/L)"
@@ -1335,7 +1386,7 @@ def compute_ema_era_assessment(
         f"At {dose:g} mg/day and {(fp * 100):.2f}% market penetration, estimated surface-water exposure is "
         f"PEC_sw = {pec_sw_ug_l:.4f} µg/L (EMA Phase I limit: 0.01 µg/L). "
         + (
-            "This triggers Phase II environmental toxicity testing."
+            f"This triggers Phase II testing (limiting species: {limiting_trophic_level}; refined PEC/PNEC = {rq_refined:.3f}; sediment RQ = {rq_sed:.3f})."
             if phase2_triggered
             else "No Phase II aquatic risk assessment is triggered based on dose alone."
         )
@@ -1347,9 +1398,10 @@ def compute_ema_era_assessment(
     )
     chemist = (
         f"EMA 2024 ERA: PEC_sw=({dose:g}×{fp:g})/(200×10)×1000 = {pec_sw_ug_l:.4f} µg/L | "
-        f"STP removal≈{stp_removal_pct:.1f}% → refined PEC_sw={pec_sw_refined_ug_l:.4f} µg/L | "
-        f"PNEC_sw≈{pnec_sw_ug_l:.4f} µg/L (AF=1000) | PEC/PNEC={rq_phase2:.3f} (refined {rq_refined:.3f}) | "
-        f"PBT trigger={pbt_screen_triggered}."
+        f"STP≈{stp_removal_pct:.1f}% → refined PEC_sw={pec_sw_refined_ug_l:.4f} µg/L | "
+        f"PNEC_sw={pnec_sw_ug_l:.4f} µg/L ({limiting_trophic_level}, AF=1000) | "
+        f"PEC/PNEC={rq_phase2:.3f} (refined {rq_refined:.3f}) | GW={pec_gw_ug_l:.4f} µg/L (RQ {rq_gw:.3f}) | "
+        f"Sed EqP RQ={rq_sed:.3f} | PBT={pbt_screen_triggered}."
     )
     return {
         "daily_dose_mg": round(dose, 2),
@@ -1363,6 +1415,17 @@ def compute_ema_era_assessment(
         "pnec_sw_ug_l": round(pnec_sw_ug_l, 5),
         "rq_phase2": round(rq_phase2, 4),
         "rq_refined": round(rq_refined, 4),
+        "pnec_algae_ug_l": round(pnec_algae_ug_l, 5),
+        "pnec_daphnia_ug_l": round(pnec_daphnia_ug_l, 5),
+        "pnec_fish_ug_l": round(pnec_fish_ug_l, 5),
+        "limiting_trophic_level": limiting_trophic_level,
+        "pec_gw_ug_l": round(pec_gw_ug_l, 5),
+        "pnec_gw_ug_l": round(pnec_gw_ug_l, 5),
+        "rq_gw": round(rq_gw, 4),
+        "pec_sed_ug_kg": round(pec_sed_ug_kg, 3),
+        "pnec_sed_ug_kg": round(pnec_sed_ug_kg, 3),
+        "rq_sed": round(rq_sed, 4),
+        "required_oecd_studies": required_oecd_studies,
         "verdict": verdict,
         "phase_label": phase_label,
         "plain_summary": plain,
@@ -1590,6 +1653,9 @@ def assess_environmental_fate(
         soil_dt50_days=float(fate_summary["soil_dt50_days"]),
         log_koc_ph65=float(fate_summary["log_koc_ph65"]),
         min_aq_ec50_mg_l=float(exposure.get("aquatic_ec50_mg_l") or 10.0),
+        ec50_algae_mg_l=exposure.get("algae_ec50_mg_l"),
+        ec50_daphnia_mg_l=exposure.get("daphnia_ec50_mg_l"),
+        lc50_fish_mg_l=exposure.get("fish_lc50_mg_l"),
     )
 
     payload = {

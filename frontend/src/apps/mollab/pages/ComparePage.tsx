@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, AlertTriangle, Download, GitCompare, Layers, Play, Sparkles, Upload } from "lucide-react";
-import { DOMAIN_PROFILES, mollabApi } from "../api";
+import { Activity, AlertTriangle, Box, Brain, Download, GitCompare, Layers, Play, Sparkles, Upload } from "lucide-react";
+import { DOMAIN_PROFILES, IS_STANDALONE, mollabApi } from "../api";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { CompareParetoPanel } from "./compare/CompareParetoPanel";
 import { RGroupSarMatrixPanel } from "./compare/RGroupSarMatrixPanel";
@@ -40,9 +40,11 @@ type MetricKey =
   | "min_aquatic_mg_l"
   | "log_koc"
   | "log_bcf"
-  | "qsar_pred";
+  | "qsar_pred"
+  | "measured_pchembl";
 
 const PARETO_METRICS: { key: MetricKey; label: string; higherIsBetter: boolean }[] = [
+  { key: "measured_pchembl", label: "Measured pChEMBL / pIC50", higherIsBetter: true },
   { key: "qsar_pred", label: "Saved QSAR Prediction", higherIsBetter: true },
   { key: "herbicide_score", label: "Herbicide / Agro Score", higherIsBetter: true },
   { key: "mammalian_safety_score", label: "Mammalian Safety Score", higherIsBetter: true },
@@ -95,6 +97,8 @@ interface Props {
   onUpdateSeeds: (items: { name: string; smiles: string }[]) => void;
   onOpenProfiler: (smiles: string, name: string) => void;
   onOpenPbpkOverlay: (compounds: { name: string; smiles: string }[]) => void;
+  onBatchDock?: (items: { name: string; smiles: string }[]) => void;
+  onTrainQsar?: (csv: string, name: string) => void;
 }
 
 export const ComparePage: React.FC<Props> = ({
@@ -108,6 +112,8 @@ export const ComparePage: React.FC<Props> = ({
   onUpdateSeeds,
   onOpenProfiler,
   onOpenPbpkOverlay,
+  onBatchDock,
+  onTrainQsar,
 }) => {
   const [batchText, setBatchText] = useState(() =>
     initialCompounds.map((c) => `${c.name},${c.smiles}`).join("\n")
@@ -173,12 +179,35 @@ export const ComparePage: React.FC<Props> = ({
   const isAgroMode = domainProfile.startsWith("agro_");
 
   const parseLines = (raw: string) => {
-    return raw
+    const rawLines = raw
       .split(/\r?\n/)
       .map((l) => l.trim())
-      .filter(Boolean)
-      .slice(0, 50)
+      .filter(Boolean);
+    let defaultUnit: string | undefined;
+    let startIdx = 0;
+    if (rawLines.length > 0 && /smiles/i.test(rawLines[0]) && rawLines[0].includes(",")) {
+      const hdrCols = rawLines[0].split(",").map((h) => h.trim().toLowerCase());
+      if (hdrCols.some((h) => h.includes("nm"))) defaultUnit = "nM";
+      else if (hdrCols.some((h) => h.includes("um") || h.includes("µm"))) defaultUnit = "uM";
+      else if (hdrCols.some((h) => h.includes("pchembl") || h.includes("pic50") || h.includes("pki") || h.includes("pec50"))) {
+        defaultUnit = "pChEMBL";
+      }
+      startIdx = 1;
+    }
+    return rawLines
+      .slice(startIdx, startIdx + 50)
       .map((line, i) => {
+        const parts = line.split(",").map((p) => p.trim());
+        if (parts.length >= 3) {
+          const maybeNum = Number(parts[parts.length - 1]);
+          if (Number.isFinite(maybeNum) && parts[parts.length - 1] !== "") {
+            const val = maybeNum;
+            const unit = defaultUnit ?? (val > 15 ? "nM" : "pChEMBL");
+            const smi = parts[parts.length - 2];
+            const name = parts.slice(0, -2).join(", ").trim() || `Analog ${i + 1}`;
+            return { name, smiles: smi, measured_value: val, measured_unit: unit };
+          }
+        }
         const comma = line.lastIndexOf(",");
         if (comma > 0) {
           return {
@@ -371,11 +400,31 @@ export const ComparePage: React.FC<Props> = ({
       }
     } else {
       const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-      for (const line of lines) {
-        if (line.toLowerCase().startsWith("name,smiles") || line.toLowerCase().startsWith("smiles")) {
-          continue;
+      if (lines.length > 0 && /smiles/i.test(lines[0]) && lines[0].includes(",")) {
+        const hdr = lines[0].split(",").map((h) => h.trim().toLowerCase());
+        const smiIdx = hdr.findIndex((h) => h.includes("smiles"));
+        const nameIdx = hdr.findIndex((h) => h === "name" || h.includes("compound") || h.includes("id"));
+        const actIdx = hdr.findIndex((h) =>
+          ["ic50_nm", "ki_nm", "ec50_nm", "pic50", "pchembl", "activity", "value"].some((k) => h.includes(k))
+        );
+        if (smiIdx >= 0) {
+          for (const line of lines.slice(1)) {
+            const cols = line.split(",").map((c) => c.trim());
+            const smi = cols[smiIdx];
+            if (!smi) continue;
+            const nm = nameIdx >= 0 && cols[nameIdx] ? cols[nameIdx] : `CSV_${parsed.length + 1}`;
+            const act = actIdx >= 0 && cols[actIdx] !== "" ? cols[actIdx] : "";
+            parsed.push(act ? `${nm},${smi},${act}` : `${nm},${smi}`);
+          }
         }
-        parsed.push(line);
+      }
+      if (parsed.length === 0) {
+        for (const line of lines) {
+          if (line.toLowerCase().startsWith("name,smiles") || line.toLowerCase().startsWith("smiles")) {
+            continue;
+          }
+          parsed.push(line);
+        }
       }
     }
     if (parsed.length > 0) {
@@ -547,6 +596,9 @@ export const ComparePage: React.FC<Props> = ({
       "EPA_Aquatic_Risk",
       "Min_Aquatic_mg_L",
       "DTXSID",
+      "Measured_Value",
+      "Measured_Unit",
+      "Measured_pChEMBL",
     ];
     const lines = [headers.join(",")];
     for (const r of data.rows) {
@@ -578,6 +630,9 @@ export const ComparePage: React.FC<Props> = ({
           `"${(r.aquatic_ecotox_level ?? "").replace(/"/g, '""')}"`,
           r.min_aquatic_mg_l ?? "",
           `"${(r.dtxsid ?? "").replace(/"/g, '""')}"`,
+          r.measured_value ?? "",
+          `"${(r.measured_unit ?? "").replace(/"/g, '""')}"`,
+          r.measured_pchembl ?? "",
         ].join(",")
       );
     }
@@ -799,9 +854,12 @@ export const ComparePage: React.FC<Props> = ({
           rows={4}
           value={batchText}
           onChange={(e) => setBatchText(e.target.value)}
-          placeholder={"One Name,SMILES (or bare SMILES) per line, e.g.\nCaffeine,CN1C=NC2=C1C(=O)N(C(=O)N2C)C\nIbuprofen,CC(C)Cc1ccc(C(C)C(=O)O)cc1"}
+          placeholder={"One Name,SMILES[,IC50_nM or pChEMBL] per line, e.g.\nCaffeine,CN1C=NC2=C1C(=O)N(C(=O)N2C)C\nBenzamide_Me,Cc1ccc(NC(=O)c2ccccc2)cc1,45.2"}
           className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 font-mono text-emerald-200 placeholder:text-slate-500"
         />
+        <div className="text-[10.5px] text-slate-400">
+          Accepts bare <span className="font-mono text-slate-300">SMILES</span>, <span className="font-mono text-slate-300">Name,SMILES</span>, or <span className="font-mono text-slate-300">Name,SMILES,IC50_nM / pChEMBL</span> (values &gt; 15 auto-convert from nM to pChEMBL).
+        </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-3">
@@ -860,10 +918,44 @@ export const ComparePage: React.FC<Props> = ({
                     .map((r) => ({ name: r.name, smiles: r.canonical_smiles }));
                   if (chosen.length > 0) onOpenPbpkOverlay(chosen);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-200 font-semibold"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-200 font-semibold whitespace-nowrap"
               >
-                <Layers className="w-3.5 h-3.5" />
+                <Layers className="w-3.5 h-3.5 shrink-0" />
                 Overlay {Math.min(5, selectedIndices.length)} in PBPK
+              </button>
+            )}
+            {data && data.rows.length > 0 && onBatchDock && (
+              <button
+                type="button"
+                onClick={() => {
+                  const targetRows =
+                    selectedIndices.length > 0
+                      ? data.rows.filter((r) => selectedIndices.includes(r.index))
+                      : data.rows;
+                  onBatchDock(targetRows.slice(0, 20).map((r) => ({ name: r.name, smiles: r.canonical_smiles })));
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/45 text-indigo-200 font-semibold whitespace-nowrap"
+                title="Send selected analogs (or all screened rows) to Batch Docking"
+              >
+                <Box className="w-3.5 h-3.5 shrink-0" />
+                Batch Dock
+              </button>
+            )}
+            {!IS_STANDALONE && data && data.rows.some((r) => r.measured_pchembl != null) && onTrainQsar && (
+              <button
+                type="button"
+                onClick={() => {
+                  const labeled = data.rows.filter((r) => r.measured_pchembl != null);
+                  const csv = labeled
+                    .map((r) => `${r.canonical_smiles}, ${r.measured_pchembl}, ${r.name}`)
+                    .join("\n");
+                  onTrainQsar(csv, `${data.reference_name || "Compare Series"} pChEMBL QSAR`);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-200 font-semibold whitespace-nowrap"
+                title="Pre-fill labeled pChEMBL series into QSAR Studio (Paste SMILES)"
+              >
+                <Brain className="w-3.5 h-3.5 shrink-0" />
+                Train QSAR ({data.rows.filter((r) => r.measured_pchembl != null).length})
               </button>
             )}
             <button
@@ -1017,6 +1109,11 @@ export const ComparePage: React.FC<Props> = ({
                     <th className="px-2 py-1.5">
                       <InfoTooltip term="tanimoto">Sim</InfoTooltip>
                     </th>
+                    {data.rows.some((row) => row.measured_pchembl != null) && (
+                      <th className="px-2 py-1.5 text-amber-300 whitespace-nowrap">
+                        pChEMBL / IC50
+                      </th>
+                    )}
                     <th className="px-2 py-1.5">
                       <InfoTooltip term="mw">MW</InfoTooltip>
                     </th>
@@ -1192,6 +1289,22 @@ export const ComparePage: React.FC<Props> = ({
                         <td className="px-2 py-1.5 font-mono text-emerald-300 whitespace-nowrap">
                           {(r.similarity_to_ref * 100).toFixed(0)}%
                         </td>
+                        {data.rows.some((row) => row.measured_pchembl != null) && (
+                          <td className="px-2 py-1.5 whitespace-nowrap">
+                            {r.measured_pchembl != null ? (
+                              <div>
+                                <div className="font-bold text-amber-200">{r.measured_pchembl.toFixed(2)}</div>
+                                {r.measured_value != null && r.measured_unit && r.measured_unit.toLowerCase() !== "pchembl" && (
+                                  <div className="text-[9.5px] text-slate-400">
+                                    {r.measured_value} {r.measured_unit}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-slate-500">—</span>
+                            )}
+                          </td>
+                        )}
                         <td className="px-2 py-1.5 whitespace-nowrap">
                           <div>{r.mw}</div>
                           {!isRef && (
@@ -1554,12 +1667,16 @@ export const ComparePage: React.FC<Props> = ({
               <strong className="text-violet-300">R-Group Enumerator</strong> or add congeneric analogs differing by one substituent!
             </div>
           ) : (
-            <div className="overflow-x-auto max-h-[275px] overflow-y-auto border border-slate-800 rounded-lg">
+            <div className="overflow-x-auto max-h-[380px] overflow-y-auto border border-slate-800 rounded-lg">
               <table className="w-full text-xs text-left">
-                <thead className="bg-slate-900 text-slate-400 uppercase text-[10px] sticky top-0">
+                <thead className="bg-slate-900 text-slate-400 uppercase text-[10px] sticky top-0 z-10">
                   <tr>
                     <th className="px-2.5 py-2">Transform (From &gt;&gt; To)</th>
+                    <th className="px-2.5 py-2">Example Pair</th>
                     <th className="px-2.5 py-2">N</th>
+                    {data.mmps.some((m) => m.mean_delta_pchembl != null) && (
+                      <th className="px-2.5 py-2 text-amber-300">ΔpChEMBL</th>
+                    )}
                     <th className="px-2.5 py-2">ΔcLogP</th>
                     <th className="px-2.5 py-2">ΔTPSA</th>
                     <th className="px-2.5 py-2">ΔQED</th>
@@ -1573,12 +1690,62 @@ export const ComparePage: React.FC<Props> = ({
                       <td className="px-2.5 py-2">
                         <div className="font-mono font-semibold text-cyan-200">{mmp.transform}</div>
                         {mmp.example_pairs.length > 0 && (
-                          <div className="text-[10px] text-slate-500 truncate max-w-[260px]">
+                          <div className="text-[10px] text-slate-500 truncate max-w-[230px]">
                             {mmp.example_pairs[0]}
                           </div>
                         )}
                       </td>
+                      <td className="px-2.5 py-1.5">
+                        {mmp.example_from_svg && mmp.example_to_svg ? (
+                          <div className="flex items-center gap-1.5 whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (mmp.example_from_smiles) {
+                                  onOpenProfiler(mmp.example_from_smiles, mmp.example_from_name || "Analog A");
+                                }
+                              }}
+                              title={`Open ${mmp.example_from_name || "Analog A"} in Profiler`}
+                              className="w-[82px] h-[54px] mol-svg-dark rounded border border-slate-700 hover:border-cyan-400 p-0.5 flex items-center justify-center overflow-hidden [&_svg]:w-full [&_svg]:h-auto [&_svg]:max-h-[50px]"
+                              dangerouslySetInnerHTML={{ __html: mmp.example_from_svg }}
+                            />
+                            <span className="text-slate-500 text-xs font-bold">→</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (mmp.example_to_smiles) {
+                                  onOpenProfiler(mmp.example_to_smiles, mmp.example_to_name || "Analog B");
+                                }
+                              }}
+                              title={`Open ${mmp.example_to_name || "Analog B"} in Profiler`}
+                              className="w-[82px] h-[54px] mol-svg-dark rounded border border-slate-700 hover:border-emerald-400 p-0.5 flex items-center justify-center overflow-hidden [&_svg]:w-full [&_svg]:h-auto [&_svg]:max-h-[50px]"
+                              dangerouslySetInnerHTML={{ __html: mmp.example_to_svg }}
+                            />
+                          </div>
+                        ) : (
+                          <span className="text-slate-500">—</span>
+                        )}
+                      </td>
                       <td className="px-2.5 py-2 text-slate-300">{mmp.pair_count}</td>
+                      {data.mmps!.some((m) => m.mean_delta_pchembl != null) && (
+                        <td
+                          className={`px-2.5 py-2 font-bold ${
+                            mmp.mean_delta_pchembl == null
+                              ? "text-slate-500"
+                              : mmp.mean_delta_pchembl > 0
+                              ? "text-emerald-300"
+                              : mmp.mean_delta_pchembl < 0
+                              ? "text-rose-300"
+                              : "text-slate-300"
+                          }`}
+                        >
+                          {mmp.mean_delta_pchembl != null
+                            ? mmp.mean_delta_pchembl > 0
+                              ? `+${mmp.mean_delta_pchembl.toFixed(2)}`
+                              : mmp.mean_delta_pchembl.toFixed(2)
+                            : "—"}
+                        </td>
+                      )}
                       <td className="px-2.5 py-2 text-slate-200">
                         {mmp.mean_delta_clogp > 0 ? `+${mmp.mean_delta_clogp}` : mmp.mean_delta_clogp}
                       </td>

@@ -421,6 +421,9 @@ export interface CompareRow {
   qsar_ci_low?: number | null;
   qsar_ci_high?: number | null;
   qsar_ad_status?: string | null;
+  measured_value?: number | null;
+  measured_unit?: string | null;
+  measured_pchembl?: number | null;
   error?: string | null;
 }
 
@@ -435,7 +438,14 @@ export interface MmpTransformItem {
   mean_delta_herg?: number | null;
   mean_delta_dili?: number | null;
   mean_delta_bioavail_pct?: number | null;
+  mean_delta_pchembl?: number | null;
   example_pairs: string[];
+  example_from_name?: string | null;
+  example_to_name?: string | null;
+  example_from_smiles?: string | null;
+  example_to_smiles?: string | null;
+  example_from_svg?: string | null;
+  example_to_svg?: string | null;
 }
 
 export interface CompareResponse {
@@ -2194,6 +2204,17 @@ export interface EmaEraBlock {
   pnec_sw_ug_l: number;
   rq_phase2: number;
   rq_refined: number;
+  pnec_algae_ug_l?: number | null;
+  pnec_daphnia_ug_l?: number | null;
+  pnec_fish_ug_l?: number | null;
+  limiting_trophic_level?: string | null;
+  pec_gw_ug_l?: number | null;
+  pnec_gw_ug_l?: number | null;
+  rq_gw?: number | null;
+  pec_sed_ug_kg?: number | null;
+  pnec_sed_ug_kg?: number | null;
+  rq_sed?: number | null;
+  required_oecd_studies?: string[];
   verdict: "go" | "caution" | "stop" | string;
   phase_label: string;
   plain_summary: string;

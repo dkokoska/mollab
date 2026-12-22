@@ -9,10 +9,12 @@ import sqlite3
 from typing import Any, Dict, List, Optional, Tuple
 
 from rdkit import DataStructs
+from rdkit.Chem import Descriptors
 
 from .admet import get_engine_status, predict_admet
 from .agro import AGRO_REFERENCE_ACTIVES, compute_agro_profile
 from .alerts import list_custom_alerts
+from .analytical_tools import compute_hplc_method_scout
 from .chem import compute_full_rdkit_profile, compute_morgan_and_maccs, render_svg, standardize_smiles
 from .db import load_cache
 from .discovery import get_discovery_run, list_discovery_runs
@@ -629,6 +631,8 @@ def build_portable_pack_data(
     oecd_map: Dict[str, Dict[str, Any]] = {}
     exp_evidence_map: Dict[str, Dict[str, Any]] = {}
     plant_bk_map: Dict[str, Dict[str, Any]] = {}
+    analytical_scout_map: Dict[str, Dict[str, Any]] = {}
+    domain_profiles_map: Dict[str, str] = {}
     conformers_map: Dict[str, Dict[str, Any]] = {}
     baseline_pbpk_map: Dict[str, Dict[str, Any]] = {}
     fp_map: Dict[str, Any] = {}
@@ -668,6 +672,29 @@ def build_portable_pack_data(
             prof["admet"] = admet_block
             prof["agro"] = compute_agro_profile(prof, (admet_block or {}).get("raw"))
             profiles[canon] = prof
+            domain_profiles_map[canon] = str(ent.get("domain_profile") or "agro_herbicide")
+
+            try:
+                exact_mass = float(Descriptors.ExactMolWt(mol))
+                hplc_scout = compute_hplc_method_scout(
+                    canon,
+                    name=prof["name"],
+                    domain_profile=domain_profiles_map[canon],
+                )
+                analytical_scout_map[canon] = {
+                    "exact_mass": round(exact_mass, 5),
+                    "mh_pos": round(exact_mass + 1.007276467, 5),
+                    "mh_neg": round(exact_mass - 1.007276467, 5),
+                    "mode": hplc_scout.get("mode"),
+                    "column": hplc_scout.get("column"),
+                    "recommended_ph": hplc_scout.get("recommended_ph"),
+                    "ionization_polarity": hplc_scout.get("ionization_polarity"),
+                    "uv_wavelength_nm": hplc_scout.get("uv_wavelength_nm"),
+                    "domain_qc_title": hplc_scout.get("domain_qc_title"),
+                    "domain_qc_lead": (hplc_scout.get("domain_qc_notes") or [""])[0],
+                }
+            except Exception:
+                pass
 
             try:
                 hz = screen_crop_hazard_datasets(conn, smiles=canon, top_k=5)
@@ -968,6 +995,8 @@ def build_portable_pack_data(
         "oecd": oecd_map,
         "experimental_evidence": exp_evidence_map,
         "plant_biokinetics": plant_bk_map,
+        "analytical_scout": analytical_scout_map,
+        "domain_profiles": domain_profiles_map,
         "conformers": conformers_map,
         "baseline_pbpk": baseline_pbpk_map,
         "tanimoto_matrix": tanimoto_matrix,
@@ -1118,6 +1147,8 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
     oecd_map: Dict[str, Dict[str, Any]] = pack.get("oecd") or {}
     exp_ev_map: Dict[str, Dict[str, Any]] = pack.get("experimental_evidence") or {}
     plant_bk_map: Dict[str, Dict[str, Any]] = pack.get("plant_biokinetics") or {}
+    analytical_scout_map: Dict[str, Dict[str, Any]] = pack.get("analytical_scout") or {}
+    domain_profiles_map: Dict[str, str] = pack.get("domain_profiles") or {}
     mmps_list: List[Dict[str, Any]] = pack.get("mmps") or []
     seed_compounds: List[Dict[str, Any]] = (pack.get("seed") or {}).get("compounds") or []
     seed_meta_by_smiles: Dict[str, Dict[str, Any]] = {}
@@ -1155,6 +1186,9 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
         oecd = oecd_map.get(canon) or {}
         exp_ev = exp_ev_map.get(canon) or {}
         plant_bk = plant_bk_map.get(canon) or {}
+        an_scout = analytical_scout_map.get(canon) or {}
+        dom_prof = str(domain_profiles_map.get(canon) or _infer_domain_for_entry(prof["name"], "", canon))
+        is_pharma = dom_prof.startswith("pharma")
 
         moa_pred = hz_full.get("moa_prediction") or {}
         moa_exact = moa_pred.get("exact_match") or {}
@@ -1275,7 +1309,16 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
                 for j in (ef.get("jurisdictions") or [])[:5]
             )
             traps_n = int(ef.get("degradate_trap_count") or 0)
-            degs_n = len(ef.get("degradates") or [])
+            degs_list = ef.get("degradates") or []
+            degs_n = len(degs_list)
+            trap_degs = [dg for dg in degs_list if dg.get("worse_than_parent")][:3]
+            trap_html = ""
+            if trap_degs:
+                t_parts = [
+                    f"{esc(_truncate_words(str(dg.get('name') or dg.get('pathway') or 'Degradate'), 48))} ({esc(str(dg.get('pathway') or 'env'))})"
+                    for dg in trap_degs
+                ]
+                trap_html = f'<div class="small" style="margin-top:3px;color:#991b1b;"><strong>Trap Degradates:</strong> {" · ".join(t_parts)}</div>'
             pbk_line = ""
             if plant_bk:
                 pbk_line = (
@@ -1287,13 +1330,56 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
             env_html = (
                 f'<div class="sub-box">'
                 f'<span class="badge pred">IN SILICO · ENV FATE &amp; REG</span> '
-                f'Soil DT50 <strong>{ef.get("soil_dt50_days", "—")} d</strong> ({esc(str(ef.get("persistence_class", "")))}) · '
-                f'log Koc(pH {ef_exp.get("soil_ph", 6.5)}) <strong>{ef_exp.get("log_koc_at_ph", "—")}</strong> · '
+                f'Soil DT50 <strong>{ef.get("soil_dt50_days", "—")}\u00a0d</strong> ({esc(str(ef.get("persistence_class", "")))}) · '
+                f'log Koc(pH\u00a0{ef_exp.get("soil_ph", 6.5)}) <strong>{ef_exp.get("log_koc_at_ph", "—")}</strong> · '
                 f'GUS <strong>{ef_exp.get("gus_at_ph", "—")}</strong> ({esc(str(ef_exp.get("gus_class_at_ph", "")))}) · '
                 f'PMT: <strong>{esc(str(ef.get("pmt_status", "—")))}</strong> · '
                 f'Degradates: {degs_n} ({traps_n} traps)'
+                f'{trap_html}'
                 f'<div style="margin-top:4px;">{jur_badges}</div>'
                 f'{pbk_line}'
+                f'</div>'
+            )
+
+        # Section B2: EMA 2024 ERA (Pharma lens)
+        ema_html = ""
+        ema_blk = ef.get("ema_era") if ef else None
+        if is_pharma and isinstance(ema_blk, dict):
+            req_studies = ema_blk.get("required_oecd_studies") or []
+            study_str = (
+                f'<div class="small" style="margin-top:3px;"><strong>Required OECD Studies:</strong> {esc(", ".join(str(s) for s in req_studies))}</div>'
+                if req_studies
+                else ""
+            )
+            pbt_badge = ' <span class="badge warn">PBT Trigger (cLogP &gt; 4.5)</span>' if ema_blk.get("pbt_screen_triggered") else ""
+            rq_sed_val = ema_blk.get("rq_sed")
+            pec_gw_val = ema_blk.get("pec_gw_ug_l")
+            ema_html = (
+                f'<div class="sub-box">'
+                f'<span class="badge oecd">IN SILICO · EMA 2024 ERA</span> '
+                f'<strong>{esc(str(ema_blk.get("phase_label") or ""))}</strong>{pbt_badge} · '
+                f'PEC<sub>sw</sub> <strong>{ema_blk.get("pec_sw_ug_l", "—")}\u00a0µg/L</strong> · '
+                f'STP Removal {ema_blk.get("stp_removal_pct", "—")}% · '
+                f'Refined PEC/PNEC <strong>{ema_blk.get("rq_refined", "—")}</strong>'
+                + (f' · Sed EqP RQ <strong>{rq_sed_val}</strong>' if rq_sed_val is not None else "")
+                + (f' · GW PEC <strong>{pec_gw_val}\u00a0µg/L</strong>' if pec_gw_val is not None else "")
+                + study_str
+                + "</div>"
+            )
+
+        # Section B3: Analytical / LC-MS QC Method Scout
+        analytical_html = ""
+        if an_scout:
+            analytical_html = (
+                f'<div class="sub-box">'
+                f'<span class="badge pred">IN SILICO · ANALYTICAL / LC-MS QC</span> '
+                f'[M+H]<sup>+</sup> <strong class="mono">{an_scout.get("mh_pos", "—")}</strong> · '
+                f'[M-H]<sup>−</sup> <strong class="mono">{an_scout.get("mh_neg", "—")}</strong> · '
+                f'<strong>{esc(str(an_scout.get("mode") or ""))}</strong> ({esc(str(an_scout.get("ionization_polarity") or ""))}) · '
+                f'{esc(_truncate_words(str(an_scout.get("column") or ""), 54))} · '
+                f'pH: {esc(_truncate_words(str(an_scout.get("recommended_ph") or ""), 48))} · '
+                f'UV: {esc(_truncate_words(str(an_scout.get("uv_wavelength_nm") or ""), 42))}'
+                f'<div class="small muted" style="margin-top:3px;"><strong>{esc(str(an_scout.get("domain_qc_title") or ""))}:</strong> {esc(_truncate_words(str(an_scout.get("domain_qc_lead") or ""), 150))}</div>'
                 f'</div>'
             )
 
@@ -1417,6 +1503,8 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
                   {alerts_html}
                   {admet_html}
                   {env_html}
+                  {ema_html}
+                  {analytical_html}
                   {oecd_html}
                 </div>
               </div>
@@ -1427,9 +1515,22 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
 
     mmps_html = ""
     if mmps_list:
+        def _mmp_thumb_cell(m: Dict[str, Any]) -> str:
+            f_svg = m.get("example_from_svg") or ""
+            t_svg = m.get("example_to_svg") or ""
+            if f_svg and t_svg:
+                return (
+                    f"<div style='display:flex;align-items:center;gap:4px;margin-top:3px;'>"
+                    f"<span class='mmp-thumb'>{f_svg}</span>"
+                    f"<span class='muted'>→</span>"
+                    f"<span class='mmp-thumb'>{t_svg}</span>"
+                    f"</div>"
+                )
+            return ""
+
         mmp_rows = "".join(
             f"<tr>"
-            f"<td class='mono small'><strong>{esc(str(m.get('transform', '')))}</strong></td>"
+            f"<td class='mono small'><strong>{esc(str(m.get('transform', '')))}</strong>{_mmp_thumb_cell(m)}</td>"
             f"<td>{m.get('pair_count', 1)}</td>"
             f"<td class='small'>{esc(', '.join(str(p) for p in (m.get('example_pairs') or [])) or '—')}</td>"
             f"<td>{m.get('mean_delta_clogp', '—')}</td>"
@@ -1495,6 +1596,7 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
     .matrix-table th, .matrix-table td {{ padding: 5px 6px; }}
     .nowrap {{ white-space: nowrap; }}
     .thumb-cell svg {{ width: 88px; height: 58px; display: block; }}
+    .mmp-thumb svg {{ width: 68px; height: 44px; display: block; border: 1px solid #e2e8f0; border-radius: 4px; background: #fff; }}
     .badge {{ display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; border: 1px solid #cbd5e1; background: #f8fafc; }}
     .badge.pass {{ background: #ecfdf5; border-color: #6ee7b7; color: #065f46; }}
     .badge.warn {{ background: #fef2f2; border-color: #fca5a5; color: #991b1b; }}

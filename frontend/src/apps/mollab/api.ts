@@ -393,7 +393,13 @@ export const serverMolLabApi = {
     }),
 
   compare: (payload: {
-    compounds: { name?: string; smiles: string }[];
+    compounds: {
+      name?: string;
+      smiles: string;
+      measured_value?: number | null;
+      measured_unit?: string | null;
+      measured_label?: string | null;
+    }[];
     reference_index?: number;
     include_admet?: boolean;
     include_pbpk?: boolean;

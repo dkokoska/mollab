@@ -236,6 +236,11 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   >(null);
   const [pendingQsarSubTab, setPendingQsarSubTab] = useState<"studio" | "wetlab" | "parity" | null>(null);
   const [pendingQsarDoc2MolId, setPendingQsarDoc2MolId] = useState<number | null>(null);
+  const [pendingQsarPastedCsv, setPendingQsarPastedCsv] = useState<{
+    csv: string;
+    name: string;
+    seq: number;
+  } | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [requestedCompareLens, setRequestedCompareLens] = useState<{ lens: "matrix" | "pareto" | "mmp" | "rgroup" | "all"; seq: number } | null>(null);
   const [requestedLeadLabTab, setRequestedLeadLabTab] = useState<{ tab: "optimizer" | "bioisosteres" | "retro"; seq: number } | null>(null);
@@ -2029,6 +2034,11 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           onOpenInLiterature={handleOpenInLiterature}
           onExplainInAgent={handleOpenAgentPrompt}
           onAddToCompare={handleAddToCompare}
+          onSendSeriesToCompare={(items) => {
+            setCompareSeeds(items);
+            addToWorkingSet(items);
+            onNavigateHash("#/mollab/compare");
+          }}
           onOpenPbpkOverlay={handleOpenPbpkOverlay}
           onLibraryChanged={refreshProjects}
           onOpenStructureOcr={(file) => {
@@ -2100,6 +2110,17 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           onUpdateSeeds={setCompareSeeds}
           onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onOpenPbpkOverlay={handleOpenPbpkOverlay}
+          onBatchDock={(items) => {
+            setCompareSeeds(items);
+            addToWorkingSet(items);
+            setPendingDockingMode("batch");
+            onNavigateHash("#/mollab/docking");
+          }}
+          onTrainQsar={(csv, name) => {
+            setPendingQsarPastedCsv({ csv, name, seq: Date.now() });
+            setPendingQsarSubTab("studio");
+            onNavigateHash("#/mollab/qsar");
+          }}
         />
       )}
 
@@ -2256,10 +2277,12 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           activeProjectId={activeProjectId}
           initialSubTab={pendingQsarSubTab}
           incomingDoc2MolId={pendingQsarDoc2MolId}
+          incomingPastedCsv={pendingQsarPastedCsv}
           onClearIncoming={() => {
             setPendingQsarSubTab(null);
             setPendingQsarDoc2MolId(null);
           }}
+          onClearIncomingPastedCsv={() => setPendingQsarPastedCsv(null)}
           onProjectsChanged={refreshProjects}
           onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onOpenDiscovery={() => onNavigateHash("#/mollab/discovery")}

@@ -63,6 +63,7 @@ interface FateMetabolismLensProps {
   onRunMetabolites: (force: boolean) => void;
   onRunProfile: (smiles: string, name?: string, forceAdmet?: boolean) => void;
   onAddToCompare: (smiles: string, name: string) => void;
+  onSendSeriesToCompare?: (items: { name: string; smiles: string }[]) => void;
   onOpenInLeadLab?: (
     smiles: string,
     name: string,
@@ -110,6 +111,7 @@ export const FateMetabolismLens: React.FC<FateMetabolismLensProps> = ({
   onRunMetabolites,
   onRunProfile,
   onAddToCompare,
+  onSendSeriesToCompare,
   onOpenInLeadLab,
   onOpenGisFieldMap,
 }) => {
@@ -366,6 +368,74 @@ export const FateMetabolismLens: React.FC<FateMetabolismLensProps> = ({
               <div className="text-[9.5px] text-slate-500">Refined: {envFateData.ema_era.rq_refined.toFixed(3)}</div>
             </div>
           </div>
+
+          {(envFateData.ema_era.pnec_algae_ug_l != null ||
+            envFateData.ema_era.pec_gw_ug_l != null ||
+            (envFateData.ema_era.required_oecd_studies?.length ?? 0) > 0) && (
+            <div className="rounded-lg bg-slate-950/60 border border-cyan-500/20 p-2.5 space-y-2 text-[10.5px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold uppercase tracking-wider text-cyan-200">
+                  Phase II Tier-A Multi-Trophic &amp; Compartment Screening
+                </span>
+                {envFateData.ema_era.limiting_trophic_level && (
+                  <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-cyan-200 font-semibold">
+                    Limiting: {envFateData.ema_era.limiting_trophic_level}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                <div className="px-2 py-1 rounded bg-slate-900/80 border border-slate-800">
+                  <div className="text-[9.5px] text-slate-400">Algae PNEC</div>
+                  <div className="font-mono font-semibold text-slate-100">
+                    {envFateData.ema_era.pnec_algae_ug_l != null ? `${envFateData.ema_era.pnec_algae_ug_l.toFixed(3)} µg/L` : "—"}
+                  </div>
+                </div>
+                <div className="px-2 py-1 rounded bg-slate-900/80 border border-slate-800">
+                  <div className="text-[9.5px] text-slate-400">Daphnia PNEC</div>
+                  <div className="font-mono font-semibold text-slate-100">
+                    {envFateData.ema_era.pnec_daphnia_ug_l != null ? `${envFateData.ema_era.pnec_daphnia_ug_l.toFixed(3)} µg/L` : "—"}
+                  </div>
+                </div>
+                <div className="px-2 py-1 rounded bg-slate-900/80 border border-slate-800">
+                  <div className="text-[9.5px] text-slate-400">Fish PNEC</div>
+                  <div className="font-mono font-semibold text-slate-100">
+                    {envFateData.ema_era.pnec_fish_ug_l != null ? `${envFateData.ema_era.pnec_fish_ug_l.toFixed(3)} µg/L` : "—"}
+                  </div>
+                </div>
+                <div className="px-2 py-1 rounded bg-slate-900/80 border border-slate-800">
+                  <div className="text-[9.5px] text-slate-400">Groundwater (0.25×)</div>
+                  <div className={`font-mono font-semibold ${(envFateData.ema_era.rq_gw ?? 0) >= 1 ? "text-rose-300" : "text-emerald-300"}`}>
+                    {envFateData.ema_era.pec_gw_ug_l != null ? `${envFateData.ema_era.pec_gw_ug_l.toFixed(4)} µg/L` : "—"}
+                  </div>
+                  <div className="text-[9px] text-slate-500">
+                    RQ {envFateData.ema_era.rq_gw != null ? envFateData.ema_era.rq_gw.toFixed(3) : "—"}
+                  </div>
+                </div>
+                <div className="px-2 py-1 rounded bg-slate-900/80 border border-slate-800">
+                  <div className="text-[9.5px] text-slate-400">Sediment EqP RQ</div>
+                  <div className={`font-mono font-semibold ${(envFateData.ema_era.rq_sed ?? 0) >= 1 ? "text-rose-300" : "text-emerald-300"}`}>
+                    {envFateData.ema_era.rq_sed != null ? envFateData.ema_era.rq_sed.toFixed(3) : "—"}
+                  </div>
+                  <div className="text-[9px] text-slate-500">
+                    {envFateData.ema_era.pec_sed_ug_kg != null ? `${envFateData.ema_era.pec_sed_ug_kg.toFixed(1)} µg/kg` : "EqP screen"}
+                  </div>
+                </div>
+              </div>
+              {(envFateData.ema_era.required_oecd_studies?.length ?? 0) > 0 && (
+                <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                  <span className="text-[9.5px] text-slate-400 font-semibold mr-1">Triggered OECD Studies:</span>
+                  {envFateData.ema_era.required_oecd_studies!.map((st) => (
+                    <span
+                      key={st}
+                      className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-200 text-[9.5px] font-medium"
+                    >
+                      {st}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px]">
             <div className="p-2.5 rounded-lg bg-emerald-500/5 border border-emerald-500/20 text-slate-200">
@@ -802,6 +872,24 @@ export const FateMetabolismLens: React.FC<FateMetabolismLensProps> = ({
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                      {onSendSeriesToCompare && envFateData.degradates.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onSendSeriesToCompare([
+                              { name: profile.name, smiles: profile.canonical_smiles },
+                              ...envFateData.degradates.slice(0, 12).map((dg) => ({
+                                name: `${profile.name} → ${dg.name}`,
+                                smiles: dg.canonical_smiles,
+                              })),
+                            ])
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded border bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-500/45 text-cyan-200 font-semibold whitespace-nowrap shrink-0"
+                          title="Send Parent + all predicted environmental degradates to Analog Matrix Compare"
+                        >
+                          Compare Parent + Degradates →
+                        </button>
+                      )}
                       {!IS_STANDALONE && envFateData.degradates.length > 0 && (
                         <>
                           <label className="inline-flex items-center gap-1 text-slate-300 cursor-pointer mr-1">
@@ -904,13 +992,25 @@ export const FateMetabolismLens: React.FC<FateMetabolismLensProps> = ({
                                   {dg.pathway_label}
                                 </div>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => onRunProfile(dg.canonical_smiles, dg.name, false)}
-                                className="shrink-0 px-2 py-0.5 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[10px] text-emerald-300 font-semibold"
-                              >
-                                Profile
-                              </button>
+                              <div className="flex flex-col gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => onRunProfile(dg.canonical_smiles, dg.name, false)}
+                                  className="px-2 py-0.5 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[10px] text-emerald-300 font-semibold whitespace-nowrap"
+                                >
+                                  Profile
+                                </button>
+                                {isAgroMode && onOpenGisFieldMap && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenGisFieldMap(dg.canonical_smiles, dg.name)}
+                                    title="Simulate soil leaching & runoff of this degradate on the GIS Field Map"
+                                    className="px-2 py-0.5 rounded bg-slate-950 hover:bg-cyan-500/15 border border-cyan-500/40 text-[10px] text-cyan-200 font-semibold whitespace-nowrap"
+                                  >
+                                    GIS Map
+                                  </button>
+                                )}
+                              </div>
                             </div>
 
                             <div

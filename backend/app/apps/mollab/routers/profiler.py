@@ -1,5 +1,6 @@
 import hashlib
 import logging
+import math
 import os
 from pathlib import Path
 from typing import (
@@ -289,7 +290,39 @@ def compare_compounds(payload: CompareRequest):
                 morgan_fp, _ = compute_morgan_and_maccs(p["mol"])
                 p["morgan_fp"] = morgan_fp
                 p.pop("mol", None)
-                parsed_entries.append({"index": idx, "profile": p})
+                m_val = item.measured_value
+                m_unit = (item.measured_unit or "").strip() or None
+                m_pchembl: Optional[float] = None
+                if m_val is not None:
+                    try:
+                        fv = float(m_val)
+                        u_low = (m_unit or "").lower()
+                        if u_low == "nm" and fv > 0:
+                            m_pchembl = round(9.0 - math.log10(fv), 2)
+                        elif u_low in ("um", "µm") and fv > 0:
+                            m_pchembl = round(6.0 - math.log10(fv), 2)
+                        elif u_low == "mm" and fv > 0:
+                            m_pchembl = round(3.0 - math.log10(fv), 2)
+                        elif u_low in ("pchembl", "pic50", "pki", "pec50"):
+                            m_pchembl = round(fv, 2)
+                        elif fv > 0:
+                            if fv > 15.0:
+                                m_pchembl = round(9.0 - math.log10(fv), 2)
+                                if not m_unit:
+                                    m_unit = "nM"
+                            else:
+                                m_pchembl = round(fv, 2)
+                                if not m_unit:
+                                    m_unit = "pChEMBL"
+                    except (TypeError, ValueError):
+                        m_pchembl = None
+                parsed_entries.append({
+                    "index": idx,
+                    "profile": p,
+                    "measured_value": m_val,
+                    "measured_unit": m_unit,
+                    "measured_pchembl": m_pchembl,
+                })
                 canon_smiles_list.append(p["canonical_smiles"])
             except ValueError as exc:
                 errors.append(f"Row {idx + 1} ({item.smiles[:24]}): {exc}")
@@ -400,6 +433,9 @@ def compare_compounds(payload: CompareRequest):
                     "qsar_ci_low": (qsar_compare_map.get(c_smi) or {}).get("ci_low"),
                     "qsar_ci_high": (qsar_compare_map.get(c_smi) or {}).get("ci_high"),
                     "qsar_ad_status": (qsar_compare_map.get(c_smi) or {}).get("qsar_ad_status"),
+                    "measured_value": e.get("measured_value"),
+                    "measured_unit": e.get("measured_unit"),
+                    "measured_pchembl": e.get("measured_pchembl"),
                     "error": admet_block.get("error") if payload.include_admet else None,
                 }
             )

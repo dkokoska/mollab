@@ -70,6 +70,7 @@ interface Props {
   onOpenInLiterature?: (smiles: string, name: string, tab?: "dossier" | "deep") => void;
   onExplainInAgent?: (prompt: string, smiles?: string, name?: string) => void;
   onAddToCompare: (smiles: string, name: string) => void;
+  onSendSeriesToCompare?: (items: { name: string; smiles: string }[]) => void;
   onOpenPbpkOverlay: (compounds: { name: string; smiles: string }[]) => void;
   onLibraryChanged: () => void;
   onOpenStructureOcr?: (file?: File | null) => void;
@@ -117,6 +118,7 @@ export const ProfilerPage: React.FC<Props> = ({
   onOpenInLiterature,
   onExplainInAgent,
   onAddToCompare,
+  onSendSeriesToCompare,
   onOpenPbpkOverlay,
   onLibraryChanged,
   onOpenStructureOcr,
@@ -1619,6 +1621,7 @@ export const ProfilerPage: React.FC<Props> = ({
                 onRunMetabolites={(force) => void handleRunMetabolites(force)}
                 onRunProfile={(s, n, force) => void runProfile(s, n, force)}
                 onAddToCompare={onAddToCompare}
+                onSendSeriesToCompare={onSendSeriesToCompare}
                 onOpenInLeadLab={onOpenInLeadLab}
                 isAgroMode={isAgroMode}
                 onOpenGisFieldMap={onOpenGisFieldMap}

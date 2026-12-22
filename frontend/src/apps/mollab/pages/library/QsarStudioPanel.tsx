@@ -31,7 +31,9 @@ interface Props {
   activeProjectId?: number | "";
   audience?: "dual" | "plain" | "chemist";
   incomingDoc2MolId?: number | null;
+  incomingPastedCsv?: { csv: string; name: string; seq: number } | null;
   onClearIncomingDoc2Mol?: () => void;
+  onClearIncomingPastedCsv?: () => void;
   onOpenProfiler: (smiles: string, name: string) => void;
   onOpenDiscovery?: () => void;
 }
@@ -55,7 +57,9 @@ export const QsarStudioPanel: React.FC<Props> = ({
   activeProjectId,
   audience = "dual",
   incomingDoc2MolId,
+  incomingPastedCsv,
   onClearIncomingDoc2Mol,
+  onClearIncomingPastedCsv,
   onOpenProfiler,
   onOpenDiscovery,
 }) => {
@@ -64,6 +68,7 @@ export const QsarStudioPanel: React.FC<Props> = ({
   const [doc2molRuns, setDoc2molRuns] = useState<Doc2MolExtractionSummary[]>([]);
   const [customDatasets, setCustomDatasets] = useState<CustomDatasetRecord[]>([]);
   const [featurizersStatus, setFeaturizersStatus] = useState<FeaturizersStatusResponse | null>(null);
+  const [pasteHandoffNote, setPasteHandoffNote] = useState<string | null>(null);
 
   // Step 1: Single Active Data Source
   const [sourceMode, setSourceMode] = useState<SourceMode>("experimental");
@@ -134,6 +139,21 @@ export const QsarStudioPanel: React.FC<Props> = ({
       onClearIncomingDoc2Mol?.();
     }
   }, [incomingDoc2MolId, onClearIncomingDoc2Mol]);
+
+  useEffect(() => {
+    if (incomingPastedCsv?.csv) {
+      setSourceMode("paste");
+      setPastedText(incomingPastedCsv.csv);
+      setModelName(incomingPastedCsv.name || "Compare Series pChEMBL QSAR");
+      setTargetName("pChEMBL");
+      setTargetUnits("pChEMBL");
+      const nRows = incomingPastedCsv.csv.split(/\r?\n/).filter((l) => l.trim()).length;
+      setPasteHandoffNote(
+        `Pre-loaded ${nRows} labeled compound${nRows === 1 ? "" : "s"} from Analog Matrix into Paste SMILES.`
+      );
+      onClearIncomingPastedCsv?.();
+    }
+  }, [incomingPastedCsv, onClearIncomingPastedCsv]);
 
   const handleLoadExperimental = useCallback(
     async (epOverride?: string, klimischOverride?: string) => {
@@ -660,13 +680,27 @@ export const QsarStudioPanel: React.FC<Props> = ({
             )}
 
             {sourceMode === "paste" && (
-              <textarea
-                rows={4}
-                value={pastedText}
-                onChange={(e) => setPastedText(e.target.value)}
-                placeholder={"Paste >=6 lines of SMILES, target_value, optional_name:\nO=C(O)COc1ccc(Cl)cc1Cl, 2.81, 2,4-D"}
-                className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 font-mono text-[10.5px] text-emerald-200"
-              />
+              <div className="space-y-1.5">
+                {pasteHandoffNote && (
+                  <div className="px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/35 text-[10.5px] text-emerald-200 flex items-center justify-between gap-2">
+                    <span>{pasteHandoffNote}</span>
+                    <button
+                      type="button"
+                      onClick={() => setPasteHandoffNote(null)}
+                      className="text-emerald-300/80 hover:text-emerald-100 font-semibold"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                )}
+                <textarea
+                  rows={4}
+                  value={pastedText}
+                  onChange={(e) => setPastedText(e.target.value)}
+                  placeholder={"Paste >=6 lines of SMILES, target_value, optional_name:\nO=C(O)COc1ccc(Cl)cc1Cl, 2.81, 2,4-D"}
+                  className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 font-mono text-[10.5px] text-emerald-200"
+                />
+              </div>
             )}
           </div>
 

@@ -30,7 +30,9 @@ interface Props {
   activeProjectId?: number | "";
   initialSubTab?: QsarSubTab | null;
   incomingDoc2MolId?: number | null;
+  incomingPastedCsv?: { csv: string; name: string; seq: number } | null;
   onClearIncoming?: () => void;
+  onClearIncomingPastedCsv?: () => void;
   onProjectsChanged: () => void;
   onOpenProfiler: (smiles: string, name: string) => void;
   onOpenDiscovery?: () => void;
@@ -44,7 +46,9 @@ export const QsarPage: React.FC<Props> = ({
   activeProjectId,
   initialSubTab,
   incomingDoc2MolId,
+  incomingPastedCsv,
   onClearIncoming,
+  onClearIncomingPastedCsv,
   onProjectsChanged,
   onOpenProfiler,
   onOpenDiscovery,
@@ -130,7 +134,9 @@ export const QsarPage: React.FC<Props> = ({
           activeProjectId={activeProjectId}
           audience={audience}
           incomingDoc2MolId={incomingDoc2MolId}
+          incomingPastedCsv={incomingPastedCsv}
           onClearIncomingDoc2Mol={onClearIncoming}
+          onClearIncomingPastedCsv={onClearIncomingPastedCsv}
           onOpenProfiler={onOpenProfiler}
           onOpenDiscovery={onOpenDiscovery}
         />

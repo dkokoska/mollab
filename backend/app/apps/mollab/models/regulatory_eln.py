@@ -287,6 +287,17 @@ class EmaEraBlock(BaseModel):
     pnec_sw_ug_l: float = 0.0
     rq_phase2: float = 0.0
     rq_refined: float = 0.0
+    pnec_algae_ug_l: Optional[float] = None
+    pnec_daphnia_ug_l: Optional[float] = None
+    pnec_fish_ug_l: Optional[float] = None
+    limiting_trophic_level: Optional[str] = None
+    pec_gw_ug_l: Optional[float] = None
+    pnec_gw_ug_l: Optional[float] = None
+    rq_gw: Optional[float] = None
+    pec_sed_ug_kg: Optional[float] = None
+    pnec_sed_ug_kg: Optional[float] = None
+    rq_sed: Optional[float] = None
+    required_oecd_studies: List[str] = Field(default_factory=list)
     verdict: str = "go"
     phase_label: str = ""
     plain_summary: str = ""

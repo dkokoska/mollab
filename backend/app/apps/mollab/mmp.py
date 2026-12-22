@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from rdkit import Chem
 from rdkit.Chem import rdMMPA
 
-from .chem import standardize_smiles
+from .chem import render_svg, standardize_smiles
 
 ENUMERATION_TEMPLATES: List[Dict[str, str]] = [
     {
@@ -260,17 +260,42 @@ def discover_mmps(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                     if row_a.get("pbpk_bioavail_pct") is not None and row_b.get("pbpk_bioavail_pct") is not None
                     else None
                 )
+                d_pchembl = (
+                    round(float(row_b["measured_pchembl"]) - float(row_a["measured_pchembl"]), 2)
+                    if row_a.get("measured_pchembl") is not None and row_b.get("measured_pchembl") is not None
+                    else None
+                )
                 transforms[t_key].append(
                     {
                         "pair_label": f"{row_a['name']} -> {row_b['name']}",
+                        "from_name": str(row_a.get("name") or ""),
+                        "to_name": str(row_b.get("name") or ""),
+                        "from_smiles": str(row_a.get("canonical_smiles") or ""),
+                        "to_smiles": str(row_b.get("canonical_smiles") or ""),
                         "delta_clogp": float(row_b["clogp"]) - float(row_a["clogp"]),
                         "delta_tpsa": float(row_b["tpsa"]) - float(row_a["tpsa"]),
                         "delta_qed": float(row_b["qed"]) - float(row_a["qed"]),
                         "delta_herg": d_herg,
                         "delta_dili": d_dili,
                         "delta_bioavail_pct": d_f,
+                        "delta_pchembl": d_pchembl,
                     }
                 )
+
+    svg_cache: Dict[str, str] = {}
+
+    def _get_thumb_svg(smi: str) -> Optional[str]:
+        if not smi:
+            return None
+        if smi in svg_cache:
+            return svg_cache[smi]
+        m = Chem.MolFromSmiles(smi)
+        if m is None:
+            svg_cache[smi] = ""
+            return None
+        svg_str = render_svg(m, width=110, height=70)
+        svg_cache[smi] = svg_str
+        return svg_str
 
     def _mean(items: List[Optional[float]], ndigits: int) -> Optional[float]:
         vals = [x for x in items if x is not None]
@@ -281,6 +306,9 @@ def discover_mmps(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     summarized: List[Dict[str, Any]] = []
     for t_key, p_list in transforms.items():
         r_from, r_to = t_key.split(" >> ", 1)
+        ex0 = p_list[0]
+        from_smi = ex0.get("from_smiles") or ""
+        to_smi = ex0.get("to_smiles") or ""
         summarized.append(
             {
                 "transform": t_key,
@@ -293,7 +321,14 @@ def discover_mmps(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 "mean_delta_herg": _mean([p["delta_herg"] for p in p_list], 3),
                 "mean_delta_dili": _mean([p["delta_dili"] for p in p_list], 3),
                 "mean_delta_bioavail_pct": _mean([p["delta_bioavail_pct"] for p in p_list], 1),
+                "mean_delta_pchembl": _mean([p["delta_pchembl"] for p in p_list], 2),
                 "example_pairs": [p["pair_label"] for p in p_list[:2]],
+                "example_from_name": ex0.get("from_name") or None,
+                "example_to_name": ex0.get("to_name") or None,
+                "example_from_smiles": from_smi or None,
+                "example_to_smiles": to_smi or None,
+                "example_from_svg": _get_thumb_svg(from_smi),
+                "example_to_svg": _get_thumb_svg(to_smi),
             }
         )
 

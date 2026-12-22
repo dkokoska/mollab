@@ -178,6 +178,9 @@ class CompoundProfileResponse(BaseModel):
 class CompareItemInput(BaseModel):
     name: Optional[str] = None
     smiles: str
+    measured_value: Optional[float] = None
+    measured_unit: Optional[str] = None
+    measured_label: Optional[str] = None
 
 
 class CompareRequest(BaseModel):
@@ -245,6 +248,9 @@ class CompareRow(BaseModel):
     qsar_ci_low: Optional[float] = None
     qsar_ci_high: Optional[float] = None
     qsar_ad_status: Optional[str] = None
+    measured_value: Optional[float] = None
+    measured_unit: Optional[str] = None
+    measured_pchembl: Optional[float] = None
     error: Optional[str] = None
 
 
@@ -259,7 +265,14 @@ class MmpTransformItem(BaseModel):
     mean_delta_herg: Optional[float] = None
     mean_delta_dili: Optional[float] = None
     mean_delta_bioavail_pct: Optional[float] = None
+    mean_delta_pchembl: Optional[float] = None
     example_pairs: List[str] = Field(default_factory=list)
+    example_from_name: Optional[str] = None
+    example_to_name: Optional[str] = None
+    example_from_smiles: Optional[str] = None
+    example_to_smiles: Optional[str] = None
+    example_from_svg: Optional[str] = None
+    example_to_svg: Optional[str] = None
 
 
 class CompareResponse(BaseModel):
