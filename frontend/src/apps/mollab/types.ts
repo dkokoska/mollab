@@ -994,6 +994,110 @@ export interface RetrosynthesisResponse {
   cached: boolean;
   starting_materials: RetroMaterial[];
   steps: RetroStep[];
+  scorecard?: RetroScorecard | null;
+}
+
+export interface RetroScorecard {
+  longest_linear_steps: number;
+  atom_economy_pct: number;
+  ich_m7_alert_count: number;
+  chiral_centers: number;
+  sa_score: number;
+  cog_tier: string;
+  agro_scalability_verdict: "go" | "caution" | "stop" | string;
+  process_notes: string[];
+  plain_summary: string;
+  chemist_detail: string;
+}
+
+export interface LeadLiabilityItem {
+  key: string;
+  label: string;
+  severity: "high" | "medium" | "ok" | string;
+  value_str: string;
+  fix_objective: string;
+}
+
+export interface LeadQuickObjective {
+  label: string;
+  tag: string;
+  objective: string;
+}
+
+export interface LeadTriageResponse {
+  canonical_smiles: string;
+  name: string;
+  svg: string;
+  formula: string;
+  mw: number;
+  clogp: number;
+  tpsa: number;
+  qed: number;
+  sa_score: number;
+  cns_mpo: number;
+  esol_logs: number;
+  agro_score: number;
+  gus_score: number;
+  log_koc: number;
+  pmt_status: string;
+  tfa_precursor: boolean;
+  alerts_count: number;
+  liabilities: LeadLiabilityItem[];
+  quick_objectives: LeadQuickObjective[];
+  plain_summary: string;
+  chemist_detail: string;
+}
+
+export interface BioisostereVariant {
+  name: string;
+  transform_label: string;
+  category: string;
+  rationale: string;
+  canonical_smiles: string;
+  svg: string;
+  mw: number;
+  clogp: number;
+  tpsa: number;
+  qed: number;
+  sa_score: number;
+  cns_mpo: number;
+  esol_logs: number;
+  agro_score: number;
+  gus_score: number;
+  log_koc: number;
+  tfa_precursor: boolean;
+  alerts_count: number;
+  delta_clogp: number;
+  delta_tpsa: number;
+  delta_qed: number;
+  delta_esol: number;
+  delta_agro: number;
+  delta_gus: number;
+  improvement_tags: string[];
+  rank_score: number;
+}
+
+export interface BioisostereResponse {
+  parent: Record<string, any>;
+  total_generated: number;
+  variants: BioisostereVariant[];
+  plain_summary: string;
+  chemist_detail: string;
+}
+
+export interface LeadLabHistoryItem {
+  kind: "lead_opt" | "retrosynthesis" | string;
+  smiles: string;
+  name: string;
+  summary: string;
+  score: number;
+  model: string;
+  generated_at: string;
+}
+
+export interface LeadLabHistoryResponse {
+  lead_opt: LeadLabHistoryItem[];
+  retrosynthesis: LeadLabHistoryItem[];
 }
 
 export interface Doc2MolCompound {

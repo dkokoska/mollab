@@ -4,13 +4,17 @@ import {
   AlertTriangle,
   ArrowRight,
   Beaker,
+  Check,
   CheckCircle2,
+  Database,
   FlaskConical,
   GitCompare,
+  History,
   Play,
   RefreshCw,
   ShieldAlert,
   Sparkles,
+  Wand2,
   X,
 } from "lucide-react";
 import {
@@ -26,20 +30,31 @@ import {
 import { DOMAIN_PROFILES, mollabApi } from "../api";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { InfoTooltip } from "../components/InfoTooltip";
+import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
+import { BioisosterePanel } from "./leadlab/BioisosterePanel";
+import { LeadTriageStrip } from "./leadlab/LeadTriageStrip";
+import { RetroScorecardStrip } from "./leadlab/RetroScorecardStrip";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
+  BioisostereResponse,
   CofoldingSelectivityPairResponse,
   DockingTargetItem,
   DomainProfileId,
+  LeadLabHistoryResponse,
   LeadOptLoopResponse,
+  LeadTriageResponse,
   QsarModelSummary,
   RetrosynthesisResponse,
 } from "../types";
+
+type AudienceMode = "dual" | "plain" | "chemist";
+const LEADLAB_AUD_KEY = "mollab_leadlab_audience_v1";
 
 interface Props {
   activeSmiles: string;
   activeName: string;
   domainProfile?: DomainProfileId;
+  activeProjectId?: number | "";
   incomingHandoff?: {
     smiles: string;
     name: string;
@@ -50,6 +65,8 @@ interface Props {
   onChangeActive: (smiles: string, name: string) => void;
   onOpenProfiler: (smiles: string, name: string) => void;
   onAddToCompare: (smiles: string, name: string) => void;
+  onSendToCompare?: (items: { name: string; smiles: string }[]) => void;
+  onLibraryChanged?: () => void;
   onOpenPbpkOverlay: (compounds: { name: string; smiles: string }[]) => void;
 }
 
@@ -57,17 +74,39 @@ export const LeadLabPage: React.FC<Props> = ({
   activeSmiles,
   activeName,
   domainProfile = "agro_herbicide",
+  activeProjectId,
   incomingHandoff,
   onClearIncomingHandoff,
   onChangeActive,
   onOpenProfiler,
   onAddToCompare,
+  onSendToCompare,
+  onLibraryChanged,
   onOpenPbpkOverlay,
 }) => {
-  const [tab, setTab] = useState<"optimizer" | "retro">("optimizer");
+  const [tab, setTab] = useState<"optimizer" | "bioisosteres" | "retro">("optimizer");
+  const [audience, setAudience] = useState<AudienceMode>(() => {
+    try {
+      const v = window.localStorage.getItem(LEADLAB_AUD_KEY);
+      if (v === "plain" || v === "chemist" || v === "dual") return v;
+    } catch {
+      // ignore
+    }
+    return "dual";
+  });
   const [smilesInput, setSmilesInput] = useState(activeSmiles);
   const [nameInput, setNameInput] = useState(activeName);
   const [handoffBanner, setHandoffBanner] = useState<string | null>(null);
+
+  // Starting triage, Bioisosteres & History (all zero-LLM!)
+  const [triage, setTriage] = useState<LeadTriageResponse | null>(null);
+  const [triageLoading, setTriageLoading] = useState(false);
+  const [bioRes, setBioRes] = useState<BioisostereResponse | null>(null);
+  const [bioLoading, setBioLoading] = useState(false);
+  const [bioErr, setBioErr] = useState<string | null>(null);
+  const [history, setHistory] = useState<LeadLabHistoryResponse | null>(null);
+  const [saveWinnersBusy, setSaveWinnersBusy] = useState(false);
+  const [saveWinnersMsg, setSaveWinnersMsg] = useState<string | null>(null);
 
   // Lead Optimization Loop state
   const [objective, setObjective] = useState(
@@ -111,6 +150,7 @@ export const LeadLabPage: React.FC<Props> = ({
   const [retroErr, setRetroErr] = useState<string | null>(null);
   const optElapsed = useElapsedSeconds(optLoading);
   const retroElapsed = useElapsedSeconds(retroLoading);
+  const cofoldValElapsed = useElapsedSeconds(Boolean(cofoldValBusySmiles));
 
   const optSeqRef = useRef(0);
   const retroSeqRef = useRef(0);
@@ -118,27 +158,40 @@ export const LeadLabPage: React.FC<Props> = ({
   const lastOptInputRef = useRef<string>("");
   const lastRetroInputRef = useRef<string>("");
 
+  const loadHistory = useCallback(() => {
+    mollabApi
+      .getLeadLabHistory(10)
+      .then(setHistory)
+      .catch(() => {});
+  }, []);
+
   const hydrateLatest = useCallback(async (smi: string) => {
     const clean = smi.trim();
     if (!clean) return;
     const oSeq = ++optSeqRef.current;
     const rSeq = ++retroSeqRef.current;
-    const [rOpt, rRet] = await Promise.allSettled([
+    setTriageLoading(true);
+    const [rOpt, rRet, rTri] = await Promise.allSettled([
       mollabApi.getLatestLeadOpt(clean),
       mollabApi.getLatestRetrosynthesis(clean),
+      mollabApi.getLeadTriage(clean, activeName, domainProfile),
     ]);
-    if (oSeq === optSeqRef.current && rOpt.status === "fulfilled" && rOpt.value) {
-      setOptRes(rOpt.value);
-      lastOptInputRef.current = rOpt.value.parent_smiles;
-      if (rOpt.value.generations.length > 1) {
-        setActiveGenTab(rOpt.value.generations[rOpt.value.generations.length - 1].generation);
+    if (oSeq === optSeqRef.current) {
+      setTriageLoading(false);
+      if (rTri.status === "fulfilled" && rTri.value) setTriage(rTri.value);
+      if (rOpt.status === "fulfilled" && rOpt.value) {
+        setOptRes(rOpt.value);
+        lastOptInputRef.current = rOpt.value.parent_smiles;
+        if (rOpt.value.generations.length > 1) {
+          setActiveGenTab(rOpt.value.generations[rOpt.value.generations.length - 1].generation);
+        }
       }
     }
     if (rSeq === retroSeqRef.current && rRet.status === "fulfilled" && rRet.value) {
       setRetroRes(rRet.value);
       lastRetroInputRef.current = rRet.value.target_smiles;
     }
-  }, []);
+  }, [activeName, domainProfile]);
 
   useEffect(() => {
     setSmilesInput(activeSmiles);
@@ -149,10 +202,17 @@ export const LeadLabPage: React.FC<Props> = ({
     }
     setOptRes(null);
     setRetroRes(null);
+    setBioRes(null);
+    setBioErr(null);
     setOptErr(null);
     setRetroErr(null);
+    setSaveWinnersMsg(null);
     void hydrateLatest(activeSmiles);
   }, [activeSmiles, activeName, hydrateLatest]);
+
+  useEffect(() => {
+    loadHistory();
+  }, [loadHistory]);
 
   useEffect(() => {
     mollabApi
@@ -250,6 +310,7 @@ export const LeadLabPage: React.FC<Props> = ({
       setActiveGenTab(res.generations.length > 1 ? res.generations[1].generation : 0);
       syncedOptSmilesRef.current = res.parent_smiles;
       onChangeActive(res.parent_smiles, res.parent_name);
+      loadHistory();
     } catch (e) {
       if (seq === optSeqRef.current) {
         setOptErr(e instanceof Error ? e.message : "Lead optimization loop failed");
@@ -261,7 +322,63 @@ export const LeadLabPage: React.FC<Props> = ({
     }
   };
 
-  const handleRunRetro = async (smiOverride?: string, nameOverride?: string, force = false) => {
+  const handleRunBioisosteres = async () => {
+    const clean = smilesInput.trim();
+    if (!clean) return;
+    setBioLoading(true);
+    setBioErr(null);
+    try {
+      const res = await mollabApi.generateBioisosteres({
+        smiles: clean,
+        name: nameInput.trim(),
+        domain_profile: domainProfile,
+        max_variants: 18,
+      });
+      setBioRes(res);
+    } catch (e) {
+      setBioErr(e instanceof Error ? e.message : "Bioisostere swap generation failed.");
+    } finally {
+      setBioLoading(false);
+    }
+  };
+
+  const handleSaveWinnersToProject = async () => {
+    if (!optRes || !optRes.top_winners.length || saveWinnersBusy) return;
+    if (!activeProjectId) {
+      setSaveWinnersMsg("Select an active project in the top bar first.");
+      return;
+    }
+    setSaveWinnersBusy(true);
+    setSaveWinnersMsg(null);
+    try {
+      let ok = 0;
+      for (const c of optRes.top_winners.slice(0, 6)) {
+        try {
+          await mollabApi.saveCompound({
+            project_id: Number(activeProjectId),
+            name: c.name,
+            smiles: c.canonical_smiles,
+            tags: ["lead-opt", `gen-${c.generation}`],
+            notes: `MPO ${c.mpo_score}/100 | ${c.modification} | ${c.rationale}`,
+          });
+          ok++;
+        } catch {
+          // ignore dupes
+        }
+      }
+      setSaveWinnersMsg(`Saved ${ok}/${Math.min(6, optRes.top_winners.length)} evolved winners to active project.`);
+      onLibraryChanged?.();
+    } finally {
+      setSaveWinnersBusy(false);
+    }
+  };
+
+  const handleRunRetro = async (
+    smiOverride?: string,
+    nameOverride?: string,
+    force = false,
+    mode: "ai" | "brics" = "ai"
+  ) => {
     const clean = (smiOverride ?? smilesInput).trim();
     const nm = (nameOverride ?? nameInput).trim();
     if (!clean) return;
@@ -279,11 +396,13 @@ export const LeadLabPage: React.FC<Props> = ({
         name: nm || undefined,
         max_steps: maxSteps,
         use_deep_reasoning: useDeepReasoning,
+        mode,
         force,
       });
       if (seq !== retroSeqRef.current) return;
       setRetroRes(res);
       lastRetroInputRef.current = clean;
+      loadHistory();
     } catch (e) {
       if (seq === retroSeqRef.current) {
         setRetroErr(e instanceof Error ? e.message : "Retrosynthesis route generation failed");
@@ -320,6 +439,12 @@ export const LeadLabPage: React.FC<Props> = ({
             badge: optRes ? `${optRes.generations.length} gen` : null,
           },
           {
+            id: "bioisosteres",
+            label: "Bioisostere Swaps",
+            icon: <Wand2 className="w-3.5 h-3.5" />,
+            badge: bioRes ? bioRes.variants.length : null,
+          },
+          {
             id: "retro",
             label: "Retrosynthesis",
             icon: <Beaker className="w-3.5 h-3.5" />,
@@ -327,15 +452,73 @@ export const LeadLabPage: React.FC<Props> = ({
           },
         ]}
         rightSlot={
-          <InfoTooltip term={tab === "optimizer" ? "evolutionary_opt" : "retrosynthesis"} showIcon>
-            <span className="text-[11px] text-slate-400">
-              {tab === "optimizer"
-                ? "Closed-loop Gemini design + GPU multi-generation selection"
-                : "RDKit-validated multi-step lab synthesis & ICH M7 screening"}
-            </span>
-          </InfoTooltip>
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[10.5px]"
+              role="group"
+              aria-label="Lead Lab explanation mode"
+            >
+              {(
+                [
+                  { id: "dual", label: "Dual View" },
+                  { id: "plain", label: "Plain English" },
+                  { id: "chemist", label: "Chemist Detail" },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    setAudience(m.id);
+                    try {
+                      window.localStorage.setItem(LEADLAB_AUD_KEY, m.id);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  className={`px-2 py-0.5 rounded font-semibold transition-colors ${
+                    audience === m.id
+                      ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
+                      : "text-slate-400 hover:text-slate-200 border border-transparent"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <InfoTooltip
+              term={tab === "optimizer" ? "evolutionary_opt" : tab === "bioisosteres" ? "bioisostere_swaps" : "retrosynthesis"}
+              showIcon
+            >
+              <span className="text-[11px] text-slate-400 hidden xl:inline">
+                {tab === "optimizer"
+                  ? "Closed-loop AI design + GPU multi-gen MPO"
+                  : tab === "bioisosteres"
+                  ? "27 instant zero-LLM SMARTS soft-spot swaps"
+                  : "Offline BRICS + AI synthesis & ICH M7 / CoG scorecard"}
+              </span>
+            </InfoTooltip>
+          </div>
         }
       />
+
+      {/* Starting Hit Liability Triage Strip (zero LLM) */}
+      {tab === "optimizer" && (
+        <LeadTriageStrip
+          triage={triage}
+          loading={triageLoading}
+          domainProfile={domainProfile}
+          audience={audience}
+          onApplyObjective={(obj, lbl) => {
+            setObjective(obj);
+            setHandoffBanner(`Triage Chip: ${lbl}`);
+          }}
+          onOpenBioisosteres={() => {
+            setTab("bioisosteres");
+            if (!bioRes && !bioLoading) void handleRunBioisosteres();
+          }}
+        />
+      )}
 
       {/* Top Mode Switcher & Compound Bar */}
       <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
@@ -357,7 +540,11 @@ export const LeadLabPage: React.FC<Props> = ({
           />
         </div>
 
-        {tab === "optimizer" ? (
+        {tab === "bioisosteres" ? (
+          <div className="pt-1 text-[11px] text-slate-400">
+            Instant deterministic transforms run directly on the active compound above — no API key required.
+          </div>
+        ) : tab === "optimizer" ? (
           <div className="space-y-3 pt-1">
             {handoffBanner && (
               <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-cyan-500/10 border border-cyan-500/40 text-[11px] text-cyan-200">
@@ -449,18 +636,33 @@ export const LeadLabPage: React.FC<Props> = ({
                   />
                 </div>
               )}
-              <div>
-                <label className="block text-[10px] text-slate-400 mb-1">Max DILI Prob</label>
-                <input
-                  type="number"
-                  step={0.05}
-                  min={0.05}
-                  max={0.9}
-                  value={targetDili}
-                  onChange={(e) => setTargetDili(Number(e.target.value))}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
-                />
-              </div>
+              {isAgro ? (
+                <div>
+                  <label className="block text-[10px] text-slate-400 mb-1">Max GUS Leaching</label>
+                  <input
+                    type="number"
+                    step={0.2}
+                    min={1.0}
+                    max={6.0}
+                    value={maxGus}
+                    onChange={(e) => setMaxGus(Number(e.target.value) || 2.8)}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-cyan-200"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-[10px] text-slate-400 mb-1">Max DILI Prob</label>
+                  <input
+                    type="number"
+                    step={0.05}
+                    min={0.05}
+                    max={0.9}
+                    value={targetDili}
+                    onChange={(e) => setTargetDili(Number(e.target.value))}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100"
+                  />
+                </div>
+              )}
               {!isAgro && (
                 <>
                   <div>
@@ -637,31 +839,45 @@ export const LeadLabPage: React.FC<Props> = ({
                 <span>Deep Reasoning (gemini-4-carbon · High Thinking)</span>
               </label>
             </div>
-            <button
-              type="button"
-              disabled={retroLoading}
-              onClick={() =>
-                void handleRunRetro(
-                  undefined,
-                  undefined,
-                  Boolean(
-                    retroRes &&
-                      (smilesInput.trim() === retroRes.target_smiles ||
-                        smilesInput.trim() === lastRetroInputRef.current)
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={retroLoading}
+                onClick={() => void handleRunRetro(undefined, undefined, false, "brics")}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-200 font-semibold disabled:opacity-50 whitespace-nowrap"
+              >
+                <Wand2 className="w-3.5 h-3.5" />
+                {retroLoading ? `Disconnecting... (${formatElapsed(retroElapsed)})` : "Instant BRICS (Offline · Free)"}
+              </button>
+              <button
+                type="button"
+                disabled={retroLoading}
+                onClick={() =>
+                  void handleRunRetro(
+                    undefined,
+                    undefined,
+                    Boolean(
+                      retroRes &&
+                        !retroRes.model.includes("BRICS") &&
+                        (smilesInput.trim() === retroRes.target_smiles ||
+                          smilesInput.trim() === lastRetroInputRef.current)
+                    ),
+                    "ai"
                   )
-                )
-              }
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold disabled:opacity-50"
-            >
-              <Beaker className="w-3.5 h-3.5" />
-              {retroLoading
-                ? `Planning Synthesis... (${formatElapsed(retroElapsed)})`
-                : retroRes &&
-                  (smilesInput.trim() === retroRes.target_smiles ||
-                    smilesInput.trim() === lastRetroInputRef.current)
-                ? "Regenerate Synthesis Route"
-                : "Plan Lab Synthesis"}
-            </button>
+                }
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold disabled:opacity-50 whitespace-nowrap"
+              >
+                <Beaker className="w-3.5 h-3.5" />
+                {retroLoading
+                  ? `Planning Synthesis... (${formatElapsed(retroElapsed)})`
+                  : retroRes &&
+                    !retroRes.model.includes("BRICS") &&
+                    (smilesInput.trim() === retroRes.target_smiles ||
+                      smilesInput.trim() === lastRetroInputRef.current)
+                  ? "Regenerate AI Route"
+                  : "Plan AI Route (Gemini / Ollama)"}
+              </button>
+            </div>
           </div>
         )}
 
@@ -671,6 +887,26 @@ export const LeadLabPage: React.FC<Props> = ({
           </div>
         )}
       </div>
+
+      {/* BIOISOSTERE SWAPS TAB */}
+      {tab === "bioisosteres" && (
+        <BioisosterePanel
+          smilesInput={smilesInput}
+          nameInput={nameInput}
+          domainProfile={domainProfile}
+          activeProjectId={activeProjectId}
+          audience={audience}
+          data={bioRes}
+          loading={bioLoading}
+          err={bioErr}
+          onGenerate={() => void handleRunBioisosteres()}
+          onOpenProfiler={onOpenProfiler}
+          onOpenRetro={(s, n) => void handleRunRetro(s, n, false, "brics")}
+          onAddToCompare={onAddToCompare}
+          onSendToCompare={onSendToCompare}
+          onLibraryChanged={onLibraryChanged}
+        />
+      )}
 
       {/* OPTIMIZER RESULTS */}
       {tab === "optimizer" && optRes && (
@@ -755,9 +991,59 @@ export const LeadLabPage: React.FC<Props> = ({
           {/* Top Winners Leaderboard */}
           {optRes.top_winners.length > 0 && (
             <div className="bg-[#0d1424] border border-emerald-500/30 rounded-xl p-4 space-y-3 text-xs">
-              <h3 className="text-sm font-semibold text-slate-100">
-                Top Evolved Lead Candidates
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-slate-100">
+                  Top Evolved Lead Candidates ({optRes.top_winners.length})
+                </h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  {onSendToCompare && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSendToCompare([
+                          { name: `${optRes.parent_name} (Parent)`, smiles: optRes.parent_smiles },
+                          ...optRes.top_winners.map((c) => ({ name: c.name, smiles: c.canonical_smiles })),
+                        ])
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-200 text-[10.5px] font-semibold whitespace-nowrap"
+                    >
+                      <GitCompare className="w-3 h-3" />
+                      Send Winners → Compare / SAR
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={saveWinnersBusy}
+                    onClick={() => void handleSaveWinnersToProject()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[10.5px] font-semibold disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <Database className="w-3 h-3 text-cyan-300" />
+                    {saveWinnersBusy ? "Saving..." : "Save Winners to Project"}
+                  </button>
+                  <SaveToNotebookButton
+                    entryKey={`lead-opt-${optRes.parent_smiles}-${optRes.best_score}`}
+                    buildPayload={() => ({
+                      project_id: activeProjectId ? Number(activeProjectId) : null,
+                      category: "lab_note",
+                      title: `Lead Opt: ${optRes.parent_name} (${optRes.parent_score} → ${optRes.best_score} MPO)`,
+                      content: [
+                        `### Evolutionary Optimization — ${optRes.parent_name}`,
+                        `- **Objective:** ${optRes.objective}`,
+                        `- **Gain:** ${optRes.parent_score} → ${optRes.best_score} (+${optRes.score_gain}) across ${optRes.generations.length} gen (${optRes.total_evaluated} evaluated)`,
+                        ...optRes.top_winners.slice(0, 5).map((w) => `- **${w.name}** (MPO ${w.mpo_score}): ${w.modification}`),
+                      ].join("\n"),
+                      active_smiles: optRes.parent_smiles,
+                      active_name: optRes.parent_name,
+                      tags: ["lead-opt", "dmta"],
+                    })}
+                  />
+                </div>
+              </div>
+              {saveWinnersMsg && (
+                <div className="inline-flex items-center gap-1 text-[11px] text-emerald-300">
+                  <Check className="w-3.5 h-3.5" /> {saveWinnersMsg}
+                </div>
+              )}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                 {optRes.top_winners.map((cand, idx) => (
                   <div
@@ -942,7 +1228,7 @@ export const LeadLabPage: React.FC<Props> = ({
                         className="w-full px-2 py-1 rounded bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/40 text-indigo-200 text-[10px] font-semibold disabled:opacity-50"
                       >
                         {cofoldValBusySmiles === cand.canonical_smiles
-                          ? "Running Boltz-2 Target vs. Off-Target..."
+                          ? `Running Boltz-2 Target vs. Off-Target... (${formatElapsed(cofoldValElapsed)})`
                           : "Validate Hit (Boltz-2 Selectivity)"}
                       </button>
                       {cofoldValErr && cofoldValBusySmiles === null && (
@@ -1099,15 +1385,42 @@ export const LeadLabPage: React.FC<Props> = ({
                 )}
               </div>
 
-              <button
-                type="button"
-                disabled={retroLoading}
-                onClick={() => void handleRunRetro(retroRes.target_smiles, retroRes.target_name, true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px]"
-              >
-                <RefreshCw className={`w-3 h-3 ${retroLoading ? "animate-spin" : ""}`} />
-                Re-plan
-              </button>
+              <div className="flex items-center gap-2">
+                <SaveToNotebookButton
+                  entryKey={`retro-${retroRes.target_smiles}-${retroRes.steps.length}-${retroRes.model}`}
+                  buildPayload={() => ({
+                    project_id: activeProjectId ? Number(activeProjectId) : null,
+                    category: "lab_note",
+                    title: `Synthesis Route — ${retroRes.target_name} (${retroRes.steps.length} steps)`,
+                    content: [
+                      `### ${retroRes.target_name} (${retroRes.model})`,
+                      `- **Difficulty:** ${retroRes.estimated_difficulty} · **Est. Yield:** ${retroRes.overall_yield_est}`,
+                      retroRes.scorecard ? `- **Scorecard:** ${retroRes.scorecard.chemist_detail}` : "",
+                      retroRes.strategy_summary,
+                      ...retroRes.steps.map((s) => `- **Step ${s.step_number} (${s.reaction_name}):** ${s.reagents} (${s.solvent}) — ${s.expected_yield}`),
+                    ].filter(Boolean).join("\n"),
+                    active_smiles: retroRes.target_smiles,
+                    active_name: retroRes.target_name,
+                    tags: ["retrosynthesis", "synthesis", "dmta"],
+                  })}
+                />
+                <button
+                  type="button"
+                  disabled={retroLoading}
+                  onClick={() =>
+                    void handleRunRetro(
+                      retroRes.target_smiles,
+                      retroRes.target_name,
+                      true,
+                      retroRes.model.includes("BRICS") ? "brics" : "ai"
+                    )
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px]"
+                >
+                  <RefreshCw className={`w-3 h-3 ${retroLoading ? "animate-spin" : ""}`} />
+                  Re-plan
+                </button>
+              </div>
             </div>
 
             <p className="text-slate-200 leading-relaxed">{retroRes.strategy_summary}</p>
@@ -1126,6 +1439,11 @@ export const LeadLabPage: React.FC<Props> = ({
               </div>
             )}
           </div>
+
+          {/* Process & Cost-of-Goods Scorecard */}
+          {retroRes.scorecard && (
+            <RetroScorecardStrip scorecard={retroRes.scorecard} audience={audience} />
+          )}
 
           {/* Starting Materials */}
           {retroRes.starting_materials.length > 0 && (
@@ -1149,7 +1467,7 @@ export const LeadLabPage: React.FC<Props> = ({
                     </div>
                     {mat.svg ? (
                       <div
-                        className="rounded-lg mol-svg-dark p-1 border border-slate-700 overflow-hidden"
+                        className="rounded-lg mol-svg-dark p-1 border border-slate-700 overflow-hidden flex items-center justify-center [&_svg]:w-full [&_svg]:h-auto [&_svg]:max-h-[140px]"
                         dangerouslySetInnerHTML={{ __html: mat.svg }}
                       />
                     ) : (
@@ -1200,7 +1518,7 @@ export const LeadLabPage: React.FC<Props> = ({
                     <div className="text-[10px] uppercase text-slate-400 font-semibold">Reactants</div>
                     {st.reactants_svg ? (
                       <div
-                        className="rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden"
+                        className="rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden flex items-center justify-center [&_svg]:w-full [&_svg]:h-auto [&_svg]:max-h-[170px]"
                         dangerouslySetInnerHTML={{ __html: st.reactants_svg }}
                       />
                     ) : (
@@ -1221,7 +1539,7 @@ export const LeadLabPage: React.FC<Props> = ({
                     <div className="text-[10px] uppercase text-slate-400 font-semibold">Product</div>
                     {st.product_svg ? (
                       <div
-                        className="rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden"
+                        className="rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden flex items-center justify-center [&_svg]:w-full [&_svg]:h-auto [&_svg]:max-h-[170px]"
                         dangerouslySetInnerHTML={{ __html: st.product_svg }}
                       />
                     ) : (
@@ -1255,6 +1573,44 @@ export const LeadLabPage: React.FC<Props> = ({
                   </div>
                 )}
               </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Recent Campaigns & Synthesis Routes Strip */}
+      {history && (history.lead_opt.length > 0 || history.retrosynthesis.length > 0) && (
+        <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-3.5 space-y-2 text-[11px]">
+          <div className="flex items-center gap-1.5 text-[10.5px] uppercase tracking-wider text-slate-400 font-semibold">
+            <History className="w-3.5 h-3.5 text-cyan-400" />
+            Recent Campaigns &amp; Routes (Click to Recall)
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {history.lead_opt.slice(0, 6).map((h, i) => (
+              <button
+                key={`lo-${i}`}
+                type="button"
+                onClick={() => {
+                  setTab("optimizer");
+                  onChangeActive(h.smiles, h.name);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-violet-500/10 hover:bg-violet-500/20 border border-violet-500/35 text-violet-200"
+              >
+                <strong>{h.name}</strong> · <span className="opacity-80">{h.summary}</span>
+              </button>
+            ))}
+            {history.retrosynthesis.slice(0, 6).map((h, i) => (
+              <button
+                key={`rt-${i}`}
+                type="button"
+                onClick={() => {
+                  setTab("retro");
+                  onChangeActive(h.smiles, h.name);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/35 text-emerald-200"
+              >
+                <strong>{h.name}</strong> · <span className="opacity-80">{h.summary}</span>
+              </button>
             ))}
           </div>
         </div>

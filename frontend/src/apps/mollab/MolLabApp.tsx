@@ -2069,11 +2069,18 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           activeSmiles={activeSmiles}
           activeName={activeName}
           domainProfile={domainProfile}
+          activeProjectId={activeProjectId}
           incomingHandoff={pendingLeadLabHandoff}
           onClearIncomingHandoff={() => setPendingLeadLabHandoff(null)}
           onChangeActive={(s, n) => updateActiveCompound(s, n)}
           onOpenProfiler={(s, n) => handleSelectCompound(s, n, "profiler")}
           onAddToCompare={handleAddToCompare}
+          onSendToCompare={(items) => {
+            setCompareSeeds(items);
+            addToWorkingSet(items);
+            onNavigateHash("#/mollab/compare");
+          }}
+          onLibraryChanged={refreshProjects}
           onOpenPbpkOverlay={handleOpenPbpkOverlay}
         />
       )}

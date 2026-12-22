@@ -37,6 +37,10 @@ from ..admet import (
 from ..agro import compute_agro_profile
 from ..ai_copilot import generate_medchem_optimization
 from ..alerts import evaluate_structural_alerts
+from ..bioisosteres import (
+    diagnose_lead_liabilities,
+    generate_bioisostere_swaps,
+)
 from ..chem import (
     compute_full_rdkit_profile,
     compute_morgan_and_maccs,
@@ -77,6 +81,8 @@ from ..mmp import (
 )
 from ..moa_ml import predict_moa_deep
 from ..models import (
+    BioisostereRequest,
+    BioisostereResponse,
     CalibratedTriageRequest,
     CalibratedTriageResponse,
     CellGemmaPerturbationRequest,
@@ -95,8 +101,10 @@ from ..models import (
     ExplainResponse,
     GpuEnginesStatusResponse,
     GpuUnloadResponse,
+    LeadLabHistoryResponse,
     LeadOptLoopRequest,
     LeadOptLoopResponse,
+    LeadTriageResponse,
     MedChemCopilotRequest,
     MedChemCopilotResponse,
     MetabolitesRequest,
@@ -136,7 +144,10 @@ from ..qsar import (
     get_qsar_model_detail,
     predict_with_qsar,
 )
-from ..retrosynthesis import plan_retrosynthesis
+from ..retrosynthesis import (
+    list_leadlab_history,
+    plan_retrosynthesis,
+)
 from ..sketch import (
     apply_sketch_mutation,
     get_2d_graph,
@@ -650,6 +661,56 @@ def get_latest_lead_opt(smiles: str = Query("")):
     finally:
         conn.close()
 
+@router.get("/lead-opt/triage", response_model=LeadTriageResponse)
+def get_lead_triage(
+    smiles: str = Query(...),
+    name: str = Query(""),
+    domain_profile: str = Query("agro_herbicide"),
+):
+    conn = get_mollab_connection()
+    try:
+        return diagnose_lead_liabilities(
+            smiles=smiles,
+            name=name,
+            domain_profile=domain_profile,
+            conn=conn,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/lead-opt/bioisosteres", response_model=BioisostereResponse)
+async def run_bioisostere_swaps(payload: BioisostereRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return generate_bioisostere_swaps(
+                smiles=payload.smiles,
+                name=payload.name,
+                domain_profile=payload.domain_profile,
+                max_variants=payload.max_variants,
+                conn=conn,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/lead-opt/history", response_model=LeadLabHistoryResponse)
+def get_leadlab_history(limit: int = Query(12, ge=1, le=30)):
+    conn = get_mollab_connection()
+    try:
+        return list_leadlab_history(conn, limit=limit)
+    finally:
+        conn.close()
+
+
 @router.post("/retrosynthesis", response_model=RetrosynthesisResponse)
 def generate_retrosynthesis(payload: RetrosynthesisRequest):
     conn = get_mollab_connection()
@@ -660,6 +721,7 @@ def generate_retrosynthesis(payload: RetrosynthesisRequest):
             name=payload.name,
             max_steps=payload.max_steps,
             use_deep_reasoning=payload.use_deep_reasoning,
+            mode=payload.mode,
             force=payload.force,
         )
     except ValueError as exc:

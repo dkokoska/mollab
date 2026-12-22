@@ -13,7 +13,10 @@ import type {
   BenchStockRecipeResponse,
   BenchTitrationResponse,
   BricsHopResponse,
+  BioisostereResponse,
   DmtaParityResponse,
+  LeadLabHistoryResponse,
+  LeadTriageResponse,
   AdmeAssayRequest,
   AdmeAssayResponse,
   EnvFateAssayRequest,
@@ -3250,4 +3253,47 @@ export const localMolLabApi = {
     domain_profile?: string;
   }): Promise<RGroupSarResponse> =>
     requireLiveServer("RDKit MCS & R-Group SAR Matrix decomposition"),
+
+  getLeadTriage: async (
+    smiles: string,
+    name = "",
+    domainProfile = "agro_herbicide"
+  ): Promise<LeadTriageResponse> => {
+    const isAgro = domainProfile.startsWith("agro_");
+    return {
+      canonical_smiles: smiles,
+      name: name || "Active Molecule",
+      svg: "",
+      formula: "",
+      mw: 300,
+      clogp: 2.8,
+      tpsa: 62,
+      qed: 0.72,
+      sa_score: 2.6,
+      cns_mpo: 4.4,
+      esol_logs: -3.1,
+      agro_score: 74,
+      gus_score: 2.1,
+      log_koc: 2.2,
+      pmt_status: "Low",
+      tfa_precursor: smiles.includes("C(F)(F)F"),
+      alerts_count: 0,
+      liabilities: smiles.includes("C(F)(F)F") && isAgro
+        ? [{ key: "tfa_triazole", label: "TFA / Triazole Precursor", severity: "high", value_str: "Flagged", fix_objective: "Replace -CF3 with Cl/CN/SO2Me to eliminate TFA risk" }]
+        : [{ key: "clean", label: "Offline Preview", severity: "ok", value_str: "Live server adds RDKit", fix_objective: "Optimize potency, solubility, and safety margin" }],
+      quick_objectives: isAgro
+        ? [{ label: "Reg-Safe & Low GUS", tag: "Agro", objective: "Optimize plant systemicity and Tice agro envelope while keeping GUS <= 2.5" }]
+        : [{ label: "Fix hERG & DILI Safety", tag: "Safety", objective: "Lower hERG <= 0.25 and DILI <= 0.35 while preserving oral F%" }],
+      plain_summary: "Connect a live MolLab server for full RDKit liability triage & cached ADMET-AI checks.",
+      chemist_detail: "Standalone preview mode.",
+    };
+  },
+
+  generateBioisosteres: async (): Promise<BioisostereResponse> =>
+    requireLiveServer("RDKit SMARTS bioisostere enumeration"),
+
+  getLeadLabHistory: async (): Promise<LeadLabHistoryResponse> => ({
+    lead_opt: [],
+    retrosynthesis: [],
+  }),
 };

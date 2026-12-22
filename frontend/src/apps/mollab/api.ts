@@ -23,7 +23,10 @@ import type {
   BenchCalibrationResponse,
   BenchKineticsResponse,
   BricsHopResponse,
+  BioisostereResponse,
   DmtaParityResponse,
+  LeadLabHistoryResponse,
+  LeadTriageResponse,
   AdmeAssayRequest,
   AdmeAssayResponse,
   EnvFateAssayRequest,
@@ -729,11 +732,35 @@ export const serverMolLabApi = {
       `/api/mollab/optimize/latest?smiles=${encodeURIComponent(smiles)}`
     ),
 
+  getLeadTriage: (smiles: string, name = "", domainProfile = "agro_herbicide") => {
+    const qs = new URLSearchParams({
+      smiles,
+      name,
+      domain_profile: domainProfile,
+    });
+    return request<LeadTriageResponse>(`/api/mollab/lead-opt/triage?${qs.toString()}`);
+  },
+
+  generateBioisosteres: (payload: {
+    smiles: string;
+    name?: string;
+    domain_profile?: string;
+    max_variants?: number;
+  }) =>
+    request<BioisostereResponse>("/api/mollab/lead-opt/bioisosteres", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getLeadLabHistory: (limit = 12) =>
+    request<LeadLabHistoryResponse>(`/api/mollab/lead-opt/history?limit=${limit}`),
+
   planRetrosynthesis: (payload: {
     smiles: string;
     name?: string;
     max_steps?: number;
     use_deep_reasoning?: boolean;
+    mode?: "ai" | "brics";
     force?: boolean;
   }) =>
     request<RetrosynthesisResponse>("/api/mollab/retrosynthesis", {

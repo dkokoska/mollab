@@ -1189,4 +1189,25 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
     ideal: "≥ +10% (Synergistic) · ≤ −10% (Antagonistic, or Effective Safening for crop injury)",
     why: "Flags valuable oncology/antibiotic drug combos and crop safener pairings while catching costly herbicide tank-mix antagonisms early.",
   },
+  bioisostere_swaps: {
+    title: "Deterministic Bioisostere & Soft-Spot Swaps",
+    summary:
+      "Applies 27 curated medicinal- and agro-chemistry SMARTS transformations (e.g., Ar-H→Ar-F, Phenyl→Pyridyl, COOH→Tetrazole, Ar-CF3→SO2Me) instantaneously with zero LLM cost to benchmark ΔcLogP, ΔQED, ΔAgro, ΔGUS, and TFA/alert removal.",
+    ideal: "ΔQED / ΔAgro > 0, alerts removed, GUS ≤ 2.8",
+    why: "Lets chemists rapidly test classic design hypotheses in < 1 second before running a multi-generation AI evolution loop.",
+  },
+  brics_disconnection: {
+    title: "RDKit BRICS Retrosynthetic Disconnection",
+    summary:
+      "Breaks strategic medicinal-chemistry bonds (amide, ester/ether, Suzuki biaryl, sulfonamide, Buchwald-Hartwig C–N) deterministically offline to propose valid building blocks and coupling steps with zero API key required.",
+    ideal: "2–4 convergent steps from low-MW commodity fragments",
+    why: "Gives immediate synthetic tractability and ICH M7 reagent visibility even without cloud LLM access.",
+  },
+  route_atom_economy: {
+    title: "Route Atom Economy & Cost-of-Goods (CoG)",
+    summary:
+      "Atom Economy (%) = (Target MW / Σ Starting Material MWs) × 100. Paired with step count (LLS), chiral burden, SA score, and ICH M7 alerts to classify routes into Commodity ($/kg), Fine Chem, or Specialty tiers.",
+    ideal: "AE ≥ 45–65%, LLS ≤ 4, 0 ICH M7 alerts",
+    why: "Many potent agrochemical and oral drug leads fail on manufacturing $/kg cost or mutagenic impurity purge burden rather than biology.",
+  },
 };

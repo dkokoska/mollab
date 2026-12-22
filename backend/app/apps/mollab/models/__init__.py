@@ -399,4 +399,13 @@ __all__ = [
     "RGroupSarCell",
     "FreeWilsonSuggestion",
     "RGroupSarResponse",
+    "LeadLiabilityItem",
+    "LeadQuickObjective",
+    "LeadTriageResponse",
+    "BioisostereRequest",
+    "BioisostereVariant",
+    "BioisostereResponse",
+    "RetroScorecard",
+    "LeadLabHistoryItem",
+    "LeadLabHistoryResponse",
 ]

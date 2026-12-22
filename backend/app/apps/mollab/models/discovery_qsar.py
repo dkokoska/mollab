@@ -130,7 +130,21 @@ class RetrosynthesisRequest(BaseModel):
     name: Optional[str] = None
     max_steps: int = Field(4, ge=2, le=6)
     use_deep_reasoning: bool = False
+    mode: str = "ai"
     force: bool = False
+
+
+class RetroScorecard(BaseModel):
+    longest_linear_steps: int = 0
+    atom_economy_pct: float = 0.0
+    ich_m7_alert_count: int = 0
+    chiral_centers: int = 0
+    sa_score: float = 0.0
+    cog_tier: str = ""
+    agro_scalability_verdict: str = "caution"
+    process_notes: List[str] = Field(default_factory=list)
+    plain_summary: str = ""
+    chemist_detail: str = ""
 
 
 class RetroMaterial(BaseModel):
@@ -178,6 +192,104 @@ class RetrosynthesisResponse(BaseModel):
     cached: bool = False
     starting_materials: List[RetroMaterial] = Field(default_factory=list)
     steps: List[RetroStep] = Field(default_factory=list)
+    scorecard: Optional[RetroScorecard] = None
+
+
+class LeadLiabilityItem(BaseModel):
+    key: str
+    label: str
+    severity: str = "ok"
+    value_str: str = ""
+    fix_objective: str = ""
+
+
+class LeadQuickObjective(BaseModel):
+    label: str
+    tag: str = ""
+    objective: str
+
+
+class LeadTriageResponse(BaseModel):
+    canonical_smiles: str
+    name: str
+    svg: str = ""
+    formula: str = ""
+    mw: float
+    clogp: float
+    tpsa: float
+    qed: float
+    sa_score: float
+    cns_mpo: float
+    esol_logs: float
+    agro_score: float
+    gus_score: float
+    log_koc: float
+    pmt_status: str = "Low"
+    tfa_precursor: bool = False
+    alerts_count: int = 0
+    liabilities: List[LeadLiabilityItem] = Field(default_factory=list)
+    quick_objectives: List[LeadQuickObjective] = Field(default_factory=list)
+    plain_summary: str = ""
+    chemist_detail: str = ""
+
+
+class BioisostereRequest(BaseModel):
+    smiles: str = Field(..., min_length=1)
+    name: str = ""
+    domain_profile: str = "agro_herbicide"
+    max_variants: int = Field(18, ge=4, le=36)
+
+
+class BioisostereVariant(BaseModel):
+    name: str
+    transform_label: str
+    category: str
+    rationale: str = ""
+    canonical_smiles: str
+    svg: str = ""
+    mw: float
+    clogp: float
+    tpsa: float
+    qed: float
+    sa_score: float
+    cns_mpo: float
+    esol_logs: float
+    agro_score: float
+    gus_score: float
+    log_koc: float
+    tfa_precursor: bool = False
+    alerts_count: int = 0
+    delta_clogp: float = 0.0
+    delta_tpsa: float = 0.0
+    delta_qed: float = 0.0
+    delta_esol: float = 0.0
+    delta_agro: float = 0.0
+    delta_gus: float = 0.0
+    improvement_tags: List[str] = Field(default_factory=list)
+    rank_score: float = 0.0
+
+
+class BioisostereResponse(BaseModel):
+    parent: Dict[str, Any] = Field(default_factory=dict)
+    total_generated: int = 0
+    variants: List[BioisostereVariant] = Field(default_factory=list)
+    plain_summary: str = ""
+    chemist_detail: str = ""
+
+
+class LeadLabHistoryItem(BaseModel):
+    kind: str
+    smiles: str
+    name: str
+    summary: str = ""
+    score: float = 0.0
+    model: str = ""
+    generated_at: str = ""
+
+
+class LeadLabHistoryResponse(BaseModel):
+    lead_opt: List[LeadLabHistoryItem] = Field(default_factory=list)
+    retrosynthesis: List[LeadLabHistoryItem] = Field(default_factory=list)
 
 
 class Doc2MolCompound(BaseModel):
