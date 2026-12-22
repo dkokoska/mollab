@@ -134,6 +134,11 @@ class PlatePotencyAssayRequest(BaseModel):
     mechanism: str = "competitive"
     alpha: float = 1.0
     enzyme_conc_nm: float = 0.0
+    drug_a_name: str = "Agent A"
+    drug_b_name: str = "Agent B"
+    unit_a: str = "nM"
+    unit_b: str = "nM"
+    synergy_goal: str = "efficacy"
 
 
 class EnvFateAssayRequest(BaseModel):

@@ -310,6 +310,50 @@ export const OFFLINE_WETLAB_PRESETS: WetlabAssayPresetsResponse = {
         note: "Label-free orthogonal confirmation of Fe(II) active-site chelation.",
       },
     ],
+    synergy: [
+      {
+        id: "pharma_braf_mek_synergy",
+        name: "BRAF + MEK Oncology Synergy (Vemurafenib + Trametinib)",
+        domain: "pharma",
+        drug_a_name: "Vemurafenib",
+        drug_b_name: "Trametinib",
+        unit_a: "nM",
+        unit_b: "nM",
+        synergy_goal: "efficacy",
+        description: "Vertical MAPK blockade showing positive Bliss excess (+16 to +26% at intermediate doses).",
+        note: "Vertical MAPK blockade showing positive Bliss excess (+16 to +26% at intermediate doses).",
+        csv_text:
+          "conc_a\\conc_b,0,1,5,20,100\n0,0,6,18,41,68\n10,8,29,48,68,84\n50,22,49,69,83,92\n250,46,66,81,91,96\n1000,72,82,90,96,98",
+      },
+      {
+        id: "agro_acc_auxin_antagonism",
+        name: "Quizalofop + 2,4-D Tank-Mix Antagonism",
+        domain: "agro",
+        drug_a_name: "Quizalofop-P",
+        drug_b_name: "2,4-D",
+        unit_a: "g ai/ha",
+        unit_b: "g ai/ha",
+        synergy_goal: "efficacy",
+        description: "Classic grass-herbicide tank-mix antagonism when co-applied with synthetic auxin.",
+        note: "Classic grass-herbicide tank-mix antagonism when co-applied with synthetic auxin.",
+        csv_text:
+          "conc_a\\conc_b,0,125,250,500,1000\n0,0,4,9,16,24\n15,24,14,12,11,14\n30,48,29,24,20,22\n60,72,49,40,34,35\n120,89,69,58,49,46",
+      },
+      {
+        id: "agro_herbicide_safener_rescue",
+        name: "Isoxadifen Safener + Foramsulfuron Crop Safety",
+        domain: "agro",
+        drug_a_name: "Foramsulfuron",
+        drug_b_name: "Isoxadifen-ethyl",
+        unit_a: "g ai/ha",
+        unit_b: "g ai/ha",
+        synergy_goal: "safener",
+        description: "Corn % injury matrix: negative Bliss excess indicates effective safener rescue.",
+        note: "Corn % injury matrix: negative Bliss excess indicates effective safener rescue.",
+        csv_text:
+          "conc_a\\conc_b,0,10,20,40,80\n0,0,0,0,1,2\n15,16,8,4,2,2\n30,34,17,9,5,3\n60,58,29,15,8,5\n120,81,46,24,13,8",
+      },
+    ],
   },
   env_fate: {
     focus_dt50: [
@@ -635,7 +679,7 @@ export function fitPlatePotencyAssayLocal(req: PlatePotencyAssayRequest): PlateP
     };
   }
   if (req.assay_type === "paired_dr") {
-    const pts = parseNumRows(req.csv_text || "", 3).sort((a, b) => a[0] - b[0]);
+      const pts = parseNumRows(req.csv_text || "", 3).sort((a, b) => a[0] - b[0]);
     const xs = pts.map((p) => p[0]);
     const ya = pts.map((p) => p[1]);
     const yb = pts.map((p) => p[2]);
@@ -710,6 +754,143 @@ export function fitPlatePotencyAssayLocal(req: PlatePotencyAssayRequest): PlateP
       plain_summary: `Cheng–Prusoff converts IC50 ${ic50.toFixed(1)} nM ([S]/Km = ${sk.toFixed(2)}) to Ki = ${ki.toFixed(2)} nM (pKi ${pki.toFixed(2)}).`,
       chemist_detail: `Mechanism=${mech}, factor=${factor.toFixed(2)}, tight-binding=${tight}.`,
       library_writeback: { ki_nm: Number(ki.toFixed(3)) },
+    };
+  }
+  if (req.assay_type === "synergy") {
+    const lines = (req.csv_text || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (lines.length < 3) throw new Error("Provide a combination matrix CSV with header row and >= 2 dose rows.");
+    const sep = lines[0].includes("\t") ? "\t" : ",";
+    const hdr = lines[0].split(sep).map((s) => s.trim());
+    const dosesB = hdr.slice(1).map((s) => Number(s));
+    const dosesA: number[] = [];
+    const mat: number[][] = [];
+    for (const ln of lines.slice(1)) {
+      const parts = ln.split(sep).map((s) => s.trim());
+      if (parts.length < dosesB.length + 1) continue;
+      const da = Number(parts[0]);
+      const vals = parts.slice(1, 1 + dosesB.length).map((s) => Number(s));
+      if (!Number.isFinite(da) || vals.some((v) => !Number.isFinite(v))) continue;
+      dosesA.push(da);
+      mat.push(vals);
+    }
+    const idxA0 = Math.max(0, dosesA.findIndex((d) => Math.abs(d) < 1e-12));
+    const idxB0 = Math.max(0, dosesB.findIndex((d) => Math.abs(d) < 1e-12));
+    const monoConc = (eff: number, doses: number[], effs: number[]): number | null => {
+      const pairs = doses.map((d, i) => [d, effs[i]] as const).sort((a, b) => a[0] - b[0]);
+      for (let i = 0; i < pairs.length - 1; i++) {
+        const [d1, e1] = pairs[i];
+        const [d2, e2] = pairs[i + 1];
+        if ((e1 <= eff && eff <= e2) || (e2 <= eff && eff <= e1)) {
+          return Math.abs(e2 - e1) < 1e-6 ? 0.5 * (d1 + d2) : d1 + ((eff - e1) / (e2 - e1)) * (d2 - d1);
+        }
+      }
+      return null;
+    };
+    const solveLoewe = (da: number, db: number) => {
+      let lo = 1;
+      let hi = 99;
+      for (let k = 0; k < 24; k++) {
+        const mid = 0.5 * (lo + hi);
+        const ca = monoConc(mid, dosesA, mat.map((r) => r[idxB0]));
+        const cb = monoConc(mid, dosesB, mat[idxA0]);
+        let ci = 0;
+        let ok = false;
+        if (ca != null && ca > 1e-9) { ci += da / ca; ok = true; }
+        if (cb != null && cb > 1e-9) { ci += db / cb; ok = true; }
+        if (!ok) break;
+        if (ci > 1) lo = mid; else hi = mid;
+      }
+      return Math.max(0, Math.min(100, 0.5 * (lo + hi)));
+    };
+    const cells: NonNullable<PlatePotencyAssayResponse["matrix_cells"]> = [];
+    const blissArr: number[] = [];
+    const hsaArr: number[] = [];
+    const loeweArr: number[] = [];
+    const unitA = req.unit_a || "nM";
+    const unitB = req.unit_b || "nM";
+    const drugA = req.drug_a_name || "Agent A";
+    const drugB = req.drug_b_name || "Agent B";
+    const goal = req.synergy_goal || "efficacy";
+    let bestSyn: [number, string] | null = null;
+    let bestAnt: [number, string] | null = null;
+    for (let i = 0; i < dosesA.length; i++) {
+      for (let j = 0; j < dosesB.length; j++) {
+        const da = dosesA[i];
+        const db = dosesB[j];
+        const obs = mat[i][j];
+        const ea = mat[i][idxB0];
+        const eb = mat[idxA0][j];
+        const isMono = da === 0 || db === 0;
+        const fa = Math.max(0, Math.min(1, ea / 100));
+        const fb = Math.max(0, Math.min(1, eb / 100));
+        const blissExp = (fa + fb - fa * fb) * 100;
+        const blissExc = isMono ? 0 : obs - blissExp;
+        const hsaExc = isMono ? 0 : obs - Math.max(ea, eb);
+        const loeweExc = isMono ? 0 : obs - solveLoewe(da, db);
+        if (!isMono) {
+          blissArr.push(blissExc);
+          hsaArr.push(hsaExc);
+          loeweArr.push(loeweExc);
+          const lbl = `${da} ${unitA} + ${db} ${unitB} (${blissExc >= 0 ? "+" : ""}${blissExc.toFixed(1)})`;
+          if (!bestSyn || blissExc > bestSyn[0]) bestSyn = [blissExc, lbl];
+          if (!bestAnt || blissExc < bestAnt[0]) bestAnt = [blissExc, lbl];
+        }
+        cells.push({
+          row: i,
+          col: j,
+          conc_a: da,
+          conc_b: db,
+          obs_pct: Number(obs.toFixed(1)),
+          bliss_expected: Number(blissExp.toFixed(1)),
+          bliss_excess: Number(blissExc.toFixed(1)),
+          hsa_excess: Number(hsaExc.toFixed(1)),
+          loewe_excess: Number(loeweExc.toFixed(1)),
+          is_monotherapy: isMono,
+        });
+      }
+    }
+    const mean = (arr: number[]) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0);
+    const meanBliss = mean(blissArr);
+    const minBliss = blissArr.length ? Math.min(...blissArr) : 0;
+    const maxBliss = blissArr.length ? Math.max(...blissArr) : 0;
+    const meanHsa = mean(hsaArr);
+    const meanLoewe = mean(loeweArr);
+    let verdict: "go" | "caution" | "stop" = "caution";
+    let iclass = "Additive";
+    if (goal === "safener") {
+      if (meanBliss <= -10) { verdict = "go"; iclass = "Effective Safening"; }
+      else if (meanBliss >= 10) { verdict = "stop"; iclass = "Increased Crop Injury"; }
+      else { verdict = "caution"; iclass = "Minimal Safening"; }
+    } else {
+      if (meanBliss >= 10) { verdict = "go"; iclass = "Synergistic"; }
+      else if (meanBliss <= -10) { verdict = "stop"; iclass = "Antagonistic"; }
+    }
+    return {
+      assay_type: "synergy",
+      verdict,
+      decision_badge: `${goal === "safener" ? "Bliss Δ" : "Bliss"} = ${meanBliss >= 0 ? "+" : ""}${meanBliss.toFixed(1)} · ${iclass}`,
+      metrics: {
+        drug_a_name: drugA,
+        drug_b_name: drugB,
+        unit_a: unitA,
+        unit_b: unitB,
+        synergy_goal: goal,
+        interaction_class: iclass,
+        mean_bliss: Number(meanBliss.toFixed(2)),
+        min_bliss: Number(minBliss.toFixed(2)),
+        max_bliss: Number(maxBliss.toFixed(2)),
+        mean_hsa: Number(meanHsa.toFixed(2)),
+        mean_loewe: Number(meanLoewe.toFixed(2)),
+        most_synergistic_pair: bestSyn ? bestSyn[1] : "—",
+        most_antagonistic_pair: bestAnt ? bestAnt[1] : "—",
+        n_combo_wells: blissArr.length,
+      },
+      doses_a: dosesA,
+      doses_b: dosesB,
+      matrix_cells: cells,
+      plain_summary: `${drugA} + ${drugB} mean Bliss ${meanBliss >= 0 ? "+" : ""}${meanBliss.toFixed(1)}% (HSA ${meanHsa >= 0 ? "+" : ""}${meanHsa.toFixed(1)}%, Loewe ${meanLoewe >= 0 ? "+" : ""}${meanLoewe.toFixed(1)}%) — ${iclass}.`,
+      chemist_detail: `Offline ${dosesA.length}×${dosesB.length} synergy matrix (piecewise-linear Loewe fallback).`,
+      library_writeback: {},
     };
   }
   const pts = parseNumRows(req.csv_text || "", 3).sort((a, b) => a[0] - b[0]);

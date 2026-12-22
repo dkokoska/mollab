@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Database, Flame, Grid3X3, Layers, Play, Sliders, Upload } from "lucide-react";
+import { Check, Database, Flame, Grid3X3, Layers, Play, Sliders, Sparkles, Upload } from "lucide-react";
+import { InfoTooltip } from "../../components/InfoTooltip";
 import {
   CartesianGrid,
   ComposedChart,
@@ -21,7 +22,23 @@ import type {
 } from "../../types";
 
 type AudienceMode = "dual" | "plain" | "chemist";
-type PlateSubMode = "plate_qc" | "paired_dr" | "enzymology" | "dsf";
+type PlateSubMode = "plate_qc" | "paired_dr" | "enzymology" | "dsf" | "synergy";
+type SynergyMetricView = "bliss_excess" | "hsa_excess" | "loewe_excess" | "obs_pct";
+
+function synergyCellColor(val: number, isMono: boolean, view: SynergyMetricView, goal: "efficacy" | "safener"): string {
+  if (isMono) return "bg-slate-900 border-slate-700/80 text-slate-300";
+  if (view === "obs_pct") {
+    if (val >= 75) return "bg-cyan-500/35 border-cyan-400/60 text-cyan-100 font-semibold";
+    if (val >= 40) return "bg-sky-500/20 border-sky-500/40 text-sky-100";
+    return "bg-slate-900 border-slate-800 text-slate-300";
+  }
+  const effective = goal === "safener" ? -val : val;
+  if (effective >= 15) return "bg-emerald-500/35 border-emerald-400/65 text-emerald-100 font-bold";
+  if (effective >= 7) return "bg-emerald-500/18 border-emerald-500/40 text-emerald-200";
+  if (effective <= -15) return "bg-rose-500/35 border-rose-400/65 text-rose-100 font-bold";
+  if (effective <= -7) return "bg-amber-500/20 border-amber-500/45 text-amber-100";
+  return "bg-slate-900/90 border-slate-800 text-slate-300";
+}
 
 interface Props {
   activeSmiles: string;
@@ -91,6 +108,16 @@ export const PlatePotencyTab: React.FC<Props> = ({
   const [dsfCsv, setDsfCsv] = useState(presets.dsf[0]?.csv_text || "");
   const [dsfView, setDsfView] = useState<"rfu" | "deriv">("rfu");
 
+  // Combination Synergy state (Bliss / Loewe / HSA)
+  const synergyPresets = presets.synergy || [];
+  const [synCsv, setSynCsv] = useState(synergyPresets[0]?.csv_text || "");
+  const [synDrugA, setSynDrugA] = useState(synergyPresets[0]?.drug_a_name || "Agent A");
+  const [synDrugB, setSynDrugB] = useState(synergyPresets[0]?.drug_b_name || "Agent B");
+  const [synUnitA, setSynUnitA] = useState(synergyPresets[0]?.unit_a || "nM");
+  const [synUnitB, setSynUnitB] = useState(synergyPresets[0]?.unit_b || "nM");
+  const [synGoal, setSynGoal] = useState<"efficacy" | "safener">(synergyPresets[0]?.synergy_goal || "efficacy");
+  const [synView, setSynView] = useState<SynergyMetricView>("bliss_excess");
+
   // Sync preset CSVs once presets finish loading
   useEffect(() => {
     if (!plateCsv && presets.plate_qc[0]) setPlateCsv(presets.plate_qc[0].csv_text);
@@ -105,7 +132,16 @@ export const PlatePotencyTab: React.FC<Props> = ({
     }
     if (!enzCsv && presets.enzymology[0]) setEnzCsv(presets.enzymology[0].csv_text);
     if (!dsfCsv && presets.dsf[0]) setDsfCsv(presets.dsf[0].csv_text);
-  }, [presets, isAgro, plateCsv, drCsv, enzCsv, dsfCsv]);
+    if (!synCsv && synergyPresets[0]) {
+      const s0 = synergyPresets.find((p) => p.domain === (isAgro ? "agro" : "pharma")) || synergyPresets[0];
+      setSynCsv(s0.csv_text);
+      setSynDrugA(s0.drug_a_name);
+      setSynDrugB(s0.drug_b_name);
+      setSynUnitA(s0.unit_a);
+      setSynUnitB(s0.unit_b);
+      setSynGoal(s0.synergy_goal);
+    }
+  }, [presets, isAgro, plateCsv, drCsv, enzCsv, dsfCsv, synCsv, synergyPresets]);
 
   const sortByDomain = <T extends { domain: "pharma" | "agro" }>(arr: T[]) =>
     [...arr].sort((a, b) => (a.domain === (isAgro ? "agro" : "pharma") ? -1 : b.domain === (isAgro ? "agro" : "pharma") ? 1 : 0));
@@ -119,6 +155,8 @@ export const PlatePotencyTab: React.FC<Props> = ({
           ? ov?.csv_text ?? drCsv
           : mode === "enzymology"
           ? ov?.csv_text ?? enzCsv
+          : mode === "synergy"
+          ? ov?.csv_text ?? synCsv
           : ov?.csv_text ?? dsfCsv;
       if (mode !== "enzymology" && !csvForMode.trim()) return;
       setLoading(true);
@@ -155,6 +193,16 @@ export const PlatePotencyTab: React.FC<Props> = ({
                 mechanism: ov?.mechanism ?? mechanism,
                 enzyme_conc_nm: ov?.enzyme_conc_nm ?? enzymeNm,
               }
+            : mode === "synergy"
+            ? {
+                assay_type: "synergy",
+                csv_text: csvForMode,
+                drug_a_name: ov?.drug_a_name ?? synDrugA,
+                drug_b_name: ov?.drug_b_name ?? synDrugB,
+                unit_a: ov?.unit_a ?? synUnitA,
+                unit_b: ov?.unit_b ?? synUnitB,
+                synergy_goal: ov?.synergy_goal ?? synGoal,
+              }
             : {
                 assay_type: "dsf",
                 csv_text: csvForMode,
@@ -167,7 +215,7 @@ export const PlatePotencyTab: React.FC<Props> = ({
         setLoading(false);
       }
     },
-    [plateCsv, posCol, negCol, hitThresh, drCsv, drMode, labelA, labelB, xUnit, yUnit, enzCsv, ic50Nm, substrateUm, kmUm, mechanism, enzymeNm, dsfCsv]
+    [plateCsv, posCol, negCol, hitThresh, drCsv, drMode, labelA, labelB, xUnit, yUnit, enzCsv, ic50Nm, substrateUm, kmUm, mechanism, enzymeNm, dsfCsv, synCsv, synDrugA, synDrugB, synUnitA, synUnitB, synGoal]
   );
 
   useEffect(() => {
@@ -243,6 +291,7 @@ export const PlatePotencyTab: React.FC<Props> = ({
           { id: "paired_dr", label: "Paired 4PL (SI / RF)", icon: <Layers className="w-3.5 h-3.5" /> },
           { id: "enzymology", label: "Ki & Morrison", icon: <Sliders className="w-3.5 h-3.5" /> },
           { id: "dsf", label: "DSF Thermal Shift (ΔTm)", icon: <Flame className="w-3.5 h-3.5" /> },
+          { id: "synergy", label: "Combo Synergy (Bliss/Loewe)", icon: <Sparkles className="w-3.5 h-3.5" /> },
         ]}
       />
 
@@ -319,6 +368,26 @@ export const PlatePotencyTab: React.FC<Props> = ({
                   onClick={() => {
                     setDsfCsv(p.csv_text);
                     void runFit("dsf", { csv_text: p.csv_text });
+                  }}
+                  className="px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-[11px] text-slate-200"
+                >
+                  {p.name}
+                </button>
+              ))}
+            {subMode === "synergy" &&
+              sortByDomain(synergyPresets).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  title={p.description || p.note}
+                  onClick={() => {
+                    setSynCsv(p.csv_text);
+                    setSynDrugA(p.drug_a_name);
+                    setSynDrugB(p.drug_b_name);
+                    setSynUnitA(p.unit_a);
+                    setSynUnitB(p.unit_b);
+                    setSynGoal(p.synergy_goal);
+                    void runFit("synergy", p);
                   }}
                   className="px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-[11px] text-slate-200"
                 >
@@ -580,6 +649,154 @@ export const PlatePotencyTab: React.FC<Props> = ({
                   <Line type="monotone" dataKey={dsfView === "rfu" ? "ligand_rfu" : "ligand_deriv"} stroke="#f59e0b" strokeWidth={2} dot={false} name="+ Ligand" />
                 </ComposedChart>
               </ResponsiveContainer>
+            </div>
+          </div>
+        )}
+
+        {/* Combination Synergy / Antagonism Matrix (Bliss / Loewe / HSA) */}
+        {subMode === "synergy" && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-1">
+            <div className="lg:col-span-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <InfoTooltip term="bliss_synergy_score" showIcon>
+                  <span className="text-[11px] font-semibold text-slate-200">
+                    Dose-Combination Matrix
+                  </span>
+                </InfoTooltip>
+                <div className="inline-flex rounded bg-slate-950 border border-slate-800 p-0.5 text-[10px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSynGoal("efficacy");
+                      void runFit("synergy", { synergy_goal: "efficacy" });
+                    }}
+                    className={`px-2 py-0.5 rounded font-semibold ${synGoal === "efficacy" ? "bg-emerald-500/20 text-emerald-200" : "text-slate-400"}`}
+                  >
+                    Efficacy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSynGoal("safener");
+                      void runFit("synergy", { synergy_goal: "safener" });
+                    }}
+                    className={`px-2 py-0.5 rounded font-semibold ${synGoal === "safener" ? "bg-cyan-500/20 text-cyan-200" : "text-slate-400"}`}
+                  >
+                    Safener
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <label className="text-slate-400">
+                  Agent A (Rows)
+                  <input value={synDrugA} onChange={(e) => setSynDrugA(e.target.value)} className="mt-1 w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100" />
+                </label>
+                <label className="text-slate-400">
+                  Agent B (Cols)
+                  <input value={synDrugB} onChange={(e) => setSynDrugB(e.target.value)} className="mt-1 w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100" />
+                </label>
+              </div>
+              <textarea
+                rows={7}
+                value={synCsv}
+                onChange={(e) => setSynCsv(e.target.value)}
+                className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 font-mono text-[10.5px] text-emerald-200"
+                placeholder={"conc_a\\conc_b,0,1,5,20\n0,0,6,18,41\n10,8,29,48,68"}
+              />
+              <div className="text-[10px] text-slate-400">
+                Row 0 = Agent B doses; Col 0 = Agent A doses; Interior = % {synGoal === "safener" ? "crop injury" : "inhibition / kill"}.
+              </div>
+            </div>
+
+            <div className="lg:col-span-8 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex flex-wrap rounded-lg bg-slate-950 border border-slate-800 p-0.5 text-[10.5px]">
+                  {(
+                    [
+                      { id: "bliss_excess", label: "Bliss Excess" },
+                      { id: "hsa_excess", label: "HSA Excess" },
+                      { id: "loewe_excess", label: "Loewe Excess" },
+                      { id: "obs_pct", label: "Observed %" },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setSynView(m.id)}
+                      className={`px-2.5 py-1 rounded font-semibold ${
+                        synView === m.id
+                          ? "bg-sky-500/20 text-sky-200 border border-sky-500/40"
+                          : "text-slate-400 hover:text-slate-200 border border-transparent"
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-[10px] text-slate-400">
+                  {synGoal === "safener"
+                    ? "Emerald = injury reduced (safening) · Rose = worsened injury"
+                    : "Emerald = synergistic (+≥10%) · Slate = additive · Rose = antagonistic (≤−10%)"}
+                </span>
+              </div>
+
+              {res?.assay_type === "synergy" && res.matrix_cells && res.doses_a && res.doses_b ? (
+                <div className="overflow-x-auto border border-slate-800 rounded-lg">
+                  <table className="w-full text-center border-collapse text-[11px] tabular-nums">
+                    <thead>
+                      <tr className="bg-slate-900 text-slate-300 border-b border-slate-800">
+                        <th className="px-2 py-2 border-r border-slate-800 text-[10px] text-slate-400 whitespace-nowrap">
+                          {synDrugA} \ {synDrugB} ({synUnitB})
+                        </th>
+                        {res.doses_b.map((db, j) => (
+                          <th key={j} className="px-2 py-2 font-mono text-[10.5px] border-r border-slate-800 last:border-r-0">
+                            {db}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {res.doses_a.map((da, i) => (
+                        <tr key={i} className="border-b border-slate-800 last:border-b-0">
+                          <th className="bg-slate-900 px-2 py-2 font-mono text-[10.5px] text-slate-300 border-r border-slate-800 whitespace-nowrap">
+                            {da} {synUnitA}
+                          </th>
+                          {res.doses_b!.map((_db, j) => {
+                            const cell = res.matrix_cells!.find((c) => c.row === i && c.col === j);
+                            if (!cell) return <td key={j} />;
+                            const val = cell[synView];
+                            const cls = synergyCellColor(val, cell.is_monotherapy, synView, synGoal);
+                            return (
+                              <td
+                                key={j}
+                                title={`Obs ${cell.obs_pct}% | Bliss exp ${cell.bliss_expected}% (Δ ${cell.bliss_excess >= 0 ? "+" : ""}${cell.bliss_excess}%) | HSA ${cell.hsa_excess >= 0 ? "+" : ""}${cell.hsa_excess}% | Loewe ${cell.loewe_excess >= 0 ? "+" : ""}${cell.loewe_excess}%`}
+                                className={`px-2 py-2.5 border border-slate-950/60 ${cls}`}
+                              >
+                                <div className="font-mono text-[12px]">
+                                  {synView === "obs_pct"
+                                    ? `${val.toFixed(0)}%`
+                                    : cell.is_monotherapy
+                                    ? `${cell.obs_pct.toFixed(0)}%`
+                                    : `${val >= 0 ? "+" : ""}${val.toFixed(1)}`}
+                                </div>
+                                {!cell.is_monotherapy && synView !== "obs_pct" && (
+                                  <div className="text-[9px] opacity-75 font-mono">
+                                    obs {cell.obs_pct.toFixed(0)}%
+                                  </div>
+                                )}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="h-[220px] flex items-center justify-center border border-slate-800 rounded-lg text-slate-500">
+                  Click a preset or Analyze to compute Bliss / HSA / Loewe synergy matrix.
+                </div>
+              )}
             </div>
           </div>
         )}

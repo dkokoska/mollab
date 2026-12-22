@@ -86,7 +86,7 @@ export const BenchPage: React.FC<Props> = ({
   });
   const [wetlabPresets, setWetlabPresets] = useState<WetlabAssayPresetsResponse>({
     adme: { microsomal: [], permeability: [], ppb: [] },
-    plate_potency: { plate_qc: [], paired_dr: [], enzymology: [], dsf: [] },
+    plate_potency: { plate_qc: [], paired_dr: [], enzymology: [], dsf: [], synergy: [] },
     env_fate: { focus_dt50: [], freundlich_koc: [], hydrolysis_ph: [] },
   });
 

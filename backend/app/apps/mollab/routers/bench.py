@@ -178,6 +178,11 @@ def run_bench_plate_potency_assay(req: PlatePotencyAssayRequest):
             mechanism=req.mechanism,
             alpha=req.alpha,
             enzyme_conc_nm=req.enzyme_conc_nm,
+            drug_a_name=req.drug_a_name,
+            drug_b_name=req.drug_b_name,
+            unit_a=req.unit_a,
+            unit_b=req.unit_b,
+            synergy_goal=req.synergy_goal,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

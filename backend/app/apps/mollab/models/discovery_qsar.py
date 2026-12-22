@@ -1006,3 +1006,125 @@ class AssayFeedbackImportResponse(BaseModel):
     retrained_qsar_model: Optional[QsarModelSummary] = None
     rows: List[AssayFeedbackRowResult] = Field(default_factory=list)
     warnings: List[str] = Field(default_factory=list)
+
+
+# ── DMTA Parity & R-Group SAR Matrix (Option 3) ──────────────────────────────
+
+
+class DmtaParityPoint(BaseModel):
+    id: int
+    name: str
+    smiles: str
+    measured: float
+    predicted: float
+    plot_x: float
+    plot_y: float
+    residual: float
+    abs_err: float
+    fold_error: Optional[float] = None
+    within_band: bool = False
+    is_outlier: bool = False
+
+
+class DmtaParityEndpointSummary(BaseModel):
+    key: str
+    label: str
+    short_label: str
+    domain: str
+    unit: str
+    scale: str
+    pred_source: str
+    tol_label: str
+    tol_band: float
+    n: int = 0
+    r2: Optional[float] = None
+    mae: Optional[float] = None
+    rmse: Optional[float] = None
+    bias: Optional[float] = None
+    pct_within_band: Optional[float] = None
+    outlier_count: int = 0
+    verdict: str = "insufficient"
+    calibration_hint: str = ""
+    points: List[DmtaParityPoint] = Field(default_factory=list)
+
+
+class DmtaParityResponse(BaseModel):
+    mode: str
+    project_id: Optional[int] = None
+    total_compounds_scanned: int = 0
+    total_paired_points: int = 0
+    demo_available: bool = False
+    recommended_endpoint: str = "logs"
+    endpoints: List[DmtaParityEndpointSummary] = Field(default_factory=list)
+    plain_summary: str = ""
+    chemist_detail: str = ""
+
+
+class RGroupSarItemInput(BaseModel):
+    name: str = ""
+    smiles: str = Field(..., min_length=1)
+    measured_ic50_nm: Optional[float] = None
+    qsar_pred: Optional[float] = None
+    herg_prob: Optional[float] = None
+    dili_prob: Optional[float] = None
+
+
+class RGroupSarRequest(BaseModel):
+    items: List[RGroupSarItemInput] = Field(..., min_length=2)
+    core_smarts: str = ""
+    domain_profile: str = "agro_herbicide"
+
+
+class RGroupHeaderItem(BaseModel):
+    key: str
+    label: str
+    smiles: str
+    svg: str = ""
+    count: int = 0
+
+
+class RGroupSarCell(BaseModel):
+    r1_key: str
+    r2_key: str
+    name: str
+    smiles: str
+    svg: str = ""
+    mw: float
+    clogp: float
+    tpsa: float
+    qed: float
+    sa_score: float
+    agro_score: float
+    log_koc: Optional[float] = None
+    herg_prob: Optional[float] = None
+    dili_prob: Optional[float] = None
+    ic50_nm: Optional[float] = None
+    pic50: Optional[float] = None
+    qsar_pred: Optional[float] = None
+
+
+class FreeWilsonSuggestion(BaseModel):
+    r1_key: str
+    r2_key: str
+    r1_label: str
+    r2_label: str
+    predicted_score: float
+    metric_key: str
+    rationale: str = ""
+
+
+class RGroupSarResponse(BaseModel):
+    core_smiles: str
+    core_svg: str = ""
+    matched_count: int = 0
+    unmatched_count: int = 0
+    unmatched_names: List[str] = Field(default_factory=list)
+    r1_label: str = "R1"
+    r2_label: str = "R2"
+    r1_groups: List[RGroupHeaderItem] = Field(default_factory=list)
+    r2_groups: List[RGroupHeaderItem] = Field(default_factory=list)
+    cells: List[RGroupSarCell] = Field(default_factory=list)
+    free_wilson_suggestions: List[FreeWilsonSuggestion] = Field(default_factory=list)
+    insights: List[str] = Field(default_factory=list)
+    plain_summary: str = ""
+    chemist_detail: str = ""

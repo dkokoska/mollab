@@ -343,6 +343,65 @@ WETLAB_ASSAY_PRESETS: Dict[str, Any] = {
                 "note": "Label-free orthogonal confirmation of Fe(II) active-site chelation.",
             },
         ],
+        "synergy": [
+            {
+                "id": "pharma_braf_mek_synergy",
+                "name": "BRAF + MEK Oncology Synergy (Vemurafenib + Trametinib)",
+                "domain": "pharma",
+                "drug_a_name": "Vemurafenib",
+                "drug_b_name": "Trametinib",
+                "unit_a": "nM",
+                "unit_b": "nM",
+                "synergy_goal": "efficacy",
+                "description": "Vertical MAPK pathway blockade showing strong positive Bliss excess (+16 to +26% at intermediate doses).",
+                "csv_text": (
+                    "conc_a\\conc_b,0,1,5,20,100\n"
+                    "0,0,6,18,41,68\n"
+                    "10,8,29,48,68,84\n"
+                    "50,22,49,69,83,92\n"
+                    "250,46,66,81,91,96\n"
+                    "1000,72,82,90,96,98"
+                ),
+            },
+            {
+                "id": "agro_acc_auxin_antagonism",
+                "name": "Quizalofop + 2,4-D Tank-Mix Antagonism",
+                "domain": "agro",
+                "drug_a_name": "Quizalofop-P",
+                "drug_b_name": "2,4-D",
+                "unit_a": "g ai/ha",
+                "unit_b": "g ai/ha",
+                "synergy_goal": "efficacy",
+                "description": "Classic grass-herbicide tank-mix antagonism (reduced ACCase translocation when co-applied with synthetic auxin).",
+                "csv_text": (
+                    "conc_a\\conc_b,0,125,250,500,1000\n"
+                    "0,0,4,9,16,24\n"
+                    "15,24,14,12,11,14\n"
+                    "30,48,29,24,20,22\n"
+                    "60,72,49,40,34,35\n"
+                    "120,89,69,58,49,46"
+                ),
+            },
+            {
+                "id": "agro_herbicide_safener_rescue",
+                "name": "Isoxadifen Safener + Foramsulfuron Crop Safety",
+                "domain": "agro",
+                "drug_a_name": "Foramsulfuron",
+                "drug_b_name": "Isoxadifen-ethyl",
+                "unit_a": "g ai/ha",
+                "unit_b": "g ai/ha",
+                "synergy_goal": "safener",
+                "description": "Corn % injury matrix: negative Bliss excess indicates effective safener-induced CYP/GST detoxification rescue.",
+                "csv_text": (
+                    "conc_a\\conc_b,0,10,20,40,80\n"
+                    "0,0,0,0,1,2\n"
+                    "15,16,8,4,2,2\n"
+                    "30,34,17,9,5,3\n"
+                    "60,58,29,15,8,5\n"
+                    "120,81,46,24,13,8"
+                ),
+            },
+        ],
     },
     "env_fate": {
         "focus_dt50": [
@@ -848,6 +907,11 @@ def fit_plate_potency_assay(
     mechanism: str = "competitive",
     alpha: float = 1.0,
     enzyme_conc_nm: float = 0.0,
+    drug_a_name: str = "Agent A",
+    drug_b_name: str = "Agent B",
+    unit_a: str = "nM",
+    unit_b: str = "nM",
+    synergy_goal: str = "efficacy",
 ) -> Dict[str, Any]:
     kind = (assay_type or "plate_qc").strip().lower()
 
@@ -1247,7 +1311,267 @@ def fit_plate_potency_assay(
             "library_writeback": {"tm_shift_c": round(delta_tm, 2)},
         }
 
+    if kind == "synergy":
+        return _fit_synergy_matrix(
+            csv_text=csv_text,
+            drug_a_name=drug_a_name,
+            drug_b_name=drug_b_name,
+            unit_a=unit_a,
+            unit_b=unit_b,
+            synergy_goal=synergy_goal,
+        )
+
     raise ValueError(f"Unsupported plate/potency assay_type '{assay_type}'.")
+
+
+def _parse_synergy_matrix(csv_text: str) -> Tuple[List[float], List[float], np.ndarray]:
+    lines = [ln.strip() for ln in (csv_text or "").splitlines() if ln.strip()]
+    if len(lines) < 3:
+        raise ValueError("Provide a combination matrix CSV with header row of Agent B doses and >= 2 Agent A dose rows.")
+    sep = "\t" if "\t" in lines[0] else ","
+    header_parts = [p.strip() for p in lines[0].split(sep)]
+    if len(header_parts) < 3:
+        raise ValueError("Header row needs a label column followed by at least 2 Agent B concentrations (e.g. conc_a\\conc_b,0,1,5,20).")
+    doses_b: List[float] = []
+    for tok in header_parts[1:]:
+        try:
+            doses_b.append(float(tok))
+        except Exception as exc:
+            raise ValueError(f"Invalid Agent B concentration '{tok}' in header row.") from exc
+
+    doses_a: List[float] = []
+    rows_vals: List[List[float]] = []
+    for ln in lines[1:]:
+        parts = [p.strip() for p in ln.split(sep)]
+        if len(parts) < len(doses_b) + 1:
+            continue
+        try:
+            da = float(parts[0])
+            vals = [float(p) for p in parts[1 : 1 + len(doses_b)]]
+        except Exception:
+            continue
+        doses_a.append(da)
+        rows_vals.append(vals)
+
+    if len(doses_a) < 2:
+        raise ValueError("Need at least 2 valid numeric Agent A rows.")
+    return doses_a, doses_b, np.array(rows_vals, dtype=float)
+
+
+def _mono_conc_for_effect(
+    target_eff: float,
+    doses: List[float],
+    effs: List[float],
+    fit_params: Optional[Tuple[float, float, float, float]] = None,
+) -> Optional[float]:
+    if target_eff <= 0:
+        return 0.0
+    if fit_params is not None:
+        b, t, ic50, hill = fit_params
+        if b < target_eff < t and hill > 0.05 and ic50 > 0:
+            ratio = (t - target_eff) / max(1e-9, target_eff - b)
+            if ratio > 0:
+                return float(ic50 * (ratio ** (1.0 / hill)))
+    # Piecewise-linear monotone fallback
+    pairs = sorted(zip(doses, effs), key=lambda p: p[0])
+    for i in range(len(pairs) - 1):
+        d1, e1 = pairs[i]
+        d2, e2 = pairs[i + 1]
+        if (e1 <= target_eff <= e2) or (e2 <= target_eff <= e1):
+            if abs(e2 - e1) < 1e-6:
+                return 0.5 * (d1 + d2)
+            frac = (target_eff - e1) / (e2 - e1)
+            return float(max(0.0, d1 + frac * (d2 - d1)))
+    return None
+
+
+def _fit_synergy_matrix(
+    *,
+    csv_text: str,
+    drug_a_name: str,
+    drug_b_name: str,
+    unit_a: str,
+    unit_b: str,
+    synergy_goal: str,
+) -> Dict[str, Any]:
+    doses_a, doses_b, mat = _parse_synergy_matrix(csv_text)
+    n_a, n_b = mat.shape
+    goal = (synergy_goal or "efficacy").strip().lower()
+
+    # Locate zero-dose baselines if present (default index 0)
+    idx_a0 = next((i for i, d in enumerate(doses_a) if abs(d) < 1e-12), 0)
+    idx_b0 = next((j for j, d in enumerate(doses_b) if abs(d) < 1e-12), 0)
+
+    # Fit 4PL monotherapy curves for Loewe additivity
+    mono_a_d = [doses_a[i] for i in range(n_a) if doses_a[i] > 0]
+    mono_a_e = [float(mat[i, idx_b0]) for i in range(n_a) if doses_a[i] > 0]
+    mono_b_d = [doses_b[j] for j in range(n_b) if doses_b[j] > 0]
+    mono_b_e = [float(mat[idx_a0, j]) for j in range(n_b) if doses_b[j] > 0]
+
+    fit_a: Optional[Tuple[float, float, float, float]] = None
+    fit_b: Optional[Tuple[float, float, float, float]] = None
+    if len(mono_a_d) >= 4 and max(mono_a_e) - min(mono_a_e) >= 15.0:
+        try:
+            ba, ta, ica, ha, r2a = _fit_4pl_curve(np.array(mono_a_d), np.array(mono_a_e))
+            if r2a >= 0.7:
+                fit_a = (ba, ta, ica, ha)
+        except Exception:
+            fit_a = None
+    if len(mono_b_d) >= 4 and max(mono_b_e) - min(mono_b_e) >= 15.0:
+        try:
+            bb, tb, icb, hb, r2b = _fit_4pl_curve(np.array(mono_b_d), np.array(mono_b_e))
+            if r2b >= 0.7:
+                fit_b = (bb, tb, icb, hb)
+        except Exception:
+            fit_b = None
+
+    def _solve_loewe(da: float, db: float, ea_obs: float, eb_obs: float) -> float:
+        lo_e = max(ea_obs, eb_obs, 0.0)
+        hi_e = min(99.5, max(lo_e + 1.0, max(mono_a_e or [0.0]) + max(mono_b_e or [0.0]), 99.5))
+        # Bisect E such that da / IC_E(A) + db / IC_E(B) == 1
+        lo, hi = 1.0, 99.0
+        for _ in range(28):
+            mid = 0.5 * (lo + hi)
+            ca = _mono_conc_for_effect(mid, doses_a, list(mat[:, idx_b0]), fit_a)
+            cb = _mono_conc_for_effect(mid, doses_b, list(mat[idx_a0, :]), fit_b)
+            ci = 0.0
+            valid = False
+            if ca is not None and ca > 1e-9:
+                ci += da / ca
+                valid = True
+            if cb is not None and cb > 1e-9:
+                ci += db / cb
+                valid = True
+            if not valid:
+                break
+            if ci > 1.0:
+                lo = mid
+            else:
+                hi = mid
+        return float(max(0.0, min(100.0, 0.5 * (lo + hi) if hi >= lo else hi_e)))
+
+    matrix_cells: List[Dict[str, Any]] = []
+    bliss_vals: List[float] = []
+    hsa_vals: List[float] = []
+    loewe_vals: List[float] = []
+    best_syn = None
+    best_ant = None
+
+    for i in range(n_a):
+        for j in range(n_b):
+            da = doses_a[i]
+            db = doses_b[j]
+            obs = float(mat[i, j])
+            e_a = float(mat[i, idx_b0])
+            e_b = float(mat[idx_a0, j])
+            is_mono = (da == 0) or (db == 0)
+
+            fa = max(0.0, min(1.0, e_a / 100.0))
+            fb = max(0.0, min(1.0, e_b / 100.0))
+            bliss_exp = (fa + fb - fa * fb) * 100.0
+            bliss_exc = 0.0 if is_mono else (obs - bliss_exp)
+            hsa_exc = 0.0 if is_mono else (obs - max(e_a, e_b))
+            loewe_exp = obs if is_mono else _solve_loewe(da, db, e_a, e_b)
+            loewe_exc = 0.0 if is_mono else (obs - loewe_exp)
+
+            if not is_mono:
+                bliss_vals.append(bliss_exc)
+                hsa_vals.append(hsa_exc)
+                loewe_vals.append(loewe_exc)
+                entry_lbl = f"{da:g} {unit_a} + {db:g} {unit_b} ({bliss_exc:+.1f})"
+                if best_syn is None or bliss_exc > best_syn[0]:
+                    best_syn = (bliss_exc, entry_lbl)
+                if best_ant is None or bliss_exc < best_ant[0]:
+                    best_ant = (bliss_exc, entry_lbl)
+
+            matrix_cells.append(
+                {
+                    "row": i,
+                    "col": j,
+                    "conc_a": round(da, 4),
+                    "conc_b": round(db, 4),
+                    "obs_pct": round(obs, 1),
+                    "bliss_expected": round(bliss_exp, 1),
+                    "bliss_excess": round(bliss_exc, 1),
+                    "hsa_excess": round(hsa_exc, 1),
+                    "loewe_excess": round(loewe_exc, 1),
+                    "is_monotherapy": bool(is_mono),
+                }
+            )
+
+    mean_bliss = float(np.mean(bliss_vals)) if bliss_vals else 0.0
+    max_bliss = float(np.max(bliss_vals)) if bliss_vals else 0.0
+    min_bliss = float(np.min(bliss_vals)) if bliss_vals else 0.0
+    mean_hsa = float(np.mean(hsa_vals)) if hsa_vals else 0.0
+    mean_loewe = float(np.mean(loewe_vals)) if loewe_vals else 0.0
+
+    if goal == "safener":
+        if mean_bliss <= -10.0:
+            verdict, iclass = "go", "Effective Safening"
+        elif mean_bliss >= 10.0:
+            verdict, iclass = "stop", "Increased Crop Injury"
+        else:
+            verdict, iclass = "caution", "Minimal Safening"
+        badge = f"Bliss Δ = {mean_bliss:+.1f} · {iclass}"
+        plain = (
+            f"Co-applying {drug_b_name} with {drug_a_name} shifted crop injury by mean Bliss {mean_bliss:+.1f}% "
+            f"(peak rescue {min_bliss:+.1f}%). "
+            + (
+                "Strong safener protection reduces injury well below expected additivity."
+                if verdict == "go"
+                else "Check safener rate ratio — injury reduction did not reach the −10% protection threshold."
+            )
+        )
+    else:
+        if mean_bliss >= 10.0:
+            verdict, iclass = "go", "Synergistic"
+        elif mean_bliss <= -10.0:
+            verdict, iclass = "stop", "Antagonistic"
+        else:
+            verdict, iclass = "caution", "Additive"
+        badge = f"Bliss = {mean_bliss:+.1f} · {iclass}"
+        plain = (
+            f"{drug_a_name} + {drug_b_name} yields mean Bliss excess {mean_bliss:+.1f}% "
+            f"(HSA {mean_hsa:+.1f}%, Loewe {mean_loewe:+.1f}%), classified as {iclass.lower()}. "
+            + (
+                f"Peak synergy at {best_syn[1]}." if best_syn and mean_bliss >= 0 else f"Strongest antagonism at {best_ant[1]}." if best_ant else ""
+            )
+        )
+
+    detail = (
+        f"Matrix {n_a}×{n_b} ({len(bliss_vals)} combination wells) · Goal={goal} · "
+        f"Bliss mean/min/max={mean_bliss:+.1f}/{min_bliss:+.1f}/{max_bliss:+.1f} · "
+        f"HSA mean={mean_hsa:+.1f} · Loewe mean={mean_loewe:+.1f} · "
+        f"4PL fits A={'yes' if fit_a else 'fallback'}, B={'yes' if fit_b else 'fallback'}."
+    )
+
+    return {
+        "assay_type": "synergy",
+        "verdict": verdict,
+        "decision_badge": badge,
+        "metrics": {
+            "drug_a_name": drug_a_name,
+            "drug_b_name": drug_b_name,
+            "unit_a": unit_a,
+            "unit_b": unit_b,
+            "synergy_goal": goal,
+            "interaction_class": iclass,
+            "mean_bliss": round(mean_bliss, 2),
+            "max_bliss": round(max_bliss, 2),
+            "min_bliss": round(min_bliss, 2),
+            "mean_hsa": round(mean_hsa, 2),
+            "mean_loewe": round(mean_loewe, 2),
+            "most_synergistic_pair": best_syn[1] if best_syn else "—",
+            "most_antagonistic_pair": best_ant[1] if best_ant else "—",
+            "n_combo_wells": len(bliss_vals),
+        },
+        "doses_a": [round(d, 4) for d in doses_a],
+        "doses_b": [round(d, 4) for d in doses_b],
+        "matrix_cells": matrix_cells,
+        "plain_summary": plain,
+        "chemist_detail": detail,
+        "library_writeback": {},
+    }
 
 
 # ---------------------------------------------------------------------------

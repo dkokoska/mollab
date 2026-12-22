@@ -4907,6 +4907,17 @@ export interface WetlabAssayPresetsResponse {
       }
     >;
     dsf: Array<WetlabAssayPresetBase & { csv_text: string }>;
+    synergy: Array<
+      WetlabAssayPresetBase & {
+        drug_a_name: string;
+        drug_b_name: string;
+        unit_a: string;
+        unit_b: string;
+        synergy_goal: "efficacy" | "safener";
+        description?: string;
+        csv_text: string;
+      }
+    >;
   };
   env_fate: {
     focus_dt50: Array<WetlabAssayPresetBase & { csv_text: string }>;
@@ -4952,7 +4963,7 @@ export interface AdmeAssayResponse {
 }
 
 export interface PlatePotencyAssayRequest {
-  assay_type: "plate_qc" | "paired_dr" | "enzymology" | "dsf";
+  assay_type: "plate_qc" | "paired_dr" | "enzymology" | "dsf" | "synergy";
   csv_text?: string;
   pos_ctrl_col?: number;
   neg_ctrl_col?: number;
@@ -4969,6 +4980,24 @@ export interface PlatePotencyAssayRequest {
   mechanism?: "competitive" | "noncompetitive" | "uncompetitive";
   alpha?: number;
   enzyme_conc_nm?: number;
+  drug_a_name?: string;
+  drug_b_name?: string;
+  unit_a?: string;
+  unit_b?: string;
+  synergy_goal?: "efficacy" | "safener";
+}
+
+export interface SynergyMatrixCell {
+  row: number;
+  col: number;
+  conc_a: number;
+  conc_b: number;
+  obs_pct: number;
+  bliss_expected: number;
+  bliss_excess: number;
+  hsa_excess: number;
+  loewe_excess: number;
+  is_monotherapy: boolean;
 }
 
 export interface PlateWellItem {
@@ -4982,7 +5011,7 @@ export interface PlateWellItem {
 }
 
 export interface PlatePotencyAssayResponse {
-  assay_type: "plate_qc" | "paired_dr" | "enzymology" | "dsf";
+  assay_type: "plate_qc" | "paired_dr" | "enzymology" | "dsf" | "synergy";
   verdict: "go" | "caution" | "stop";
   decision_badge: string;
   metrics: Record<string, any>;
@@ -4990,6 +5019,9 @@ export interface PlatePotencyAssayResponse {
   hits?: Array<{ well: string; raw: number; pct_effect: number }>;
   obs_points?: Array<Record<string, any>>;
   curve_points?: Array<Record<string, any>>;
+  doses_a?: number[];
+  doses_b?: number[];
+  matrix_cells?: SynergyMatrixCell[];
   plain_summary: string;
   chemist_detail: string;
   library_writeback: Record<string, number>;
@@ -5023,4 +5055,128 @@ export interface EnvFateAssayResponse {
   chemist_detail: string;
   library_writeback: Record<string, number>;
   env_anchor?: { soil_dt50?: number; log_koc?: number };
+}
+
+// ── Option 3: DMTA Parity & R-Group SAR Matrix ────────────────────────────────
+
+export interface DmtaParityPoint {
+  id: number;
+  name: string;
+  smiles: string;
+  measured: number;
+  predicted: number;
+  plot_x: number;
+  plot_y: number;
+  residual: number;
+  abs_err: number;
+  fold_error?: number | null;
+  within_band: boolean;
+  is_outlier: boolean;
+}
+
+export interface DmtaParityEndpointSummary {
+  key: string;
+  label: string;
+  short_label: string;
+  domain: "both" | "pharma" | "agro";
+  unit: string;
+  scale: "linear" | "log10";
+  pred_source: string;
+  tol_label: string;
+  tol_band: number;
+  n: number;
+  r2?: number | null;
+  mae?: number | null;
+  rmse?: number | null;
+  bias?: number | null;
+  pct_within_band?: number | null;
+  outlier_count: number;
+  verdict: "go" | "caution" | "stop" | "insufficient";
+  calibration_hint: string;
+  points: DmtaParityPoint[];
+}
+
+export interface DmtaParityResponse {
+  mode: "project_live" | "demo_benchmark";
+  project_id?: number | null;
+  total_compounds_scanned: number;
+  total_paired_points: number;
+  demo_available: boolean;
+  recommended_endpoint: string;
+  endpoints: DmtaParityEndpointSummary[];
+  plain_summary: string;
+  chemist_detail: string;
+}
+
+export interface RGroupSarItemInput {
+  name: string;
+  smiles: string;
+  measured_ic50_nm?: number | null;
+  qsar_pred?: number | null;
+  herg_prob?: number | null;
+  dili_prob?: number | null;
+}
+
+export interface RGroupSarPreset {
+  id: string;
+  name: string;
+  domain: "pharma" | "agro";
+  core_smarts: string;
+  description: string;
+  items: RGroupSarItemInput[];
+}
+
+export interface RGroupHeaderItem {
+  key: string;
+  label: string;
+  smiles: string;
+  svg: string;
+  count: number;
+}
+
+export interface RGroupSarCell {
+  r1_key: string;
+  r2_key: string;
+  name: string;
+  smiles: string;
+  svg: string;
+  mw: number;
+  clogp: number;
+  tpsa: number;
+  qed: number;
+  sa_score: number;
+  agro_score: number;
+  log_koc?: number | null;
+  herg_prob?: number | null;
+  dili_prob?: number | null;
+  ic50_nm?: number | null;
+  pic50?: number | null;
+  qsar_pred?: number | null;
+}
+
+export interface FreeWilsonSuggestion {
+  r1_key: string;
+  r2_key: string;
+  r1_label: string;
+  r2_label: string;
+  predicted_score: number;
+  metric_key: string;
+  rationale: string;
+}
+
+export interface RGroupSarResponse {
+  core_smiles: string;
+  core_svg: string;
+  matched_count: number;
+  unmatched_count: number;
+  unmatched_names: string[];
+  r1_label: string;
+  r2_label: string;
+  r1_groups: RGroupHeaderItem[];
+  r2_groups: RGroupHeaderItem[];
+  cells: RGroupSarCell[];
+  free_wilson_suggestions: FreeWilsonSuggestion[];
+  insights: string[];
+  plain_summary: string;
+  chemist_detail: string;
 }

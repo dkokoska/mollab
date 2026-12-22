@@ -1,18 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, AlertTriangle, Download, GitCompare, Layers, Play, Sparkles, Upload } from "lucide-react";
-import {
-  CartesianGrid,
-  Cell,
-  ResponsiveContainer,
-  Scatter,
-  ScatterChart,
-  Tooltip as RechartsTooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { DOMAIN_PROFILES, mollabApi } from "../api";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
-import { BoiledEggChart } from "../components/BoiledEggChart";
+import { CompareParetoPanel } from "./compare/CompareParetoPanel";
+import { RGroupSarMatrixPanel } from "./compare/RGroupSarMatrixPanel";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import { WorkbenchDecisionStrip } from "../components/WorkbenchDecisionStrip";
@@ -124,7 +115,7 @@ export const ComparePage: React.FC<Props> = ({
   const [doseMg, setDoseMg] = useState(100);
   const [qsarModels, setQsarModels] = useState<QsarModelSummary[]>([]);
   const [selectedQsarId, setSelectedQsarId] = useState<number | "">("");
-  const [compareLens, setCompareLens] = useState<"matrix" | "pareto" | "mmp" | "all">("matrix");
+  const [compareLens, setCompareLens] = useState<"matrix" | "pareto" | "mmp" | "rgroup" | "all">("matrix");
   const [selectedProjectId, setSelectedProjectId] = useState<string>(
     activeProjectId ? String(activeProjectId) : ""
   );
@@ -949,38 +940,46 @@ export const ComparePage: React.FC<Props> = ({
       })()}
 
       {/* Sticky Alpha Series Lens Tabs */}
-      {data && data.rows.length > 0 && (
-        <div className="sticky top-9 z-20 bg-[#0b1120]/95 backdrop-blur-md pt-1">
-          <PageTabBar
-            ariaLabel="Analog comparison views"
-            activeId={compareLens}
-            onChange={setCompareLens}
-            tabs={[
-              {
-                id: "matrix",
-                label: "Analog Matrix",
-                badge: data.rows.length,
-              },
-              {
-                id: "pareto",
-                label: "Pareto & Permeation",
-                badge: paretoPoints.filter((p) => p.isPareto).length,
-              },
-              {
-                id: "mmp",
-                label: "MMP Cliff Transforms",
-                badge: data.mmps?.length ?? 0,
-              },
-              { id: "all", label: "Show All" },
-            ]}
-            rightSlot={
+      <div className="sticky top-9 z-20 bg-[#0b1120]/95 backdrop-blur-md pt-1">
+        <PageTabBar
+          ariaLabel="Analog comparison views"
+          activeId={compareLens}
+          onChange={setCompareLens}
+          tabs={[
+            {
+              id: "matrix",
+              label: "Analog Matrix",
+              badge: data?.rows.length || undefined,
+            },
+            {
+              id: "pareto",
+              label: "Pareto & Permeation",
+              badge: data ? paretoPoints.filter((p) => p.isPareto).length : undefined,
+            },
+            {
+              id: "mmp",
+              label: "MMP Cliff Transforms",
+              badge: data?.mmps?.length ?? undefined,
+            },
+            {
+              id: "rgroup",
+              label: "R-Group SAR Grid",
+            },
+            { id: "all", label: "Show All" },
+          ]}
+          rightSlot={
+            data ? (
               <span className="text-[11px] text-slate-400">
                 Parent: <strong className="text-slate-200">{data.reference_name}</strong>
               </span>
-            }
-          />
-        </div>
-      )}
+            ) : (
+              <span className="text-[11px] text-slate-400">
+                Open R-Group SAR Grid for instant 3×4 series decomposition
+              </span>
+            )
+          }
+        />
+      </div>
 
       {/* Full-Width Analog Matrix */}
       {data && data.rows.length > 0 && (compareLens === "matrix" || compareLens === "all") && (
@@ -1492,109 +1491,41 @@ export const ComparePage: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Series BOILED-Egg Overlay & Pareto Optimization Frontier */}
+      {/* Series BOILED-Egg Overlay & Pareto Optimization Frontier (Modularity Slice 2) */}
       {data && data.rows.length > 0 && (compareLens === "pareto" || compareLens === "all") && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-          <div
-            className={`${
-              data.rows.length > 1 ? "xl:col-span-5" : "xl:col-span-12"
-            } bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3`}
-          >
-            <InfoTooltip term="boiled_egg" showIcon>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                Series BOILED-Egg Overlay
-              </h3>
-            </InfoTooltip>
-            <BoiledEggChart
-              points={data.rows.map((r) => ({
-                name: r.name,
-                tpsa: r.boiled_egg.tpsa,
-                wlogp: r.boiled_egg.wlogp,
-                region: r.boiled_egg.region,
-              }))}
-              height={265}
-            />
-          </div>
+        <CompareParetoPanel
+          rows={data.rows}
+          orderedParetoMetrics={orderedParetoMetrics}
+          paretoX={paretoX}
+          paretoY={paretoY}
+          paretoPoints={paretoPoints}
+          onChangeParetoX={(k) => setParetoX(k as MetricKey)}
+          onChangeParetoY={(k) => setParetoY(k as MetricKey)}
+          onOpenProfiler={onOpenProfiler}
+        />
+      )}
 
-          {data.rows.length > 1 && (
-            <div className="xl:col-span-7 bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <InfoTooltip term="pareto_frontier" showIcon>
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                    Pareto Frontier Explorer
-                  </h3>
-                </InfoTooltip>
-                <div className="flex items-center gap-1.5 text-[10px]">
-                  <select
-                    value={paretoX}
-                    onChange={(e) => setParetoX(e.target.value as MetricKey)}
-                    className="px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-200"
-                  >
-                    {orderedParetoMetrics.map((m) => (
-                      <option key={m.key} value={m.key}>
-                        X: {m.label} ({m.higherIsBetter ? "Max" : "Min"})
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={paretoY}
-                    onChange={(e) => setParetoY(e.target.value as MetricKey)}
-                    className="px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-200"
-                  >
-                    {orderedParetoMetrics.map((m) => (
-                      <option key={m.key} value={m.key}>
-                        Y: {m.label} ({m.higherIsBetter ? "Max" : "Min"})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {paretoPoints.length > 0 ? (
-                <div className="h-[250px] w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <ScatterChart margin={{ top: 10, right: 14, bottom: 16, left: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                      <XAxis type="number" dataKey="x" name={paretoX} stroke="#94a3b8" fontSize={10} />
-                      <YAxis type="number" dataKey="y" name={paretoY} stroke="#94a3b8" fontSize={10} />
-                      <RechartsTooltip
-                        cursor={{ strokeDasharray: "3 3" }}
-                        contentStyle={{ backgroundColor: "#0b1120", borderColor: "#334155", fontSize: "11px" }}
-                        formatter={(val: any, name: any) => [typeof val === "number" ? val.toFixed(2) : val, name]}
-                        labelFormatter={(_lbl, payload) => payload?.[0]?.payload?.name ?? ""}
-                      />
-                      <Scatter
-                        data={paretoPoints}
-                        onClick={(entry: any) => {
-                          const row = entry?.row ?? entry?.payload?.row;
-                          if (row) {
-                            onOpenProfiler(row.canonical_smiles, row.name);
-                          }
-                        }}
-                      >
-                        {paretoPoints.map((pt, i) => (
-                          <Cell
-                            key={i}
-                            fill={pt.isPareto ? "#34d399" : "#38bdf8"}
-                            stroke={pt.isPareto ? "#a7f3d0" : "#0f172a"}
-                            strokeWidth={pt.isPareto ? 2 : 1}
-                          />
-                        ))}
-                      </Scatter>
-                    </ScatterChart>
-                  </ResponsiveContainer>
-                </div>
-              ) : (
-                <div className="h-[250px] flex items-center justify-center text-slate-500">
-                  Enable GPU ADMET-AI or PBPK columns to plot these Pareto objectives.
-                </div>
-              )}
-              <div className="text-[10px] text-slate-400">
-                <span className="text-emerald-300 font-semibold">Emerald dots</span> = Pareto-optimal trade-offs · Click any dot to open in Profiler
-              </div>
-            </div>
-          )}
-        </div>
+      {/* Interactive R-Group SAR Matrix (R1 × R2 Grid) */}
+      {(compareLens === "rgroup" || compareLens === "all") && (
+        <RGroupSarMatrixPanel
+          activeItems={
+            data && data.rows.length > 0
+              ? data.rows.map((r) => ({
+                  name: r.name,
+                  smiles: r.canonical_smiles,
+                  qsar_pred: r.qsar_pred ?? null,
+                  herg_prob: r.herg_prob ?? null,
+                  dili_prob: r.dili_prob ?? null,
+                }))
+              : parseLines(batchText)
+          }
+          domainProfile={domainProfile}
+          activeProjectId={activeProjectId}
+          onOpenProfiler={onOpenProfiler}
+          onLoadPresetBatch={(items) => {
+            setBatchText(items.map((c) => `${c.name},${c.smiles}`).join("\n"));
+          }}
+        />
       )}
 
       {/* Matched Molecular Pairs (MMP) SAR Transforms */}

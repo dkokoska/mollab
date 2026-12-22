@@ -588,11 +588,11 @@ AGENT_TOOL_DECLARATIONS: List[Dict[str, Any]] = [
         },
         {
             "name": "fit_plate_potency_assay",
-            "description": "Analyze wet-lab HTS/potency assays: 96-well plate QC (Z'-factor, S/B, edge effect, hits), paired 4PL dose-response (Selectivity Index or Resistance Factor RF), Cheng-Prusoff Ki & Morrison tight-binding, or DSF thermal shift (ΔTm).",
+            "description": "Analyze wet-lab HTS/potency assays: 96-well plate QC (Z'-factor, S/B, edge effect, hits), paired 4PL dose-response (Selectivity Index or Resistance Factor RF), Cheng-Prusoff Ki & Morrison tight-binding, DSF thermal shift (ΔTm), or combination synergy/antagonism matrix (Bliss / Loewe / HSA).",
             "parameters": {
                 "type": "OBJECT",
                 "properties": {
-                    "assay_type": {"type": "STRING", "description": "'plate_qc', 'paired_dr', 'enzymology', or 'dsf'."},
+                    "assay_type": {"type": "STRING", "description": "'plate_qc', 'paired_dr', 'enzymology', 'dsf', or 'synergy'."},
                     "csv_text": {"type": "STRING", "description": "Assay CSV matrix or curve points."},
                     "comparison_mode": {"type": "STRING", "description": "'selectivity' or 'resistance' (for paired_dr)."},
                     "ic50_nm": {"type": "NUMBER", "description": "Measured IC50 in nM (for enzymology)."},
@@ -600,6 +600,9 @@ AGENT_TOOL_DECLARATIONS: List[Dict[str, Any]] = [
                     "km_um": {"type": "NUMBER", "description": "Substrate Km in µM (for enzymology)."},
                     "mechanism": {"type": "STRING", "description": "'competitive', 'noncompetitive', or 'uncompetitive'."},
                     "enzyme_conc_nm": {"type": "NUMBER", "description": "Enzyme concentration [E] in nM for Morrison tight-binding fit."},
+                    "drug_a_name": {"type": "STRING", "description": "Agent A label (for synergy matrix)."},
+                    "drug_b_name": {"type": "STRING", "description": "Agent B label (for synergy matrix)."},
+                    "synergy_goal": {"type": "STRING", "description": "'efficacy' (higher Bliss = better) or 'safener' (negative Bliss reduces crop injury)."},
                 },
                 "required": ["assay_type"],
             },
@@ -1779,6 +1782,9 @@ def _execute_agent_tool(
             km_um=float(args.get("km_um") or 10.0),
             mechanism=str(args.get("mechanism") or "competitive"),
             enzyme_conc_nm=float(args.get("enzyme_conc_nm") or 0.0),
+            drug_a_name=str(args.get("drug_a_name") or "Agent A"),
+            drug_b_name=str(args.get("drug_b_name") or "Agent B"),
+            synergy_goal=str(args.get("synergy_goal") or "efficacy"),
         )
         return res, f"Plate & Potency ({res['assay_type']}): {res['decision_badge']}"
 

@@ -1,8 +1,8 @@
 import React from "react";
-import { Download, FileUp, Play, ShieldAlert } from "lucide-react";
+import { Download, FileUp, Loader2, Play, ShieldAlert } from "lucide-react";
 import { mollabApi } from "../../api";
 import { Viewer3D } from "../../components/Viewer3D";
-import { formatElapsed } from "../../useElapsedSeconds";
+import { formatElapsed, useElapsedSeconds } from "../../useElapsedSeconds";
 import type {
   CofoldingJobResponse,
   CofoldingPrepareResponse,
@@ -99,6 +99,8 @@ export const CofoldingPanel: React.FC<Props> = ({
   onImportComplex,
   downloadTextFile,
 }) => {
+  const pairElapsed = useElapsedSeconds(pairLoading);
+  const activePairPreset = selectivityPairs.find((p) => p.target_pdb_id === selectedPairTarget);
   return (
     <div className="space-y-3 pt-1 border-t border-slate-800/80">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -271,13 +273,38 @@ export const CofoldingPanel: React.FC<Props> = ({
                   setPairLoading(false);
                 }
               }}
-              className="inline-flex items-center gap-1 px-3 py-1 rounded bg-indigo-500 hover:bg-indigo-400 text-slate-950 font-semibold disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-indigo-500 hover:bg-indigo-400 text-slate-950 font-semibold disabled:opacity-60 whitespace-nowrap"
             >
-              <ShieldAlert className="w-3.5 h-3.5" />
-              {pairLoading ? "Running Paired Co-Fold..." : "Run / Prepare Selectivity Pair"}
+              {pairLoading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+              )}
+              {pairLoading
+                ? `Running Paired Co-Fold... (${formatElapsed(pairElapsed)})`
+                : "Run / Prepare Selectivity Pair"}
             </button>
           </div>
         </div>
+        {pairLoading && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-indigo-950/50 border border-indigo-500/40 text-[11px] text-indigo-100">
+            <div className="flex items-center gap-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-300 shrink-0" />
+              <span>
+                Folding{" "}
+                <strong>
+                  {activePairPreset
+                    ? `${activePairPreset.target_pdb_id} vs. ${activePairPreset.offtarget_pdb_id}`
+                    : selectedPairTarget}
+                </strong>{" "}
+                sequentially via {cofoldEngine === "af3" ? "AlphaFold 3 export" : "Boltz-2 on local GPU"}...
+              </span>
+            </div>
+            <span className="font-mono font-semibold text-indigo-200 tabular-nums px-2 py-0.5 rounded bg-slate-950/70 border border-indigo-500/35">
+              Elapsed: {formatElapsed(pairElapsed)}
+            </span>
+          </div>
+        )}
         {pairErr && (
           <div className="p-2 rounded bg-rose-500/10 border border-rose-500/35 text-rose-300">{pairErr}</div>
         )}

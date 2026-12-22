@@ -23,6 +23,7 @@ import type {
   BenchCalibrationResponse,
   BenchKineticsResponse,
   BricsHopResponse,
+  DmtaParityResponse,
   AdmeAssayRequest,
   AdmeAssayResponse,
   EnvFateAssayRequest,
@@ -31,6 +32,9 @@ import type {
   FormulationResponse,
   PlatePotencyAssayRequest,
   PlatePotencyAssayResponse,
+  RGroupSarItemInput,
+  RGroupSarPreset,
+  RGroupSarResponse,
   WetlabAssayPresetsResponse,
   StructureSearchRequest,
   StructureSearchResponse,
@@ -2459,6 +2463,32 @@ export const serverMolLabApi = {
 
   fitEnvFateAssay: (payload: EnvFateAssayRequest) =>
     request<EnvFateAssayResponse>("/api/mollab/bench/env-fate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getDmtaParity: (opts?: {
+    projectId?: number | "";
+    endpoint?: string;
+    useDemoBenchmark?: boolean;
+  }) => {
+    const qs = new URLSearchParams();
+    if (opts?.projectId) qs.set("project_id", String(opts.projectId));
+    if (opts?.endpoint) qs.set("endpoint", opts.endpoint);
+    if (opts?.useDemoBenchmark) qs.set("use_demo_benchmark", "true");
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<DmtaParityResponse>(`/api/mollab/qsar/dmta-parity${suffix}`);
+  },
+
+  getRGroupSarPresets: () =>
+    request<RGroupSarPreset[]>("/api/mollab/compare/rgroup-sar/presets"),
+
+  computeRGroupSarMatrix: (payload: {
+    items: RGroupSarItemInput[];
+    core_smarts?: string;
+    domain_profile?: string;
+  }) =>
+    request<RGroupSarResponse>("/api/mollab/compare/rgroup-sar", {
       method: "POST",
       body: JSON.stringify(payload),
     }),

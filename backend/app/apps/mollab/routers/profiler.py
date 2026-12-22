@@ -105,6 +105,8 @@ from ..models import (
     MoaDeepResponse,
     QuantumProfileRequest,
     QuantumProfileResponse,
+    RGroupSarRequest,
+    RGroupSarResponse,
     ReadAcrossRequest,
     ReadAcrossResponse,
     ResolveNameResponse,
@@ -122,6 +124,10 @@ from ..models import (
     TtsSpeakRequest,
     TxGemmaConsensusRequest,
     TxGemmaConsensusResponse,
+)
+from ..sar_rgroup import (
+    RGROUP_SAR_PRESETS,
+    compute_rgroup_sar_matrix,
 )
 from ..optimizer import run_lead_optimization_loop
 from ..quantum import compute_quantum_profile
@@ -509,6 +515,31 @@ def run_enumeration(payload: EnumerateRequest):
             r2_groups=payload.r2_groups,
             max_compounds=payload.max_compounds,
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/compare/rgroup-sar/presets", response_model=List[Dict[str, Any]])
+def get_rgroup_sar_presets():
+    return RGROUP_SAR_PRESETS
+
+
+@router.post("/compare/rgroup-sar", response_model=RGroupSarResponse)
+async def run_rgroup_sar_matrix(payload: RGroupSarRequest):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return compute_rgroup_sar_matrix(
+                [item.model_dump() for item in payload.items],
+                core_smarts=payload.core_smarts,
+                domain_profile=payload.domain_profile,
+                conn=conn,
+            )
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

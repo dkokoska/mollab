@@ -1168,4 +1168,25 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
     ideal: "ΔGUS < 0.6 (pH-stable mobility across regions)",
     why: "Weak acids (e.g., 2,4-D, sulfonylureas) become anionic and sharply more mobile in alkaline soils (pH > 7).",
   },
+  dmta_parity_plot: {
+    title: "DMTA Parity Plot (Predicted vs. Measured)",
+    summary:
+      "Compares MolLab's in silico predictions (ESOL LogS, ADMET-AI CLint/fup/Papp, Env-Fate DT50/log Koc) directly against wet-lab measurements on the same axes, with a dashed y = x identity line and ±tolerance corridor.",
+    ideal: "R² ≥ 0.65 · ≥ 75% within 3-fold / ±0.7 log · Bias near 0",
+    why: "Tells you when generic models are accurate enough to rank-order new designs versus when systematic bias warrants retraining a project-specific QSAR model.",
+  },
+  rgroup_sar_matrix: {
+    title: "R-Group SAR Matrix (R1 × R2 Grid)",
+    summary:
+      "Automatically extracts a shared molecular core (MCS or custom SMARTS) via RDKit RGroupDecompose and pivots analogs onto a 2D R1 × R2 heatmap colored by potency, safety, or agro score. Empty cells receive additive Free-Wilson estimates.",
+    ideal: "Clear monotonic SAR vectors & high-scoring unexplored cells",
+    why: "Turns flat analog tables into instant visual design guidance so chemists spot additive substituent wins and synthesis gaps at a glance.",
+  },
+  bliss_synergy_score: {
+    title: "Bliss / Loewe / HSA Synergy Excess",
+    summary:
+      "Quantifies whether a two-agent combination outperforms independence models: Bliss assumes independent probabilistic action (EA + EB − EA·EB), HSA compares against the best single agent, and Loewe tests dose-additive equivalence via monotherapy 4PL curves.",
+    ideal: "≥ +10% (Synergistic) · ≤ −10% (Antagonistic, or Effective Safening for crop injury)",
+    why: "Flags valuable oncology/antibiotic drug combos and crop safener pairings while catching costly herbicide tank-mix antagonisms early.",
+  },
 };

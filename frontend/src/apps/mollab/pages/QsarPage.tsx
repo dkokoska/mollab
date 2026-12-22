@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from "react";
-import { Brain, FlaskConical } from "lucide-react";
+import { Brain, FlaskConical, Target } from "lucide-react";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
+import { DmtaParityPanel } from "./library/DmtaParityPanel";
 import { QsarStudioPanel } from "./library/QsarStudioPanel";
 import { WetLabAssayLoopPanel } from "./library/WetLabAssayLoopPanel";
 import type { DomainProfileId, ProjectRecord } from "../types";
 
-export type QsarSubTab = "studio" | "wetlab";
+export type QsarSubTab = "studio" | "wetlab" | "parity";
 export type QsarAudience = "dual" | "plain" | "chemist";
 
 const QSAR_AUDIENCE_KEY = "mollab_qsar_audience_v1";
@@ -74,6 +75,11 @@ export const QsarPage: React.FC<Props> = ({
             label: "Wet-Lab Feedback Loop",
             icon: <FlaskConical className="w-3.5 h-3.5" />,
           },
+          {
+            id: "parity",
+            label: "DMTA Parity",
+            icon: <Target className="w-3.5 h-3.5" />,
+          },
         ]}
         rightSlot={
           <div className="flex flex-wrap items-center gap-2">
@@ -113,6 +119,8 @@ export const QsarPage: React.FC<Props> = ({
             <span className="text-[11px] text-slate-400 hidden sm:inline">
               {subTab === "studio"
                 ? "Auto-benchmark featurizers via Scaffold CV & predict new molecules"
+                : subTab === "parity"
+                ? "Audit measured vs. predicted parity, outliers & model drift"
                 : "Ingest plate CSV measurements, audit residuals & retrain QSAR"}
             </span>
           </div>
@@ -131,6 +139,15 @@ export const QsarPage: React.FC<Props> = ({
           onClearIncomingDoc2Mol={onClearIncoming}
           onOpenProfiler={onOpenProfiler}
           onOpenDiscovery={onOpenDiscovery}
+        />
+      ) : subTab === "parity" ? (
+        <DmtaParityPanel
+          projects={projects}
+          activeProjectId={activeProjectId}
+          domainProfile={domainProfile}
+          audience={audience}
+          onOpenProfiler={onOpenProfiler}
+          onJumpToQsarStudio={() => setSubTab("studio")}
         />
       ) : (
         <WetLabAssayLoopPanel

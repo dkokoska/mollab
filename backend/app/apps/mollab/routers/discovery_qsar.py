@@ -40,6 +40,7 @@ from ..discovery import (
     parse_uploaded_library,
     run_wide_net_screen,
 )
+from ..dmta_parity import compute_dmta_parity
 from ..doc2mol import (
     analyze_doc2mol_series,
     build_doc2mol_csv,
@@ -78,6 +79,7 @@ from ..models import (
     DeepResearchRequest,
     DeleteResultResponse,
     DiscoveryRunSummary,
+    DmtaParityResponse,
     Doc2MolExportRequest,
     Doc2MolExtractJobStatus,
     Doc2MolExtractResponse,
@@ -799,6 +801,24 @@ def extract_experimental_qsar_endpoint(
         )
     finally:
         conn.close()
+
+@router.get("/qsar/dmta-parity", response_model=DmtaParityResponse)
+def get_dmta_parity_endpoint(
+    project_id: Optional[int] = Query(None),
+    endpoint: str = Query("all"),
+    use_demo_benchmark: bool = Query(False),
+):
+    conn = get_mollab_connection()
+    try:
+        return compute_dmta_parity(
+            conn,
+            project_id=project_id,
+            endpoint=endpoint,
+            use_demo_benchmark=use_demo_benchmark,
+        )
+    finally:
+        conn.close()
+
 
 @router.get("/featurizers", response_model=FeaturizersStatusResponse)
 def list_featurizers_endpoint():

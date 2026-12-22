@@ -390,4 +390,13 @@ __all__ = [
     "AdmeAssayRequest",
     "PlatePotencyAssayRequest",
     "EnvFateAssayRequest",
+    "DmtaParityPoint",
+    "DmtaParityEndpointSummary",
+    "DmtaParityResponse",
+    "RGroupSarItemInput",
+    "RGroupSarRequest",
+    "RGroupHeaderItem",
+    "RGroupSarCell",
+    "FreeWilsonSuggestion",
+    "RGroupSarResponse",
 ]
