@@ -22,7 +22,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="MolLab API", version="2.11.0", lifespan=lifespan)
+app = FastAPI(title="MolLab API", version="2.12.1", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
