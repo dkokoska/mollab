@@ -54,6 +54,18 @@ def test_resolve_iupac_via_opsin_web_and_cache(mollab_client, monkeypatch):
         assert "opsin.ch.cam.ac.uk/opsin/" in url
         return FakeResp()
 
+    monkeypatch.setattr(
+        opsin,
+        "get_opsin_status",
+        lambda: {
+            "ready": True,
+            "local_ready": False,
+            "java_available": False,
+            "py2opsin_installed": False,
+            "mode": "OPSIN Web API + SQLite Cache",
+            "setup_command": "",
+        },
+    )
     monkeypatch.setattr(opsin.requests, "get", fake_get)
 
     resp = client.get("/api/mollab/resolve", params={"q": "2-(4-isobutylphenyl)propanoic acid"})

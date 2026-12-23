@@ -43,10 +43,7 @@ _VALENCE_ORBS: Dict[int, int] = {
 
 
 def find_xtb_executable() -> Optional[str]:
-    """Locate a working xtb binary on PATH or under MolLab local bin directories."""
-    on_path = shutil.which("xtb")
-    if on_path:
-        return on_path
+    """Locate a working xtb binary under MolLab local bin directories or on PATH."""
     data_dir = Path(MOLLAB_DATA_DIR)
     is_win = os.name == "nt"
     if is_win:
@@ -77,7 +74,7 @@ def find_xtb_executable() -> Optional[str]:
                     return str(found)
             elif found.name == "xtb" and os.access(found, os.X_OK):
                 return str(found)
-    return None
+    return shutil.which("xtb")
 
 
 def _parse_xtb_json(raw_text: str) -> Dict[str, Any]:

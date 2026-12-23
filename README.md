@@ -221,7 +221,7 @@ For a persistent Linux `systemd` deployment (serving on port `8003` as `mollab.s
 Day-to-day Linux operations:
 - `sudo systemctl restart mollab.service` — reload backend after Python changes (`npm run build` updates `frontend/dist/` live)
 - `journalctl -u mollab.service -f` — follow live server logs (also surfaced in **Settings → Server Ops**)
-- `sudo apt install -y xtb` — install native Linux GFN2-xTB (`xtb` on `PATH`) for quantum ESP, Fukui reactivity, quantum IR, and 3D orbitals
+- `sudo apt install -y xtb` — install native Linux GFN2-xTB (`xtb` on `PATH`) for quantum ESP, Fukui reactivity, quantum IR, and 3D orbitals *(note: Ubuntu 26.04's apt `xtb 6.7.1-3` hits a gfortran-15 `--ohess` bug; MolLab automatically falls back to `--hess`, or place official `xtb 6.8.0` from `xtb-6.8.0-linux-x86_64-ifx-mkl.tar.xz` under `backend/mollab_data/bin/xtb/`, which takes precedence over `PATH`)*
 
 #### Migrating Existing Data from Windows to Linux (Ubuntu)
 

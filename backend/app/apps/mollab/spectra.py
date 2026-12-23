@@ -1200,7 +1200,17 @@ def compute_quantum_ir(conn, smiles: str, force: bool = False) -> Dict[str, Any]
         if proc.returncode != 0 or not g98_path.exists():
             stderr_txt = (proc.stderr or b"").decode("utf-8", errors="replace").strip()
             stdout_tail = (proc.stdout or b"").decode("utf-8", errors="replace")[-400:]
-            raise RuntimeError(f"GFN2-xTB --ohess failed (rc={proc.returncode}): {stderr_txt or stdout_tail}")
+            if "optimizer.f90" in stderr_txt or "Missing comma between descriptors" in stderr_txt:
+                hess_cmd = [xtb_bin, "mol.xyz", "--gfn", "2", "--hess"]
+                if net_charge != 0:
+                    hess_cmd.extend(["--chrg", str(net_charge)])
+                proc = subprocess.run(hess_cmd, cwd=td, capture_output=True, timeout=120)
+                if proc.returncode != 0 or not g98_path.exists():
+                    stderr_txt = (proc.stderr or b"").decode("utf-8", errors="replace").strip()
+                    stdout_tail = (proc.stdout or b"").decode("utf-8", errors="replace")[-400:]
+                    raise RuntimeError(f"GFN2-xTB --ohess failed (rc={proc.returncode}): {stderr_txt or stdout_tail}")
+            else:
+                raise RuntimeError(f"GFN2-xTB --ohess failed (rc={proc.returncode}): {stderr_txt or stdout_tail}")
 
         g98_txt = g98_path.read_text(encoding="utf-8", errors="replace")
         opt_xyz = opt_xyz_path.read_text(encoding="utf-8", errors="replace") if opt_xyz_path.exists() else xyz_in
