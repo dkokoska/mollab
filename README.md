@@ -175,7 +175,7 @@
 ## Quickstart
 
 ### Prerequisites
-- **Python 3.11 – 3.13**
+- **Python 3.11 – 3.14** (Python 3.11 – 3.12 via `uv` is recommended if installing optional GPU/ML engines such as `admet-ai`, `openmm`, `MolScribe`, or `Boltz-2`)
 - **Node.js 20+** and `npm`
 
 ### 1. Windows (PowerShell)
@@ -217,6 +217,22 @@ For a persistent Linux `systemd` deployment (serving on port `8003` as `mollab.s
 ```bash
 ./deploy/install-mollab.sh
 ```
+
+Day-to-day Linux operations:
+- `sudo systemctl restart mollab.service` — reload backend after Python changes (`npm run build` updates `frontend/dist/` live)
+- `journalctl -u mollab.service -f` — follow live server logs (also surfaced in **Settings → Server Ops**)
+- `sudo apt install -y xtb` — install native Linux GFN2-xTB (`xtb` on `PATH`) for quantum ESP, Fukui reactivity, quantum IR, and 3D orbitals
+
+#### Migrating Existing Data from Windows to Linux (Ubuntu)
+
+- **What to copy (and skip):** Copy `backend/mollab.db`, `backend/mollab_settings.db`, and data caches under `backend/mollab_data/` (`custom_datasets/`, `molscribe_cache/`, `pdb_cache/`, `tts_cache/`). **Do not** copy a Windows `.venv/` or `backend/mollab_data/bin/xtb/` (`xtb.exe`); install native `xtb` (`sudo apt install -y xtb`) and let `./deploy/install-mollab.sh` build a fresh Linux `.venv`.
+- **Fix NTFS/SMB copy permissions:**
+  ```bash
+  find backend/mollab_data -type d -exec chmod 755 {} + && find backend/mollab_data -type f -exec chmod 644 {} +
+  ```
+- **Rebuild `scikit-learn` caches across major Python/sklearn versions:** Delete `backend/mollab_data/apistox_bee_model.joblib` and `backend/mollab_data/moa_ml_bundle_v1.pkl` so MolLab automatically retrains them from `backend/mollab.db` on next use.
+- **Custom dataset paths:** Update any absolute Windows `storage_dir` paths in `mollab_custom_datasets` inside `backend/mollab.db` (MolLab also falls back automatically to `backend/mollab_data/custom_datasets/<slug>`).
+- **Backend reload:** `npm run build` updates the served UI immediately, whereas edited Python modules require `sudo systemctl restart mollab.service`.
 
 ### 3. Optional AI Backends, GPU Engines & OECD QSAR Toolbox 4.9
 
@@ -265,7 +281,7 @@ mollab/
 │   │                                    # memory (Ollama embeddinggemma-biomed / Gemini + Bio Scaffold-Hopper),
 │   │                                    # iuclid (.i6z), oecd_toolbox, office_exports (.pptx/.xlsx/.sdf), etc.
 │   ├── scripts/                         # sync_all_datasets.py & build_shareables.py
-│   ├── tests/                           # 131 FastAPI + cheminformatics integration tests
+│   ├── tests/                           # 133 FastAPI + cheminformatics integration tests
 │   ├── requirements.txt
 │   └── requirements-gpu.txt
 ├── frontend/
@@ -274,6 +290,7 @@ mollab/
 │   │   └── apps/mollab/                 # Learning Center (At a Glance + Labs), Discovery, Profiler, Docking (PoseView/Batch),
 │   │                                    # PBPK (In Planta + Field Lab), QSAR & ML Models, Lab Notebook ELN, Lead Lab, Agent
 │   └── package.json
+├── deploy/                              # Linux systemd unit & installer (install-mollab.sh, mollab.service, port 8003)
 ├── docs/
 │   ├── screenshots/                     # README UI showcase & walkthrough figures
 │   ├── walkthrough-24d.md               # End-to-end 2,4-D scientific case study
@@ -287,7 +304,7 @@ mollab/
 Run the backend test suite, TypeScript check, standard build, and offline portable build:
 
 ```bash
-# Backend integration & unit tests (131 tests)
+# Backend integration & unit tests (133 tests)
 cd backend
 pytest -v
 
