@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import shutil
 import sqlite3
@@ -47,20 +48,34 @@ def find_xtb_executable() -> Optional[str]:
     if on_path:
         return on_path
     data_dir = Path(MOLLAB_DATA_DIR)
-    candidates = [
-        data_dir / "bin" / "xtb" / "stage" / "bin" / "xtb.exe",
-        data_dir / "bin" / "xtb" / "bin" / "xtb.exe",
-        data_dir / "bin" / "xtb" / "xtb.exe",
-        data_dir / "bin" / "xtb" / "stage" / "bin" / "xtb",
-        data_dir.parent / ".bin" / "xtb.exe",
-    ]
+    is_win = os.name == "nt"
+    if is_win:
+        candidates = [
+            data_dir / "bin" / "xtb" / "stage" / "bin" / "xtb.exe",
+            data_dir / "bin" / "xtb" / "bin" / "xtb.exe",
+            data_dir / "bin" / "xtb" / "xtb.exe",
+            data_dir / "bin" / "xtb" / "stage" / "bin" / "xtb",
+            data_dir.parent / ".bin" / "xtb.exe",
+        ]
+    else:
+        candidates = [
+            data_dir / "bin" / "xtb" / "stage" / "bin" / "xtb",
+            data_dir / "bin" / "xtb" / "bin" / "xtb",
+            data_dir / "bin" / "xtb" / "xtb",
+            data_dir.parent / ".bin" / "xtb",
+        ]
     for cand in candidates:
-        if cand.exists() and cand.is_file():
+        if cand.exists() and cand.is_file() and (is_win or os.access(cand, os.X_OK)):
             return str(cand)
     xtb_root = data_dir / "bin" / "xtb"
     if xtb_root.exists():
         for found in xtb_root.rglob("xtb*"):
-            if found.is_file() and found.name.lower() in ("xtb.exe", "xtb"):
+            if not found.is_file():
+                continue
+            if is_win:
+                if found.name.lower() in ("xtb.exe", "xtb"):
+                    return str(found)
+            elif found.name == "xtb" and os.access(found, os.X_OK):
                 return str(found)
     return None
 

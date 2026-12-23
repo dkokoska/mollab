@@ -13,6 +13,7 @@ from rdkit import Chem
 from rdkit.Chem import Crippen, Descriptors
 
 from .chem import render_svg
+from .db import MOLLAB_DATA_DIR
 from .discovery import AGRO_NP_STARTER_LIBRARY
 
 _VALID_SOURCES = ("all", "hrac", "frac", "irac", "apistox", "ecotox", "library", "custom")
@@ -24,7 +25,7 @@ _CUSTOM_ROWS_CACHE: Dict[int, Tuple[str, List[Tuple[str, str, str]]]] = {}
 def _load_custom_dataset_rows(conn: sqlite3.Connection) -> List[Tuple[str, str, str]]:
     """Return cached (name, canonical_smiles, dataset_name) tuples across ready custom datasets."""
     ds_rows = conn.execute(
-        "SELECT id, name, storage_dir, updated_at FROM mollab_custom_datasets WHERE status = 'ready' ORDER BY id ASC"
+        "SELECT id, slug, name, storage_dir, updated_at FROM mollab_custom_datasets WHERE status = 'ready' ORDER BY id ASC"
     ).fetchall()
     all_entries: List[Tuple[str, str, str]] = []
     for ds in ds_rows:
@@ -37,7 +38,10 @@ def _load_custom_dataset_rows(conn: sqlite3.Connection) -> List[Tuple[str, str, 
             all_entries.extend(cached[1])
             continue
 
-        tsv_path = Path(str(ds["storage_dir"] or "")) / "compounds.tsv.gz"
+        ds_dir = Path(str(ds["storage_dir"] or ""))
+        if (not ds_dir.exists() or not str(ds["storage_dir"] or "")) and ds["slug"]:
+            ds_dir = Path(MOLLAB_DATA_DIR) / "custom_datasets" / str(ds["slug"])
+        tsv_path = ds_dir / "compounds.tsv.gz"
         loaded: List[Tuple[str, str, str]] = []
         if tsv_path.is_file():
             try:

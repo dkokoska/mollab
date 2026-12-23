@@ -212,6 +212,12 @@ chmod +x start.sh
 
 `start.sh` initializes `backend/.venv`, builds `frontend/dist`, and launches Uvicorn on port `8090` (`MOLLAB_PORT` overrides the port).
 
+For a persistent Linux `systemd` deployment (serving on port `8003` as `mollab.service`), run the deploy pack:
+
+```bash
+./deploy/install-mollab.sh
+```
+
 ### 3. Optional AI Backends, GPU Engines & OECD QSAR Toolbox 4.9
 
 MolLab’s cheminformatics, QSAR, MoA classifier, PBPK/plant biokinetics, IUCLID parser, and ecotox panels run completely offline without an API key:

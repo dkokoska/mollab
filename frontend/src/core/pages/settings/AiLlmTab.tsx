@@ -605,11 +605,11 @@ export const AiLlmTab: React.FC<Props> = ({
                     type="text"
                     value={serverCommand}
                     onChange={(e) => onChangeServerCommand(e.target.value)}
-                    placeholder="llama-server or C:\tools\start-llama.ps1"
+                    placeholder="llama-server or /path/to/start-llama.sh"
                     className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 font-mono text-slate-100"
                   />
                   <p className="text-[10.5px] text-slate-500">
-                    Binary name on PATH, full path to <code className="text-slate-300">llama-server.exe</code>, or a <code className="text-slate-300">.ps1</code> / <code className="text-slate-300">.bat</code> / <code className="text-slate-300">.sh</code> script.
+                    Binary name on PATH, full path to <code className="text-slate-300">llama-server</code> (<code className="text-slate-300">llama-server.exe</code> on Windows), or a <code className="text-slate-300">.sh</code> / <code className="text-slate-300">.ps1</code> / <code className="text-slate-300">.bat</code> script.
                   </p>
                 </div>
 
@@ -619,7 +619,7 @@ export const AiLlmTab: React.FC<Props> = ({
                     type="text"
                     value={serverModelPath}
                     onChange={(e) => onChangeServerModelPath(e.target.value)}
-                    placeholder="Optional if using a launch script (e.g. C:\models\gemma.gguf)"
+                    placeholder="Optional if using a launch script (e.g. /models/gemma.gguf)"
                     className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 font-mono text-slate-100"
                   />
                   <p className="text-[10.5px] text-slate-500">

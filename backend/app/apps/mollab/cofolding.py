@@ -408,18 +408,30 @@ def import_cofolded_complex(
 def find_boltz_executable() -> Optional[str]:
     """Locate boltz CLI or Python entrypoint in isolated backend/.boltz_venv or system PATH."""
     backend_root = Path(__file__).resolve().parent.parent.parent.parent
-    boltz_py = backend_root / ".boltz_venv" / "Scripts" / "python.exe"
-    boltz_pkg = backend_root / ".boltz_venv" / "Lib" / "site-packages" / "boltz" / "main.py"
-    if boltz_py.exists() and boltz_pkg.exists():
-        return str(boltz_py)
-    candidates = [
-        backend_root / ".boltz_venv" / "Scripts" / "boltz.exe",
-        backend_root / ".boltz_venv" / "Scripts" / "boltz",
-        backend_root / ".boltz_venv" / "bin" / "boltz",
-    ]
-    for cand in candidates:
-        if cand.exists() and cand.is_file():
-            return str(cand)
+    if os.name == "nt":
+        boltz_py = backend_root / ".boltz_venv" / "Scripts" / "python.exe"
+        boltz_pkg = backend_root / ".boltz_venv" / "Lib" / "site-packages" / "boltz" / "main.py"
+        if boltz_py.exists() and boltz_pkg.exists():
+            return str(boltz_py)
+        candidates = [
+            backend_root / ".boltz_venv" / "Scripts" / "boltz.exe",
+            backend_root / ".boltz_venv" / "Scripts" / "boltz",
+        ]
+        for cand in candidates:
+            if cand.exists() and cand.is_file():
+                return str(cand)
+    else:
+        boltz_cli = backend_root / ".boltz_venv" / "bin" / "boltz"
+        if boltz_cli.exists() and boltz_cli.is_file() and os.access(boltz_cli, os.X_OK):
+            return str(boltz_cli)
+        boltz_py = backend_root / ".boltz_venv" / "bin" / "python"
+        if (
+            boltz_py.exists()
+            and boltz_py.is_file()
+            and os.access(boltz_py, os.X_OK)
+            and any((backend_root / ".boltz_venv" / "lib").glob("python*/site-packages/boltz/main.py"))
+        ):
+            return str(boltz_py)
     return shutil.which("boltz")
 
 

@@ -297,6 +297,10 @@ def get_local_gpu_engines_status() -> Dict[str, Any]:
     cell_ready = bool(cuda_ok and transformers_ok and cell_cached)
     boltz_local_ready = bool(cuda_ok and (boltz_cli or boltz_pkg))
 
+    tx_setup_cmd = (
+        "python -c \"from huggingface_hub import snapshot_download; "
+        "print(snapshot_download('google/txgemma-2b-predict'))\""
+    )
     engines = [
         {
             "id": "admet_ai",
@@ -329,7 +333,7 @@ def get_local_gpu_engines_status() -> Dict[str, Any]:
                     if p
                 )
             ).strip(),
-            "setup_command": "C:\\mollab\\backend\\.venv\\Scripts\\python.exe -c \"from huggingface_hub import snapshot_download; print(snapshot_download('google/txgemma-2b-predict'))\"",
+            "setup_command": tx_setup_cmd,
         },
         {
             "id": "cellgemma",
@@ -771,7 +775,7 @@ def run_txgemma_consensus(
         "engine_used": engine_used,
         "is_llm_second_opinion": is_llm_second_opinion,
         "agreement_pct": agreement_pct,
-        "setup_command": "C:\\mollab\\backend\\.venv\\Scripts\\python.exe -c \"from huggingface_hub import snapshot_download; print(snapshot_download('google/txgemma-2b-predict'))\"",
+        "setup_command": "python -c \"from huggingface_hub import snapshot_download; print(snapshot_download('google/txgemma-2b-predict'))\"",
         "warnings": warnings,
         "comparisons": comparisons,
         "cached": False,

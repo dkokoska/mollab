@@ -94,10 +94,14 @@ def find_molscribe_python() -> Optional[Path]:
     if importlib.util.find_spec("molscribe") is not None:
         return Path(sys.executable)
 
-    candidates = [
-        _BACKEND_DIR / ".molscribe_venv" / "Scripts" / "python.exe",
-        _BACKEND_DIR / ".molscribe_venv" / "bin" / "python",
-    ]
+    if os.name == "nt":
+        candidates = [
+            _BACKEND_DIR / ".molscribe_venv" / "Scripts" / "python.exe",
+        ]
+    else:
+        candidates = [
+            _BACKEND_DIR / ".molscribe_venv" / "bin" / "python",
+        ]
     for cand in candidates:
         if cand.exists() and cand.is_file() and _check_python_has_molscribe(cand):
             return cand
@@ -152,11 +156,16 @@ def get_structure_ocr_status() -> Dict[str, Any]:
     else:
         mode = "Unavailable (install .molscribe_venv or add GEMINI_API_KEY)"
 
+    venv_py = (
+        "backend/.molscribe_venv/Scripts/python.exe"
+        if os.name == "nt"
+        else "backend/.molscribe_venv/bin/python"
+    )
     setup_cmd = (
         ""
         if molscribe_ready
         else "uv venv backend/.molscribe_venv --python 3.11; "
-        "uv pip install --python backend/.molscribe_venv/Scripts/python.exe torch timm huggingface_hub Pillow rdkit "
+        f"uv pip install --python {venv_py} torch timm huggingface_hub Pillow rdkit "
         "git+https://github.com/thomas0809/MolScribe.git"
     )
 

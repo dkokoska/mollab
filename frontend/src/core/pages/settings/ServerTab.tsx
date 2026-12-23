@@ -74,7 +74,9 @@ export const ServerTab: React.FC = () => {
       if (action === "stop") {
         setPhase("stopped");
         setPhaseMsg(
-          "MolLab server shutdown initiated. Run .\\manage.ps1 start on the host PC to start it again."
+          status?.platform === "Windows"
+            ? "MolLab server shutdown initiated. Run .\\manage.ps1 start on the host PC to start it again."
+            : "MolLab server shutdown initiated. Restart mollab.service or run ./start.sh on the host to start it again."
         );
         return;
       }
@@ -121,7 +123,7 @@ export const ServerTab: React.FC = () => {
             setLogTab("control");
           }
         }
-        setPhaseMsg("Server did not respond within timeout. Check control log or .run/server.err.log on host.");
+        setPhaseMsg("Server did not respond within timeout. Check control log or server logs on host.");
       }
     } catch (err) {
       setPhase("error");
@@ -166,7 +168,7 @@ export const ServerTab: React.FC = () => {
               <div className="font-bold">{phaseMsg}</div>
               {inTransition && (
                 <div className="text-[11px] opacity-80 tabular-nums">
-                  Waiting for new boot ID on port {status?.port ?? 8090} · {elapsedSec}s elapsed
+                  Waiting for new boot ID on port {status?.port ?? (window.location.port || 8003)} · {elapsedSec}s elapsed
                 </div>
               )}
             </div>
@@ -211,7 +213,15 @@ export const ServerTab: React.FC = () => {
             <div>
               <h2 className="text-sm font-semibold text-slate-100">MolLab Server Runtime</h2>
               <p className="text-[11px] text-slate-400">
-                Manage the FastAPI + Vite LAN server process via <code className="text-slate-300">manage.ps1</code> with zero-self-kill protection.
+                {status?.platform === "Windows" ? (
+                  <>
+                    Manage the FastAPI + Vite LAN server process via <code className="text-slate-300">manage.ps1</code> with zero-self-kill protection.
+                  </>
+                ) : (
+                  <>
+                    Inspect the FastAPI + Vite LAN server process (managed via <code className="text-slate-300">systemd mollab.service</code> or <code className="text-slate-300">start.sh</code> on Linux/macOS).
+                  </>
+                )}
               </p>
             </div>
           </div>

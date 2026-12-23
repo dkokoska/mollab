@@ -251,7 +251,7 @@ export const QuantumElectronicsLens: React.FC<Props> = ({
             <strong>Quantum Compute Error:</strong> {err}
             {(err.includes("404") || err.toLowerCase().includes("failed to fetch")) && (
               <span className="text-rose-200/80 ml-1">
-                (If you just updated MolLab, restart the backend with <code className="font-mono">.\manage.ps1 -Action restart -Port 8090</code>.)
+                (If you just updated MolLab, restart the backend — e.g. <code className="font-mono">sudo systemctl restart mollab.service</code> on Linux or <code className="font-mono">.\manage.ps1 -Action restart</code> on Windows.)
               </span>
             )}
           </div>

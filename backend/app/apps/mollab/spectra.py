@@ -1169,7 +1169,7 @@ def compute_quantum_ir(conn, smiles: str, force: bool = False) -> Dict[str, Any]
 
     xtb_bin = find_xtb_executable()
     if not xtb_bin:
-        raise RuntimeError("GFN2-xTB binary not found. Place xtb.exe under backend/mollab_data/bin/xtb/ or PATH.")
+        raise RuntimeError("GFN2-xTB binary not found. Install xtb on PATH (e.g. apt install xtb) or place the xtb binary under backend/mollab_data/bin/xtb/.")
 
     cache_key = f"spec_ir:{_QUANTUM_IR_CACHE_VER}:xtb68:{canon}"
     if not force:

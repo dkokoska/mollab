@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import shutil
 import socket
 import subprocess
 import time
@@ -73,10 +74,20 @@ def _write_last_control_action(payload: Dict[str, Any]) -> None:
         pass
 
 
-def get_server_status(port: int = 8090) -> Dict[str, Any]:
+def _default_port() -> int:
+    for env_key in ("MOLLAB_PORT", "PORT"):
+        raw = (os.getenv(env_key) or "").strip()
+        if raw.isdigit():
+            val = int(raw)
+            if 1024 <= val <= 65535:
+                return val
+    return 8090
+
+
+def get_server_status(port: Optional[int] = None) -> Dict[str, Any]:
     """Return live MolLab process, LAN URL, and restart capability status."""
     lan_ip = _detect_lan_ip()
-    eff_port = int(port) if port else 8090
+    eff_port = int(port) if port else _default_port()
     manage_ok = MANAGE_PS1.exists()
     return {
         "status": "ok",
@@ -111,12 +122,29 @@ def read_server_logs(tail_lines: int = 80) -> Dict[str, Any]:
     out_path = RUN_DIR / "server.log"
     err_path = RUN_DIR / "server.err.log"
     ctrl_path = RUN_DIR / "control_action.log"
+    stderr_lines = _tail_lines(err_path, n)
+    stderr_path_str = str(err_path)
+    if os.name != "nt" and not err_path.exists() and shutil.which("journalctl"):
+        try:
+            proc = subprocess.run(
+                ["journalctl", "-u", "mollab.service", "-n", str(n), "--no-pager"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=5,
+            )
+            if proc.returncode == 0 and proc.stdout and proc.stdout.strip():
+                stderr_lines = proc.stdout.splitlines()[-n:]
+                stderr_path_str = "journalctl -u mollab.service"
+        except Exception:
+            pass
     return {
         "stdout": _tail_lines(out_path, n),
-        "stderr": _tail_lines(err_path, n),
+        "stderr": stderr_lines,
         "control": _tail_lines(ctrl_path, n),
         "stdout_path": str(out_path),
-        "stderr_path": str(err_path),
+        "stderr_path": stderr_path_str,
         "control_path": str(ctrl_path),
     }
 
@@ -175,13 +203,13 @@ def _spawn_manage_action(action: str, port: int) -> None:
 def trigger_server_action(
     action: str,
     *,
-    port: int = 8090,
+    port: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Validate and schedule a detached restart, rebuild+restart, or stop via manage.ps1."""
     clean = (action or "").strip().lower()
     if clean not in VALID_SERVER_ACTIONS:
         raise ValueError("Invalid server action. Expected 'restart', 'rebuild', or 'stop'.")
-    eff_port = int(port)
+    eff_port = int(port) if port else _default_port()
     if eff_port < 1024 or eff_port > 65535:
         raise ValueError("Invalid server port (must be between 1024 and 65535).")
 

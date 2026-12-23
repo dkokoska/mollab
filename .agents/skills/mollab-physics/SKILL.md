@@ -12,7 +12,7 @@ description: Engineering invariants and numerical stability rules for MolLab's O
 - Separate the `6 ps` thermal warm-up when reporting `settle_shift_a` vs. `thermal_fluctuation_a`.
 
 ## GFN2-xTB & RDKit EHT (`quantum.py`)
-- Capture `xtb.exe` stdout/stderr safely as UTF-8 (`encoding="utf-8", errors="replace"` or raw bytes decode) — Windows `cp1252` fails `_readerthread`.
+- Capture `xtb` stdout/stderr safely as UTF-8 (`encoding="utf-8", errors="replace"` or raw bytes decode) — Windows `cp1252` fails `_readerthread`.
 - Sanitize backslashes inside `"program call"` fields before parsing xTB JSON output.
 - Symmetrize overlap/Hamiltonian matrices via `np.triu` before solving `scipy.linalg.eigh(H, S)` in RDKit EHT fallback.
 

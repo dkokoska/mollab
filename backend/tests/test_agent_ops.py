@@ -1186,3 +1186,53 @@ def test_agent_osmm_physics_tools_registration_and_execution(mollab_client, monk
         assert "3D-CNN" in d_sum
     finally:
         conn.close()
+
+
+def test_find_xtb_executable_ignores_windows_exe_on_posix(tmp_path, monkeypatch):
+    from app.apps.mollab import quantum
+
+    if quantum.os.name == "nt":
+        return
+
+    fake_xtb_exe = tmp_path / "bin" / "xtb" / "stage" / "bin" / "xtb.exe"
+    fake_xtb_exe.parent.mkdir(parents=True, exist_ok=True)
+    fake_xtb_exe.write_bytes(b"MZfake")
+    fake_xtb_exe.chmod(0o755)
+
+    monkeypatch.setattr(quantum, "MOLLAB_DATA_DIR", tmp_path)
+    monkeypatch.setattr(quantum.shutil, "which", lambda _name: None)
+    assert quantum.find_xtb_executable() is None
+
+
+def test_starter_deck_falls_back_from_windows_storage_dir(mollab_client, tmp_path, monkeypatch):
+    import gzip
+    from app.apps.mollab import db as mollab_db, starter_deck
+
+    mol_db, _, _, _ = mollab_client
+    fake_data_dir = tmp_path / "mollab_data"
+    ds_dir = fake_data_dir / "custom_datasets" / "migrated_slug"
+    ds_dir.mkdir(parents=True, exist_ok=True)
+    with gzip.open(ds_dir / "compounds.tsv.gz", "wt", encoding="utf-8") as gz:
+        gz.write("id\tname\tcanonical_smiles\tinchikey\ttarget_value\n")
+        gz.write("1\tEthanol\tCCO\tLFQSCWFLJHTTHZ-UHFFFAOYSA-N\t\n")
+
+    monkeypatch.setattr(starter_deck, "MOLLAB_DATA_DIR", fake_data_dir)
+    starter_deck._CUSTOM_ROWS_CACHE.clear()
+
+    conn = mollab_db.get_mollab_connection(mol_db)
+    try:
+        conn.execute(
+            """
+            INSERT INTO mollab_custom_datasets
+                (slug, name, kind, storage_dir, status, created_at, updated_at)
+            VALUES
+                ('migrated_slug', 'Migrated DS', 'descriptor_space', ?, 'ready', '2026-01-01', '2026-01-01')
+            """,
+            (r"C:\mollab\backend\mollab_data\custom_datasets\migrated_slug",),
+        )
+        conn.commit()
+        rows = starter_deck._load_custom_dataset_rows(conn)
+        assert ("Ethanol", "CCO", "Migrated DS") in rows
+    finally:
+        conn.close()
+        starter_deck._CUSTOM_ROWS_CACHE.clear()

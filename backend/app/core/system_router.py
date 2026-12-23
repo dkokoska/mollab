@@ -478,7 +478,7 @@ def read_system_health():
 
 @router.get("/server/status", response_model=ServerStatusResponse)
 def read_server_status(request: Request):
-    eff_port = request.url.port or 8090
+    eff_port = request.url.port or None
     return get_server_status(port=eff_port)
 
 
@@ -489,7 +489,7 @@ def get_server_logs_endpoint(tail: int = Query(80, ge=10, le=300)):
 
 @router.post("/server/action", response_model=ServerActionResponse)
 def post_server_action(payload: ServerActionRequest, request: Request):
-    eff_port = payload.port or request.url.port or 8090
+    eff_port = payload.port or request.url.port or None
     try:
         return trigger_server_action(payload.action, port=eff_port)
     except (ValueError, RuntimeError) as exc:

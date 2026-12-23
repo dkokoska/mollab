@@ -13,27 +13,27 @@ description: >-
 ## 1. Sync Standalone Demo & Embedded Data
 1. Confirm any promoted standalone-ready routes exist in `STANDALONE_TABS` in `frontend/src/App.tsx` and have offline seeds/fallbacks in `frontend/src/apps/mollab/standalone/localApi.ts`.
 2. Regenerate the curated demo JSON pack:
-   ```powershell
-   cd C:\mollab; .\backend\.venv\Scripts\python.exe backend\scripts\build_shareables.py --demo-only --skip-pdf --skip-office --skip-html
+   ```bash
+   cd /home/david/mollab && backend/.venv/bin/python backend/scripts/build_shareables.py --demo-only --skip-pdf --skip-office --skip-html
    ```
 
 ## 2. Run Full Verification Suite
 Execute tests, TypeScript check, production build, and offline portable build cleanly:
-```powershell
-cd C:\mollab\backend; .\.venv\Scripts\python.exe -m pytest -v
-cd C:\mollab\frontend; npx tsc --noEmit; npm run build
-$env:MOLLAB_PORTABLE_DEMO='1'; npm run build:portable; Remove-Item Env:MOLLAB_PORTABLE_DEMO -ErrorAction SilentlyContinue
-if (Test-Path 'C:\mollab\exports\portable_build') { Remove-Item -Recurse -Force 'C:\mollab\exports\portable_build' }
+```bash
+cd /home/david/mollab/backend && .venv/bin/python -m pytest -v
+cd /home/david/mollab/frontend && npx tsc --noEmit && npm run build
+cd /home/david/mollab/frontend && MOLLAB_PORTABLE_DEMO=1 npm run build:portable && rm -rf /home/david/mollab/exports/portable_build
 ```
 
 ## 3. Capture Refreshed `1440×900` Showcase Screenshots
 1. Ensure the local server serves the freshly built `frontend/dist`:
-   ```powershell
-   cd C:\mollab; .\manage.ps1 -Action restart -Port 8090
+   ```bash
+   sudo systemctl restart mollab.service
    ```
-   - If port `8090` is held by an elevated PID that `manage.ps1` cannot restart, spawn a temporary Uvicorn daemon on port `8096` (or `8092`) serving `frontend/dist` for screenshot capture without modifying `.run/server.pid`, then terminate it once screenshots are saved.
-2. Delegate screenshot capture to the `browser` subagent on `http://127.0.0.1:8090/` at `1440×900` with all tours/modals dismissed and charts/3D/SVG content settled.
-3. Verify visited origin and screenshot paths against `BROWSER_HOST_FACTS`, copy into `C:\mollab\docs\screenshots\`, and inspect **every** copied PNG via `read_file` to verify crisp dark-theme layout and zero label clipping/overlap before committing:
+   - On Windows hosts, use `.\manage.ps1 -Action restart -Port 8090`.
+   - If the live service cannot be restarted, spawn a temporary Uvicorn daemon on port `8096` (or `8092`) serving `frontend/dist` for screenshot capture without modifying `.run/server.pid`, then terminate it once screenshots are saved.
+2. Delegate screenshot capture to the `browser` subagent on `http://127.0.0.1:8003/` at `1440×900` with all tours/modals dismissed and charts/3D/SVG content settled.
+3. Verify visited origin and screenshot paths against `BROWSER_HOST_FACTS`, copy into `/home/david/mollab/docs/screenshots/`, and inspect **every** copied PNG via `read_file` to verify crisp dark-theme layout and zero label clipping/overlap before committing:
    - Refresh core numbered files (`01`–`04`) in place so links in `docs/walkthrough-24d.md` and `docs/presentation.html` stay intact; add new feature screens sequentially (`12-`, `13-`, ...).
 
 ## 4. Update `README.md` & Run Pre-Push Gate
