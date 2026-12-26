@@ -29,6 +29,12 @@ import { InfoTooltip } from "../components/InfoTooltip";
 import { QsarInspectorPanel } from "../components/QsarInspectorPanel";
 import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
 import { DiscoveryResultsPanel } from "./discovery/DiscoveryResultsPanel";
+import {
+  DiscoveryBuilderBlueprint,
+  type BlueprintGateItem,
+  type BlueprintRankingItem,
+  type BlueprintSourceItem,
+} from "./discovery/DiscoveryBuilderBlueprint";
 import { useAudienceMode } from "../useAudienceMode";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
@@ -206,7 +212,7 @@ export const DiscoveryPage: React.FC<Props> = ({
   domainProfile,
   learningMode = false,
   workingSet = [],
-  onChangeDomainProfile: _onChangeDomainProfile,
+  onChangeDomainProfile,
   projects,
   activeProjectId,
   incomingHandOff,
@@ -916,24 +922,269 @@ export const DiscoveryPage: React.FC<Props> = ({
 
   const selectedQsarObj =
     selectedQsarId !== "" ? qsarModels.find((m) => m.id === Number(selectedQsarId)) : undefined;
-  const scoringSummary = [
-    rankingMode === "active_learning" && selectedQsarObj
-      ? `MaxMin-UCB (${alStrategy})`
-      : use3dUsrcat
-      ? rewardScaffoldHops
-        ? "3D USRCAT (Hop-Boost)"
-        : "3D USRCAT"
-      : "2D Similarity",
-    selectedQsarObj ? `QSAR (${selectedQsarObj.name})` : null,
-    runAdmet ? "GPU ADMET-AI" : null,
-    maxPerScaffold > 0 ? `Max ${maxPerScaffold}/core` : null,
-  ].filter((x): x is string => Boolean(x));
 
   const validDoc2molRuns = useMemo(
     () => doc2molRuns.filter((d) => (d.validated_count ?? 0) > 0),
     [doc2molRuns]
   );
   const hiddenDoc2molCount = doc2molRuns.length - validDoc2molRuns.length;
+
+  const DOMAIN_DISPLAY_LABELS: Record<DomainProfileId, string> = {
+    agro_herbicide: "Crop · Herbicide",
+    agro_fungicide: "Crop · Fungicide",
+    agro_insecticide: "Crop · Insecticide",
+    pharma: "Pharma · Oral Drugs",
+    pharma_cns: "Pharma · CNS / Brain",
+    pharma_oncology: "Pharma · Oncology / Kinase",
+  };
+  const domainLabel = DOMAIN_DISPLAY_LABELS[domainProfile] ?? domainProfile;
+
+  const blueprintSources: BlueprintSourceItem[] = [];
+  if (includeStarter) {
+    blueprintSources.push({
+      id: "starter",
+      label: isAgro ? "Agro Starter Pool" : "Pharma Starter Pool",
+      detail: isAgro ? "30" : "30 Oral/CNS/Onc/AMR",
+      onRemove: () => setIncludeStarter(false),
+    });
+  }
+  if (isAgro && includeLocalAgroPool) {
+    blueprintSources.push({
+      id: "local_agro",
+      label: "Local Agro Pool",
+      detail: "~250 MoA/ApisTox/EFSA",
+      onRemove: () => setIncludeLocalAgroPool(false),
+    });
+  }
+  if (includeActiveProject && activeProject) {
+    blueprintSources.push({
+      id: "active_project",
+      label: `Project: ${activeProject.name}`,
+      detail: `${activeProject.compound_count}`,
+      onRemove: () => setIncludeActiveProject(false),
+    });
+  }
+  if (includeWorkingSet && workingSet.length > 0) {
+    blueprintSources.push({
+      id: "working_set",
+      label: "Working Set",
+      detail: `${workingSet.length}`,
+      onRemove: () => setIncludeWorkingSet(false),
+    });
+  }
+  for (const dsId of selectedCustomDatasetIds) {
+    const ds = customDatasets.find((d) => d.id === dsId);
+    if (!ds) continue;
+    const filters = [
+      customMwMin || customMwMax ? `MW ${customMwMin || "0"}–${customMwMax || "∞"}` : "",
+      customClogpMin || customClogpMax ? `LogP ${customClogpMin || "-∞"}–${customClogpMax || "∞"}` : "",
+      customTpsaMax ? `TPSA≤${customTpsaMax}` : "",
+    ]
+      .filter(Boolean)
+      .join(", ");
+    blueprintSources.push({
+      id: `ds_${dsId}`,
+      label: shortDatasetLabel(ds.name),
+      detail: filters ? `cap ${customDatasetLimit} · ${filters}` : `cap ${customDatasetLimit}`,
+      onRemove: () => setSelectedCustomDatasetIds((prev) => prev.filter((id) => id !== dsId)),
+    });
+  }
+  if (bricsSeedsText.trim()) {
+    blueprintSources.push({
+      id: "brics",
+      label: "BRICS Scaffold Hops",
+      detail: `up to ${bricsMax}`,
+      onRemove: () => setBricsSeedsText(""),
+    });
+  }
+  if (libraryFile) {
+    blueprintSources.push({
+      id: "file",
+      label: `File: ${libraryFile.name}`,
+      onRemove: () => setLibraryFile(null),
+    });
+  }
+  if (publicQuery.trim()) {
+    blueprintSources.push({
+      id: "chembl",
+      label: `ChEMBL: "${publicQuery.trim()}"`,
+      detail: "up to 60",
+      onRemove: () => setPublicQuery(""),
+    });
+  }
+  if (rawSmilesText.trim()) {
+    blueprintSources.push({
+      id: "raw_smiles",
+      label: "Pasted SMILES",
+      detail: `${rawCount}`,
+      onRemove: () => setRawSmilesText(""),
+    });
+  }
+  if (moaGroupCode.trim()) {
+    blueprintSources.push({
+      id: "moa_grp",
+      label: `MoA Target: ${moaGroupCode.trim()}`,
+      onRemove: () => {
+        setMoaGroupCode("");
+        setSelectedMoaCode("");
+      },
+    });
+  }
+
+  const blueprintGates: BlueprintGateItem[] = [];
+  if (requiredSmarts.trim()) {
+    blueprintGates.push({
+      id: "req_smarts",
+      label: `Must match SMARTS: ${requiredSmarts.trim()}`,
+      tone: "cyan",
+      onRemove: () => setRequiredSmarts(""),
+    });
+  }
+  if (filterPatentOverlaps || excludeDoc2molIds.length > 0) {
+    blueprintGates.push({
+      id: "fto",
+      label: `Drop Patent Overlaps > ${patentCutoff} (${excludeDoc2molIds.length} doc${excludeDoc2molIds.length === 1 ? "" : "s"})`,
+      tone: "amber",
+      onRemove: () => {
+        setFilterPatentOverlaps(false);
+        setExcludeDoc2molIds([]);
+      },
+    });
+  }
+  if (pruneHighAlerts) {
+    blueprintGates.push({
+      id: "high_alerts",
+      label: "No High-Severity Alerts",
+      tone: "rose",
+      onRemove: () => setPruneHighAlerts(false),
+    });
+  }
+  if (strictAlertSuites) {
+    blueprintGates.push({
+      id: "strict_suites",
+      label: "Strict NIH + ChEMBL Suites",
+      tone: "rose",
+      onRemove: () => setStrictAlertSuites(false),
+    });
+  }
+  if (isAgro) {
+    if (pruneEcotoxHazards) {
+      blueprintGates.push({ id: "ecotox", label: "No High Bee / Aquatic / EU Ban", tone: "amber", onRemove: () => setPruneEcotoxHazards(false) });
+    }
+    if (prunePmtVpvm) {
+      blueprintGates.push({ id: "pmt", label: "No CLP PMT / vPvM", tone: "emerald", onRemove: () => setPrunePmtVpvm(false) });
+    }
+    if (pruneTfaTriazole) {
+      blueprintGates.push({ id: "tfa", label: "No -CF3 / Triazole Precursors", tone: "emerald", onRemove: () => setPruneTfaTriazole(false) });
+    }
+    if (pruneEuNonApprovable) {
+      blueprintGates.push({ id: "eu_na", label: "No EU Not Approvable", tone: "emerald", onRemove: () => setPruneEuNonApprovable(false) });
+    }
+    if (pruneInPlantaBottlenecks) {
+      blueprintGates.push({ id: "in_planta", label: "No Severe In Planta Bottlenecks", tone: "cyan", onRemove: () => setPruneInPlantaBottlenecks(false) });
+    }
+  } else {
+    if (pruneHighHerg) {
+      blueprintGates.push({ id: "herg", label: "hERG ≤ 0.50", tone: "rose", onRemove: () => setPruneHighHerg(false) });
+    }
+    if (pruneHighDiliAmes) {
+      blueprintGates.push({ id: "dili_ames", label: "DILI / AMES ≤ 0.50", tone: "amber", onRemove: () => setPruneHighDiliAmes(false) });
+    }
+    if (requireCnsMpo4) {
+      blueprintGates.push({ id: "cns_mpo", label: "CNS MPO ≥ 4.0", tone: "cyan", onRemove: () => setRequireCnsMpo4(false) });
+    }
+    if (pruneEmaEraRisk) {
+      blueprintGates.push({ id: "ema_era", label: "No EMA ERA PBT / Aquatic Risk", tone: "emerald", onRemove: () => setPruneEmaEraRisk(false) });
+    }
+  }
+
+  const blueprintRanking: BlueprintRankingItem[] = [
+    {
+      id: "anchor",
+      label: moaGroupCode.trim()
+        ? `Anchor: ${moaGroupCode.trim()} ensemble`
+        : referenceSmiles.trim()
+        ? activeSmiles && referenceSmiles.trim() === activeSmiles.trim()
+          ? `Anchor: ${activeName || "Active"}`
+          : "Anchor: Custom SMILES"
+        : "Anchor: Broad (no single ref)",
+      tone: referenceSmiles.trim() || moaGroupCode.trim() ? "cyan" : "slate",
+    },
+    {
+      id: "mode",
+      label:
+        rankingMode === "active_learning" && selectedQsarObj
+          ? `Active Learning · ${alStrategy}`
+          : "Composite MPO Ranking",
+      tone: rankingMode === "active_learning" && selectedQsarObj ? "violet" : "emerald",
+    },
+    {
+      id: "shape",
+      label: use3dUsrcat
+        ? rewardScaffoldHops
+          ? "3D Shape + Hop-Boost"
+          : "3D Shape (USRCAT)"
+        : "2D Similarity",
+      tone: "cyan",
+    },
+  ];
+  if (selectedQsarObj) {
+    blueprintRanking.push({
+      id: "qsar",
+      label: `QSAR: ${selectedQsarObj.name}`,
+      tone: "violet",
+    });
+  }
+  if (runAdmet) {
+    blueprintRanking.push({ id: "admet", label: "GPU ADMET-AI", tone: "cyan" });
+  }
+  blueprintRanking.push({
+    id: "div",
+    label: maxPerScaffold > 0 ? `Max ${maxPerScaffold} per core` : "No scaffold cap",
+    tone: "slate",
+  });
+  blueprintRanking.push({ id: "topn", label: `Top ${topN} hits`, tone: "emerald" });
+
+  const blueprintRawParams: Record<string, string | number | boolean | null> = {
+    domain_profile: domainProfile,
+    include_starter_library: includeStarter,
+    include_local_agro_pool: isAgro ? includeLocalAgroPool : false,
+    source_project_id: includeActiveProject && activeProject ? activeProject.id : null,
+    working_set_count: includeWorkingSet ? workingSet.length : null,
+    custom_dataset_ids: selectedCustomDatasetIds.join(",") || null,
+    custom_dataset_limit: selectedCustomDatasetIds.length > 0 ? customDatasetLimit : null,
+    custom_mw_min: customMwMin || null,
+    custom_mw_max: customMwMax || null,
+    custom_clogp_min: customClogpMin || null,
+    custom_clogp_max: customClogpMax || null,
+    custom_tpsa_max: customTpsaMax || null,
+    required_smarts: requiredSmarts.trim() || null,
+    brics_max_generated: bricsSeedsText.trim() ? bricsMax : null,
+    public_query: publicQuery.trim() || null,
+    reference_smiles: referenceSmiles.trim() ? referenceSmiles.trim().slice(0, 24) : null,
+    moa_group_code: moaGroupCode.trim() || null,
+    use_3d_usrcat: use3dUsrcat,
+    reward_scaffold_hops: rewardScaffoldHops,
+    filter_patent_overlaps: filterPatentOverlaps,
+    patent_tanimoto_cutoff: filterPatentOverlaps ? patentCutoff : null,
+    exclude_doc2mol_ids: excludeDoc2molIds.join(",") || null,
+    prune_high_alerts: pruneHighAlerts,
+    prune_ecotox_hazards: isAgro ? pruneEcotoxHazards : false,
+    prune_pmt_vpvm: isAgro ? prunePmtVpvm : false,
+    prune_tfa_triazole: isAgro ? pruneTfaTriazole : false,
+    prune_eu_non_approvable: isAgro ? pruneEuNonApprovable : false,
+    prune_in_planta_bottlenecks: isAgro ? pruneInPlantaBottlenecks : false,
+    prune_high_herg: !isAgro ? pruneHighHerg : false,
+    prune_high_dili_ames: !isAgro ? pruneHighDiliAmes : false,
+    require_cns_mpo_4: !isAgro ? requireCnsMpo4 : false,
+    prune_ema_era_risk: !isAgro ? pruneEmaEraRisk : false,
+    qsar_model_id: selectedQsarId === "" ? null : Number(selectedQsarId),
+    ranking_mode: rankingMode,
+    al_strategy: rankingMode === "active_learning" ? alStrategy : null,
+    run_admet: runAdmet,
+    max_per_scaffold: maxPerScaffold > 0 ? maxPerScaffold : null,
+    top_n: topN,
+  };
 
   const hasAdvancedSourceValues = Boolean(
     libraryFile || publicQuery.trim() || rawSmilesText.trim()
@@ -998,11 +1249,28 @@ export const DiscoveryPage: React.FC<Props> = ({
       {/* MAIN WIDE-NET DISCOVERY FUNNEL */}
       <section className="space-y-4">
         {showFunnelConfig && (
-        <div data-tour="discovery-funnel" className="bg-[#0d1424] border border-cyan-500/25 rounded-xl p-4 space-y-3.5">
-          <div className="-mx-4 -mt-4 px-4 py-3 rounded-t-xl bg-gradient-to-r from-cyan-500/15 via-slate-900/80 to-emerald-500/10 border-b border-cyan-500/25 flex flex-wrap items-center justify-between gap-2">
+        <div
+          data-tour="discovery-funnel"
+          className={`bg-[#0d1424] rounded-xl p-4 space-y-3.5 border transition-colors ${
+            isAgro ? "border-emerald-500/30" : "border-violet-500/35"
+          }`}
+        >
+          <div
+            className={`-mx-4 -mt-4 px-4 py-3 rounded-t-xl border-b flex flex-wrap items-center justify-between gap-2 transition-colors ${
+              isAgro
+                ? "bg-gradient-to-r from-emerald-500/15 via-slate-900/80 to-cyan-500/10 border-emerald-500/25"
+                : "bg-gradient-to-r from-violet-500/18 via-slate-900/80 to-cyan-500/10 border-violet-500/30"
+            }`}
+          >
             <div className="flex flex-wrap items-center gap-2">
-              <span className="p-1.5 rounded-lg bg-cyan-500/15 border border-cyan-400/40 shrink-0">
-                <Radar className="w-4 h-4 text-cyan-300" />
+              <span
+                className={`p-1.5 rounded-lg border shrink-0 ${
+                  isAgro
+                    ? "bg-emerald-500/15 border-emerald-400/40"
+                    : "bg-violet-500/15 border-violet-400/40"
+                }`}
+              >
+                <Radar className={`w-4 h-4 ${isAgro ? "text-emerald-300" : "text-violet-300"}`} />
               </span>
               <h2 className="text-[15px] font-bold tracking-tight text-white">
                 Wide-Net Hit Discovery Funnel
@@ -1010,8 +1278,8 @@ export const DiscoveryPage: React.FC<Props> = ({
               <InfoTooltip term="admet_physchem" showIcon>
                 <span className="text-[11px] text-slate-400">
                   {audience === "plain"
-                    ? "Generates & screens new candidate molecules through safety, patent, and 3D shape gates."
-                    : "Ingest SDF/CSV/ChEMBL + BRICS scaffold hops -> Patent Novelty & Tice/Ro5 Filter -> 3D USRCAT + Local QSAR + GPU ADMET-AI"}
+                    ? "Generates & screens candidate molecules through safety, patent, and 3D shape gates."
+                    : "Ingest pools + BRICS hops -> Patent/SMARTS/Safety Gates -> 3D USRCAT + QSAR / Active Learning + GPU ADMET-AI"}
                 </span>
               </InfoTooltip>
             </div>
@@ -1044,6 +1312,74 @@ export const DiscoveryPage: React.FC<Props> = ({
                 </button>
               )}
             </div>
+          </div>
+
+          {/* Prominent Crop Protection / Human Pharma Track Switcher */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 bg-slate-900/65 border border-slate-800 rounded-xl px-3 py-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="inline-flex rounded-lg bg-slate-950 border border-slate-700 p-0.5 text-[11.5px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isAgro) onChangeDomainProfile?.("agro_herbicide");
+                  }}
+                  className={`px-3 py-1.5 rounded-md font-bold transition ${
+                    isAgro
+                      ? "bg-emerald-500/25 text-emerald-100 border border-emerald-400/60 shadow-sm"
+                      : "text-slate-400 hover:text-slate-200 border border-transparent"
+                  }`}
+                >
+                  Crop Protection
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isAgro) onChangeDomainProfile?.("pharma");
+                  }}
+                  className={`px-3 py-1.5 rounded-md font-bold transition ${
+                    !isAgro
+                      ? "bg-violet-500/25 text-violet-100 border border-violet-400/60 shadow-sm"
+                      : "text-slate-400 hover:text-slate-200 border border-transparent"
+                  }`}
+                >
+                  Human Pharma
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1 text-[10.5px]">
+                {(isAgro
+                  ? [
+                      { id: "agro_herbicide" as DomainProfileId, label: "Herbicide" },
+                      { id: "agro_fungicide" as DomainProfileId, label: "Fungicide" },
+                      { id: "agro_insecticide" as DomainProfileId, label: "Insecticide" },
+                    ]
+                  : [
+                      { id: "pharma" as DomainProfileId, label: "Oral Drugs" },
+                      { id: "pharma_cns" as DomainProfileId, label: "CNS / Brain" },
+                      { id: "pharma_oncology" as DomainProfileId, label: "Oncology / Kinase" },
+                    ]
+                ).map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => onChangeDomainProfile?.(sub.id)}
+                    className={`px-2.5 py-1 rounded-full border font-semibold transition ${
+                      domainProfile === sub.id
+                        ? isAgro
+                          ? "bg-emerald-500/15 border-emerald-400/50 text-emerald-200"
+                          : "bg-violet-500/20 border-violet-400/55 text-violet-200"
+                        : "bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {audience !== "chemist" && (
+              <span className="text-[10.5px] text-slate-400">
+                Switch between Crop Protection &amp; Human Pharma anytime — pools, targets &amp; safety gates adapt automatically.
+              </span>
+            )}
           </div>
 
           {/* 1-Click Chemist Mission Presets */}
@@ -2169,25 +2505,18 @@ export const DiscoveryPage: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Pre-Flight Funnel Summary Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-slate-950/75 border border-slate-800 text-[10.5px] text-slate-300">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-semibold text-cyan-300">Pre-Flight:</span>
-              <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-100 font-mono">
-                ~{estimatedCandidates} candidates
-              </span>
-              <span className="text-slate-500">&rarr;</span>
-              <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-amber-200">
-                {activeGatesCount} elimination gate{activeGatesCount === 1 ? "" : "s"}
-              </span>
-              <span className="text-slate-500">&rarr;</span>
-              <span className="text-emerald-200 font-medium">
-                {scoringSummary.join(" + ")}
-              </span>
-              <span className="text-slate-500">&rarr;</span>
-              <span className="font-mono text-cyan-200">Top {topN}</span>
-            </div>
-          </div>
+          {/* Live Discovery Builder Blueprint */}
+          <DiscoveryBuilderBlueprint
+            isAgro={isAgro}
+            domainLabel={domainLabel}
+            audience={audience}
+            estimatedCandidates={estimatedCandidates}
+            topN={topN}
+            sources={blueprintSources}
+            gates={blueprintGates}
+            ranking={blueprintRanking}
+            rawParams={blueprintRawParams}
+          />
 
           {/* COLLAPSIBLE QSAR INSPECTOR & INSTANT PREDICTOR */}
           {showQsarInspector && selectedQsarId !== "" && (
