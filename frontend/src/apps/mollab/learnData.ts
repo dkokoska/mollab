@@ -197,13 +197,13 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
       },
       {
         id: "cap_hit_discovery",
-        title: "Wide-Net Hit Discovery Funnel & Pareto Scatter",
+        title: "Wide-Net Hit Discovery Funnel & Live Blueprint",
         badge: "Upgraded",
         domains: ["agro", "pharma"],
-        plainQuestion: "What known or similar molecules already exist—and how can I filter for safety, rank by uncertainty, and avoid competitor patents?",
-        plainOutcome: "Screens domain-matched Agro or Pharma pools, pre-filtered ChemDiv 33k, your Active Project, or Working Set; applies In Planta or Pharma safety gates; ranks with Composite MPO or Active-Learning MaxMin-UCB; and plots an interactive Pareto frontier.",
+        plainQuestion: "What known or similar molecules already exist—and how can I switch between Crop Protection & Human Pharma, preview every filter, and pick top trade-offs?",
+        plainOutcome: "Includes a prominent Crop Protection | Human Pharma track switcher, a live Discovery Builder Blueprint explaining each run in plain English with removable pills, pre-filtered ChemDiv 33k, Active-Learning ranking, and an interactive Pareto frontier scatter.",
         chemistEngine: "Agro (30/280) & Pharma (30) starter pools + ChemDiv 33k cached MW/cLogP/TPSA & core SMARTS pre-filters + Doc2Mol FTO exclusion + Tier-2 In Planta / hERG / DILI / CNS MPO / EMA ERA gates + MaxMin-UCB Active Learning + Recharts Pareto Scatter.",
-        highlights: ["Domain Pools & SMARTS", "MaxMin-UCB & In Planta", "Interactive Pareto Plot"],
+        highlights: ["Crop | Pharma Switcher", "Live Run Blueprint", "MaxMin-UCB & Pareto"],
         openAction: { label: "Open Hit Discovery", type: "discovery", domain: "agro_herbicide" },
         relatedLabId: "lab_activity_cliffs",
       },
@@ -890,11 +890,11 @@ export const GUIDED_LABS: GuidedLab[] = [
     steps: [
       {
         id: "sar_1",
-        title: "Explore the Wide-Net Hit Discovery Funnel",
+        title: "Build a Screen with the Track Switcher & Live Blueprint",
         instruction:
-          "Open Hit Discovery, browse the 4-column Cards view or Table view, and check each hit's Murcko Core badge (S1, S2...), HRAC/FRAC code, and OOD Novel-MoA score.",
+          "Open Hit Discovery, toggle between Crop Protection and Human Pharma right under the funnel header, pick a Mission Preset, and read the live Discovery Builder Blueprint sentence and removable pills before hitting Run Wide-Net Screen.",
         takeaway:
-          "A high OOD score means the molecule sits far outside known HRAC/FRAC/IRAC training clusters—riskier for known-target potency, but exciting for finding a brand-new Mode of Action.",
+          "The Discovery Builder translates technical filters (SMARTS, hERG, CNS MPO, PMT/vPvM, Active Learning) into a plain-English run summary so you always know what pools and knock-out rules will run.",
         action: {
           label: "Open Hit Discovery",
           type: "discovery",
@@ -918,6 +918,19 @@ export const GUIDED_LABS: GuidedLab[] = [
             { name: "Azoxystrobin", smiles: "COC=C(C(=O)OC)c1ccccc1Oc1cc(Oc2ccccc2C#N)ncn1" },
             { name: "Fluxapyroxad", smiles: "Cn1cc(C(=O)Nc2ccccc2-c2cc(F)c(F)c(F)c2)c(C(F)F)n1" },
           ],
+        },
+      },
+      {
+        id: "sar_3",
+        title: "Pick Winners with the Hit Discovery Pareto Scatter",
+        instruction:
+          "In Hit Discovery → Campaign Results, switch the view toggle from Table/Cards to Pareto, choose X/Y axes (e.g., Patent Novelty or In Planta vs. Composite/QSAR), hover dots to inspect dark 2D structures, and click Select Pareto Frontier to send top trade-offs to Compare or Batch Dock.",
+        takeaway:
+          "Clicking dots directly on the Pareto scatter syncs with the batch toolbar—letting you turn a 30–80 hit screen into a diverse, high-value shortlist in seconds.",
+        action: {
+          label: "Open Hit Discovery Pareto",
+          type: "discovery",
+          domain: "pharma",
         },
       },
     ],

@@ -78,6 +78,8 @@ def test_agro_screen_in_planta_scoring_and_smarts_filter(tmp_path, monkeypatch):
     scored = [h for h in res["hits"] if h.get("in_planta_score") is not None]
     assert len(scored) > 0
     for h in scored:
+        assert h["in_planta_score"] > 0
+        assert h.get("in_planta_bottleneck")
         assert h["in_planta_verdict"] != "translation_bottleneck"
 
     res_smarts = disc.run_wide_net_screen(

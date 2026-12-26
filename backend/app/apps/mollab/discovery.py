@@ -1020,12 +1020,22 @@ def run_wide_net_screen(
                         "include_pro_ester_comparison": False,
                     }
                 )
-                in_planta_score = round(float(ip_res.get("overall_score") or 0.0), 1)
+                ip_score_raw = (
+                    ip_res.get("overall_translation_score")
+                    if ip_res.get("overall_translation_score") is not None
+                    else ip_res.get("overall_score")
+                )
+                in_planta_score = round(float(ip_score_raw or 0.0), 1)
                 in_planta_verdict = str(ip_res.get("verdict") or "")
-                pb = ip_res.get("primary_bottleneck") or {}
-                if not pb and isinstance(ip_res.get("barriers"), list) and ip_res["barriers"]:
+                pb_title = str(
+                    ip_res.get("primary_bottleneck_plain")
+                    or ip_res.get("primary_bottleneck_label")
+                    or ""
+                ).strip()
+                if not pb_title and isinstance(ip_res.get("barriers"), list) and ip_res["barriers"]:
                     pb = min(ip_res["barriers"], key=lambda b: float(b.get("score") or 0.0))
-                in_planta_bottleneck = str(pb.get("plain_title") or pb.get("title") or "").strip() or None
+                    pb_title = str(pb.get("plain_title") or pb.get("title") or "").strip()
+                in_planta_bottleneck = pb_title or None
             except Exception:
                 pass
             if prune_in_planta_bottlenecks and in_planta_verdict == "translation_bottleneck":

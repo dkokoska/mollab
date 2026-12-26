@@ -12,7 +12,7 @@ from .gpu_models import get_local_gpu_engines_status
 
 MCP_PROTOCOL_VERSION = "2025-03-26"
 MCP_SERVER_NAME = "mollab-mcp"
-MCP_SERVER_VERSION = "2.12.1"
+MCP_SERVER_VERSION = "2.13.0"
 
 _TYPE_MAP = {
     "OBJECT": "object",
