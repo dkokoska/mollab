@@ -674,6 +674,14 @@ def dock_ligand_to_pdb(
                 else:
                     metal_status = "Not Coordinated (>4.0 A)"
 
+        from .pose_sanity import evaluate_pose_sanity
+
+        sanity_res = evaluate_pose_sanity(
+            molblock=molblock,
+            receptor_atoms=pocket_atoms,
+            expected_smiles=canonical,
+            strain_kcal_mol=strain_val,
+        )
         poses.append(
             {
                 "pose_rank": len(poses) + 1,
@@ -688,6 +696,7 @@ def dock_ligand_to_pdb(
                 "hbond_count": sum(1 for i in plif if i["interaction_type"] == "H-Bond"),
                 "molblock": molblock,
                 "interactions": plif,
+                "pose_sanity": sanity_res,
             }
         )
 

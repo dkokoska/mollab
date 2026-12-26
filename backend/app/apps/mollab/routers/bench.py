@@ -29,6 +29,7 @@ from ..models import (
     KineticsFitRequest,
     PlatePotencyAssayRequest,
     TitrationRequest,
+    TlcSimulateRequest,
 )
 
 router = APIRouter(prefix="/bench", tags=["bench"])
@@ -196,6 +197,21 @@ def run_bench_env_fate_assay(req: EnvFateAssayRequest):
             csv_text=req.csv_text,
             oc_pct=req.oc_pct,
             smiles=req.smiles,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/tlc-simulate", response_model=Dict[str, Any])
+def run_bench_tlc_simulate(req: TlcSimulateRequest):
+    from ..tlc_sim import simulate_tlc_plate
+
+    try:
+        return simulate_tlc_plate(
+            compounds=[{"name": c.name, "smiles": c.smiles} for c in req.compounds],
+            eluent_system=req.eluent_system,
+            polar_pct=req.polar_pct,
+            modifier=req.modifier,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

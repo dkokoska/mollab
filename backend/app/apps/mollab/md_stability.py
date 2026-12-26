@@ -557,15 +557,34 @@ def run_pose_stability_md(
     system.addForce(restraint)
     system.addForce(inter_force)
 
-    # Prepare contact analysis metadata for receptor shell
+    # Prepare contact analysis metadata for receptor shell (ProLIF-style interaction families)
     metal_indices_in_shell = [
         idx_r for idx_r, r_atom in enumerate(shell_atoms) if str(r_atom.get("element") or "").upper() in _METAL_ELEMS
     ]
     rec_residues = [str(r_atom.get("residue") or "UNK") for r_atom in shell_atoms]
     rec_polar = [bool(r_atom.get("donor") or r_atom.get("acceptor") or r_atom.get("pos") or r_atom.get("neg")) for r_atom in shell_atoms]
+    rec_charged = [bool(r_atom.get("pos") or r_atom.get("neg") or str(r_atom.get("residue") or "").upper()[:3] in ("ARG", "LYS", "ASP", "GLU")) for r_atom in shell_atoms]
+    rec_arom = [str(r_atom.get("residue") or "").upper()[:3] in ("PHE", "TYR", "TRP", "HIS") and str(r_atom.get("element") or "").upper() in ("C", "N") for r_atom in shell_atoms]
+    rec_ons = [str(r_atom.get("element") or "").upper() in ("O", "N", "S") for r_atom in shell_atoms]
+
     lig_polar_heavy = [mol_h.GetAtomWithIdx(i).GetSymbol().upper() in ("O", "N", "S", "P") for i in range(n_heavy)]
+    lig_arom_heavy = [bool(mol_h.GetAtomWithIdx(i).GetIsAromatic()) for i in range(n_heavy)]
+    lig_hal_heavy = [mol_h.GetAtomWithIdx(i).GetSymbol().upper() in ("CL", "BR", "I") for i in range(n_heavy)]
+    lig_charged_heavy = [
+        abs(int(mol_h.GetAtomWithIdx(i).GetFormalCharge())) > 0
+        or mol_h.GetAtomWithIdx(i).GetSymbol().upper() in ("N", "O")
+        for i in range(n_heavy)
+    ]
     lig_polar_mask = np.array(lig_polar_heavy, dtype=bool)
     rec_polar_mask = np.array(rec_polar, dtype=bool)
+    _FAMILY_CODE = {
+        "Metal Anchor": "M",
+        "Salt Bridge": "S",
+        "H-Bond": "H",
+        "Pi-Stacking": "P",
+        "Halogen Bond": "X",
+        "Hydrophobic": "C",
+    }
 
     tsr_norm_set = set()
     if target_meta and target_meta.get("resistance_sites"):
@@ -646,12 +665,23 @@ def run_pose_stability_md(
                     best_d = float(r_dists[best_i])
                     r_atom = shell_atoms[idx_r]
                     elem = str(r_atom.get("element") or "").upper()
+                    ctype = ""
+                    cutoff_d = 0.0
                     if elem in _METAL_ELEMS and lig_polar_heavy[best_i] and best_d <= 3.0:
                         ctype = "Metal Anchor"
                         cutoff_d = 3.0
+                    elif rec_charged[idx_r] and lig_charged_heavy[best_i] and (r_atom.get("pos") or r_atom.get("neg")) and best_d <= 4.0 and abs(int(mol_h.GetAtomWithIdx(best_i).GetFormalCharge())) > 0:
+                        ctype = "Salt Bridge"
+                        cutoff_d = 4.0
                     elif rec_polar_mask[idx_r] and lig_polar_heavy[best_i] and best_d <= 3.6:
                         ctype = "H-Bond"
                         cutoff_d = 3.6
+                    elif rec_ons[idx_r] and lig_hal_heavy[best_i] and best_d <= 3.6:
+                        ctype = "Halogen Bond"
+                        cutoff_d = 3.6
+                    elif rec_arom[idx_r] and lig_arom_heavy[best_i] and best_d <= 5.0:
+                        ctype = "Pi-Stacking"
+                        cutoff_d = 5.0
                     elif best_d <= 4.1:
                         ctype = "Hydrophobic"
                         cutoff_d = 4.1
@@ -665,7 +695,7 @@ def run_pose_stability_md(
                             per_res_min[res_lbl] = (best_d, ctype)
 
                 for res_lbl, (bd, ctype) in per_res_min.items():
-                    hit_map.setdefault(res_lbl, []).append((bd, ctype))
+                    hit_map.setdefault(res_lbl, []).append((frame_idx, bd, ctype))
 
                 f_mol = Chem.Mol(heavy_mol)
                 conf = f_mol.GetConformer()
@@ -734,15 +764,17 @@ def run_pose_stability_md(
     tail_rmsds = rmsds[half_idx:] if len(rmsds) > 1 else rmsds
     thermal_fluctuation_a = round(float(np.std(tail_rmsds)), 2)
 
-    # Contact occupancy summary
+    # Contact occupancy summary + ProLIF-style per-frame barcode
     occupancies: List[Dict[str, Any]] = []
     for res_lbl, hits in res_hit_frames.items():
         occ_pct = round((len(hits) / float(frames_target)) * 100.0, 1)
-        mean_d = round(float(np.mean([h[0] for h in hits])), 2)
-        # Most frequent contact type for residue
+        mean_d = round(float(np.mean([h[1] for h in hits])), 2)
         counts_t: Dict[str, int] = {}
-        for _, ct in hits:
+        frame_hits = [""] * frames_target
+        for f_i, _, ct in hits:
             counts_t[ct] = counts_t.get(ct, 0) + 1
+            if 0 <= f_i < frames_target:
+                frame_hits[f_i] = _FAMILY_CODE.get(ct, "C")
         dom_type = max(counts_t.items(), key=lambda kv: kv[1])[0]
         res_norm = "".join(ch for ch in res_lbl.upper() if ch.isalnum())
         is_tsr = any(tsr in res_norm or res_norm in tsr for tsr in tsr_norm_set if len(tsr) >= 4)
@@ -753,6 +785,7 @@ def run_pose_stability_md(
                 "occupancy_pct": occ_pct,
                 "mean_distance_a": mean_d,
                 "is_tsr_site": is_tsr,
+                "frame_hits": frame_hits,
             }
         )
     occupancies.sort(key=lambda x: (-x["occupancy_pct"], x["mean_distance_a"]))

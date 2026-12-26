@@ -84,6 +84,7 @@ class DockingPose(BaseModel):
     hbond_count: int
     molblock: str
     interactions: List[DockingInteraction] = Field(default_factory=list)
+    pose_sanity: Optional[Dict[str, Any]] = None
     cnn_pose_score: Optional[float] = None
     cnn_affinity_pkd: Optional[float] = None
     cnn_affinity_kcal: Optional[float] = None
@@ -506,6 +507,25 @@ class PoseStabilityContactOccupancy(BaseModel):
     occupancy_pct: float
     mean_distance_a: float
     is_tsr_site: bool = False
+    frame_hits: List[str] = Field(default_factory=list)
+
+
+class PoseSanityRequest(BaseModel):
+    molblock: str
+    pdb_id: Optional[str] = None
+    expected_smiles: Optional[str] = None
+    strain_kcal_mol: Optional[float] = None
+
+
+class PoseSanityResponse(BaseModel):
+    verdict: str
+    passed_count: int
+    total_checks: int
+    pass_rate_pct: float
+    failed_checks: List[str] = Field(default_factory=list)
+    checks: List[Dict[str, Any]] = Field(default_factory=list)
+    plain_summary: str = ""
+    chemist_summary: str = ""
 
 
 class PoseStabilityResponse(BaseModel):

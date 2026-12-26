@@ -856,3 +856,46 @@ async def benchmark_featurizers_endpoint(payload: FeaturizerBenchmarkRequest):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/qsar/audit-dataset", response_model=Dict[str, Any])
+def audit_qsar_dataset_endpoint(payload: Dict[str, Any]):
+    from ..qsar_hygiene import audit_qsar_dataset
+
+    try:
+        return audit_qsar_dataset(
+            csv_text=payload.get("csv_text"),
+            rows=payload.get("rows"),
+            smiles_col=str(payload.get("smiles_col") or ""),
+            target_col=str(payload.get("target_col") or ""),
+            name_col=str(payload.get("name_col") or ""),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/qsar/active-learning-batch", response_model=Dict[str, Any])
+def active_learning_batch_endpoint(payload: Dict[str, Any]):
+    from ..qsar_hygiene import pick_active_learning_batch
+
+    conn = get_mollab_connection()
+    try:
+        model_id = int(payload.get("model_id") or 0)
+        if model_id <= 0:
+            raise ValueError("Select a valid trained QSAR model.")
+        candidates = payload.get("candidates") or []
+        return pick_active_learning_batch(
+            conn,
+            model_id=model_id,
+            candidates=candidates,
+            batch_size=int(payload.get("batch_size") or 6),
+            explore_weight=float(payload.get("explore_weight") if payload.get("explore_weight") is not None else 0.5),
+            diversity_weight=float(payload.get("diversity_weight") if payload.get("diversity_weight") is not None else 0.35),
+            goal=str(payload.get("goal") or "maximize"),
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()

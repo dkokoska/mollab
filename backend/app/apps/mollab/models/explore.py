@@ -313,3 +313,47 @@ class HplcScoutResponse(BaseModel):
     gradient_points: List[HplcGradientPoint] = Field(default_factory=list)
     plain_summary: str = ""
     chemist_detail: str = ""
+
+
+class NmrImpuritiesRequest(BaseModel):
+    peaks_ppm: List[float] = Field(default_factory=list)
+    solvent: str = "CDCl3"
+    nucleus: str = "1H"
+    tolerance_ppm: Optional[float] = None
+
+
+class QnmrPurityRequest(BaseModel):
+    analyte_integral: float = Field(..., gt=0)
+    std_integral: float = Field(..., gt=0)
+    analyte_protons: float = Field(..., gt=0)
+    std_protons: float = Field(..., gt=0)
+    analyte_mw: Optional[float] = None
+    analyte_smiles: Optional[str] = None
+    std_mw: float = Field(..., gt=0)
+    analyte_mass_mg: float = Field(..., gt=0)
+    std_mass_mg: float = Field(..., gt=0)
+    std_purity_pct: float = Field(99.5, gt=0, le=105.0)
+
+
+class NmrCandidateInput(BaseModel):
+    name: str = ""
+    smiles: str
+
+
+class NmrRankCandidatesRequest(BaseModel):
+    exp_h_ppm: List[float] = Field(default_factory=list)
+    exp_c_ppm: List[float] = Field(default_factory=list)
+    candidates: List[NmrCandidateInput] = Field(default_factory=list)
+    solvent: str = "CDCl3"
+
+
+class TlcCompoundInput(BaseModel):
+    name: str = ""
+    smiles: str
+
+
+class TlcSimulateRequest(BaseModel):
+    compounds: List[TlcCompoundInput] = Field(default_factory=list)
+    eluent_system: str = "hexane_etoac"
+    polar_pct: float = Field(30.0, ge=0.0, le=100.0)
+    modifier: str = "none"

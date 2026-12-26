@@ -200,3 +200,16 @@ export interface ServerActionResponse {
   previous_pid: number;
   message: string;
 }
+
+export interface McpServerInfoResponse {
+  server_name: string;
+  server_version: string;
+  protocol_version: string;
+  endpoint_url: string;
+  stdio_script: string;
+  tool_count: number;
+  resource_count: number;
+  tool_names: string[];
+  http_client_config: Record<string, unknown>;
+  stdio_client_config: Record<string, unknown>;
+}

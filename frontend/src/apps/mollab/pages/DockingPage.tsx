@@ -212,6 +212,7 @@ export const DockingPage: React.FC<Props> = ({
   onOpenInTranslation,
   onExplainInAgent,
 }) => {
+  const [showPoseSanity, setShowPoseSanity] = useState(false);
   const [mode, setMode] = useState<
     "docking" | "batch" | "pockets" | "pharmacophore" | "stability" | "tsr" | "selectivity" | "cofolding" | "kinome"
   >(initialMode ?? "docking");
@@ -1308,6 +1309,7 @@ export const DockingPage: React.FC<Props> = ({
         const deltaRef = dockRes.delta_vs_reference_kcal_mol;
         const poseKey = `${dockRes.pdb_id}:${dockRes.ligand_smiles}:${activePose.pose_rank}`;
         return (
+          <>
           <div className="flex flex-col xl:flex-row xl:items-center gap-2.5">
             <div className="flex-1 min-w-0">
               <WorkbenchDecisionStrip
@@ -1350,6 +1352,19 @@ export const DockingPage: React.FC<Props> = ({
                           tone: (activePose.cnn_pose_score >= 0.72
                             ? "emerald"
                             : activePose.cnn_pose_score >= 0.48
+                            ? "amber"
+                            : "rose") as "emerald" | "amber" | "rose",
+                        },
+                      ]
+                    : []),
+                  ...(activePose.pose_sanity
+                    ? [
+                        {
+                          label: "PoseBusters",
+                          value: `${activePose.pose_sanity.verdict} ${activePose.pose_sanity.passed_count}/${activePose.pose_sanity.total_checks}`,
+                          tone: (activePose.pose_sanity.verdict === "Pass"
+                            ? "emerald"
+                            : activePose.pose_sanity.verdict === "Caution"
                             ? "amber"
                             : "rose") as "emerald" | "amber" | "rose",
                         },
@@ -1426,6 +1441,21 @@ export const DockingPage: React.FC<Props> = ({
                 <Play className="w-3.5 h-3.5" />
                 MD Movie
               </button>
+              {activePose.pose_sanity && (
+                <button
+                  type="button"
+                  onClick={() => setShowPoseSanity((v) => !v)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border text-[11px] font-semibold ${
+                    activePose.pose_sanity.verdict === "Pass"
+                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+                      : activePose.pose_sanity.verdict === "Caution"
+                      ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
+                      : "bg-rose-500/15 border-rose-500/40 text-rose-200"
+                  }`}
+                >
+                  <span>PoseBusters {activePose.pose_sanity.passed_count}/{activePose.pose_sanity.total_checks}</span>
+                </button>
+              )}
               {onOpenInTranslation && (
                 <button
                   type="button"
@@ -1438,6 +1468,35 @@ export const DockingPage: React.FC<Props> = ({
               )}
             </div>
           </div>
+          {showPoseSanity && activePose.pose_sanity && (
+            <div className="bg-[#0d1424] border border-cyan-500/25 rounded-xl p-3.5 space-y-2 text-[11px] mt-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-slate-100">
+                  PoseBusters-Style 3D Pose Sanity Scorecard ({activePose.pose_sanity.verdict} · {activePose.pose_sanity.passed_count}/{activePose.pose_sanity.total_checks})
+                </span>
+                <span className="font-mono text-cyan-300">{activePose.pose_sanity.chemist_summary}</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                {activePose.pose_sanity.checks.map((ck) => (
+                  <div
+                    key={ck.id}
+                    className={`rounded-lg border p-2 space-y-0.5 ${
+                      ck.status === "pass"
+                        ? "bg-emerald-500/10 border-emerald-500/30"
+                        : ck.status === "warn"
+                        ? "bg-amber-500/10 border-amber-500/30"
+                        : "bg-rose-500/10 border-rose-500/35"
+                    }`}
+                  >
+                    <div className="font-semibold text-slate-100 truncate">{ck.label}</div>
+                    <div className="font-mono text-[10px] text-slate-300">{ck.measured}</div>
+                    <div className="text-[10px] text-slate-400 leading-snug">{ck.detail}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
         );
       })()}
 

@@ -621,6 +621,70 @@ AGENT_TOOL_DECLARATIONS: List[Dict[str, Any]] = [
                 "required": ["assay_type", "csv_text"],
             },
         },
+        {
+            "name": "check_pose_sanity",
+            "description": "Run a PoseBusters-inspired 10-check 3D physical plausibility audit (bond lengths, angles, aromatic planarity, stereochemistry, internal strain, steric clashes, pocket burial) on a docked or co-folded ligand MolBlock.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "molblock": {"type": "STRING", "description": "3D SDF/MolBlock of the ligand pose."},
+                    "pdb_id": {"type": "STRING", "description": "Optional receptor PDB ID to check protein clashes and burial."},
+                    "expected_smiles": {"type": "STRING", "description": "Optional reference SMILES to verify formula and stereochemistry."},
+                },
+                "required": ["molblock"],
+            },
+        },
+        {
+            "name": "audit_qsar_dataset",
+            "description": "Run a ChemLint-inspired 8-point QSAR dataset hygiene and leakage audit (invalid SMILES, salts, conflicting duplicates, stereoisomer split leakage, scaffold diversity, activity cliffs, PAINS, outliers) and return a cleaned CSV.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "csv_text": {"type": "STRING", "description": "CSV/TSV dataset text with SMILES and optional target/name columns."},
+                    "smiles_col": {"type": "STRING", "description": "Optional SMILES column name."},
+                    "target_col": {"type": "STRING", "description": "Optional target column name."},
+                },
+                "required": ["csv_text"],
+            },
+        },
+        {
+            "name": "flag_nmr_solvent_impurities",
+            "description": "Flag observed 1H or 13C NMR peaks against Fulmer et al. (2010) residual solvent and common lab impurity shifts (CDCl3, DMSO-d6, CD3OD, D2O, Acetone-d6, CD3CN, C6D6).",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "peaks_ppm": {"type": "ARRAY", "items": {"type": "NUMBER"}, "description": "List of observed chemical shifts in ppm."},
+                    "solvent": {"type": "STRING", "description": "Deuterated solvent (e.g. 'CDCl3', 'DMSO-d6')."},
+                    "nucleus": {"type": "STRING", "description": "'1H' or '13C'."},
+                },
+                "required": ["peaks_ppm"],
+            },
+        },
+        {
+            "name": "simulate_tlc_plate",
+            "description": "Simulate a normal-phase silica TLC plate for 1-8 SMILES (predicted Rf, tailing risk, modifier recommendation, pairwise delta-Rf separation, flash column eluent target, and stain reactivity).",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "compounds": {
+                        "type": "ARRAY",
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "name": {"type": "STRING"},
+                                "smiles": {"type": "STRING"},
+                            },
+                            "required": ["smiles"],
+                        },
+                        "description": "Compounds to spot on the TLC plate.",
+                    },
+                    "eluent_system": {"type": "STRING", "description": "'hexane_etoac', 'dcm_meoh', 'hexane_acetone', or 'toluene_etoac'."},
+                    "polar_pct": {"type": "NUMBER", "description": "Percent polar solvent (0-100, default 30)."},
+                    "modifier": {"type": "STRING", "description": "'none', '1% Et3N', or '1% AcOH'."},
+                },
+                "required": ["compounds"],
+            },
+        },
 ]
 
 
@@ -1796,6 +1860,57 @@ def _execute_agent_tool(
             smiles=str(args.get("smiles") or ""),
         )
         return res, f"Env-Fate Assay ({res['assay_type']}): {res['decision_badge']}"
+
+    if tool_name == "check_pose_sanity":
+        from .docking import parse_pdb_pocket
+        from .docking_targets import fetch_pdb_text
+        from .pose_sanity import evaluate_pose_sanity
+
+        pdb_id = str(args.get("pdb_id") or "").strip().upper() or None
+        receptor_atoms = None
+        if pdb_id:
+            try:
+                receptor_atoms = parse_pdb_pocket(fetch_pdb_text(pdb_id)).get("pocket_atoms")
+            except Exception:
+                receptor_atoms = None
+        res = evaluate_pose_sanity(
+            molblock=str(args.get("molblock") or ""),
+            receptor_atoms=receptor_atoms,
+            expected_smiles=str(args.get("expected_smiles") or "").strip() or None,
+        )
+        return res, res["plain_summary"]
+
+    if tool_name == "audit_qsar_dataset":
+        from .qsar_hygiene import audit_qsar_dataset
+
+        res = audit_qsar_dataset(
+            csv_text=str(args.get("csv_text") or ""),
+            smiles_col=str(args.get("smiles_col") or ""),
+            target_col=str(args.get("target_col") or ""),
+        )
+        return res, res["plain_summary"]
+
+    if tool_name == "flag_nmr_solvent_impurities":
+        from .nmr_tools import flag_nmr_impurities
+
+        peaks = [float(x) for x in (args.get("peaks_ppm") or [])]
+        res = flag_nmr_impurities(
+            peaks_ppm=peaks,
+            solvent=str(args.get("solvent") or "CDCl3"),
+            nucleus=str(args.get("nucleus") or "1H"),
+        )
+        return res, res["plain_summary"]
+
+    if tool_name == "simulate_tlc_plate":
+        from .tlc_sim import simulate_tlc_plate
+
+        res = simulate_tlc_plate(
+            compounds=list(args.get("compounds") or []),
+            eluent_system=str(args.get("eluent_system") or "hexane_etoac"),
+            polar_pct=float(args.get("polar_pct") if args.get("polar_pct") is not None else 30.0),
+            modifier=str(args.get("modifier") or "none"),
+        )
+        return res, res["plain_summary"]
 
     raise ValueError(f"Unknown agent tool '{tool_name}'.")
 

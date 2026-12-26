@@ -26,9 +26,10 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { PageTabBar } from "../../../core/components/AlphaTabs";
+import { PageTabBar, SubTabBar } from "../../../core/components/AlphaTabs";
 import { mollabApi } from "../api";
 import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
+import { NmrLabToolsSubPanel } from "./spectra/NmrLabToolsSubPanel";
 import { Viewer3D } from "../components/Viewer3D";
 import { WatchReadStrip } from "../components/WatchReadStrip";
 import { WATCH_READ_BY_TOPIC } from "../watchReadData";
@@ -121,6 +122,7 @@ export const SpectraPage: React.FC<Props> = ({
 
   // NMR sub-state
   const [nmrNucleus, setNmrNucleus] = useState<"1h" | "13c">("1h");
+  const [nmrSubMode, setNmrSubMode] = useState<"shifts" | "flagger" | "ranker">("shifts");
 
   useEffect(() => {
     mollabApi
@@ -884,6 +886,28 @@ export const SpectraPage: React.FC<Props> = ({
 
             {/* ── TAB 3: 1H / 13C NMR INTUITION MAP ───────────────────────── */}
             {subTab === "nmr" && (
+              <div className="space-y-3">
+                <SubTabBar
+                  activeId={nmrSubMode}
+                  onChange={setNmrSubMode}
+                  tabs={[
+                    { id: "shifts", label: "Predicted Shifts & Symmetry" },
+                    { id: "flagger", label: "Solvent Flagger & qNMR" },
+                    { id: "ranker", label: "Regioisomer Ranker" },
+                  ]}
+                />
+                {nmrSubMode !== "shifts" && (
+                  <NmrLabToolsSubPanel
+                    activeSmiles={bundle.canonical_smiles}
+                    activeName={activeName || bundle.name || ""}
+                    mode={nmrSubMode}
+                    audience={audience}
+                    onOpenProfiler={(smi, nm) => onChangeActive(smi, nm)}
+                  />
+                )}
+              </div>
+            )}
+            {subTab === "nmr" && nmrSubMode === "shifts" && (
               <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>

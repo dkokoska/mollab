@@ -879,6 +879,77 @@ export const PoseStabilityPanel: React.FC<Props> = ({
                     })}
                   </div>
                 )}
+
+                {/* ProLIF-Style Residue × Frame Interaction Barcode */}
+                {activeDisplayRes.contact_occupancy.some((o) => o.frame_hits && o.frame_hits.length > 0) && (
+                  <div className="pt-2.5 border-t border-slate-800/80 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+                      <span className="font-semibold text-slate-200">
+                        ProLIF-Style Contact Barcode (Click any cell to scrub frame)
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[9.5px] font-mono">
+                        {[
+                          { c: "bg-amber-400", l: "M Metal" },
+                          { c: "bg-fuchsia-400", l: "S Salt" },
+                          { c: "bg-cyan-400", l: "H H-Bond" },
+                          { c: "bg-emerald-400", l: "P Pi" },
+                          { c: "bg-orange-400", l: "X Hal" },
+                          { c: "bg-slate-400", l: "C Hyd" },
+                        ].map((k) => (
+                          <span key={k.l} className="inline-flex items-center gap-1 text-slate-400">
+                            <span className={`w-2 h-2 rounded-sm ${k.c}`} />
+                            {k.l}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="space-y-1 overflow-x-auto pb-1">
+                      {activeDisplayRes.contact_occupancy.slice(0, 10).map((occ) => {
+                        const hits = occ.frame_hits || [];
+                        if (!hits.length) return null;
+                        return (
+                          <div key={`bc-${occ.residue}`} className="flex items-center gap-2 min-w-[340px]">
+                            <span className="w-20 font-mono text-[10px] text-slate-300 truncate shrink-0">
+                              {occ.residue}
+                            </span>
+                            <div className="flex-1 flex gap-px h-3">
+                              {hits.map((code, fIdx) => {
+                                const cls =
+                                  code === "M"
+                                    ? "bg-amber-400"
+                                    : code === "S"
+                                    ? "bg-fuchsia-400"
+                                    : code === "H"
+                                    ? "bg-cyan-400"
+                                    : code === "P"
+                                    ? "bg-emerald-400"
+                                    : code === "X"
+                                    ? "bg-orange-400"
+                                    : code === "C"
+                                    ? "bg-slate-400/80"
+                                    : "bg-slate-900";
+                                return (
+                                  <button
+                                    key={fIdx}
+                                    type="button"
+                                    title={`${occ.residue} · Frame ${fIdx + 1}: ${code || "none"}`}
+                                    onClick={() => {
+                                      setPlaying(false);
+                                      setFrameIdx(fIdx);
+                                    }}
+                                    className={`flex-1 h-full rounded-[1px] ${cls} ${
+                                      fIdx === clampedFrame ? "ring-1 ring-white z-10" : "hover:opacity-80"
+                                    }`}
+                                  />
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>

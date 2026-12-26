@@ -753,6 +753,7 @@ export interface DockingPose {
   hbond_count: number;
   molblock: string;
   interactions: DockingInteraction[];
+  pose_sanity?: PoseSanityResponse | null;
   cnn_pose_score?: number | null;
   cnn_affinity_pkd?: number | null;
   cnn_affinity_kcal?: number | null;
@@ -3667,6 +3668,7 @@ export interface PoseStabilityContactOccupancy {
   occupancy_pct: number;
   mean_distance_a: number;
   is_tsr_site: boolean;
+  frame_hits?: string[];
 }
 
 export interface PoseStabilityResponse {
@@ -5400,4 +5402,188 @@ export interface RGroupSarResponse {
   insights: string[];
   plain_summary: string;
   chemist_detail: string;
+}
+
+export interface PoseSanityCheckItem {
+  id: string;
+  label: string;
+  status: "pass" | "warn" | "fail" | "skip" | string;
+  detail: string;
+  measured: string;
+}
+
+export interface PoseSanityResponse {
+  verdict: "Pass" | "Caution" | "Fail" | string;
+  passed_count: number;
+  total_checks: number;
+  pass_rate_pct: number;
+  failed_checks: string[];
+  checks: PoseSanityCheckItem[];
+  plain_summary: string;
+  chemist_summary: string;
+}
+
+export interface QsarHygieneCheckItem {
+  id: string;
+  label: string;
+  status: "pass" | "warn" | "fail" | string;
+  metric: string;
+  detail: string;
+}
+
+export interface QsarAuditDatasetResponse {
+  grade: "A" | "B" | "C" | "D" | string;
+  raw_row_count: number;
+  valid_row_count: number;
+  unique_clean_count: number;
+  invalid_count: number;
+  salt_stripped_count: number;
+  duplicate_groups: number;
+  conflict_groups: number;
+  stereoisomer_leakage_groups: number;
+  unique_scaffolds: number;
+  top_scaffold_pct: number;
+  shannon_entropy: number;
+  gini_coefficient: number;
+  activity_cliff_count: number;
+  cliff_examples: { a: string; b: string; tanimoto: number; delta_y: number }[];
+  pains_count: number;
+  pains_pct: number;
+  is_binary: boolean;
+  columns_detected: { smiles: string; target: string; name: string };
+  checks: QsarHygieneCheckItem[];
+  cleaned_csv: string;
+  plain_summary: string;
+  chemist_summary: string;
+}
+
+export interface ActiveLearningBatchItem {
+  rank: number;
+  name: string;
+  canonical_smiles: string;
+  svg: string;
+  predicted_value: number;
+  uncertainty: number;
+  ci_low: number;
+  ci_high: number;
+  qsar_ad_status: string;
+  qsar_train_sim: number;
+  qed: number;
+  acquisition_score: number;
+  exploit_z: number;
+  explore_z: number;
+  max_batch_similarity: number;
+  selection_tag: "Exploit" | "Balanced" | "Explore" | string;
+  rationale: string;
+}
+
+export interface ActiveLearningBatchResponse {
+  model_id: number;
+  model_name: string;
+  target_name: string;
+  pool_size: number;
+  batch_size: number;
+  explore_weight: number;
+  diversity_weight: number;
+  goal: string;
+  selection_counts: Record<string, number>;
+  batch: ActiveLearningBatchItem[];
+  errors: string[];
+  plain_summary: string;
+  chemist_summary: string;
+}
+
+export interface NmrImpuritiesResponse {
+  solvent: string;
+  nucleus: string;
+  tolerance_ppm: number;
+  input_count: number;
+  clean_peaks: number[];
+  flagged_peaks: {
+    observed_ppm: number;
+    impurity: string;
+    reference_ppm: number;
+    multiplicity: string;
+    delta_ppm: number;
+  }[];
+  impurity_summary: { impurity: string; matched_peaks_ppm: number[] }[];
+  supported_solvents: string[];
+  plain_summary: string;
+  chemist_summary: string;
+}
+
+export interface QnmrPurityResponse {
+  purity_pct: number;
+  grade: string;
+  analyte_mw: number;
+  analyte_mass_found_mg: number;
+  molar_ratio: number;
+  std_purity_pct: number;
+  plain_summary: string;
+  chemist_summary: string;
+}
+
+export interface NmrRankCandidateItem {
+  rank: number;
+  name: string;
+  canonical_smiles: string;
+  svg: string;
+  match_score: number;
+  h_mae_ppm: number | null;
+  c_mae_ppm: number | null;
+  h_matched_pct: number;
+  c_matched_pct: number;
+  pred_h_count: number;
+  pred_c_count: number;
+  h_pairs: { exp_ppm: number; pred_ppm: number; abs_err_ppm: number; within_tol: boolean }[];
+  c_pairs: { exp_ppm: number; pred_ppm: number; abs_err_ppm: number; within_tol: boolean }[];
+}
+
+export interface NmrRankCandidatesResponse {
+  solvent: string;
+  clean_h_peaks: number[];
+  clean_c_peaks: number[];
+  masked_h_impurities: NmrImpuritiesResponse["flagged_peaks"];
+  masked_c_impurities: NmrImpuritiesResponse["flagged_peaks"];
+  candidates: NmrRankCandidateItem[];
+  plain_summary: string;
+  chemist_summary: string;
+}
+
+export interface TlcLaneItem {
+  lane: number;
+  name: string;
+  canonical_smiles: string;
+  svg: string;
+  rf: number;
+  tpsa: number;
+  clogp: number;
+  hbd: number;
+  hba: number;
+  tailing_risk: "Low" | "High" | string;
+  tailing_note: string;
+  polarity_index: number;
+  stains: {
+    uv254: boolean;
+    kmno4: boolean;
+    ninhydrin: boolean;
+    iodine: boolean;
+    anisaldehyde: boolean;
+  };
+}
+
+export interface TlcSimulateResponse {
+  eluent_system: string;
+  eluent_label: string;
+  polar_pct: number;
+  modifier: string;
+  effective_epsilon: number;
+  separation_verdict: string;
+  min_delta_rf: number | null;
+  recommended_flash_pct: number;
+  recommended_modifier: string;
+  lanes: TlcLaneItem[];
+  pairs: { a: string; b: string; delta_rf: number; status: string }[];
+  plain_summary: string;
+  chemist_summary: string;
 }

@@ -146,9 +146,16 @@ import type {
   PlantTranslationDiagnoseResponse,
   PlantTranslationGapResponse,
   PocketDetectResponse,
+  PoseSanityResponse,
   ProMaskEnumResponse,
   ProjectRecord,
   QsarActivityCliffsResponse,
+  QsarAuditDatasetResponse,
+  ActiveLearningBatchResponse,
+  NmrImpuritiesResponse,
+  QnmrPurityResponse,
+  NmrRankCandidatesResponse,
+  TlcSimulateResponse,
   QsarBatchPredictResponse,
   QsarModelDetailResponse,
   QsarModelSummary,
@@ -2547,6 +2554,92 @@ export const serverMolLabApi = {
     domain_profile?: string;
   }) =>
     request<HplcScoutResponse>("/api/mollab/spectra/hplc-scout", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  checkPoseSanity: (payload: {
+    molblock: string;
+    pdb_id?: string | null;
+    expected_smiles?: string | null;
+    strain_kcal_mol?: number | null;
+  }) =>
+    request<PoseSanityResponse>("/api/mollab/docking/pose-sanity", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  auditQsarDataset: (payload: {
+    csv_text?: string;
+    rows?: Record<string, unknown>[];
+    smiles_col?: string;
+    target_col?: string;
+    name_col?: string;
+  }) =>
+    request<QsarAuditDatasetResponse>("/api/mollab/qsar/audit-dataset", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  pickActiveLearningBatch: (payload: {
+    model_id: number;
+    candidates: { name?: string; smiles: string }[];
+    batch_size?: number;
+    explore_weight?: number;
+    diversity_weight?: number;
+    goal?: "maximize" | "minimize";
+  }) =>
+    request<ActiveLearningBatchResponse>("/api/mollab/qsar/active-learning-batch", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  flagNmrImpurities: (payload: {
+    peaks_ppm: number[];
+    solvent?: string;
+    nucleus?: "1H" | "13C";
+    tolerance_ppm?: number;
+  }) =>
+    request<NmrImpuritiesResponse>("/api/mollab/spectra/nmr-impurities", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  computeQnmrPurity: (payload: {
+    analyte_integral: number;
+    std_integral: number;
+    analyte_protons: number;
+    std_protons: number;
+    analyte_mw?: number | null;
+    analyte_smiles?: string | null;
+    std_mw: number;
+    analyte_mass_mg: number;
+    std_mass_mg: number;
+    std_purity_pct?: number;
+  }) =>
+    request<QnmrPurityResponse>("/api/mollab/spectra/qnmr-purity", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  rankNmrCandidates: (payload: {
+    exp_h_ppm: number[];
+    exp_c_ppm: number[];
+    candidates: { name?: string; smiles: string }[];
+    solvent?: string;
+  }) =>
+    request<NmrRankCandidatesResponse>("/api/mollab/spectra/nmr-rank-candidates", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  simulateTlcPlate: (payload: {
+    compounds: { name?: string; smiles: string }[];
+    eluent_system?: string;
+    polar_pct?: number;
+    modifier?: string;
+  }) =>
+    request<TlcSimulateResponse>("/api/mollab/bench/tlc-simulate", {
       method: "POST",
       body: JSON.stringify(payload),
     }),

@@ -2,7 +2,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -44,6 +45,25 @@ app.include_router(mollab_router)
 @app.get("/api/health", response_model=Dict[str, Any])
 def health():
     return get_health_payload()
+
+
+@app.post("/mcp", include_in_schema=True)
+async def mcp_http_endpoint(request: Request):
+    """Streamable HTTP JSON-RPC 2.0 endpoint for MolLab MCP Server."""
+    from .apps.mollab.mcp_server import handle_mcp_message
+
+    try:
+        payload = await request.json()
+    except Exception:
+        return Response(
+            content='{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Invalid JSON"}}',
+            status_code=400,
+            media_type="application/json",
+        )
+    resp = await run_in_threadpool(handle_mcp_message, payload)
+    if resp is None:
+        return Response(status_code=204)
+    return resp
 
 
 FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"

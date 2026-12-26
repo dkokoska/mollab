@@ -138,6 +138,7 @@ import type {
   PlantTranslationDiagnoseResponse,
   PlantTranslationGapResponse,
   PocketDetectResponse,
+  PoseSanityResponse,
   PoseStabilityResponse,
   QuantumIrResponse,
   QuantumOrbitalsResponse,
@@ -148,6 +149,12 @@ import type {
   PublicHarvestPresetsResponse,
   PublicHarvestResponse,
   QsarActivityCliffsResponse,
+  QsarAuditDatasetResponse,
+  ActiveLearningBatchResponse,
+  NmrImpuritiesResponse,
+  QnmrPurityResponse,
+  NmrRankCandidatesResponse,
+  TlcSimulateResponse,
   QsarBatchPredictResponse,
   QsarModelDetailResponse,
   QsarModelSummary,
@@ -3465,4 +3472,52 @@ export const localMolLabApi = {
       chemist_detail: "Offline default method: C18 BEH, 0.1% formic acid, 15→95% MeCN.",
     };
   },
+
+  checkPoseSanity: async (): Promise<PoseSanityResponse> =>
+    requireLiveServer("PoseBusters 10-Check 3D Pose Sanity Scorecard"),
+
+  auditQsarDataset: async (): Promise<QsarAuditDatasetResponse> =>
+    requireLiveServer("QSAR Dataset Hygiene & Leakage Auditor"),
+
+  pickActiveLearningBatch: async (): Promise<ActiveLearningBatchResponse> =>
+    requireLiveServer("Active-Learning Next-Batch Picker"),
+
+  flagNmrImpurities: async (): Promise<NmrImpuritiesResponse> =>
+    requireLiveServer("NMR Residual Solvent Impurity Flagger"),
+
+  computeQnmrPurity: async (payload: {
+    analyte_integral: number;
+    std_integral: number;
+    analyte_protons: number;
+    std_protons: number;
+    analyte_mw?: number | null;
+    std_mw: number;
+    analyte_mass_mg: number;
+    std_mass_mg: number;
+    std_purity_pct?: number;
+  }): Promise<QnmrPurityResponse> => {
+    const mwA = payload.analyte_mw && payload.analyte_mw > 0 ? payload.analyte_mw : 200;
+    const stdP = payload.std_purity_pct ?? 99.5;
+    const molarRatio = (payload.analyte_integral / payload.analyte_protons) / (payload.std_integral / payload.std_protons);
+    const molesStd = (payload.std_mass_mg / 1000) * (stdP / 100) / payload.std_mw;
+    const massFound = molesStd * molarRatio * mwA * 1000;
+    const purity = (massFound / payload.analyte_mass_mg) * 100;
+    const grade = purity >= 95 ? "High Purity (≥95%)" : purity >= 90 ? "Acceptable (90–95%)" : "Impure (<90%)";
+    return {
+      purity_pct: Number(purity.toFixed(2)),
+      grade,
+      analyte_mw: mwA,
+      analyte_mass_found_mg: Number(massFound.toFixed(3)),
+      molar_ratio: Number(molarRatio.toFixed(4)),
+      std_purity_pct: stdP,
+      plain_summary: `Sample purity is ${purity.toFixed(1)}% w/w (${grade}).`,
+      chemist_summary: `Offline qNMR w/w = ${purity.toFixed(2)}% (MW_a=${mwA} Da, n_a/n_s=${molarRatio.toFixed(4)}).`,
+    };
+  },
+
+  rankNmrCandidates: async (): Promise<NmrRankCandidatesResponse> =>
+    requireLiveServer("NMR Regioisomer & Candidate Ranker"),
+
+  simulateTlcPlate: async (): Promise<TlcSimulateResponse> =>
+    requireLiveServer("Virtual Normal-Phase Silica TLC Plate Simulator"),
 };

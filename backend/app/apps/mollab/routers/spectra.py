@@ -25,6 +25,9 @@ from ..models import (
     HrmsWatchlistRequest,
     HrmsWatchlistResponse,
     MysteryCheckRequest,
+    NmrImpuritiesRequest,
+    NmrRankCandidatesRequest,
+    QnmrPurityRequest,
     QuantumIrRequest,
     SampleDatasetRequest,
     SpectraAnalyzeRequest,
@@ -185,3 +188,51 @@ def submit_mystery_answer(req: MysteryCheckRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     finally:
         conn.close()
+
+
+@router.post("/nmr-impurities", response_model=Dict[str, Any])
+def flag_nmr_impurities_endpoint(req: NmrImpuritiesRequest):
+    from ..nmr_tools import flag_nmr_impurities
+
+    return flag_nmr_impurities(
+        peaks_ppm=req.peaks_ppm,
+        solvent=req.solvent,
+        nucleus=req.nucleus,
+        tolerance_ppm=req.tolerance_ppm,
+    )
+
+
+@router.post("/qnmr-purity", response_model=Dict[str, Any])
+def qnmr_purity_endpoint(req: QnmrPurityRequest):
+    from ..nmr_tools import compute_qnmr_purity
+
+    try:
+        return compute_qnmr_purity(
+            analyte_integral=req.analyte_integral,
+            std_integral=req.std_integral,
+            analyte_protons=req.analyte_protons,
+            std_protons=req.std_protons,
+            analyte_mw=req.analyte_mw,
+            std_mw=req.std_mw,
+            analyte_mass_mg=req.analyte_mass_mg,
+            std_mass_mg=req.std_mass_mg,
+            std_purity_pct=req.std_purity_pct,
+            analyte_smiles=req.analyte_smiles,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/nmr-rank-candidates", response_model=Dict[str, Any])
+def rank_nmr_candidates_endpoint(req: NmrRankCandidatesRequest):
+    from ..nmr_tools import rank_nmr_candidates
+
+    try:
+        return rank_nmr_candidates(
+            exp_h_ppm=req.exp_h_ppm,
+            exp_c_ppm=req.exp_c_ppm,
+            candidates=[{"name": c.name, "smiles": c.smiles} for c in req.candidates],
+            solvent=req.solvent,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

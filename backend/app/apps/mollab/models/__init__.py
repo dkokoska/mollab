@@ -416,4 +416,12 @@ __all__ = [
     "HplcScoutRequest",
     "HplcGradientPoint",
     "HplcScoutResponse",
+    "PoseSanityRequest",
+    "PoseSanityResponse",
+    "NmrImpuritiesRequest",
+    "QnmrPurityRequest",
+    "NmrCandidateInput",
+    "NmrRankCandidatesRequest",
+    "TlcCompoundInput",
+    "TlcSimulateRequest",
 ]

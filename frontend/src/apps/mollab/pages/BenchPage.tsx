@@ -20,6 +20,7 @@ import { KineticsTab } from "./bench/KineticsTab";
 import { PlatePotencyTab } from "./bench/PlatePotencyTab";
 import { RecipeTab } from "./bench/RecipeTab";
 import { TitrationTab } from "./bench/TitrationTab";
+import { TlcPlateTab } from "./bench/TlcPlateTab";
 
 type BenchTabId =
   | "titration"
@@ -29,7 +30,8 @@ type BenchTabId =
   | "formulation"
   | "adme"
   | "plate_potency"
-  | "env_fate";
+  | "env_fate"
+  | "tlc";
 type AudienceMode = "dual" | "plain" | "chemist";
 
 const BENCH_AUDIENCE_KEY = "mollab_bench_audience_v1";
@@ -241,6 +243,13 @@ export const BenchPage: React.FC<Props> = ({
             icon: <Sprout className="w-3.5 h-3.5" />,
             dot: "emerald",
           },
+          {
+            id: "tlc",
+            label: "TLC Plate",
+            title: "Virtual normal-phase silica TLC plate (Rf prediction, tailing risk, modifiers, ΔRf separation & stains)",
+            icon: <FlaskConical className="w-3.5 h-3.5" />,
+            dot: "cyan",
+          },
         ]}
       />
 
@@ -340,6 +349,14 @@ export const BenchPage: React.FC<Props> = ({
           onAnchorEnvFate={onAnchorEnvFate}
           onOpenFieldLab={onOpenFieldLab}
           onLibraryChanged={onLibraryChanged}
+        />
+      )}
+
+      {subTab === "tlc" && (
+        <TlcPlateTab
+          activeSmiles={activeSmiles}
+          activeName={activeName}
+          audience={audience}
         />
       )}
     </div>

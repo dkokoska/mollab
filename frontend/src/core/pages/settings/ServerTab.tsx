@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
+  Copy,
   Hammer,
   Loader2,
+  Plug,
   Power,
   RefreshCw,
   RotateCw,
@@ -12,12 +14,15 @@ import {
   XCircle,
 } from "lucide-react";
 import { coreApi, waitForServerReboot } from "../../api";
-import type { ServerLogsResponse, ServerStatusResponse } from "../../types";
+import type { McpServerInfoResponse, ServerLogsResponse, ServerStatusResponse } from "../../types";
 import { formatUptime } from "./shared";
 
 export const ServerTab: React.FC = () => {
   const [status, setStatus] = useState<ServerStatusResponse | null>(null);
   const [logs, setLogs] = useState<ServerLogsResponse | null>(null);
+  const [mcpInfo, setMcpInfo] = useState<McpServerInfoResponse | null>(null);
+  const [mcpMode, setMcpMode] = useState<"http" | "stdio">("http");
+  const [mcpCopied, setMcpCopied] = useState(false);
   const [logTab, setLogTab] = useState<"stderr" | "stdout" | "control">("stderr");
   const [loading, setLoading] = useState(true);
   const [confirmStop, setConfirmStop] = useState(false);
@@ -38,12 +43,14 @@ export const ServerTab: React.FC = () => {
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const [st, lg] = await Promise.all([
+      const [st, lg, mc] = await Promise.all([
         coreApi.getServerStatus(),
         coreApi.getServerLogs(80),
+        coreApi.getMcpInfo().catch(() => null),
       ]);
       setStatus(st);
       setLogs(lg);
+      setMcpInfo(mc);
       setPhase((prev) =>
         prev === "stopped" || prev === "error" || prev === "reconnected" ? "idle" : prev
       );
@@ -337,6 +344,65 @@ export const ServerTab: React.FC = () => {
             </div>
           )}
         </div>
+      </div>
+
+      {/* MolLab MCP Server Card */}
+      <div className="bg-[#0d1424] border border-cyan-500/25 rounded-xl p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Plug className="w-4 h-4 text-cyan-400 shrink-0" />
+            <div>
+              <h3 className="text-sm font-semibold text-slate-100">
+                MolLab MCP Server (External AI Clients)
+              </h3>
+              <p className="text-[11px] text-slate-400">
+                Expose all {mcpInfo?.tool_count ?? 42} deterministic MolLab tools &amp; live Atlas GPU engines to Claude Desktop, Cursor, or Antigravity over JSON-RPC 2.0.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-0.5 text-[10.5px]">
+              {(["http", "stdio"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setMcpMode(m)}
+                  className={`px-2 py-0.5 rounded font-semibold ${
+                    mcpMode === m ? "bg-cyan-500/20 text-cyan-200" : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {m === "http" ? "HTTP (/mcp)" : "Stdio"}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const cfg = mcpInfo
+                  ? JSON.stringify(mcpMode === "http" ? mcpInfo.http_client_config : mcpInfo.stdio_client_config, null, 2)
+                  : "";
+                if (cfg) {
+                  void navigator.clipboard.writeText(cfg);
+                  setMcpCopied(true);
+                  window.setTimeout(() => setMcpCopied(false), 1800);
+                }
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-[11px] font-semibold"
+            >
+              <Copy className="w-3 h-3" />
+              {mcpCopied ? "Copied" : "Copy Config"}
+            </button>
+          </div>
+        </div>
+        {mcpInfo ? (
+          <pre className="rounded-lg border border-slate-800 bg-slate-950/90 p-3 text-[11px] font-mono text-cyan-200 overflow-x-auto">
+            {JSON.stringify(mcpMode === "http" ? mcpInfo.http_client_config : mcpInfo.stdio_client_config, null, 2)}
+          </pre>
+        ) : (
+          <div className="text-[11px] text-slate-400">
+            MCP endpoint is served at <code className="text-slate-200">/mcp</code> on the live MolLab backend.
+          </div>
+        )}
       </div>
 
       {/* Server Logs Tail */}

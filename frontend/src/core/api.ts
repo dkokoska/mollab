@@ -6,6 +6,7 @@ import type {
   LocalLlmProbeResponse,
   LocalLlmServerActionRequest,
   LocalLlmServerStatusResponse,
+  McpServerInfoResponse,
   ServerActionRequest,
   ServerActionResponse,
   ServerHealthResponse,
@@ -69,6 +70,7 @@ export const coreApi = {
       body: JSON.stringify(payload),
       timeoutMs: 15_000,
     }),
+  getMcpInfo: () => request<McpServerInfoResponse>("/api/system/mcp/info"),
 };
 
 export async function waitForServerReboot(

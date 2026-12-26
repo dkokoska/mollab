@@ -747,3 +747,29 @@ async def pose_stability_md_endpoint(payload: PoseStabilityRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/docking/pose-sanity", response_model=Dict[str, Any])
+def pose_sanity_check_endpoint(payload: Dict[str, Any]):
+    from ..docking import parse_pdb_pocket
+    from ..docking_targets import fetch_pdb_text
+    from ..pose_sanity import evaluate_pose_sanity
+
+    molblock = str(payload.get("molblock") or "")
+    pdb_id = str(payload.get("pdb_id") or "").strip().upper() or None
+    expected_smiles = str(payload.get("expected_smiles") or "").strip() or None
+    strain_val = payload.get("strain_kcal_mol")
+    receptor_atoms = None
+    if pdb_id:
+        try:
+            pdb_txt = fetch_pdb_text(pdb_id)
+            pocket = parse_pdb_pocket(pdb_txt)
+            receptor_atoms = pocket.get("pocket_atoms")
+        except Exception:
+            receptor_atoms = None
+    return evaluate_pose_sanity(
+        molblock=molblock,
+        receptor_atoms=receptor_atoms,
+        expected_smiles=expected_smiles,
+        strain_kcal_mol=float(strain_val) if strain_val is not None else None,
+    )

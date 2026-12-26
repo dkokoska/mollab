@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from "react";
-import { Brain, FlaskConical, Target } from "lucide-react";
+import { Brain, FlaskConical, ShieldCheck, Target } from "lucide-react";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { useAudienceMode } from "../useAudienceMode";
 import { DmtaParityPanel } from "./library/DmtaParityPanel";
+import { QsarActiveLearningTab } from "./library/QsarActiveLearningTab";
 import { QsarStudioPanel } from "./library/QsarStudioPanel";
 import { WetLabAssayLoopPanel } from "./library/WetLabAssayLoopPanel";
 import type { DomainProfileId, ProjectRecord } from "../types";
 
-export type QsarSubTab = "studio" | "wetlab" | "parity";
+export type QsarSubTab = "studio" | "wetlab" | "parity" | "hygiene";
 export type QsarAudience = "dual" | "plain" | "chemist";
 
 const QSAR_AUDIENCE_KEY = "mollab_qsar_audience_v1";
@@ -55,6 +56,7 @@ export const QsarPage: React.FC<Props> = ({
 }) => {
   const [subTab, setSubTab] = useState<QsarSubTab>(initialSubTab || "studio");
   const [audience, setAudience] = useAudienceMode();
+  const [cleanedHandoff, setCleanedHandoff] = useState<{ csv: string; name: string; seq: number } | null>(null);
 
   useEffect(() => {
     if (initialSubTab) {
@@ -84,6 +86,12 @@ export const QsarPage: React.FC<Props> = ({
             id: "parity",
             label: "DMTA Parity",
             icon: <Target className="w-3.5 h-3.5" />,
+          },
+          {
+            id: "hygiene",
+            label: "Hygiene & Next Batch",
+            icon: <ShieldCheck className="w-3.5 h-3.5" />,
+            dot: "emerald",
           },
         ]}
         rightSlot={
@@ -134,11 +142,25 @@ export const QsarPage: React.FC<Props> = ({
           activeProjectId={activeProjectId}
           audience={audience}
           incomingDoc2MolId={incomingDoc2MolId}
-          incomingPastedCsv={incomingPastedCsv}
+          incomingPastedCsv={cleanedHandoff || incomingPastedCsv}
           onClearIncomingDoc2Mol={onClearIncoming}
-          onClearIncomingPastedCsv={onClearIncomingPastedCsv}
+          onClearIncomingPastedCsv={() => {
+            setCleanedHandoff(null);
+            onClearIncomingPastedCsv?.();
+          }}
           onOpenProfiler={onOpenProfiler}
           onOpenDiscovery={onOpenDiscovery}
+        />
+      ) : subTab === "hygiene" ? (
+        <QsarActiveLearningTab
+          projects={projects}
+          activeProjectId={activeProjectId}
+          audience={audience}
+          onSendCleanedCsv={(csv, name) => {
+            setCleanedHandoff({ csv, name, seq: Date.now() });
+            setSubTab("studio");
+          }}
+          onOpenProfiler={onOpenProfiler}
         />
       ) : subTab === "parity" ? (
         <DmtaParityPanel

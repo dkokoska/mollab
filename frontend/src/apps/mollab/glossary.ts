@@ -1231,4 +1231,53 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
     ideal: "Clear limiting reagent · PMI < 25 for lab scale-up",
     why: "Prevents weighing/volume errors at the bench and feeds directly into ELN experiment tables.",
   },
+  mcp_server: {
+    title: "MolLab MCP Server (Model Context Protocol)",
+    summary:
+      "Exposes all MolLab chemistry, docking, QSAR, NMR, and TLC tools over JSON-RPC 2.0 (Streamable HTTP /mcp or stdio) so external AI clients like Claude Desktop, Cursor, or Antigravity can call them directly.",
+    ideal: "Connected locally on /mcp with zero extra API keys",
+    why: "Turns MolLab from a standalone UI into a composable computational chemistry backend for your broader AI workflow.",
+  },
+  pose_sanity: {
+    title: "PoseBusters-Style 3D Pose Sanity Scorecard",
+    summary:
+      "Runs 10 deterministic physical plausibility checks (sanitization, formula, stereochemistry, bond lengths/angles, aromatic planarity, intramolecular clashes, strain, protein clashes, and pocket burial) on a 3D ligand pose.",
+    ideal: "Pass (10/10) with 0 steric clashes and strain < 15 kcal/mol",
+    why: "Catches warped rings, broken stereocenters, or overlapping protein atoms that raw docking scores can hide.",
+  },
+  prolif_barcode: {
+    title: "ProLIF-Style MD Interaction Barcode",
+    summary:
+      "Tracks residue-by-residue contact families (Metal Anchor, Salt Bridge, H-Bond, Pi-Stacking, Halogen Bond, Hydrophobic) across every frame of an OpenMM MD trajectory.",
+    ideal: "High occupancy (>60%) on catalytic/key pocket residues",
+    why: "Reveals whether key contacts stay locked in or break transiently—far more informative than RMSD alone.",
+  },
+  qsar_hygiene_audit: {
+    title: "QSAR Dataset Hygiene & Leakage Audit",
+    summary:
+      "Checks raw SAR CSVs for invalid SMILES, salts, conflicting duplicate values, stereoisomer pairs sharing a flat InChIKey (split leakage), Bemis-Murcko diversity, activity cliffs, PAINS alerts, and target outliers.",
+    ideal: "Grade A/B with 0 conflicting duplicates & scaffold-grouped CV",
+    why: "Prevents artificially inflated CV scores caused by duplicate molecules or stereoisomers leaking between train and test folds.",
+  },
+  active_learning_batch: {
+    title: "Active Learning Next-Batch Picker (Explore vs. Exploit)",
+    summary:
+      "Combines QSAR predictions, conformal uncertainty intervals, novelty vs. training data, and MaxMin Tanimoto diversity to pick the next batch of compounds to make or assay.",
+    ideal: "Mix of Exploit (high potency), Balanced, and Explore (high info gain)",
+    why: "Reduces wasted syntheses by choosing diverse molecules that either hit the target goal or teach the QSAR model the most.",
+  },
+  qnmr_purity: {
+    title: "Quantitative NMR (qNMR) Purity",
+    summary:
+      "Determines absolute % w/w sample purity by comparing normalized peak integrals of analyte and certified internal standard against their masses, molecular weights, and proton counts.",
+    ideal: "≥ 95% w/w for biological screening hits",
+    why: "Catches residual solvent, water, or salt mass that makes a compound appear less potent in wet-lab assays.",
+  },
+  tlc_rf: {
+    title: "TLC Retention Factor (Rf) & ΔRf Separation",
+    summary:
+      "Rf is the fraction of distance a spot travels relative to the solvent front on polar silica. ΔRf is the gap between two spots; modifiers like 1% Et₃N or 1% AcOH stop amines or acids from streaking.",
+    ideal: "Target Rf ≈ 0.25–0.35 for flash columns · ΔRf ≥ 0.20 for clean cuts",
+    why: "Predicts eluent polarity, stain visibility (UV 254, KMnO₄, Ninhydrin, I₂), and flash-column settings before spotting a plate.",
+  },
 };

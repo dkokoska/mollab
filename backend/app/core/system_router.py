@@ -494,3 +494,11 @@ def post_server_action(payload: ServerActionRequest, request: Request):
         return trigger_server_action(payload.action, port=eff_port)
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/mcp/info", response_model=Dict[str, Any])
+def read_mcp_info(request: Request):
+    from ..apps.mollab.mcp_server import get_mcp_info
+
+    base = str(request.base_url).rstrip("/")
+    return get_mcp_info(base_url=base)
