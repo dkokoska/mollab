@@ -16,6 +16,7 @@ import gzip
 import io
 import json
 import math
+import os
 from pathlib import Path
 import re
 import shutil
@@ -1562,6 +1563,41 @@ def search_custom_dataset(
     }
 
 
+def _ensure_dataset_physchem(ds_dir: Path, compounds: List[Dict[str, str]]) -> np.ndarray:
+    """Load or lazily compute cached [MW, cLogP, TPSA] float32 array for a custom dataset."""
+    cache_path = ds_dir / "physchem_mw_clogp_tpsa.npy"
+    n = len(compounds)
+    if cache_path.exists():
+        try:
+            arr = np.load(cache_path)
+            if isinstance(arr, np.ndarray) and arr.shape == (n, 3):
+                return arr.astype(np.float32, copy=False)
+        except Exception:
+            pass
+
+    arr = np.full((n, 3), np.nan, dtype=np.float32)
+    for idx, c in enumerate(compounds):
+        smi = c.get("canonical_smiles") or ""
+        if not smi:
+            continue
+        mol = Chem.MolFromSmiles(smi)
+        if mol is None:
+            continue
+        arr[idx, 0] = float(Descriptors.MolWt(mol))
+        arr[idx, 1] = float(Descriptors.MolLogP(mol))
+        arr[idx, 2] = float(rdMolDescriptors.CalcTPSA(mol))
+
+    try:
+        ds_dir.mkdir(parents=True, exist_ok=True)
+        tmp_path = ds_dir / f".physchem_{os.getpid()}.tmp"
+        with open(tmp_path, "wb") as fh:
+            np.save(fh, arr)
+        os.replace(tmp_path, cache_path)
+    except Exception:
+        pass
+    return arr
+
+
 def retrieve_custom_dataset_candidates(
     conn: sqlite3.Connection,
     dataset_ids: Sequence[int],
@@ -1569,11 +1605,27 @@ def retrieve_custom_dataset_candidates(
     reference_smiles: str = "",
     reference_smiles_list: Optional[Sequence[str]] = None,
     limit_per_dataset: int = 150,
+    mw_min: Optional[float] = None,
+    mw_max: Optional[float] = None,
+    clogp_min: Optional[float] = None,
+    clogp_max: Optional[float] = None,
+    tpsa_max: Optional[float] = None,
+    required_smarts: str = "",
 ) -> Tuple[List[Dict[str, str]], List[str]]:
     """Retrieve diverse or reference/MoA-ensemble similar candidates from selected custom datasets for Hit Discovery."""
     candidates: List[Dict[str, str]] = []
     warnings: List[str] = []
     cap = max(10, min(500, int(limit_per_dataset)))
+
+    req_smarts = (required_smarts or "").strip()
+    req_pat = None
+    if req_smarts:
+        req_pat = Chem.MolFromSmarts(req_smarts)
+        if req_pat is None:
+            raise ValueError("Invalid required SMARTS pattern.")
+
+    has_physchem_filter = any(v is not None for v in (mw_min, mw_max, clogp_min, clogp_max, tpsa_max))
+    has_any_filter = has_physchem_filter or (req_pat is not None)
 
     raw_refs: List[str] = []
     if reference_smiles_list:
@@ -1596,6 +1648,27 @@ def retrieve_custom_dataset_candidates(
         if len(valid_refs) >= 6:
             break
 
+    def _matches_row_filters(csmi: str, phy_row: Optional[np.ndarray]) -> bool:
+        if has_physchem_filter and phy_row is not None:
+            mw_v, lp_v, tpsa_v = float(phy_row[0]), float(phy_row[1]), float(phy_row[2])
+            if np.isnan(mw_v):
+                return False
+            if mw_min is not None and mw_v < float(mw_min):
+                return False
+            if mw_max is not None and mw_v > float(mw_max):
+                return False
+            if clogp_min is not None and lp_v < float(clogp_min):
+                return False
+            if clogp_max is not None and lp_v > float(clogp_max):
+                return False
+            if tpsa_max is not None and tpsa_v > float(tpsa_max):
+                return False
+        if req_pat is not None:
+            hmol = Chem.MolFromSmiles(csmi)
+            if hmol is None or not hmol.HasSubstructMatch(req_pat):
+                return False
+        return True
+
     for ds_id in dataset_ids:
         try:
             bundle = _load_dataset_runtime(conn, int(ds_id))
@@ -1608,8 +1681,22 @@ def retrieve_custom_dataset_candidates(
         if not compounds:
             continue
 
+        phy_arr: Optional[np.ndarray] = None
+        if has_physchem_filter:
+            phy_arr = bundle.get("physchem")
+            if phy_arr is None or len(phy_arr) != len(compounds):
+                phy_arr = _ensure_dataset_physchem(bundle["ds_dir"], compounds)
+                bundle["physchem"] = phy_arr
+
+        # Fast index lookup when reference hits return canonical_smiles
+        smi_to_idx: Optional[Dict[str, int]] = None
+        if has_physchem_filter and valid_refs:
+            smi_to_idx = {c["canonical_smiles"]: i for i, c in enumerate(compounds)}
+
+        ds_added = 0
         if len(valid_refs) > 1:
-            per_ref_k = max(30, min(cap, int(cap / len(valid_refs)) + 35))
+            pull_k = min(len(compounds), max(cap * 4, 600)) if has_any_filter else cap
+            per_ref_k = max(30, min(pull_k, int(pull_k / len(valid_refs)) + 35))
             best_by_smi: Dict[str, Tuple[float, Dict[str, str]]] = {}
             for ref_smi in valid_refs:
                 res = search_custom_dataset(
@@ -1634,36 +1721,96 @@ def retrieve_custom_dataset_candidates(
                             },
                         )
             merged = sorted(best_by_smi.values(), key=lambda x: x[0], reverse=True)
-            for _, row in merged[:cap]:
+            for _, row in merged:
+                if ds_added >= cap:
+                    break
+                if has_any_filter:
+                    p_row = phy_arr[smi_to_idx[row["smiles"]]] if (phy_arr is not None and smi_to_idx and row["smiles"] in smi_to_idx) else None
+                    if not _matches_row_filters(row["smiles"], p_row):
+                        continue
                 candidates.append(row)
+                ds_added += 1
         elif len(valid_refs) == 1:
+            pull_k = min(len(compounds), max(cap * 4, 600)) if has_any_filter else cap
             res = search_custom_dataset(
                 conn,
                 dataset_id=int(ds_id),
                 query_smiles=valid_refs[0],
                 mode="hybrid",
-                top_k=cap,
+                top_k=pull_k,
                 render_svg=False,
             )
             for h in res["hits"]:
+                if ds_added >= cap:
+                    break
+                csmi = h["canonical_smiles"]
+                if has_any_filter:
+                    p_row = phy_arr[smi_to_idx[csmi]] if (phy_arr is not None and smi_to_idx and csmi in smi_to_idx) else None
+                    if not _matches_row_filters(csmi, p_row):
+                        continue
                 candidates.append(
                     {
                         "name": h["name"],
-                        "smiles": h["canonical_smiles"],
+                        "smiles": csmi,
                         "source": source_tag,
                     }
                 )
+                ds_added += 1
         else:
-            step = max(1, len(compounds) // cap)
-            picked = compounds[::step][:cap]
-            for c in picked:
-                candidates.append(
-                    {
-                        "name": c["name"],
-                        "smiles": c["canonical_smiles"],
-                        "source": source_tag,
-                    }
-                )
+            if has_physchem_filter and phy_arr is not None:
+                mask = np.isfinite(phy_arr[:, 0])
+                if mw_min is not None:
+                    mask &= phy_arr[:, 0] >= float(mw_min)
+                if mw_max is not None:
+                    mask &= phy_arr[:, 0] <= float(mw_max)
+                if clogp_min is not None:
+                    mask &= phy_arr[:, 1] >= float(clogp_min)
+                if clogp_max is not None:
+                    mask &= phy_arr[:, 1] <= float(clogp_max)
+                if tpsa_max is not None:
+                    mask &= phy_arr[:, 2] <= float(tpsa_max)
+                eligible = np.flatnonzero(mask)
+            else:
+                eligible = np.arange(len(compounds), dtype=np.int64)
+
+            if len(eligible) > 0:
+                if req_pat is not None:
+                    scan_limit = min(len(eligible), 6000)
+                    if len(eligible) > scan_limit:
+                        step = max(1, len(eligible) // scan_limit)
+                        scan_idxs = eligible[::step][:scan_limit]
+                    else:
+                        scan_idxs = eligible
+                    for idx_np in scan_idxs:
+                        c = compounds[int(idx_np)]
+                        hmol = Chem.MolFromSmiles(c["canonical_smiles"])
+                        if hmol is None or not hmol.HasSubstructMatch(req_pat):
+                            continue
+                        candidates.append(
+                            {
+                                "name": c["name"],
+                                "smiles": c["canonical_smiles"],
+                                "source": source_tag,
+                            }
+                        )
+                        ds_added += 1
+                        if ds_added >= cap:
+                            break
+                else:
+                    step = max(1, len(eligible) // cap)
+                    for idx_np in eligible[::step][:cap]:
+                        c = compounds[int(idx_np)]
+                        candidates.append(
+                            {
+                                "name": c["name"],
+                                "smiles": c["canonical_smiles"],
+                                "source": source_tag,
+                            }
+                        )
+                        ds_added += 1
+
+        if has_any_filter and ds_added == 0:
+            warnings.append(f"Pre-filters eliminated all rows from custom dataset '{rec['name']}'.")
 
     return candidates, warnings
 

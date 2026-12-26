@@ -1232,6 +1232,20 @@ export const serverMolLabApi = {
     maxPerScaffold?: number;
     rewardScaffoldHops?: boolean;
     skipMoaPublicHarvest?: boolean;
+    workingSetItems?: { name: string; smiles: string }[];
+    requiredSmarts?: string;
+    customMwMin?: number | null;
+    customMwMax?: number | null;
+    customClogpMin?: number | null;
+    customClogpMax?: number | null;
+    customTpsaMax?: number | null;
+    pruneInPlantaBottlenecks?: boolean;
+    pruneHighHerg?: boolean;
+    pruneHighDiliAmes?: boolean;
+    requireCnsMpo4?: boolean;
+    pruneEmaEraRisk?: boolean;
+    rankingMode?: "composite" | "active_learning";
+    alStrategy?: "exploit" | "balanced" | "explore";
   }) => {
     const fd = new FormData();
     if (payload.file) fd.append("file", payload.file);
@@ -1288,6 +1302,34 @@ export const serverMolLabApi = {
     if (payload.skipMoaPublicHarvest != null) {
       fd.append("skip_moa_public_harvest", payload.skipMoaPublicHarvest ? "true" : "false");
     }
+    if (payload.workingSetItems && payload.workingSetItems.length > 0) {
+      fd.append("working_set_json", JSON.stringify(payload.workingSetItems));
+    }
+    if (payload.requiredSmarts && payload.requiredSmarts.trim()) {
+      fd.append("required_smarts", payload.requiredSmarts.trim());
+    }
+    if (payload.customMwMin != null && !Number.isNaN(payload.customMwMin)) {
+      fd.append("custom_mw_min", String(payload.customMwMin));
+    }
+    if (payload.customMwMax != null && !Number.isNaN(payload.customMwMax)) {
+      fd.append("custom_mw_max", String(payload.customMwMax));
+    }
+    if (payload.customClogpMin != null && !Number.isNaN(payload.customClogpMin)) {
+      fd.append("custom_clogp_min", String(payload.customClogpMin));
+    }
+    if (payload.customClogpMax != null && !Number.isNaN(payload.customClogpMax)) {
+      fd.append("custom_clogp_max", String(payload.customClogpMax));
+    }
+    if (payload.customTpsaMax != null && !Number.isNaN(payload.customTpsaMax)) {
+      fd.append("custom_tpsa_max", String(payload.customTpsaMax));
+    }
+    fd.append("prune_in_planta_bottlenecks", payload.pruneInPlantaBottlenecks ? "true" : "false");
+    fd.append("prune_high_herg", payload.pruneHighHerg ? "true" : "false");
+    fd.append("prune_high_dili_ames", payload.pruneHighDiliAmes ? "true" : "false");
+    fd.append("require_cns_mpo_4", payload.requireCnsMpo4 ? "true" : "false");
+    fd.append("prune_ema_era_risk", payload.pruneEmaEraRisk ? "true" : "false");
+    if (payload.rankingMode) fd.append("ranking_mode", payload.rankingMode);
+    if (payload.alStrategy) fd.append("al_strategy", payload.alStrategy);
     return request<WideNetScreenResponse>("/api/mollab/discovery/screen", {
       method: "POST",
       body: fd,

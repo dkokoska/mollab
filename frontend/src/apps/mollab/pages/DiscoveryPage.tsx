@@ -28,6 +28,7 @@ import { EXAMPLE_AGRO_ACTIVES, EXAMPLE_DRUGS, IS_STANDALONE, mollabApi } from ".
 import { InfoTooltip } from "../components/InfoTooltip";
 import { QsarInspectorPanel } from "../components/QsarInspectorPanel";
 import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
+import { DiscoveryResultsPanel } from "./discovery/DiscoveryResultsPanel";
 import { useAudienceMode } from "../useAudienceMode";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import type {
@@ -230,9 +231,17 @@ export const DiscoveryPage: React.FC<Props> = ({
   const [includeStarter, setIncludeStarter] = useState(true);
   const [includeLocalAgroPool, setIncludeLocalAgroPool] = useState(false);
   const [includeActiveProject, setIncludeActiveProject] = useState(false);
+  const [includeWorkingSet, setIncludeWorkingSet] = useState(false);
   const [customDatasets, setCustomDatasets] = useState<CustomDatasetRecord[]>([]);
   const [selectedCustomDatasetIds, setSelectedCustomDatasetIds] = useState<number[]>([]);
   const [customDatasetLimit, setCustomDatasetLimit] = useState(150);
+  const [customMwMin, setCustomMwMin] = useState("");
+  const [customMwMax, setCustomMwMax] = useState("");
+  const [customClogpMin, setCustomClogpMin] = useState("");
+  const [customClogpMax, setCustomClogpMax] = useState("");
+  const [customTpsaMax, setCustomTpsaMax] = useState("");
+  const [requiredSmarts, setRequiredSmarts] = useState("");
+  const [customAlertActiveCount, setCustomAlertActiveCount] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [libraryFile, setLibraryFile] = useState<File | null>(null);
   const [rawSmilesText, setRawSmilesText] = useState("");
@@ -255,6 +264,13 @@ export const DiscoveryPage: React.FC<Props> = ({
   const [prunePmtVpvm, setPrunePmtVpvm] = useState(false);
   const [pruneTfaTriazole, setPruneTfaTriazole] = useState(false);
   const [pruneEuNonApprovable, setPruneEuNonApprovable] = useState(false);
+  const [pruneInPlantaBottlenecks, setPruneInPlantaBottlenecks] = useState(false);
+  const [pruneHighHerg, setPruneHighHerg] = useState(false);
+  const [pruneHighDiliAmes, setPruneHighDiliAmes] = useState(false);
+  const [requireCnsMpo4, setRequireCnsMpo4] = useState(false);
+  const [pruneEmaEraRisk, setPruneEmaEraRisk] = useState(false);
+  const [rankingMode, setRankingMode] = useState<"composite" | "active_learning">("composite");
+  const [alStrategy, setAlStrategy] = useState<"exploit" | "balanced" | "explore">("balanced");
   const [maxPerScaffold, setMaxPerScaffold] = useState(0);
   const [strictAlertSuites, setStrictAlertSuites] = useState(false);
   const [runAdmet, setRunAdmet] = useState(true);
@@ -284,9 +300,11 @@ export const DiscoveryPage: React.FC<Props> = ({
   const [qsarCliffsErr, setQsarCliffsErr] = useState<string | null>(null);
   const [selectedMoaCode, setSelectedMoaCode] = useState<string>("");
   const [showFunnelConfig, setShowFunnelConfig] = useState(true);
-  const [hitsViewMode, setHitsViewMode] = useState<"table" | "grid">(() => {
+  const [hitsViewMode, setHitsViewMode] = useState<"table" | "grid" | "pareto">(() => {
     try {
-      return localStorage.getItem("mollab_discovery_view_v1") === "grid" ? "grid" : "table";
+      const saved = localStorage.getItem("mollab_discovery_view_v1");
+      if (saved === "grid" || saved === "pareto") return saved;
+      return "table";
     } catch {
       return "table";
     }
@@ -302,12 +320,13 @@ export const DiscoveryPage: React.FC<Props> = ({
   }, [hitsViewMode]);
 
   const refreshMetadata = useCallback(async () => {
-    const [rRuns, rQsar, rDoc, rMoa, rCustomDs] = await Promise.allSettled([
+    const [rRuns, rQsar, rDoc, rMoa, rCustomDs, rAlerts] = await Promise.allSettled([
       mollabApi.listDiscoveryRuns(30),
       mollabApi.listQsarModels(),
       mollabApi.listDoc2MolExtractions(30),
       mollabApi.listMoaGroups(),
       mollabApi.listCustomDatasets(),
+      mollabApi.listCustomAlerts(),
     ]);
     if (rRuns.status === "fulfilled") {
       setRuns(rRuns.value);
@@ -316,6 +335,9 @@ export const DiscoveryPage: React.FC<Props> = ({
     if (rDoc.status === "fulfilled") setDoc2molRuns(rDoc.value);
     if (rMoa.status === "fulfilled") setMoaGroups(rMoa.value);
     if (rCustomDs.status === "fulfilled") setCustomDatasets(rCustomDs.value.datasets);
+    if (rAlerts.status === "fulfilled") {
+      setCustomAlertActiveCount(rAlerts.value.filter((a) => a.enabled).length);
+    }
   }, []);
 
   useEffect(() => {
@@ -396,15 +418,28 @@ export const DiscoveryPage: React.FC<Props> = ({
         (anchorLabel === presetSuffix
           ? `${anchorLabel} Screen`
           : `${anchorLabel} · ${presetSuffix} Screen`);
+      const numOrNull = (s: string): number | null => {
+        const t = s.trim();
+        if (!t) return null;
+        const n = Number(t);
+        return Number.isFinite(n) ? n : null;
+      };
       const res = await mollabApi.runWideNetScreen({
         file: libraryFile,
         runName: effRunName,
         domainProfile,
         includeStarterLibrary: includeStarter,
-        includeLocalAgroPool,
+        includeLocalAgroPool: isAgro ? includeLocalAgroPool : false,
         sourceProjectId: includeActiveProject && activeProject ? activeProject.id : null,
+        workingSetItems: includeWorkingSet && workingSet.length > 0 ? workingSet.map((w) => ({ name: w.name, smiles: w.smiles })) : undefined,
         customDatasetIds: selectedCustomDatasetIds,
         customDatasetLimit,
+        customMwMin: numOrNull(customMwMin),
+        customMwMax: numOrNull(customMwMax),
+        customClogpMin: numOrNull(customClogpMin),
+        customClogpMax: numOrNull(customClogpMax),
+        customTpsaMax: numOrNull(customTpsaMax),
+        requiredSmarts: requiredSmarts.trim(),
         moaGroupCode,
         rawSmilesText: rawSmilesText.trim(),
         publicQuery: publicQuery.trim(),
@@ -425,10 +460,17 @@ export const DiscoveryPage: React.FC<Props> = ({
           ? ["pains", "brenk", "ich_m7", "reactive_dili", "agro_ecotox", "custom", "nih", "chembl"]
           : undefined,
         pruneHighAlerts,
-        pruneEcotoxHazards,
-        prunePmtVpvm,
-        pruneTfaTriazole,
-        pruneEuNonApprovable,
+        pruneEcotoxHazards: isAgro ? pruneEcotoxHazards : false,
+        prunePmtVpvm: isAgro ? prunePmtVpvm : false,
+        pruneTfaTriazole: isAgro ? pruneTfaTriazole : false,
+        pruneEuNonApprovable: isAgro ? pruneEuNonApprovable : false,
+        pruneInPlantaBottlenecks: isAgro ? pruneInPlantaBottlenecks : false,
+        pruneHighHerg: !isAgro ? pruneHighHerg : false,
+        pruneHighDiliAmes: !isAgro ? pruneHighDiliAmes : false,
+        requireCnsMpo4: !isAgro ? requireCnsMpo4 : false,
+        pruneEmaEraRisk: !isAgro ? pruneEmaEraRisk : false,
+        rankingMode,
+        alStrategy,
         maxPerScaffold,
         rewardScaffoldHops,
       });
@@ -652,6 +694,16 @@ export const DiscoveryPage: React.FC<Props> = ({
       setActiveMissionPreset(null);
       setSelectedMoaCode("");
       setMoaGroupCode("");
+      setPruneInPlantaBottlenecks(false);
+      setPrunePmtVpvm(false);
+      setPruneTfaTriazole(false);
+      setPruneEuNonApprovable(false);
+      setPruneEcotoxHazards(false);
+      setPruneHighHerg(false);
+      setPruneHighDiliAmes(false);
+      setRequireCnsMpo4(false);
+      setPruneEmaEraRisk(false);
+      if (!isAgro) setIncludeLocalAgroPool(false);
     }
   }, [isAgro]);
 
@@ -687,6 +739,7 @@ export const DiscoveryPage: React.FC<Props> = ({
       setRewardScaffoldHops(true);
       setPruneHighAlerts(true);
       setStrictAlertSuites(true);
+      setRequireCnsMpo4(true);
       setRunAdmet(true);
       setMaxPerScaffold(2);
       return;
@@ -711,6 +764,9 @@ export const DiscoveryPage: React.FC<Props> = ({
       setIncludeLocalAgroPool(false);
       setPruneHighAlerts(true);
       setStrictAlertSuites(true);
+      setPruneHighHerg(true);
+      setPruneHighDiliAmes(true);
+      setPruneEmaEraRisk(true);
       setRunAdmet(true);
       setMaxPerScaffold(3);
       return;
@@ -753,6 +809,7 @@ export const DiscoveryPage: React.FC<Props> = ({
       setPruneHighAlerts(true);
       setPruneEcotoxHazards(true);
       setPrunePmtVpvm(true);
+      setPruneInPlantaBottlenecks(true);
       setMaxPerScaffold(3);
       return;
     }
@@ -772,8 +829,10 @@ export const DiscoveryPage: React.FC<Props> = ({
     // qsar_series
     setIncludeStarter(true);
     setBricsSeedsText(seedList.slice(0, 3).join("\n"));
-    if (qsarModels.length > 0 && selectedQsarId === "") {
-      setSelectedQsarId(qsarModels[0].id);
+    if (qsarModels.length > 0) {
+      if (selectedQsarId === "") setSelectedQsarId(qsarModels[0].id);
+      setRankingMode("active_learning");
+      setAlStrategy("balanced");
     }
     setRunAdmet(true);
     setPruneHighAlerts(true);
@@ -785,7 +844,14 @@ export const DiscoveryPage: React.FC<Props> = ({
     setIncludeStarter(true);
     setIncludeLocalAgroPool(false);
     setIncludeActiveProject(false);
+    setIncludeWorkingSet(false);
     setSelectedCustomDatasetIds([]);
+    setCustomMwMin("");
+    setCustomMwMax("");
+    setCustomClogpMin("");
+    setCustomClogpMax("");
+    setCustomTpsaMax("");
+    setRequiredSmarts("");
     setBricsSeedsText("");
     setPublicQuery("");
     setIncludeChemblHarvest(false);
@@ -797,6 +863,13 @@ export const DiscoveryPage: React.FC<Props> = ({
     setPrunePmtVpvm(false);
     setPruneTfaTriazole(false);
     setPruneEuNonApprovable(false);
+    setPruneInPlantaBottlenecks(false);
+    setPruneHighHerg(false);
+    setPruneHighDiliAmes(false);
+    setRequireCnsMpo4(false);
+    setPruneEmaEraRisk(false);
+    setRankingMode("composite");
+    setAlStrategy("balanced");
     setStrictAlertSuites(false);
     setMaxPerScaffold(0);
     setUse3dUsrcat(true);
@@ -816,8 +889,9 @@ export const DiscoveryPage: React.FC<Props> = ({
     : 0;
   const estimatedCandidates =
     (includeStarter ? 30 : 0) +
-    (includeLocalAgroPool ? 250 : 0) +
+    (isAgro && includeLocalAgroPool ? 250 : 0) +
     (includeActiveProject && activeProject ? activeProject.compound_count : 0) +
+    (includeWorkingSet ? workingSet.length : 0) +
     selectedCustomDatasetIds.length * customDatasetLimit +
     bricsCount +
     rawCount +
@@ -825,23 +899,41 @@ export const DiscoveryPage: React.FC<Props> = ({
     (publicQuery.trim() ? 60 : 0);
 
   const activeGatesCount = [
+    Boolean(requiredSmarts.trim()),
     filterPatentOverlaps || excludeDoc2molIds.length > 0,
     pruneHighAlerts,
-    pruneEcotoxHazards,
+    isAgro && pruneEcotoxHazards,
     isAgro && prunePmtVpvm,
     isAgro && pruneTfaTriazole,
     isAgro && pruneEuNonApprovable,
+    isAgro && pruneInPlantaBottlenecks,
+    !isAgro && pruneHighHerg,
+    !isAgro && pruneHighDiliAmes,
+    !isAgro && requireCnsMpo4,
+    !isAgro && pruneEmaEraRisk,
     strictAlertSuites,
   ].filter(Boolean).length;
 
   const selectedQsarObj =
     selectedQsarId !== "" ? qsarModels.find((m) => m.id === Number(selectedQsarId)) : undefined;
   const scoringSummary = [
-    use3dUsrcat ? (rewardScaffoldHops ? "3D USRCAT (Hop-Boost)" : "3D USRCAT") : "2D Similarity",
+    rankingMode === "active_learning" && selectedQsarObj
+      ? `MaxMin-UCB (${alStrategy})`
+      : use3dUsrcat
+      ? rewardScaffoldHops
+        ? "3D USRCAT (Hop-Boost)"
+        : "3D USRCAT"
+      : "2D Similarity",
     selectedQsarObj ? `QSAR (${selectedQsarObj.name})` : null,
     runAdmet ? "GPU ADMET-AI" : null,
     maxPerScaffold > 0 ? `Max ${maxPerScaffold}/core` : null,
   ].filter((x): x is string => Boolean(x));
+
+  const validDoc2molRuns = useMemo(
+    () => doc2molRuns.filter((d) => (d.validated_count ?? 0) > 0),
+    [doc2molRuns]
+  );
+  const hiddenDoc2molCount = doc2molRuns.length - validDoc2molRuns.length;
 
   const hasAdvancedSourceValues = Boolean(
     libraryFile || publicQuery.trim() || rawSmilesText.trim()
@@ -1213,7 +1305,7 @@ export const DiscoveryPage: React.FC<Props> = ({
                 <label className="flex items-center gap-2 text-slate-200 cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={includeStarter || includeLocalAgroPool}
+                    checked={includeStarter || (isAgro && includeLocalAgroPool)}
                     onChange={(e) => {
                       if (e.target.checked) {
                         setIncludeStarter(true);
@@ -1224,43 +1316,60 @@ export const DiscoveryPage: React.FC<Props> = ({
                     }}
                     className="rounded border-slate-700 bg-slate-950"
                   />
-                  <span>Built-in &amp; Local Agro Pool</span>
+                  <span>{isAgro ? "Built-in & Local Agro Pool" : "Built-in Pharma Starter Pool"}</span>
                 </label>
-                <div
-                  title="30 built-in Agro & NP scaffolds + up to 250 balanced MoA / ApisTox / EFSA actives"
-                  className="inline-flex items-center rounded-md border border-slate-700 bg-slate-950 p-0.5 text-[10px]"
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIncludeStarter(true);
-                      setIncludeLocalAgroPool(false);
-                    }}
-                    className={`px-2 py-0.5 rounded font-semibold transition ${
-                      includeStarter && !includeLocalAgroPool
-                        ? "bg-emerald-500/20 text-emerald-200"
-                        : "text-slate-400 hover:text-slate-200"
-                    }`}
+                {isAgro ? (
+                  <div
+                    title="30 built-in Agro & NP scaffolds + up to 250 balanced MoA / ApisTox / EFSA actives"
+                    className="inline-flex items-center rounded-md border border-slate-700 bg-slate-950 p-0.5 text-[10px]"
                   >
-                    30 Quick
-                  </button>
-                  <button
-                    type="button"
-                    disabled={IS_STANDALONE}
-                    onClick={() => {
-                      setIncludeStarter(true);
-                      setIncludeLocalAgroPool(true);
-                    }}
-                    className={`px-2 py-0.5 rounded font-semibold transition disabled:opacity-40 ${
-                      includeLocalAgroPool
-                        ? "bg-cyan-500/20 text-cyan-200"
-                        : "text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    280 Full (MoA + ApisTox + NP)
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIncludeStarter(true);
+                        setIncludeLocalAgroPool(false);
+                      }}
+                      className={`px-2 py-0.5 rounded font-semibold transition ${
+                        includeStarter && !includeLocalAgroPool
+                          ? "bg-emerald-500/20 text-emerald-200"
+                          : "text-slate-400 hover:text-slate-200"
+                      }`}
+                    >
+                      30 Quick
+                    </button>
+                    <button
+                      type="button"
+                      disabled={IS_STANDALONE}
+                      onClick={() => {
+                        setIncludeStarter(true);
+                        setIncludeLocalAgroPool(true);
+                      }}
+                      className={`px-2 py-0.5 rounded font-semibold transition disabled:opacity-40 ${
+                        includeLocalAgroPool
+                          ? "bg-cyan-500/20 text-cyan-200"
+                          : "text-slate-400 hover:text-slate-200"
+                      }`}
+                    >
+                      280 Full (MoA + ApisTox + NP)
+                    </button>
+                  </div>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-md border border-violet-500/35 bg-violet-500/15 text-violet-200 text-[10px] font-semibold">
+                    30 Oral / CNS / Onc / AMR
+                  </span>
+                )}
               </div>
+              {workingSet.length > 0 && (
+                <label className="flex items-center gap-2 text-[11px] text-violet-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeWorkingSet}
+                    onChange={(e) => setIncludeWorkingSet(e.target.checked)}
+                    className="rounded border-slate-700 bg-slate-950"
+                  />
+                  <span>Include Working Set ({workingSet.length} compounds)</span>
+                </label>
+              )}
               {activeProject && activeProject.compound_count > 0 && (
                 <label className="flex items-center gap-2 text-[11px] text-amber-200 cursor-pointer">
                   <input
@@ -1318,8 +1427,87 @@ export const DiscoveryPage: React.FC<Props> = ({
                       </label>
                     ))}
                   </div>
+                  {selectedCustomDatasetIds.length > 0 && (
+                    <div className="pt-1.5 mt-1 border-t border-slate-800/80 space-y-1 text-[10px]">
+                      <div className="flex items-center justify-between gap-2 text-cyan-200 font-semibold">
+                        <span>Pre-Filter (MW / cLogP / TPSA)</span>
+                        <span className="flex items-center gap-1 font-normal text-slate-400">
+                          Limit
+                          <input
+                            type="number"
+                            min={10}
+                            max={500}
+                            value={customDatasetLimit}
+                            onChange={(e) => setCustomDatasetLimit(Math.min(500, Math.max(10, Number(e.target.value) || 150)))}
+                            className="w-12 px-1 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-100 font-mono text-[10px]"
+                          />
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-5 gap-1">
+                        <input type="number" placeholder="MW ≥" value={customMwMin} onChange={(e) => setCustomMwMin(e.target.value)} className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 font-mono text-[10px]" />
+                        <input type="number" placeholder="MW ≤" value={customMwMax} onChange={(e) => setCustomMwMax(e.target.value)} className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 font-mono text-[10px]" />
+                        <input type="number" step="0.5" placeholder="LogP ≥" value={customClogpMin} onChange={(e) => setCustomClogpMin(e.target.value)} className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 font-mono text-[10px]" />
+                        <input type="number" step="0.5" placeholder="LogP ≤" value={customClogpMax} onChange={(e) => setCustomClogpMax(e.target.value)} className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 font-mono text-[10px]" />
+                        <input type="number" placeholder="TPSA ≤" value={customTpsaMax} onChange={(e) => setCustomTpsaMax(e.target.value)} className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 font-mono text-[10px]" />
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
+
+              {/* Required Core / Warhead SMARTS Include Filter */}
+              <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-2 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <span className="font-semibold text-cyan-300 uppercase tracking-wider">
+                    Required Core / Warhead SMARTS
+                  </span>
+                  {requiredSmarts.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setRequiredSmarts("")}
+                      className="text-slate-400 hover:text-slate-200 hover:underline"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  value={requiredSmarts}
+                  onChange={(e) => setRequiredSmarts(e.target.value)}
+                  placeholder="Optional SMARTS filter (e.g. S(=O)(=O)N)..."
+                  className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-[10.5px] text-cyan-200 placeholder:text-slate-500"
+                />
+                <div className="flex flex-wrap gap-1">
+                  {(isAgro
+                    ? [
+                        { label: "Triketone", smarts: "C(=O)C1C(=O)CCCC1=O" },
+                        { label: "Sulfonylurea", smarts: "NC(=O)NS(=O)(=O)" },
+                        { label: "Carboxamide", smarts: "C(=O)Nc1ccccc1" },
+                        { label: "Aryl Acid", smarts: "c[O,C]CC(=O)O" },
+                      ]
+                    : [
+                        { label: "Sulfonamide", smarts: "S(=O)(=O)N" },
+                        { label: "Anilinopyrimidine", smarts: "c1nccnc1N" },
+                        { label: "Hydroxamate", smarts: "C(=O)NO" },
+                        { label: "Piperazine", smarts: "N1CCNCC1" },
+                      ]
+                  ).map((p) => (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() => setRequiredSmarts((prev) => (prev === p.smarts ? "" : p.smarts))}
+                      className={`px-1.5 py-0.5 rounded border text-[9.5px] transition ${
+                        requiredSmarts === p.smarts
+                          ? "bg-cyan-500/20 border-cyan-500/50 text-cyan-100 font-semibold"
+                          : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               {moaGroupCode && (
                 <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
@@ -1462,7 +1650,7 @@ export const DiscoveryPage: React.FC<Props> = ({
                     <ShieldAlert className="w-3.5 h-3.5" />
                     2. Elimination Gates (FTO &amp; Safety)
                   </span>
-                {isAgro && (
+                {isAgro ? (
                   <button
                     type="button"
                     onClick={() => {
@@ -1471,17 +1659,33 @@ export const DiscoveryPage: React.FC<Props> = ({
                         pruneEcotoxHazards &&
                         prunePmtVpvm &&
                         pruneTfaTriazole &&
-                        pruneEuNonApprovable
+                        pruneEuNonApprovable &&
+                        pruneInPlantaBottlenecks
                       );
                       setPruneHighAlerts(nextAll);
                       setPruneEcotoxHazards(nextAll);
                       setPrunePmtVpvm(nextAll);
                       setPruneTfaTriazole(nextAll);
                       setPruneEuNonApprovable(nextAll);
+                      setPruneInPlantaBottlenecks(nextAll);
                     }}
                     className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 font-semibold"
                   >
                     All Reg-Safe
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextAll = !(pruneHighAlerts && pruneHighHerg && pruneHighDiliAmes && pruneEmaEraRisk);
+                      setPruneHighAlerts(nextAll);
+                      setPruneHighHerg(nextAll);
+                      setPruneHighDiliAmes(nextAll);
+                      setPruneEmaEraRisk(nextAll);
+                    }}
+                    className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 font-semibold"
+                  >
+                    All Clean Pharma
                   </button>
                 )}
               </div>
@@ -1492,21 +1696,37 @@ export const DiscoveryPage: React.FC<Props> = ({
               )}
             </div>
 
-              {doc2molRuns.length > 0 && (
+              {customAlertActiveCount > 0 && (
+                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/35 text-[10px] text-cyan-200 font-semibold">
+                  <span>Custom SMARTS: {customAlertActiveCount} active</span>
+                </div>
+              )}
+
+              {validDoc2molRuns.length > 0 && (
                 <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-2 space-y-1">
-                  <div className="text-[10px] font-semibold text-slate-300 uppercase tracking-wider">
-                    Freedom-to-Operate (Doc2Mol Patents)
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-semibold text-slate-300 uppercase tracking-wider">
+                    <span>Freedom-to-Operate (Doc2Mol Patents)</span>
+                    {hiddenDoc2molCount > 0 && (
+                      <span className="font-normal normal-case text-slate-500">
+                        {hiddenDoc2molCount} empty hidden
+                      </span>
+                    )}
                   </div>
                   <div className="max-h-20 overflow-y-auto space-y-0.5">
-                    {doc2molRuns.map((d) => (
-                      <label key={d.id} className="flex items-center gap-1.5 text-[10px] text-slate-300 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={excludeDoc2molIds.includes(d.id)}
-                          onChange={() => toggleDoc2molId(d.id, excludeDoc2molIds, setExcludeDoc2molIds)}
-                          className="rounded border-slate-700 bg-slate-950"
-                        />
-                        <span className="truncate">{d.document_title}</span>
+                    {validDoc2molRuns.map((d) => (
+                      <label key={d.id} className="flex items-center justify-between gap-1.5 text-[10px] text-slate-300 cursor-pointer">
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={excludeDoc2molIds.includes(d.id)}
+                            onChange={() => toggleDoc2molId(d.id, excludeDoc2molIds, setExcludeDoc2molIds)}
+                            className="rounded border-slate-700 bg-slate-950 shrink-0"
+                          />
+                          <span className="truncate">{d.document_title}</span>
+                        </span>
+                        <span className="font-mono text-[9.5px] text-cyan-300 shrink-0">
+                          {d.validated_count} mols
+                        </span>
                       </label>
                     ))}
                   </div>
@@ -1550,43 +1770,93 @@ export const DiscoveryPage: React.FC<Props> = ({
                   />
                   <span>Prune High-Severity Alerts (ICH M7 / PFAS / OP)</span>
                 </label>
-                <label className="flex items-center gap-2 text-[11px] text-amber-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={pruneEcotoxHazards}
-                    onChange={(e) => setPruneEcotoxHazards(e.target.checked)}
-                    className="rounded border-slate-700 bg-slate-950"
-                  />
-                  <span>Prune High Bee / EPA Aquatic / EU Banned Actives</span>
-                </label>
-                {isAgro && (
-                  <div className="grid grid-cols-1 gap-1 pl-2 border-l-2 border-emerald-500/35 text-[10.5px]">
-                    <label className="flex items-center gap-1.5 text-emerald-200 cursor-pointer">
+                {isAgro ? (
+                  <>
+                    <label className="flex items-center gap-2 text-[11px] text-amber-200 cursor-pointer">
                       <input
                         type="checkbox"
-                        checked={prunePmtVpvm}
-                        onChange={(e) => setPrunePmtVpvm(e.target.checked)}
+                        checked={pruneEcotoxHazards}
+                        onChange={(e) => setPruneEcotoxHazards(e.target.checked)}
                         className="rounded border-slate-700 bg-slate-950"
                       />
-                      <span>Reg Gate: Drop CLP PMT / vPvM</span>
+                      <span>Prune High Bee / EPA Aquatic / EU Banned Actives</span>
+                    </label>
+                    <div className="grid grid-cols-1 gap-1 pl-2 border-l-2 border-emerald-500/35 text-[10.5px]">
+                      <label className="flex items-center gap-1.5 text-emerald-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={prunePmtVpvm}
+                          onChange={(e) => setPrunePmtVpvm(e.target.checked)}
+                          className="rounded border-slate-700 bg-slate-950"
+                        />
+                        <span>Reg Gate: Drop CLP PMT / vPvM</span>
+                      </label>
+                      <label className="flex items-center gap-1.5 text-emerald-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={pruneTfaTriazole}
+                          onChange={(e) => setPruneTfaTriazole(e.target.checked)}
+                          className="rounded border-slate-700 bg-slate-950"
+                        />
+                        <span>Reg Gate: Drop -CF3 / Triazole Precursors</span>
+                      </label>
+                      <label className="flex items-center gap-1.5 text-emerald-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={pruneEuNonApprovable}
+                          onChange={(e) => setPruneEuNonApprovable(e.target.checked)}
+                          className="rounded border-slate-700 bg-slate-950"
+                        />
+                        <span>Reg Gate: Drop EU Not Approvable</span>
+                      </label>
+                      <label className="flex items-center gap-1.5 text-cyan-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={pruneInPlantaBottlenecks}
+                          onChange={(e) => setPruneInPlantaBottlenecks(e.target.checked)}
+                          className="rounded border-slate-700 bg-slate-950"
+                        />
+                        <span>Prune Severe In Planta Bottlenecks</span>
+                      </label>
+                    </div>
+                  </>
+                ) : (
+                  <div className="grid grid-cols-1 gap-1.5 pl-2 border-l-2 border-violet-500/40 text-[10.5px]">
+                    <label className="flex items-center gap-1.5 text-rose-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={pruneHighHerg}
+                        onChange={(e) => setPruneHighHerg(e.target.checked)}
+                        className="rounded border-slate-700 bg-slate-950"
+                      />
+                      <span>Prune High hERG Cardiotoxicity (&gt;0.50)</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 text-amber-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={pruneHighDiliAmes}
+                        onChange={(e) => setPruneHighDiliAmes(e.target.checked)}
+                        className="rounded border-slate-700 bg-slate-950"
+                      />
+                      <span>Prune High DILI / AMES (&gt;0.50)</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 text-cyan-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={requireCnsMpo4}
+                        onChange={(e) => setRequireCnsMpo4(e.target.checked)}
+                        className="rounded border-slate-700 bg-slate-950"
+                      />
+                      <span>Require CNS MPO &ge; 4.0</span>
                     </label>
                     <label className="flex items-center gap-1.5 text-emerald-200 cursor-pointer">
                       <input
                         type="checkbox"
-                        checked={pruneTfaTriazole}
-                        onChange={(e) => setPruneTfaTriazole(e.target.checked)}
+                        checked={pruneEmaEraRisk}
+                        onChange={(e) => setPruneEmaEraRisk(e.target.checked)}
                         className="rounded border-slate-700 bg-slate-950"
                       />
-                      <span>Reg Gate: Drop -CF3 / Triazole Precursors</span>
-                    </label>
-                    <label className="flex items-center gap-1.5 text-emerald-200 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={pruneEuNonApprovable}
-                        onChange={(e) => setPruneEuNonApprovable(e.target.checked)}
-                        className="rounded border-slate-700 bg-slate-950"
-                      />
-                      <span>Reg Gate: Drop EU Not Approvable</span>
+                      <span>Prune EMA ERA PBT / Aquatic Risk</span>
                     </label>
                   </div>
                 )}
@@ -1813,6 +2083,66 @@ export const DiscoveryPage: React.FC<Props> = ({
                 </div>
               )}
 
+              <div className="bg-slate-950/60 border border-emerald-500/20 rounded-lg p-2 space-y-1.5">
+                <div className="text-[10px] font-semibold text-emerald-300 uppercase tracking-wider">
+                  Ranking Mode
+                </div>
+                <div className="grid grid-cols-2 gap-1 text-[10.5px]">
+                  <button
+                    type="button"
+                    onClick={() => setRankingMode("composite")}
+                    className={`px-2 py-1 rounded border font-semibold transition ${
+                      rankingMode === "composite"
+                        ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-100"
+                        : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    Composite MPO
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRankingMode("active_learning")}
+                    className={`px-2 py-1 rounded border font-semibold transition ${
+                      rankingMode === "active_learning"
+                        ? "bg-violet-500/25 border-violet-500/55 text-violet-100"
+                        : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    Active Learning
+                  </button>
+                </div>
+                {rankingMode === "active_learning" && (
+                  <div className="space-y-1 pt-0.5">
+                    {selectedQsarId === "" ? (
+                      <div className="text-[10px] text-amber-300">
+                        Select a Local QSAR model above to rank by MaxMin-UCB uncertainty + diversity.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-3 gap-1 text-[10px]">
+                        {(["exploit", "balanced", "explore"] as const).map((st) => (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => setAlStrategy(st)}
+                            className={`px-1.5 py-0.5 rounded border font-semibold capitalize transition ${
+                              alStrategy === st
+                                ? st === "exploit"
+                                  ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-200"
+                                  : st === "explore"
+                                  ? "bg-violet-500/25 border-violet-500/50 text-violet-200"
+                                  : "bg-cyan-500/20 border-cyan-500/50 text-cyan-200"
+                                : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
+                            }`}
+                          >
+                            {st}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <label className="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer">
                 <input
                   type="checkbox"
@@ -1931,975 +2261,44 @@ export const DiscoveryPage: React.FC<Props> = ({
           </div>
         )}
 
-        {/* SAVED CAMPAIGNS SWITCHER BAR (CAMPAIGN RESULTS TAB ONLY) */}
-        {!showFunnelConfig && (runs.length > 0 || screenRes) && (
-          <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-3.5 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3 flex-1 min-w-0">
-                {/* Campaign Switcher */}
-                <div className="flex items-center gap-1.5 min-w-0 flex-1 basis-[280px] max-w-lg">
-                  <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 uppercase tracking-wider shrink-0">
-                    <Radar className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Saved Campaigns ({runs.length})</span>
-                  </div>
-                  <select
-                    value={screenRes?.id ?? ""}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (val) void handleLoadRun(Number(val));
-                    }}
-                    className="flex-1 min-w-0 w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 text-[11.5px]"
-                  >
-                    {runs.length === 0 ? (
-                      <option value="">No saved campaigns yet</option>
-                    ) : (
-                      <>
-                        {!screenRes?.id && <option value="">Select a saved campaign...</option>}
-                        {runs.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.run_name} — {r.returned_count} hits · {r.domain_profile}
-                          </option>
-                        ))}
-                      </>
-                    )}
-                  </select>
-                  {screenRes?.id != null && (
-                    <button
-                      type="button"
-                      title="Delete active campaign"
-                      onClick={() => {
-                        if (screenRes?.id != null) void handleDeleteRun(screenRes.id);
-                      }}
-                      className="p-1.5 rounded-lg bg-slate-900 hover:bg-rose-500/20 border border-slate-700 hover:border-rose-500/40 text-slate-400 hover:text-rose-300 transition shrink-0"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Re-open Funnel Setup Controls when collapsed */}
-              {screenRes && !showFunnelConfig && (
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setShowFunnelConfig(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-semibold text-[11px] transition"
-                  >
-                    <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-400" />
-                    Configure Screen
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowFunnelConfig(true)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-[11px]"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    New Screen
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Quick Recent Campaign Pills */}
-            {runs.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold mr-1">
-                  Recent:
-                </span>
-                {runs.slice(0, 6).map((r) => {
-                  const active = screenRes?.id === r.id;
-                  return (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => void handleLoadRun(r.id)}
-                      title={`${r.run_name} · ${r.domain_profile} (${r.input_count} -> ${r.returned_count} hits)`}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] transition ${
-                        active
-                          ? "bg-emerald-500/20 border-emerald-500/55 text-emerald-100 font-semibold"
-                          : "bg-slate-900/80 hover:bg-slate-800 border-slate-800 text-slate-300"
-                      }`}
-                    >
-                      <span className="max-w-[200px] truncate">{r.run_name}</span>
-                      <span className="px-1.5 py-0.2 rounded-full bg-slate-950/80 text-emerald-300 font-mono text-[10px]">
-                        {r.returned_count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+        {!showFunnelConfig && (
+          <DiscoveryResultsPanel
+            runs={runs}
+            screenRes={screenRes}
+            visibleHits={visibleHits}
+            selectedHitObjects={selectedHitObjects}
+            selectedHitSmiles={selectedHitSmiles}
+            setSelectedHitSmiles={setSelectedHitSmiles}
+            hitsViewMode={hitsViewMode}
+            setHitsViewMode={setHitsViewMode}
+            hitFilterText={hitFilterText}
+            setHitFilterText={setHitFilterText}
+            hideHighHazardHits={hideHighHazardHits}
+            setHideHighHazardHits={setHideHighHazardHits}
+            novelMoaOnly={novelMoaOnly}
+            setNovelMoaOnly={setNovelMoaOnly}
+            learningMode={learningMode}
+            domainProfile={domainProfile}
+            activeSmiles={activeSmiles}
+            activeName={activeName}
+            activeProject={activeProject}
+            isAgro={isAgro}
+            savingHits={savingHits}
+            saveMsg={saveMsg}
+            setScreenErr={setScreenErr}
+            onShowFunnelConfig={() => setShowFunnelConfig(true)}
+            onLoadRun={(id) => void handleLoadRun(id)}
+            onDeleteRun={(id) => void handleDeleteRun(id)}
+            onSaveHits={(hitsToSave) => void handleSaveHits(hitsToSave)}
+            onDownloadCsv={handleDownloadCsv}
+            onSendHitsToCompare={onSendHitsToCompare}
+            onBatchDockHits={onBatchDockHits}
+            onOpenProfiler={onOpenProfiler}
+            onOpenInLeadLab={onOpenInLeadLab}
+            onOpenDocking={onOpenDocking}
+            onOpenInPlanta={onOpenInPlanta}
+          />
         )}
-
-        {/* EMPTY / LOADING STATE (CAMPAIGN RESULTS TAB ONLY) */}
-        {!showFunnelConfig && !screenRes && (
-          <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-8 text-center space-y-3">
-            {runs.length > 0 ? (
-              <p className="text-sm text-slate-300">Loading saved campaign results...</p>
-            ) : (
-              <>
-                <p className="text-sm font-semibold text-slate-200">No campaigns run yet</p>
-                <p className="text-xs text-slate-400">
-                  Configure your screening funnel in Screen Builder and run your first wide-net screen.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setShowFunnelConfig(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs"
-                >
-                  <Radar className="w-3.5 h-3.5" />
-                  Open Screen Builder
-                </button>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* SCREENING RESULTS & FUNNEL TELEMETRY */}
-        {!showFunnelConfig && screenRes && (() => {
-          const sum = screenRes.summary ?? {};
-          const rawSourceCounts = sum.source_counts;
-          const isFallbackSourceCount = !rawSourceCounts || Object.keys(rawSourceCounts).length === 0;
-          const sourceEntries: [string, number][] = !isFallbackSourceCount
-            ? Object.entries(rawSourceCounts)
-            : Object.entries(
-                screenRes.hits.reduce<Record<string, number>>((acc, h) => {
-                  const k = h.source || "Library";
-                  acc[k] = (acc[k] || 0) + 1;
-                  return acc;
-                }, {})
-              );
-          const anchorChip = sum.moa_group_code
-            ? `Target: ${sum.moa_group_code}${
-                (sum.reference_count ?? 0) > 1 ? ` (${sum.reference_count}-seed ensemble)` : ""
-              }`
-            : screenRes.reference_smiles
-            ? `Ref: ${
-                activeSmiles && screenRes.reference_smiles === activeSmiles
-                  ? activeName || "Active Molecule"
-                  : "Custom SMILES"
-              }`
-            : "Anchor: Broad Library (No Single Ref)";
-          const scoringChip = [
-            sum.used_usrcat ? "3D USRCAT" : "2D Only",
-            sum.reward_scaffold_hops ? "Hop-Boost" : null,
-            sum.qsar_model_id != null ? `QSAR #${sum.qsar_model_id}` : null,
-          ]
-            .filter(Boolean)
-            .join(" + ");
-
-          return (
-          <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-4">
-            <div className="-mx-4 -mt-4 px-4 py-3 rounded-t-xl bg-gradient-to-r from-emerald-500/15 via-slate-900/80 to-transparent border-b border-emerald-500/25 flex flex-wrap items-center justify-between gap-2">
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-200 text-[10px] font-semibold uppercase tracking-wider">
-                    Viewing Campaign
-                  </span>
-                  <h3 className="text-[15px] font-bold tracking-tight text-white">{screenRes.run_name}</h3>
-                </div>
-                <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-1.5">
-                  <span className="px-2 py-0.5 rounded bg-slate-900/90 border border-slate-800 text-slate-300">
-                    Mode: <strong className="text-emerald-300">{screenRes.domain_profile}</strong>
-                  </span>
-                  <span
-                    title={screenRes.reference_smiles ?? anchorChip}
-                    className={`px-2 py-0.5 rounded border font-medium ${
-                      sum.moa_group_code
-                        ? "bg-emerald-500/12 border-emerald-500/35 text-emerald-200"
-                        : screenRes.reference_smiles
-                        ? "bg-cyan-500/12 border-cyan-500/35 text-cyan-200"
-                        : "bg-slate-900/90 border-slate-800 text-slate-300"
-                    }`}
-                  >
-                    {anchorChip}
-                  </span>
-                  {sourceEntries.slice(0, 3).map(([src, cnt]) => (
-                    <span
-                      key={src}
-                      title={`${src}: ${cnt}${isFallbackSourceCount ? " hits" : " inputs"}`}
-                      className="px-2 py-0.5 rounded bg-slate-900/90 border border-slate-800 text-slate-300 max-w-[230px] truncate"
-                    >
-                      {src}: <strong className="text-slate-100">{cnt}</strong>
-                      {isFallbackSourceCount ? " hits" : ""}
-                    </span>
-                  ))}
-                  {sourceEntries.length > 3 && (
-                    <span className="px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-800 text-slate-400 text-[10px]">
-                      +{sourceEntries.length - 3} pools
-                    </span>
-                  )}
-                  <span className="px-2 py-0.5 rounded bg-slate-900/90 border border-slate-800 text-violet-200">
-                    {scoringChip}
-                  </span>
-                  {sum.admet_device && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900/90 border border-slate-800 text-cyan-300">
-                      <Cpu className="w-3 h-3" /> {sum.admet_device}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {screenRes.hits.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const target = selectedHitObjects.length > 0 ? selectedHitObjects : visibleHits.slice(0, 12);
-                      onSendHitsToCompare(
-                        target.map((h) => ({
-                          name: `#${h.rank} ${h.name}`.slice(0, 28),
-                          smiles: h.canonical_smiles,
-                        }))
-                      );
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-200 font-semibold"
-                  >
-                    <GitCompare className="w-3.5 h-3.5" />
-                    {selectedHitObjects.length > 0
-                      ? `Compare Selected (${selectedHitObjects.length})`
-                      : "Send Top 12 to Compare"}
-                  </button>
-                  {onBatchDockHits && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const target = selectedHitObjects.length > 0 ? selectedHitObjects : visibleHits.slice(0, 10);
-                        onBatchDockHits(
-                          target.slice(0, 10).map((h) => ({
-                            name: `#${h.rank} ${h.name}`.slice(0, 28),
-                            smiles: h.canonical_smiles,
-                          }))
-                        );
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/45 text-violet-200 font-semibold"
-                    >
-                      <Box className="w-3.5 h-3.5" />
-                      {selectedHitObjects.length > 0
-                        ? `Batch Dock (${Math.min(10, selectedHitObjects.length)})`
-                        : "Batch Dock Top 10"}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={savingHits}
-                    onClick={() =>
-                      void handleSaveHits(
-                        selectedHitObjects.length > 0 ? selectedHitObjects : visibleHits.slice(0, 20)
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-200 font-semibold disabled:opacity-50"
-                  >
-                    <FolderOpen className="w-3.5 h-3.5" />
-                    {savingHits
-                      ? "Saving..."
-                      : selectedHitObjects.length > 0
-                      ? `Save Selected (${selectedHitObjects.length})`
-                      : `Save to ${activeProject ? activeProject.name : "Library"}`}
-                  </button>
-                  <SaveToNotebookButton
-                    entryKey={`disc-${screenRes.id}-${screenRes.hits.length}`}
-                    label="Save to Notebook"
-                    className="py-1.5"
-                    buildPayload={() => {
-                      const topHits = visibleHits.slice(0, 5);
-                      return {
-                        title: `Wide-Net Campaign: ${screenRes.run_name} (${screenRes.hits.length} hits)`,
-                        category: "lab_note",
-                        status: "active_hypothesis",
-                        active_smiles: topHits[0]?.canonical_smiles || activeSmiles,
-                        active_name: topHits[0]?.name || activeName,
-                        tags: ["wide-net", domainProfile],
-                        molecules: topHits.map((h, idx) => ({
-                          smiles: h.canonical_smiles,
-                          name: `#${h.rank} ${h.name}`.slice(0, 32),
-                          role: idx === 0 ? "Lead" : "Analog",
-                        })),
-                        metrics: [
-                          { label: "Raw -> Returned", value: `${screenRes.summary.raw_input_count} -> ${screenRes.hits.length}`, tone: "cyan" },
-                          ...(topHits[0]
-                            ? [{ label: "Top Score", value: `${topHits[0].composite_score}`, tone: "emerald" }]
-                            : []),
-                          { label: "Tier-1 Survivors", value: `${screenRes.summary.tier1_survivor_count ?? screenRes.hits.length}`, tone: "amber" },
-                        ],
-                        content: `## Wide-Net Hit Discovery — ${screenRes.run_name}\n\n- **Funnel:** Raw ${screenRes.summary.raw_input_count ?? 0} -> Valid ${screenRes.summary.valid_unique_count ?? 0} -> Tier-1 Survivors ${screenRes.summary.tier1_survivor_count ?? screenRes.hits.length} -> Returned ${screenRes.hits.length}\n\n### Top Hits\n${topHits.map((h) => `- **#${h.rank} ${h.name}** (Score ${h.composite_score}${h.moa_code ? ` · ${h.moa_code}` : ""}) — \`${h.canonical_smiles}\``).join("\n")}`,
-                      };
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleDownloadCsv(selectedHitObjects.length > 0 ? selectedHitObjects : visibleHits)
-                    }
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    CSV
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const target = selectedHitObjects.length > 0 ? selectedHitObjects : visibleHits.slice(0, 30);
-                      try {
-                        await mollabApi.downloadSdf(
-                          target.map((h) => ({ name: h.name, smiles: h.canonical_smiles }))
-                        );
-                      } catch (e) {
-                        setScreenErr(e instanceof Error ? e.message : "SDF export failed");
-                      }
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-200"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    SDF
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Funnel Strip */}
-            <div className="flex flex-wrap items-center gap-2 text-[11px] bg-slate-900/70 border border-slate-800 rounded-lg px-3 py-2">
-              <span className="text-slate-300">
-                Raw Input: <strong>{screenRes.summary.raw_input_count}</strong>
-              </span>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
-              <span className="text-slate-300">
-                Valid Unique: <strong>{screenRes.summary.valid_unique_count}</strong>
-              </span>
-              {(screenRes.summary.patent_filtered_count ?? 0) > 0 && (
-                <>
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
-                  <span className="text-amber-300">
-                    Patent Pruned: <strong>-{screenRes.summary.patent_filtered_count}</strong>
-                  </span>
-                </>
-              )}
-              {(screenRes.summary.alerts_pruned_count ?? 0) > 0 && (
-                <>
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
-                  <span className="text-rose-300">
-                    Alerts Pruned: <strong>-{screenRes.summary.alerts_pruned_count}</strong>
-                  </span>
-                </>
-              )}
-              {(screenRes.summary.ecotox_pruned_count ?? 0) > 0 && (
-                <>
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
-                  <span className="text-rose-300">
-                    Ecotox Pruned: <strong>-{screenRes.summary.ecotox_pruned_count}</strong>
-                  </span>
-                </>
-              )}
-              <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
-              <span className="text-cyan-300">
-                Tier-2 Scored: <strong>{screenRes.summary.tier2_scored_count}</strong>
-              </span>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
-              <span className="text-emerald-300 font-semibold">
-                Ranked Hits: <strong>{screenRes.summary.returned_count}</strong>
-              </span>
-              {screenRes.summary.unique_scaffolds_count != null && (
-                <span className="ml-auto px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-[10px] text-violet-200 font-semibold">
-                  {screenRes.summary.unique_scaffolds_count} Murcko Cores
-                </span>
-              )}
-            </div>
-
-            {learningMode && (
-              <div className="rounded-lg bg-slate-950/70 border border-amber-500/30 border-l-2 border-l-amber-400 px-3 py-2 text-[11px] text-slate-300 flex items-center gap-2">
-                <Lightbulb className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                <span>
-                  <strong className="text-amber-200">Funnel Intuition:</strong> Tier-1 fast filters deduplicate &amp; prune hazards before Tier-2 scores 3D shape, QSAR 90% intervals, and OOD Novel-MoA; Murcko cores (<code className="text-slate-200">S1, S2…</code>) group related scaffolds so you can spot diverse hits.
-                </span>
-              </div>
-            )}
-
-            {/* Inline Results Filter Bar + View Toggle */}
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <input
-                  type="text"
-                  value={hitFilterText}
-                  onChange={(e) => setHitFilterText(e.target.value)}
-                  placeholder="Filter hits by name, MoA, core (S1)..."
-                  className="w-60 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500"
-                />
-                <label className="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={hideHighHazardHits}
-                    onChange={(e) => setHideHighHazardHits(e.target.checked)}
-                    className="rounded border-slate-700 bg-slate-950"
-                  />
-                  <span>Hide High Hazard</span>
-                </label>
-                <label className="inline-flex items-center gap-1.5 text-violet-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={novelMoaOnly}
-                    onChange={(e) => setNovelMoaOnly(e.target.checked)}
-                    className="rounded border-slate-700 bg-slate-950"
-                  />
-                  <span>Novel MoA Only</span>
-                </label>
-              </div>
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="text-slate-400">
-                  Showing <strong className="text-slate-200">{visibleHits.length}</strong> / {screenRes.hits.length}
-                  {selectedHitSmiles.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedHitSmiles([])}
-                      className="ml-2 text-cyan-300 hover:underline"
-                    >
-                      Clear Selection ({selectedHitSmiles.length})
-                    </button>
-                  )}
-                </div>
-                <div className="inline-flex rounded-lg bg-slate-900 border border-slate-700 p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setHitsViewMode("table")}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10.5px] font-semibold transition ${
-                      hitsViewMode === "table"
-                        ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
-                        : "text-slate-400 hover:text-slate-200 border border-transparent"
-                    }`}
-                  >
-                    <Table2 className="w-3.5 h-3.5" />
-                    Table
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setHitsViewMode("grid")}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10.5px] font-semibold transition ${
-                      hitsViewMode === "grid"
-                        ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
-                        : "text-slate-400 hover:text-slate-200 border border-transparent"
-                    }`}
-                  >
-                    <LayoutGrid className="w-3.5 h-3.5" />
-                    Cards
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {saveMsg && <div className="text-emerald-300">{saveMsg}</div>}
-            {screenRes.warnings.length > 0 && (
-              <div className="text-[11px] text-amber-300">{screenRes.warnings.join(" | ")}</div>
-            )}
-
-            {hitsViewMode === "table" ? (
-              <div className="overflow-x-auto max-h-[70vh] overflow-y-auto border border-slate-800 rounded-lg">
-                <table className="w-full text-xs text-left">
-                  <thead className="sticky top-0 z-10 bg-slate-900 text-slate-400 uppercase text-[10px] border-b border-slate-800">
-                    <tr>
-                      <th className="w-7 px-2 py-2.5">
-                        <input
-                          type="checkbox"
-                          checked={
-                            visibleHits.length > 0 &&
-                            visibleHits.every((h) => selectedHitSmiles.includes(h.canonical_smiles))
-                          }
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setSelectedHitSmiles(visibleHits.map((h) => h.canonical_smiles));
-                            } else {
-                              setSelectedHitSmiles([]);
-                            }
-                          }}
-                          className="rounded border-slate-700 bg-slate-950"
-                        />
-                      </th>
-                      <th className="w-[118px] px-2 py-2.5">Rank &amp; Structure</th>
-                      <th className="min-w-[140px] max-w-[185px] px-2 py-2.5">Hit / Source / SMILES</th>
-                      <th className="min-w-[125px] px-2 py-2.5">Score &amp; QSAR</th>
-                      <th className="min-w-[130px] px-2 py-2.5">MoA &amp; Scaffold</th>
-                      <th className="min-w-[175px] px-2 py-2.5">
-                        {screenRes.domain_profile.startsWith("agro_") ? "Mobility, Env & Safety" : "Physchem & Safety"}
-                      </th>
-                      <th className="w-[104px] min-w-[104px] px-2 py-2.5 sticky right-0 z-10 bg-slate-900 border-l border-slate-800 whitespace-nowrap">
-                        Actions
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800 tabular-nums">
-                    {visibleHits.map((h) => {
-                      const isChecked = selectedHitSmiles.includes(h.canonical_smiles);
-                      return (
-                        <tr
-                          key={`${h.rank}-${h.canonical_smiles}`}
-                          className={`hover:bg-slate-900/50 ${isChecked ? "bg-cyan-500/8" : ""}`}
-                        >
-                          <td className="px-2 py-2.5 align-top">
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={() =>
-                                setSelectedHitSmiles((prev) =>
-                                  prev.includes(h.canonical_smiles)
-                                    ? prev.filter((s) => s !== h.canonical_smiles)
-                                    : [...prev, h.canonical_smiles]
-                                )
-                              }
-                              className="rounded border-slate-700 bg-slate-950 mt-1"
-                            />
-                          </td>
-                          <td className="px-2 py-2 align-top">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-bold text-emerald-300 w-6 shrink-0">#{h.rank}</span>
-                              <div
-                                className="w-20 h-14 rounded-md mol-svg-dark p-0.5 border border-slate-700 overflow-hidden shrink-0 [&>svg]:w-full [&>svg]:h-full"
-                                dangerouslySetInnerHTML={{ __html: h.svg }}
-                              />
-                            </div>
-                          </td>
-                          <td className="px-2 py-2.5 align-top min-w-[140px] max-w-[185px]">
-                            <div className="font-semibold text-slate-100 truncate" title={h.name}>
-                              {h.name}
-                            </div>
-                            <div className="text-[10px] text-cyan-300 truncate">{h.source}</div>
-                            <div className="text-[10px] text-slate-500 font-mono truncate" title={h.canonical_smiles}>
-                              {h.canonical_smiles}
-                            </div>
-                            {h.alerts_count > 0 && (
-                              <div
-                                title={(h.alert_tags || []).join("\n")}
-                                className={`text-[10px] font-semibold mt-0.5 ${
-                                  (h.high_alerts_count ?? 0) > 0 ? "text-rose-300" : "text-amber-300"
-                                }`}
-                              >
-                                {h.alerts_count} alert{h.alerts_count > 1 ? "s" : ""}
-                                {(h.high_alerts_count ?? 0) > 0 ? ` (${h.high_alerts_count} high)` : ""}
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-2 py-2.5 align-top min-w-[125px] space-y-1">
-                            <div className="flex items-baseline gap-2">
-                              <span className="text-sm font-bold text-emerald-300">{h.composite_score}</span>
-                              <span className="text-[10px] text-slate-400">Dom {h.domain_score}</span>
-                            </div>
-                            {(h.usrcat_sim != null || h.tanimoto_2d != null) && (
-                              <div className="text-[10.5px] text-slate-300">
-                                {h.usrcat_sim != null ? `3D ${h.usrcat_sim}` : ""}
-                                {h.usrcat_sim != null && h.tanimoto_2d != null ? " · " : ""}
-                                {h.tanimoto_2d != null ? `2D ${h.tanimoto_2d}` : ""}
-                              </div>
-                            )}
-                            <div className="text-[10px] text-amber-200">{h.patent_novelty_flag}</div>
-                            {h.predicted_pchembl != null && (
-                              <div className="space-y-0.5">
-                                <div className="text-[10.5px] text-violet-300 font-semibold">
-                                  Pred pChEMBL {h.predicted_pchembl}
-                                  {h.qsar_ci_low != null && h.qsar_ci_high != null
-                                    ? ` [${h.qsar_ci_low}–${h.qsar_ci_high}]`
-                                    : h.qsar_uncertainty != null
-                                    ? ` (±${h.qsar_uncertainty})`
-                                    : ""}
-                                </div>
-                                {h.qsar_ad_status && (
-                                  <span
-                                    className={`inline-block px-1 py-0.5 rounded border text-[9px] font-semibold ${
-                                      h.qsar_ad_status === "In-Domain"
-                                        ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
-                                        : h.qsar_ad_status === "Borderline"
-                                        ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
-                                        : "bg-rose-500/15 border-rose-500/40 text-rose-200"
-                                    }`}
-                                  >
-                                    AD: {h.qsar_ad_status}
-                                    {h.qsar_train_sim != null ? ` (${Math.round(h.qsar_train_sim * 100)}%)` : ""}
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-2 py-2.5 align-top min-w-[130px] space-y-1">
-                            <div className="flex flex-wrap items-center gap-1">
-                              {h.scaffold_cluster && (
-                                <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 font-mono text-[9.5px] text-slate-300">
-                                  {h.scaffold_cluster}
-                                </span>
-                              )}
-                              {h.novel_moa_flag ? (
-                                <span
-                                  title={
-                                    h.moa_nearest_active
-                                      ? `Closest MoA active: ${h.moa_nearest_active} (${((h.moa_similarity ?? 0) * 100).toFixed(0)}%)`
-                                      : "Novel MoA candidate (<35% Tanimoto to HRAC/FRAC/IRAC)"
-                                  }
-                                  className="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-500/45 text-violet-200 text-[9.5px] font-bold cursor-help"
-                                >
-                                  Novel MoA
-                                </span>
-                              ) : h.moa_code ? (
-                                <span
-                                  title={`${h.moa_label || ""} (nearest: ${h.moa_nearest_active || ""}, ${((h.moa_similarity ?? 0) * 100).toFixed(0)}%)`}
-                                  className="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-200 text-[9.5px] font-semibold cursor-help"
-                                >
-                                  {h.moa_code}{" "}
-                                  {h.moa_similarity != null ? `${Math.round(h.moa_similarity * 100)}%` : ""}
-                                </span>
-                              ) : (
-                                <span className="text-[10px] text-slate-500">—</span>
-                              )}
-                            </div>
-                            {h.moa_resistance_risk && (
-                              <div className="text-[9.5px] text-slate-400">
-                                Res: {h.moa_resistance_risk}
-                              </div>
-                            )}
-                            {(h.ml_moa_code || h.ood_novel_moa_score != null) && (
-                              <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                                {h.ml_moa_code && (
-                                  <span
-                                    title={`Multi-Class ML ensemble prediction (${((h.ml_moa_prob ?? 0) * 100).toFixed(0)}%)`}
-                                    className="px-1 py-0.5 rounded bg-slate-900 border border-slate-700 text-[9px] text-indigo-200 font-mono"
-                                  >
-                                    ML {h.ml_moa_code} {h.ml_moa_prob != null ? `${Math.round(h.ml_moa_prob * 100)}%` : ""}
-                                  </span>
-                                )}
-                                {h.ood_novel_moa_score != null && (
-                                  <span
-                                    title="Out-of-Distribution Novel-MoA Score (0-100)"
-                                    className={`px-1 py-0.5 rounded border text-[9px] font-mono ${
-                                      h.ood_novel_moa_score >= 65
-                                        ? "bg-fuchsia-500/20 border-fuchsia-500/45 text-fuchsia-200"
-                                        : "bg-slate-900 border-slate-700 text-slate-300"
-                                    }`}
-                                  >
-                                    OOD {h.ood_novel_moa_score}
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-2 py-2.5 align-top min-w-[175px] space-y-1.5">
-                            {screenRes.domain_profile.startsWith("agro_") && h.agro ? (
-                              <div className="space-y-0.5">
-                                <div className="flex flex-wrap items-baseline justify-between gap-1.5">
-                                  <span className="text-cyan-200 font-semibold">{h.agro.mobility_class}</span>
-                                  {h.agro.mammalian_safety_score != null && (
-                                    <span className="font-semibold text-emerald-300 whitespace-nowrap">
-                                      Mam {h.agro.mammalian_safety_score}/100
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="text-[10px] text-slate-400">
-                                  Koc {h.agro.log_koc} ({h.agro.leaching_risk}) · BCF {h.agro.log_bcf}
-                                </div>
-                              </div>
-                            ) : (
-                              <div className="space-y-0.5">
-                                <div className="text-slate-200">
-                                  MW {h.mw} · cLogP {h.clogp}
-                                </div>
-                                <div className="text-[10px] text-emerald-300">
-                                  QED {h.qed} · SA {h.sa_score} · {h.lipinski_pass ? "Ro5" : "Ro5 Warn"}
-                                </div>
-                              </div>
-                            )}
-                            <div className="flex flex-wrap gap-1">
-                              {h.bee_tox_risk && h.bee_tox_risk !== "Not Synced" && (
-                                <span
-                                  className={`px-1 py-0.5 rounded border text-[9px] font-semibold ${
-                                    h.bee_tox_risk === "High"
-                                      ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
-                                      : h.bee_tox_risk === "Moderate"
-                                      ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
-                                      : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                                  }`}
-                                >
-                                  Bee {h.bee_tox_risk}
-                                </span>
-                              )}
-                              {h.eu_verdict && (
-                                <span
-                                  className={`px-1 py-0.5 rounded border text-[9px] font-semibold ${
-                                    h.eu_verdict.includes("Not Approvable")
-                                      ? "bg-rose-500/20 border-rose-500/45 text-rose-200"
-                                      : h.eu_verdict.includes("Mitigation")
-                                      ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
-                                      : "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
-                                  }`}
-                                >
-                                  EU: {h.eu_verdict}
-                                </span>
-                              )}
-                              {h.pmt_status && (
-                                <span className="px-1 py-0.5 rounded bg-slate-900 border border-slate-700 text-[9px] text-slate-300">
-                                  PMT: {h.pmt_status}
-                                </span>
-                              )}
-                              {h.aquatic_ecotox_level && (
-                                <span
-                                  className={`px-1 py-0.5 rounded border text-[9px] font-semibold ${
-                                    h.aquatic_ecotox_level.includes("High")
-                                      ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
-                                      : h.aquatic_ecotox_level.includes("Moderate")
-                                      ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
-                                      : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                                  }`}
-                                >
-                                  Aq {h.aquatic_ecotox_level.replace("Neighbor ", "~")}
-                                </span>
-                              )}
-                            </div>
-                            {h.regulatory_flag && (
-                              <div className="text-[9.5px] font-semibold text-rose-300 truncate max-w-[170px]" title={h.regulatory_flag}>
-                                {h.regulatory_flag}
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-2 py-2.5 align-top sticky right-0 z-10 bg-[#0d1424]/95 border-l border-slate-800/80">
-                            <div className="flex flex-col gap-1">
-                              <button
-                                type="button"
-                                onClick={() => onOpenProfiler(h.canonical_smiles, h.name)}
-                                className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] whitespace-nowrap"
-                              >
-                                <FlaskConical className="w-3 h-3 shrink-0" />
-                                Profile
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onOpenInLeadLab(h.canonical_smiles, h.name)}
-                                className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 text-[10px] whitespace-nowrap"
-                              >
-                                <Activity className="w-3 h-3 shrink-0" />
-                                Evolve
-                              </button>
-                              {onOpenDocking && (
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenDocking(h.canonical_smiles, h.name)}
-                                  className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-200 text-[10px] whitespace-nowrap"
-                                >
-                                  <Box className="w-3 h-3 shrink-0" />
-                                  Dock
-                                </button>
-                              )}
-                              {isAgro && onOpenInPlanta && (
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenInPlanta(h.canonical_smiles, h.name)}
-                                  className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-[10px] whitespace-nowrap"
-                                >
-                                  <Sprout className="w-3 h-3 shrink-0" />
-                                  In Planta
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-                {visibleHits.map((h) => {
-                  const isChecked = selectedHitSmiles.includes(h.canonical_smiles);
-                  return (
-                    <div
-                      key={`${h.rank}-${h.canonical_smiles}`}
-                      className={`rounded-xl border p-3 flex flex-col justify-between gap-2.5 transition ${
-                        isChecked
-                          ? "bg-cyan-500/10 border-cyan-500/50"
-                          : "bg-slate-900/65 border-slate-800 hover:border-slate-700"
-                      }`}
-                    >
-                      <div className="space-y-2">
-                        {/* Card Top Bar */}
-                        <div className="flex items-center justify-between gap-1.5">
-                          <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={() =>
-                                setSelectedHitSmiles((prev) =>
-                                  prev.includes(h.canonical_smiles)
-                                    ? prev.filter((s) => s !== h.canonical_smiles)
-                                    : [...prev, h.canonical_smiles]
-                                )
-                              }
-                              className="rounded border-slate-700 bg-slate-950"
-                            />
-                            <span className="font-bold text-emerald-300 text-xs">#{h.rank}</span>
-                          </label>
-                          <div className="flex items-center gap-1.5">
-                            {h.novel_moa_flag ? (
-                              <span className="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-500/45 text-violet-200 text-[9.5px] font-bold">
-                                Novel MoA
-                              </span>
-                            ) : h.moa_code ? (
-                              <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-200 text-[9.5px] font-semibold">
-                                {h.moa_code}
-                              </span>
-                            ) : null}
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-bold font-mono text-[10.5px]">
-                              {h.composite_score}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Structure Canvas */}
-                        <div
-                          className="w-full h-28 rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
-                          dangerouslySetInnerHTML={{ __html: h.svg }}
-                        />
-
-                        {/* Title + Source + SMILES */}
-                        <div>
-                          <div className="font-semibold text-slate-100 truncate" title={h.name}>
-                            {h.name}
-                          </div>
-                          <div className="flex items-center justify-between gap-2 text-[10px]">
-                            <span className="text-cyan-300 truncate">{h.source}</span>
-                            {h.scaffold_cluster && (
-                              <span className="font-mono text-slate-400 shrink-0">{h.scaffold_cluster}</span>
-                            )}
-                          </div>
-                          <div className="text-[10px] text-slate-500 font-mono truncate" title={h.canonical_smiles}>
-                            {h.canonical_smiles}
-                          </div>
-                        </div>
-
-                        {/* Metric Strip */}
-                        <div className="bg-slate-950/60 border border-slate-800/80 rounded-lg px-2 py-1.5 space-y-1 text-[10.5px]">
-                          {screenRes.domain_profile.startsWith("agro_") && h.agro ? (
-                            <div className="flex items-center justify-between gap-2 text-slate-300">
-                              <span className="text-cyan-200 font-semibold truncate" title={h.agro.mobility_class}>
-                                {h.agro.mobility_class}
-                              </span>
-                              <span className="text-slate-400 shrink-0">Koc {h.agro.log_koc}</span>
-                            </div>
-                          ) : (
-                            <div className="flex items-center justify-between gap-2 text-slate-300">
-                              <span>MW {h.mw} · cLogP {h.clogp}</span>
-                              <span className="text-emerald-300">QED {h.qed}</span>
-                            </div>
-                          )}
-                          {(h.predicted_pchembl != null || h.usrcat_sim != null) && (
-                            <div className="flex items-center justify-between gap-2 text-[10px]">
-                              {h.predicted_pchembl != null ? (
-                                <span className="text-violet-300 font-semibold">
-                                  pChEMBL {h.predicted_pchembl}
-                                </span>
-                              ) : (
-                                <span className="text-slate-400">{h.patent_novelty_flag}</span>
-                              )}
-                              {h.usrcat_sim != null && (
-                                <span className="text-slate-400">3D {h.usrcat_sim}</span>
-                              )}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Badges */}
-                        <div className="flex flex-wrap gap-1">
-                          {h.alerts_count > 0 && (
-                            <span
-                              className={`px-1 py-0.5 rounded border text-[9px] font-semibold ${
-                                (h.high_alerts_count ?? 0) > 0
-                                  ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
-                                  : "bg-amber-500/15 border-amber-500/45 text-amber-200"
-                              }`}
-                            >
-                              {h.alerts_count} alert{h.alerts_count > 1 ? "s" : ""}
-                            </span>
-                          )}
-                          {h.ood_novel_moa_score != null && (
-                            <span
-                              className={`px-1 py-0.5 rounded border text-[9px] font-mono ${
-                                h.ood_novel_moa_score >= 65
-                                  ? "bg-fuchsia-500/20 border-fuchsia-500/45 text-fuchsia-200"
-                                  : "bg-slate-950 border-slate-700 text-slate-300"
-                              }`}
-                            >
-                              OOD {h.ood_novel_moa_score}
-                            </span>
-                          )}
-                          {h.bee_tox_risk && h.bee_tox_risk !== "Not Synced" && (
-                            <span
-                              className={`px-1 py-0.5 rounded border text-[9px] font-semibold ${
-                                h.bee_tox_risk === "High"
-                                  ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
-                                  : h.bee_tox_risk === "Moderate"
-                                  ? "bg-amber-500/15 border-amber-500/45 text-amber-200"
-                                  : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                              }`}
-                            >
-                              Bee {h.bee_tox_risk}
-                            </span>
-                          )}
-                          {h.eu_verdict && (
-                            <span
-                              className={`px-1 py-0.5 rounded border text-[9px] font-semibold ${
-                                h.eu_verdict.includes("Not Approvable")
-                                  ? "bg-rose-500/20 border-rose-500/45 text-rose-200"
-                                  : h.eu_verdict.includes("Mitigation")
-                                  ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
-                                  : "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
-                              }`}
-                            >
-                              EU: {h.eu_verdict}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Card Footer Actions */}
-                      <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-800/80">
-                        <button
-                          type="button"
-                          onClick={() => onOpenProfiler(h.canonical_smiles, h.name)}
-                          className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10.5px] font-semibold whitespace-nowrap"
-                        >
-                          <FlaskConical className="w-3 h-3 shrink-0" />
-                          Profile
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onOpenInLeadLab(h.canonical_smiles, h.name)}
-                          className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 text-[10.5px] font-semibold whitespace-nowrap"
-                        >
-                          <Activity className="w-3 h-3 shrink-0" />
-                          Evolve
-                        </button>
-                        {onOpenDocking && (
-                          <button
-                            type="button"
-                            onClick={() => onOpenDocking(h.canonical_smiles, h.name)}
-                            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-200 text-[10.5px] font-semibold whitespace-nowrap"
-                          >
-                            <Box className="w-3 h-3 shrink-0" />
-                            Dock
-                          </button>
-                        )}
-                        {isAgro && onOpenInPlanta && (
-                          <button
-                            type="button"
-                            onClick={() => onOpenInPlanta(h.canonical_smiles, h.name)}
-                            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-[10.5px] font-semibold whitespace-nowrap"
-                          >
-                            <Sprout className="w-3 h-3 shrink-0" />
-                            In Planta
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-          );
-        })()}
       </section>
     </div>
   );

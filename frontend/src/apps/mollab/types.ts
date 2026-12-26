@@ -1860,6 +1860,16 @@ export interface WideNetScreenHit {
   tfa_or_triazole_flag?: boolean | null;
   aquatic_rq?: number | null;
   bee_rq?: number | null;
+  cns_mpo?: number | null;
+  in_planta_score?: number | null;
+  in_planta_verdict?: string | null;
+  in_planta_bottleneck?: string | null;
+  ema_era_pec_ug_l?: number | null;
+  ema_era_pbt_triggered?: boolean | null;
+  ema_era_rq_refined?: number | null;
+  al_selection_tag?: "Exploit" | "Balanced" | "Explore" | string | null;
+  al_acquisition_score?: number | null;
+  al_rationale?: string | null;
 }
 
 export interface WideNetScreenResponse {
@@ -1872,9 +1882,12 @@ export interface WideNetScreenResponse {
     invalid_count?: number;
     valid_unique_count?: number;
     patent_filtered_count?: number;
+    smarts_filtered_count?: number;
     alerts_pruned_count?: number;
     ecotox_pruned_count?: number;
     reg_pruned_count?: number;
+    in_planta_pruned_count?: number;
+    pharma_pruned_count?: number;
     scaffold_capped_count?: number;
     unique_scaffolds_count?: number;
     tier1_survivor_count?: number;
@@ -1882,6 +1895,10 @@ export interface WideNetScreenResponse {
     returned_count?: number;
     admet_device?: string;
     qsar_model_id?: number | null;
+    qsar_target_name?: string | null;
+    qsar_target_units?: string | null;
+    ranking_mode?: "composite" | "active_learning" | string;
+    al_strategy?: "exploit" | "balanced" | "explore" | string | null;
     used_usrcat?: boolean;
     moa_group_code?: string | null;
     reference_count?: number;

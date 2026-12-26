@@ -38,6 +38,7 @@ from .db import load_cache, save_cache
 from .doc2mol import get_doc2mol_extraction, parse_pchembl_from_assay
 from .env_fate import (
     build_jurisdiction_scorecard,
+    compute_ema_era_assessment,
     compute_environmental_fate_summary,
     compute_tier1_exposure_and_risk,
 )
@@ -85,6 +86,40 @@ AGRO_NP_STARTER_LIBRARY: List[Dict[str, str]] = [
     {"name": "Quercetin (Flavonoid NP)", "source": "Natural Product", "smiles": "O=c1c(O)c(-c2ccc(O)c(O)c2)oc2cc(O)cc(O)c12"},
     {"name": "Honokiol (Neolignan NP)", "source": "Natural Product", "smiles": "C=CCc1cc(-c2ccc(O)c(CC=C)c2)ccc1O"},
     {"name": "Cinnamic Acid (Allelochemical)", "source": "Natural Product", "smiles": "O=C(O)C=Cc1ccccc1"},
+]
+
+# Curated diverse Pharma discovery pool across Oral, CNS, Oncology/bRo5, and AMR/Anti-infective classes
+PHARMA_STARTER_LIBRARY: List[Dict[str, str]] = [
+    {"name": "Ibuprofen (NSAID · Oral)", "source": "Pharma Starter", "smiles": "CC(C)Cc1ccc(C(C)C(=O)O)cc1"},
+    {"name": "Naproxen (NSAID · Oral)", "source": "Pharma Starter", "smiles": "COc1ccc2cc(C(C)C(=O)O)ccc2c1"},
+    {"name": "Celecoxib (COX-2 · Oral)", "source": "Pharma Starter", "smiles": "Cc1ccc(-c2cc(C(F)(F)F)nn2-c2ccc(S(N)(=O)=O)cc2)cc1"},
+    {"name": "Atorvastatin (Statin · Oral)", "source": "Pharma Starter", "smiles": "CC(C)c1c(C(=O)Nc2ccccc2)c(-c2ccccc2)c(-c2ccc(F)cc2)n1CCC(O)CC(O)CC(=O)O"},
+    {"name": "Losartan (ARB · Oral)", "source": "Pharma Starter", "smiles": "CCCCc1nc(Cl)c(CO)n1Cc1ccc(-c2ccccc2-c2nnn[nH]2)cc1"},
+    {"name": "Metformin (Biguanide · Oral)", "source": "Pharma Starter", "smiles": "CN(C)C(=N)NC(=N)N"},
+    {"name": "Sitagliptin (DPP-4 · Oral)", "source": "Pharma Starter", "smiles": "NC(CC(=O)N1CCn2c(nnc2C(F)(F)F)C1)Cc1cc(F)c(F)cc1F"},
+    {"name": "Apixaban (FXa · Oral)", "source": "Pharma Starter", "smiles": "COc1ccc(-n2nc(C(N)=O)c3c2C(=O)N(c2ccc(N4CCCCC4=O)cc2)CC3)cc1"},
+    {"name": "Caffeine (Xanthine · CNS)", "source": "Pharma Starter", "smiles": "Cn1c(=O)c2c(ncn2C)n(C)c1=O"},
+    {"name": "Donepezil (AChE · CNS)", "source": "Pharma Starter", "smiles": "COc1cc2c(cc1OC)C(=O)C(CC1CCN(Cc3ccccc3)CC1)C2"},
+    {"name": "Fluoxetine (SSRI · CNS)", "source": "Pharma Starter", "smiles": "CNCCC(Oc1ccc(C(F)(F)F)cc1)c1ccccc1"},
+    {"name": "Sertraline (SSRI · CNS)", "source": "Pharma Starter", "smiles": "CNC1CCC(c2ccc(Cl)c(Cl)c2)c2ccccc21"},
+    {"name": "Carbamazepine (NaV · CNS)", "source": "Pharma Starter", "smiles": "NC(=O)N1c2ccccc2C=Cc2ccccc21"},
+    {"name": "Lamotrigine (NaV · CNS)", "source": "Pharma Starter", "smiles": "Nc1nnc(-c2cccc(Cl)c2Cl)c(N)n1"},
+    {"name": "Risperidone (D2/5HT2A · CNS)", "source": "Pharma Starter", "smiles": "Cc1nc2n(c(=O)c1CCN1CCC(c3noc4cc(F)ccc34)CC1)CCCC2"},
+    {"name": "Zolpidem (GABA-A · CNS)", "source": "Pharma Starter", "smiles": "Cc1ccc(-c2nc3ccc(C)cn3c2CC(=O)N(C)C)cc1"},
+    {"name": "Imatinib (BCR-ABL1 · Oncology)", "source": "Pharma Starter", "smiles": "Cc1ccc(NC(=O)c2ccc(CN3CCN(C)CC3)cc2)cc1Nc1nccc(-c2cccnc2)n1"},
+    {"name": "Erlotinib (EGFR · Oncology)", "source": "Pharma Starter", "smiles": "C#Cc1cccc(Nc2ncnc3cc(OCCOC)c(OCCOC)cc23)c1"},
+    {"name": "Osimertinib (EGFR T790M · Oncology)", "source": "Pharma Starter", "smiles": "C=CC(=O)Nc1cc(Nc2nccc(-c3cn(C)c4ccccc34)n2)c(OC)cc1N(C)CCN(C)C"},
+    {"name": "Gefitinib (EGFR · Oncology)", "source": "Pharma Starter", "smiles": "COc1cc2ncnc(Nc3ccc(F)c(Cl)c3)c2cc1OCCCN1CCOCC1"},
+    {"name": "Vorinostat (HDAC · Oncology)", "source": "Pharma Starter", "smiles": "O=C(CCCCCCC(=O)Nc1ccccc1)NO"},
+    {"name": "Ruxolitinib (JAK1/2 · Oncology)", "source": "Pharma Starter", "smiles": "N#CCC(C1CCCC1)n1cc(-c2ncnc3[nH]ccc23)cn1"},
+    {"name": "Palbociclib (CDK4/6 · Oncology)", "source": "Pharma Starter", "smiles": "CC(=O)c1c(C)c2cnc(Nc3ccc(N4CCNCC4)cn3)nc2n(C2CCCC2)c1=O"},
+    {"name": "Olaparib (PARP · Oncology)", "source": "Pharma Starter", "smiles": "O=C(c1cc(Cc2n[nH]c(=O)c3ccccc23)ccc1F)N1CCN(C(=O)C2CC2)CC1"},
+    {"name": "Ciprofloxacin (Fluoroquinolone · AMR)", "source": "Pharma Starter", "smiles": "O=C(O)c1cn(C2CC2)c2cc(N3CCNCC3)c(F)cc2c1=O"},
+    {"name": "Linezolid (Oxazolidinone · AMR)", "source": "Pharma Starter", "smiles": "CC(=O)NCC1CN(c2ccc(N3CCOCC3)c(F)c2)C(=O)O1"},
+    {"name": "Trimethoprim (DHFR · AMR)", "source": "Pharma Starter", "smiles": "COc1cc(Cc2cnc(N)nc2N)cc(OC)c1OC"},
+    {"name": "Sulfamethoxazole (DHPS · AMR)", "source": "Pharma Starter", "smiles": "Cc1cc(NS(=O)(=O)c2ccc(N)cc2)no1"},
+    {"name": "Fluconazole (CYP51 Triazole · Antifungal)", "source": "Pharma Starter", "smiles": "OC(Cn1cncn1)(Cn1cncn1)c1ccc(F)cc1F"},
+    {"name": "Metronidazole (Nitroimidazole · AMR)", "source": "Pharma Starter", "smiles": "Cc1ncc([N+](=O)[O-])n1CCO"},
 ]
 
 from .qsar import (  # noqa: F401
@@ -565,6 +600,7 @@ def run_wide_net_screen(
     custom_dataset_limit: int = 150,
     moa_group_code: str = "",
     uploaded_candidates: Optional[List[Dict[str, str]]] = None,
+    working_set_candidates: Optional[List[Dict[str, str]]] = None,
     public_query: str = "",
     public_limit: int = 60,
     brics_seed_smiles: Optional[List[str]] = None,
@@ -587,11 +623,38 @@ def run_wide_net_screen(
     max_per_scaffold: int = 0,
     reward_scaffold_hops: bool = False,
     skip_moa_public_harvest: bool = False,
+    required_smarts: str = "",
+    custom_mw_min: Optional[float] = None,
+    custom_mw_max: Optional[float] = None,
+    custom_clogp_min: Optional[float] = None,
+    custom_clogp_max: Optional[float] = None,
+    custom_tpsa_max: Optional[float] = None,
+    prune_in_planta_bottlenecks: bool = False,
+    prune_high_herg: bool = False,
+    prune_high_dili_ames: bool = False,
+    require_cns_mpo_4: bool = False,
+    prune_ema_era_risk: bool = False,
+    ranking_mode: str = "composite",
+    al_strategy: str = "balanced",
 ) -> Dict[str, Any]:
-    """Execute a 3-tier wide-net discovery funnel (multi-source ingest -> CPU RDKit & novelty -> 3D USRCAT + QSAR + GPU ADMET + MoA/Ecotox)."""
+    """Execute a 3-tier wide-net discovery funnel (multi-source ingest -> CPU RDKit & novelty -> 3D USRCAT + QSAR + GPU ADMET + MoA/Ecotox/In Planta/Pharma/AL)."""
     dom = normalize_domain_profile(domain_profile)
+    is_agro_dom = dom.startswith("agro_")
+    eff_ranking_mode = (ranking_mode or "composite").strip().lower()
+    if eff_ranking_mode not in {"composite", "active_learning"}:
+        eff_ranking_mode = "composite"
+    eff_al_strategy = (al_strategy or "balanced").strip().lower()
+    if eff_al_strategy not in {"exploit", "balanced", "explore"}:
+        eff_al_strategy = "balanced"
     warnings: List[str] = []
     pool: List[Dict[str, str]] = []
+
+    req_smarts = (required_smarts or "").strip()
+    req_smarts_pat = None
+    if req_smarts:
+        req_smarts_pat = Chem.MolFromSmarts(req_smarts)
+        if req_smarts_pat is None:
+            raise ValueError(f"Invalid required SMARTS pattern: {req_smarts}")
 
     parsed_moa = parse_moa_code_spec(moa_group_code)
     ref_inputs: List[str] = []
@@ -603,7 +666,19 @@ def run_wide_net_screen(
                 ref_inputs.append(ms)
 
     if include_starter_library:
-        pool.extend(AGRO_NP_STARTER_LIBRARY)
+        pool.extend(AGRO_NP_STARTER_LIBRARY if is_agro_dom else PHARMA_STARTER_LIBRARY)
+
+    if working_set_candidates:
+        for ws in working_set_candidates:
+            ws_smi = str(ws.get("smiles") or "").strip()
+            if ws_smi:
+                pool.append(
+                    {
+                        "name": str(ws.get("name") or "Working Set Compound").strip(),
+                        "smiles": ws_smi,
+                        "source": "Working Set",
+                    }
+                )
 
     if include_local_agro_pool:
         local_pool = _collect_local_agro_pool(conn, dom, limit=250)
@@ -641,6 +716,12 @@ def run_wide_net_screen(
             reference_smiles=reference_smiles,
             reference_smiles_list=ref_inputs,
             limit_per_dataset=custom_dataset_limit,
+            mw_min=custom_mw_min,
+            mw_max=custom_mw_max,
+            clogp_min=custom_clogp_min,
+            clogp_max=custom_clogp_max,
+            tpsa_max=custom_tpsa_max,
+            required_smarts=req_smarts,
         )
         pool.extend(ds_cands)
         warnings.extend(ds_warns)
@@ -699,6 +780,7 @@ def run_wide_net_screen(
     invalid_count = 0
     patent_filtered_count = 0
     alerts_pruned_count = 0
+    smarts_filtered_count = 0
 
     for item in pool:
         raw_smi = (item.get("smiles") or "").strip()
@@ -716,6 +798,9 @@ def run_wide_net_screen(
         seen_canon.add(canon)
 
         mol = prof.pop("mol")
+        if req_smarts_pat is not None and not mol.HasSubstructMatch(req_smarts_pat):
+            smarts_filtered_count += 1
+            continue
         alerts, _, _ = evaluate_structural_alerts(
             mol,
             conn=conn,
@@ -816,11 +901,20 @@ def run_wide_net_screen(
 
     qsar_map: Dict[str, Dict[str, Any]] = {}
     qsar_meta_info: Dict[str, Any] = {}
+    qsar_target_name = ""
+    qsar_target_units = ""
     if qsar_model_id is not None and t2_smiles:
         try:
             q_row = conn.execute("SELECT * FROM mollab_qsar_models WHERE id = ?", (int(qsar_model_id),)).fetchone()
             if q_row is not None:
                 q_bundle = _ensure_qsar_bundle(conn, q_row)
+                q_keys = q_row.keys()
+                qsar_target_name = str(
+                    (q_row["target_name"] if "target_name" in q_keys and q_row["target_name"] else None)
+                    or (q_row["name"] if "name" in q_keys else "")
+                    or "QSAR"
+                )
+                qsar_target_units = str(q_bundle.get("target_units") or "")
                 qsar_meta_info = {
                     "task_type": q_bundle.get("task_type", "regression"),
                     "higher_is_better": bool(q_bundle.get("higher_is_better", True)),
@@ -835,6 +929,8 @@ def run_wide_net_screen(
     hits: List[Dict[str, Any]] = []
     ecotox_pruned_count = 0
     reg_pruned_count = 0
+    in_planta_pruned_count = 0
+    pharma_pruned_count = 0
     for r in tier2_pool:
         canon = r["canonical_smiles"]
         prof = r["prof"]
@@ -865,6 +961,75 @@ def run_wide_net_screen(
             is_reg_ban = bool(reg_flag and any(k in reg_flag.lower() for k in ("non-approved", "banned", "pop")))
             if bee_risk == "High" or aq_lvl == "High" or is_reg_ban:
                 ecotox_pruned_count += 1
+                continue
+
+        # Tier-2 Pharma metrics & elimination gates
+        herg_prob_val = round(float(raw["hERG"]), 3) if "hERG" in raw else None
+        dili_prob_val = round(float(raw["DILI"]), 3) if "DILI" in raw else None
+        ames_prob_val = round(float(raw["AMES"]), 3) if "AMES" in raw else None
+        cns_mpo_val: Optional[float] = (
+            round(float(d["cns_mpo"]), 2) if d.get("cns_mpo") is not None else None
+        )
+        ema_era_pec_ug_l: Optional[float] = None
+        ema_era_pbt_triggered: Optional[bool] = None
+        ema_era_rq_refined: Optional[float] = None
+
+        if not is_agro_dom:
+            try:
+                ema_res = compute_ema_era_assessment(
+                    clogp=float(d["clogp"]),
+                    min_aq_ec50_mg_l=float(hz.get("min_aquatic_mg_l") or 10.0),
+                )
+                ema_era_pec_ug_l = round(float(ema_res.get("pec_sw_ug_l") or 0.0), 4)
+                ema_era_pbt_triggered = bool(ema_res.get("pbt_screen_triggered"))
+                ema_era_rq_refined = round(float(ema_res.get("rq_refined") or 0.0), 4)
+            except Exception:
+                pass
+
+            if prune_high_herg and herg_prob_val is not None and herg_prob_val > 0.50:
+                pharma_pruned_count += 1
+                continue
+            if prune_high_dili_ames and (
+                (dili_prob_val is not None and dili_prob_val > 0.50)
+                or (ames_prob_val is not None and ames_prob_val > 0.50)
+            ):
+                pharma_pruned_count += 1
+                continue
+            if require_cns_mpo_4 and cns_mpo_val is not None and cns_mpo_val < 4.0:
+                pharma_pruned_count += 1
+                continue
+            if prune_ema_era_risk and (
+                bool(ema_era_pbt_triggered)
+                or (ema_era_rq_refined is not None and ema_era_rq_refined >= 1.0)
+            ):
+                pharma_pruned_count += 1
+                continue
+
+        # Tier-2 Agro In Planta 6-barrier translation scoring
+        in_planta_score: Optional[float] = None
+        in_planta_verdict: Optional[str] = None
+        in_planta_bottleneck: Optional[str] = None
+        if is_agro_dom:
+            try:
+                from .plant_translation import diagnose_in_vitro_to_plant
+
+                ip_res = diagnose_in_vitro_to_plant(
+                    {
+                        "smiles": canon,
+                        "name": r["name"],
+                        "include_pro_ester_comparison": False,
+                    }
+                )
+                in_planta_score = round(float(ip_res.get("overall_score") or 0.0), 1)
+                in_planta_verdict = str(ip_res.get("verdict") or "")
+                pb = ip_res.get("primary_bottleneck") or {}
+                if not pb and isinstance(ip_res.get("barriers"), list) and ip_res["barriers"]:
+                    pb = min(ip_res["barriers"], key=lambda b: float(b.get("score") or 0.0))
+                in_planta_bottleneck = str(pb.get("plain_title") or pb.get("title") or "").strip() or None
+            except Exception:
+                pass
+            if prune_in_planta_bottlenecks and in_planta_verdict == "translation_bottleneck":
+                in_planta_pruned_count += 1
                 continue
 
         # Phase 1 Environmental Fate, PMT/vPvM, TFA/Triazole & EU/US/Brazil Regulatory Screening
@@ -1004,6 +1169,10 @@ def run_wide_net_screen(
             comp -= 6.0
         if tfa_or_triazole_flag:
             comp -= 4.0
+        if in_planta_verdict == "likely_translates":
+            comp += 4.0
+        elif in_planta_verdict == "translation_bottleneck":
+            comp -= 5.0
         if reward_scaffold_hops and usrcat_sim_val is not None and r["tanimoto_2d"] is not None:
             hop_delta = max(0.0, float(usrcat_sim_val) - float(r["tanimoto_2d"]))
             comp += min(12.0, hop_delta * 25.0)
@@ -1069,10 +1238,104 @@ def run_wide_net_screen(
                 "tfa_or_triazole_flag": tfa_or_triazole_flag,
                 "aquatic_rq": aquatic_rq,
                 "bee_rq": bee_rq,
+                "cns_mpo": cns_mpo_val,
+                "in_planta_score": in_planta_score,
+                "in_planta_verdict": in_planta_verdict,
+                "in_planta_bottleneck": in_planta_bottleneck,
+                "ema_era_pec_ug_l": ema_era_pec_ug_l,
+                "ema_era_pbt_triggered": ema_era_pbt_triggered,
+                "ema_era_rq_refined": ema_era_rq_refined,
+                "al_selection_tag": None,
+                "al_acquisition_score": None,
+                "al_rationale": None,
             }
         )
 
-    hits.sort(key=lambda h: h["composite_score"], reverse=True)
+    al_used = False
+    if eff_ranking_mode == "active_learning":
+        scored_indices = [i for i, h in enumerate(hits) if h.get("predicted_pchembl") is not None]
+        if qsar_model_id is None or not scored_indices:
+            warnings.append("Active-Learning ranking requires a QSAR model; fell back to Composite MPO ranking.")
+            hits.sort(key=lambda h: h["composite_score"], reverse=True)
+        else:
+            al_used = True
+            strat_beta = {"exploit": 0.20, "balanced": 0.50, "explore": 0.85}[eff_al_strategy]
+            div_w = 0.35
+            q_higher = bool(qsar_meta_info.get("higher_is_better", True))
+            tgt_lbl = qsar_target_name or "QSAR target"
+
+            def _zscore(vals: List[float]) -> List[float]:
+                n_v = len(vals)
+                if n_v <= 1:
+                    return [0.0] * n_v
+                mean_v = sum(vals) / n_v
+                var_v = sum((v - mean_v) ** 2 for v in vals) / n_v
+                sd_v = math.sqrt(var_v)
+                if sd_v < 1e-8:
+                    return [0.0] * n_v
+                return [(v - mean_v) / sd_v for v in vals]
+
+            y_raw = [float(hits[i]["predicted_pchembl"]) for i in scored_indices]
+            u_raw = [float(hits[i].get("qsar_uncertainty") or 0.0) for i in scored_indices]
+            nov_raw = [1.0 - float(hits[i].get("qsar_train_sim") or 0.0) for i in scored_indices]
+
+            z_y = _zscore(y_raw)
+            if not q_higher:
+                z_y = [-v for v in z_y]
+            z_u = _zscore(u_raw)
+            z_nov = _zscore(nov_raw)
+            z_exp = [0.65 * z_u[k] + 0.35 * z_nov[k] for k in range(len(scored_indices))]
+            base_acq = [
+                (1.0 - strat_beta) * z_y[k] + strat_beta * z_exp[k] + 0.15 * (float(hits[scored_indices[k]].get("qed") or 0.5) - 0.5)
+                for k in range(len(scored_indices))
+            ]
+            fp_list: List[Any] = []
+            for idx_h in scored_indices:
+                hmol = Chem.MolFromSmiles(hits[idx_h]["canonical_smiles"])
+                fp_list.append(AllChem.GetMorganFingerprintAsBitVect(hmol, 2, nBits=2048) if hmol else None)
+
+            remaining_k = list(range(len(scored_indices)))
+            selected_k: List[int] = []
+            ordered_hits: List[Dict[str, Any]] = []
+            while remaining_k:
+                best_k = remaining_k[0]
+                best_eff = -1e9
+                for k in remaining_k:
+                    if not selected_k or fp_list[k] is None:
+                        max_sim = 0.0
+                    else:
+                        max_sim = max(
+                            DataStructs.TanimotoSimilarity(fp_list[k], fp_list[j]) if fp_list[j] is not None else 0.0
+                            for j in selected_k
+                        )
+                    eff = base_acq[k] - div_w * max_sim
+                    if eff > best_eff:
+                        best_eff = eff
+                        best_k = k
+                selected_k.append(best_k)
+                remaining_k.remove(best_k)
+                h_obj = hits[scored_indices[best_k]]
+                ex_v = z_y[best_k]
+                un_v = z_exp[best_k]
+                if ex_v >= un_v + 0.35:
+                    tag = "Exploit"
+                    rat = f"Strong predicted {tgt_lbl} ({h_obj['predicted_pchembl']:.2f}) with batch diversity."
+                elif un_v >= ex_v + 0.35:
+                    tag = "Explore"
+                    rat = f"High uncertainty (±{float(h_obj.get('qsar_uncertainty') or 0.0):.2f}) / novelty (sim {float(h_obj.get('qsar_train_sim') or 0.0):.2f})."
+                else:
+                    tag = "Balanced"
+                    rat = f"Balances {tgt_lbl} ({h_obj['predicted_pchembl']:.2f}) with uncertainty reduction."
+                h_obj["al_selection_tag"] = tag
+                h_obj["al_acquisition_score"] = round(float(best_eff), 3)
+                h_obj["al_rationale"] = rat
+                ordered_hits.append(h_obj)
+
+            unscored_hits = [h for h in hits if h.get("predicted_pchembl") is None]
+            unscored_hits.sort(key=lambda h: h["composite_score"], reverse=True)
+            hits = ordered_hits + unscored_hits
+    else:
+        hits.sort(key=lambda h: h["composite_score"], reverse=True)
 
     # Assign Murcko scaffold cluster IDs (S1, S2, ...) by top-scoring member & optionally cap per core
     core_to_cluster: Dict[str, str] = {}
@@ -1105,9 +1368,12 @@ def run_wide_net_screen(
         "invalid_count": invalid_count,
         "valid_unique_count": valid_unique_count,
         "patent_filtered_count": patent_filtered_count,
+        "smarts_filtered_count": smarts_filtered_count,
         "alerts_pruned_count": alerts_pruned_count,
         "ecotox_pruned_count": ecotox_pruned_count,
         "reg_pruned_count": reg_pruned_count,
+        "in_planta_pruned_count": in_planta_pruned_count,
+        "pharma_pruned_count": pharma_pruned_count,
         "scaffold_capped_count": scaffold_capped_count,
         "unique_scaffolds_count": unique_scaffolds_count,
         "tier1_survivor_count": tier1_survivor_count,
@@ -1115,6 +1381,10 @@ def run_wide_net_screen(
         "returned_count": len(top_hits),
         "admet_device": admet_device,
         "qsar_model_id": qsar_model_id,
+        "qsar_target_name": qsar_target_name or None,
+        "qsar_target_units": qsar_target_units or None,
+        "ranking_mode": "active_learning" if al_used else "composite",
+        "al_strategy": eff_al_strategy if al_used else None,
         "used_usrcat": len(ref_usrcat_vecs) > 0,
         "moa_group_code": moa_group_code or None,
         "reference_count": len(ref_fps),

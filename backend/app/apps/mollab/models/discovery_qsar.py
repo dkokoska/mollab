@@ -770,6 +770,16 @@ class WideNetScreenHit(BaseModel):
     tfa_or_triazole_flag: Optional[bool] = None
     aquatic_rq: Optional[float] = None
     bee_rq: Optional[float] = None
+    cns_mpo: Optional[float] = None
+    in_planta_score: Optional[float] = None
+    in_planta_verdict: Optional[str] = None
+    in_planta_bottleneck: Optional[str] = None
+    ema_era_pec_ug_l: Optional[float] = None
+    ema_era_pbt_triggered: Optional[bool] = None
+    ema_era_rq_refined: Optional[float] = None
+    al_selection_tag: Optional[str] = None
+    al_acquisition_score: Optional[float] = None
+    al_rationale: Optional[str] = None
 
 
 class WideNetScreenResponse(BaseModel):

@@ -33,6 +33,7 @@ from ..agro import (
 from ..db import get_mollab_connection
 from ..discovery import (
     AGRO_NP_STARTER_LIBRARY,
+    PHARMA_STARTER_LIBRARY,
     delete_discovery_run,
     generate_brics_scaffold_hops,
     get_discovery_run,
@@ -551,6 +552,7 @@ def get_discovery_profiles():
         "profiles": list(DOMAIN_PROFILE_META.values()),
         "agro_reference_actives": AGRO_REFERENCE_ACTIVES,
         "starter_library_count": len(AGRO_NP_STARTER_LIBRARY),
+        "pharma_starter_library_count": len(PHARMA_STARTER_LIBRARY),
     }
 
 @router.post("/discovery/brics", response_model=BricsHopResponse)
@@ -684,6 +686,20 @@ async def execute_wide_net_screen(
     max_per_scaffold: int = Form(0),
     reward_scaffold_hops: bool = Form(False),
     skip_moa_public_harvest: bool = Form(False),
+    working_set_json: str = Form(""),
+    required_smarts: str = Form(""),
+    custom_mw_min: Optional[float] = Form(None),
+    custom_mw_max: Optional[float] = Form(None),
+    custom_clogp_min: Optional[float] = Form(None),
+    custom_clogp_max: Optional[float] = Form(None),
+    custom_tpsa_max: Optional[float] = Form(None),
+    prune_in_planta_bottlenecks: bool = Form(False),
+    prune_high_herg: bool = Form(False),
+    prune_high_dili_ames: bool = Form(False),
+    require_cns_mpo_4: bool = Form(False),
+    prune_ema_era_risk: bool = Form(False),
+    ranking_mode: str = Form("composite"),
+    al_strategy: str = Form("balanced"),
 ):
     file_bytes: Optional[bytes] = None
     filename = ""
@@ -705,6 +721,22 @@ async def execute_wide_net_screen(
         if tok.strip().isdigit():
             custom_ds_id_list.append(int(tok.strip()))
     suite_list = [s.strip() for s in alert_suites.replace(" ", ",").split(",") if s.strip()]
+    ws_cands: List[Dict[str, str]] = []
+    if (working_set_json or "").strip():
+        try:
+            raw_ws = json.loads(working_set_json)
+            if isinstance(raw_ws, list):
+                for idx, it in enumerate(raw_ws):
+                    if isinstance(it, dict) and str(it.get("smiles") or "").strip():
+                        ws_cands.append(
+                            {
+                                "name": str(it.get("name") or f"Working Set #{idx + 1}").strip(),
+                                "smiles": str(it.get("smiles")).strip(),
+                                "source": "Working Set",
+                            }
+                        )
+        except Exception:
+            pass
 
     def _worker():
         conn = get_mollab_connection()
@@ -720,6 +752,7 @@ async def execute_wide_net_screen(
                 custom_dataset_limit=custom_dataset_limit,
                 moa_group_code=moa_group_code,
                 uploaded_candidates=uploaded_cands,
+                working_set_candidates=ws_cands or None,
                 public_query=public_query,
                 public_limit=public_limit,
                 skip_moa_public_harvest=skip_moa_public_harvest,
@@ -742,6 +775,19 @@ async def execute_wide_net_screen(
                 prune_eu_non_approvable=prune_eu_non_approvable,
                 max_per_scaffold=max_per_scaffold,
                 reward_scaffold_hops=reward_scaffold_hops,
+                required_smarts=required_smarts,
+                custom_mw_min=custom_mw_min,
+                custom_mw_max=custom_mw_max,
+                custom_clogp_min=custom_clogp_min,
+                custom_clogp_max=custom_clogp_max,
+                custom_tpsa_max=custom_tpsa_max,
+                prune_in_planta_bottlenecks=prune_in_planta_bottlenecks,
+                prune_high_herg=prune_high_herg,
+                prune_high_dili_ames=prune_high_dili_ames,
+                require_cns_mpo_4=require_cns_mpo_4,
+                prune_ema_era_risk=prune_ema_era_risk,
+                ranking_mode=ranking_mode,
+                al_strategy=al_strategy,
             )
         finally:
             conn.close()
