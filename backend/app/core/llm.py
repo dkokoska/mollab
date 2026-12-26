@@ -424,15 +424,21 @@ def probe_local_llm(
             "error": f"Invalid JSON from {models_url}: {exc}",
         }
 
+    chat_models = [m for m in models if "embed" not in m["id"].lower()] or models
     loaded_model = ""
-    for m in models:
+    for m in chat_models:
         if m.get("status") == "loaded":
             loaded_model = m["id"]
             break
-    if not loaded_model and models:
-        loaded_model = models[0]["id"]
+    cfg_local_model = (cfg.get("local_model") or "").strip()
+    model_ids = {m["id"] for m in models}
+    if not loaded_model:
+        if cfg_local_model and cfg_local_model in model_ids:
+            loaded_model = cfg_local_model
+        elif chat_models:
+            loaded_model = chat_models[0]["id"]
 
-    selected_model = (model or "").strip() or loaded_model or cfg["local_model"]
+    selected_model = (model or "").strip() or cfg_local_model or loaded_model
     res: Dict[str, Any] = {
         "reachable": True,
         "base_url": target_base,
@@ -457,7 +463,7 @@ def probe_local_llm(
             payload: Dict[str, Any] = {
                 "model": selected_model,
                 "temperature": 0.1,
-                "max_tokens": 40,
+                "max_tokens": 256,
                 "response_format": {"type": "json_object"},
                 "messages": [
                     {

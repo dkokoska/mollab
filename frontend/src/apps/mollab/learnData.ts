@@ -118,12 +118,12 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
       {
         id: "cap_analytical_spectra",
         title: "Analytical & Spectra Workbench (IR · MS · NMR · HPLC)",
-        badge: "New",
+        badge: "Upgraded",
         domains: ["agro", "pharma"],
         plainQuestion: "Can I see a molecule's IR, Mass Spec, and NMR fingerprints, decode unknowns, or analyze real lab chromatograms?",
-        plainOutcome: "Predicts IR/MS/NMR peaks with click-to-highlight atoms, animates 3D quantum IR vibrations, integrates uploaded JCAMP/mzML/HPLC files, and hosts the Mystery Molecule challenge.",
-        chemistEngine: "RDKit SMARTS/symmetry NMR & MS isotope/fragmentation + GFN2-xTB --ohess 3D vibrations + SciPy JCAMP-DX/MGF/mzML/CSV peak integration & Cosine Similarity overlay.",
-        highlights: ["3D Quantum IR Motion", "JCAMP / mzML / HPLC", "Mystery Molecule Game"],
+        plainOutcome: "Predicts IR/MS/NMR peaks with click-to-highlight atoms, animates 3D quantum IR vibrations, integrates uploaded JCAMP/mzML/HPLC files, checks NMR residual solvents, qNMR purity & regioisomers, and hosts the Mystery Molecule challenge.",
+        chemistEngine: "RDKit SMARTS/symmetry NMR & MS isotope/fragmentation + GFN2-xTB --ohess 3D vibrations + SciPy JCAMP-DX/MGF/mzML/CSV peak integration + Fulmer 2010 solvent flagger, qNMR % w/w purity & ¹H/¹³C regioisomer ranker.",
+        highlights: ["3D Quantum IR Motion", "NMR Solvent & qNMR", "Mystery Molecule Game"],
         openAction: { label: "Open Analytical & Spectra", type: "hash", hash: "#/mollab/spectra" },
       },
       {
@@ -152,13 +152,13 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
       },
       {
         id: "cap_bench_lab",
-        title: "Bench, Equilibria & Wet-Lab Assays (ADME · Z' · FOCUS DT50)",
+        title: "Bench, Equilibria & Wet-Lab Assays (ADME · Z' · TLC · DT50)",
         badge: "Upgraded",
         domains: ["agro", "pharma"],
-        plainQuestion: "How do I fit raw wet-lab assays and push measured CLint, fup, Ki, SI/RF, DT50, and Koc straight back into MolLab?",
-        plainOutcome: "Covers pH 0–14 microspecies, calibration LOD/LOQ, 4PL/MM/Arrhenius, buffers, plus Microsomal CLint, Caco-2/PAMPA, RED fup, 96-well Z' QC, Paired 4PL (SI/RF), Cheng–Prusoff/Morrison Ki, DSF ΔTm, and OECD 307/106/111 Env-Fate.",
-        chemistEngine: "SciPy nonlinear curve fitting + well-stirred liver CLint scaling + FOCUS χ² SFO/FOMC/DFOP + 1-click closed-loop handoff to Human PBPK overrides, Profiler Env-Fate anchors, GIS maps, and Library experimental records.",
-        highlights: ["ADME → PBPK Override", "96-Well Z' & DSF ΔTm", "OECD 307/106/111 → GIS"],
+        plainQuestion: "How do I fit raw wet-lab assays, plan a quick silica TLC plate, and push measured CLint, fup, Ki, SI/RF, DT50, and Koc straight back into MolLab?",
+        plainOutcome: "Covers pH 0–14 microspecies, calibration LOD/LOQ, 4PL/MM/Arrhenius, buffers, a Virtual Silica TLC Plate simulator, plus Microsomal CLint, Caco-2/PAMPA, RED fup, 96-well Z' QC, Paired 4PL (SI/RF), Cheng–Prusoff/Morrison Ki, DSF ΔTm, and OECD 307/106/111 Env-Fate.",
+        chemistEngine: "SciPy nonlinear curve fitting + hexane/EtOAc & DCM/MeOH silica Rf / ΔRf flash-column CV simulator + well-stirred liver CLint scaling + FOCUS χ² SFO/FOMC/DFOP + 1-click closed-loop handoff to Human PBPK overrides, Profiler Env-Fate anchors, GIS maps, and Library records.",
+        highlights: ["Virtual Silica TLC Plate", "ADME → PBPK Override", "OECD 307/106/111 → GIS"],
         openAction: { label: "Open Bench & Wet-Lab", type: "hash", hash: "#/mollab/bench" },
         relatedLabId: "lab_bench_explore",
       },
@@ -376,13 +376,13 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
     items: [
       {
         id: "cap_docking_poseview",
-        title: "Pocket Docking · 3D-CNN & 2D PoseView",
+        title: "Pocket Docking · 3D-CNN, Pose Sanity & 2D PoseView",
         badge: "Upgraded",
         domains: ["agro", "pharma"],
-        plainQuestion: "Does this molecule actually snap cleanly into the target enzyme pocket—and does a 3D neural network confirm it's a real fit?",
-        plainOutcome: "Combines Vina fit with Gnina-style 3D-CNN pose confidence, highlights metal anchors, and maps exact residue contacts in 2D.",
-        chemistEngine: "28-target crystal library + PyTorch RTX 5090 Vina + Gnina-style Conv3d pose rescorer (Pose Confidence % & pKd) + MMFF94 strain + 2D PoseView.",
-        highlights: ["Gnina 3D-CNN", "Consensus Rank", "2D PoseView SVG"],
+        plainQuestion: "Does this molecule actually snap cleanly into the target enzyme pocket—and is the 3D geometry physically believable?",
+        plainOutcome: "Combines Vina fit with Gnina-style 3D-CNN pose confidence, a PoseBusters-style 10-check 3D Pose Sanity Scorecard, metal anchors, and 2D residue contact maps.",
+        chemistEngine: "28-target crystal library + PyTorch CUDA GPU Vina + Gnina-style Conv3d pose rescorer (Pose Confidence % & pKd) + PoseBusters-style 10-check geometry/clash audit + MMFF94 strain + 2D PoseView.",
+        highlights: ["Gnina 3D-CNN", "10-Check Pose Sanity", "2D PoseView SVG"],
         openAction: {
           label: "Open Pocket Docking",
           type: "docking",
@@ -394,13 +394,13 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
       },
       {
         id: "cap_pose_stability_md",
-        title: "Pose Stability MD (OpenMM CUDA Movies)",
-        badge: "New",
+        title: "Pose Stability MD & ProLIF Interaction Barcode",
+        badge: "Upgraded",
         domains: ["agro", "pharma"],
-        plainQuestion: "When warmed up to real physiological temperature, does the docked molecule stay locked in the pocket—or drift out in a mutant?",
-        plainOutcome: "Plays a multi-frame 3D trajectory movie with frame-by-frame RMSD & H-bond retention curves and 1-click Wild-Type vs. Mutant comparison.",
-        chemistEngine: "OpenMM 8.6 CUDA AMBER/SMIRNOFF simulation + warm-up settle/wobble separation + singularity-free nitrile/alkyne handling + WT vs. Mutant ΔRMSD.",
-        highlights: ["OpenMM GPU Movie", "WT vs. Mutant MD", "Settled vs. Drift"],
+        plainQuestion: "When warmed up to real physiological temperature, does the docked molecule stay locked in the pocket—and which residue contacts persist?",
+        plainOutcome: "Plays a multi-frame 3D trajectory movie with frame-by-frame RMSD & H-bond retention, a clickable ProLIF-style interaction barcode, and 1-click Wild-Type vs. Mutant comparison.",
+        chemistEngine: "OpenMM 8.6 CUDA AMBER/SMIRNOFF simulation + ProLIF-style 6-family (M/S/H/P/X/C) contact persistence heatmap with click-to-jump playback + warm-up settle/wobble separation + WT vs. Mutant ΔRMSD.",
+        highlights: ["OpenMM GPU Movie", "ProLIF MD Barcode", "WT vs. Mutant MD"],
         openAction: {
           label: "Open Pose Stability MD",
           type: "docking",
@@ -470,7 +470,7 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
         domains: ["agro", "pharma"],
         plainQuestion: "If field weeds or fungi evolve a genetic mutation, will this active still bind—or lose all potency?",
         plainOutcome: "Simulates wild-type vs. mutant resistance fold-shift and prepares local GPU Boltz-2 full protein-ligand folding jobs.",
-        chemistEngine: "Site-directed mutagenesis ΔΔG resistance scan + 8-target selectivity matrix + local RTX 5090 Boltz-2 YAML co-folding.",
+        chemistEngine: "Site-directed mutagenesis ΔΔG resistance scan + 8-target selectivity matrix + local CUDA GPU Boltz-2 YAML co-folding.",
         highlights: ["Mutant Fold-Shift", "8-Target Panel", "Local Boltz-2 GPU"],
         openAction: {
           label: "Run TSR Resistance",
@@ -507,13 +507,13 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
     items: [
       {
         id: "cap_qsar_studio",
-        title: "QSAR & ML Models + Wet-Lab Loop",
-        badge: "Promoted",
+        title: "QSAR & ML Models, Hygiene Audit & Active Learning",
+        badge: "Upgraded",
         domains: ["agro", "pharma"],
-        plainQuestion: "Can MolLab learn from my own lab or regulatory measurements to predict new untested molecules reliably?",
-        plainOutcome: "Trains and grades custom predictors on trusted data with plain-English health warnings when a molecule looks too unfamiliar.",
-        chemistEngine: "Auto-featurizer benchmark + Murcko Scaffold GroupKFold CV + split-conformal 90% CI + Tanimoto Applicability Domain.",
-        highlights: ["Scaffold-CV Honest Score", "Conformal 90% CI", "Wet-Lab Feedback"],
+        plainQuestion: "Can MolLab audit my training CSV for leakage, learn reliably from lab measurements, and suggest which untested molecules to make next?",
+        plainOutcome: "Runs an 8-point dataset hygiene check before training, grades custom predictors with plain-English uncertainty warnings, and picks diverse explore/exploit next batches.",
+        chemistEngine: "ChemLint-style 8-point hygiene & stereoisomer-leakage auditor + Murcko Scaffold GroupKFold CV + split-conformal 90% CI + BoFire-style MaxMin-UCB Active-Learning next-batch picker.",
+        highlights: ["8-Point Hygiene Audit", "MaxMin-UCB Next Batch", "Scaffold-CV Honest Score"],
         openAction: { label: "Open QSAR & ML Models", type: "library", librarySubView: "qsar" },
         relatedLabId: "lab_experimental_qsar",
       },
@@ -557,13 +557,13 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
       },
       {
         id: "cap_discovery_agent",
-        title: "38-Tool Autonomous Discovery Agent",
+        title: "42-Tool Discovery Agent & MCP Server",
         badge: "Upgraded",
         domains: ["agro", "pharma"],
-        plainQuestion: "Can an AI assistant run real calculations across these engines and remember what our team already logged in the notebook?",
-        plainOutcome: "Plans multi-step chemistry analyses using real local tools, searches your saved ELN entries, and explains every trade-off clearly.",
-        chemistEngine: "35 live tools (RDKit, ADMET-AI, Docking, TSR ΔΔG, AlphaFold Kinome Ser/Thr, In Planta, Safeners, Field Lab, GIS 8-Site Trials, Pharma PK, Salt/BCS Formulation, Spectra, PhysOrg CIP/UV-Vis, Reactions/IFG, Bench pH/Stock, OPSIN IUPAC, MolScribe OCR, Chemistry Pulse, Retrosynthesis & search_lab_notebook) + Cloud Gemini Helium/Carbon or Local MedGemma 2 / Gemma 4 GPU.",
-        highlights: ["35 Live Tools", "ELN Memory Recall", "Gemini / MedGemma 2"],
+        plainQuestion: "Can an AI assistant run real calculations across these engines, connect to external AI clients via MCP, and remember what our team already logged?",
+        plainOutcome: "Plans multi-step chemistry analyses using 42 real local tools, searches your saved ELN entries, and exposes MolLab directly to Claude Desktop, Cursor, or Antigravity via MCP.",
+        chemistEngine: "42 live tools (RDKit, ADMET-AI, Docking, PoseBusters Sanity, ProLIF MD Barcode, TSR ΔΔG, AlphaFold Kinome Ser/Thr, QSAR Hygiene/Active Learning, In Planta, Safeners, Field Lab, GIS 8-Site Trials, Pharma PK, Spectra/NMR/qNMR, PhysOrg CIP/UV-Vis, Reactions/IFG, Bench/TLC, OPSIN IUPAC, MolScribe OCR, Chemistry Pulse, Retrosynthesis & search_lab_notebook) + POST /mcp JSON-RPC 2.0 & stdio MCP Server.",
+        highlights: ["42 Live Tools", "MCP Server (/mcp)", "ELN Memory Recall"],
         openAction: {
           label: "Open Discovery Agent",
           type: "agent",
@@ -1028,6 +1028,19 @@ export const GUIDED_LABS: GuidedLab[] = [
           domain: "agro_herbicide",
         },
       },
+      {
+        id: "qsar_4",
+        title: "Audit Dataset Hygiene & Pick Next Active-Learning Batch",
+        instruction:
+          "Inside QSAR & ML Models, open the Hygiene & Active Learning tab to run the 8-point dataset leakage audit (conflicting duplicates, flat InChIKey stereoisomers, activity cliffs) and score a candidate pool with the MaxMin-UCB next-batch picker.",
+        takeaway:
+          "Fixing duplicate/stereoisomer leakage before training prevents inflated CV scores, while balancing exploit (predicted potency) and explore (uncertainty + diversity) maximizes learning per wet-lab assay.",
+        action: {
+          label: "Open Hygiene & Active Learning",
+          type: "library",
+          librarySubView: "qsar",
+        },
+      },
     ],
   },
   {
@@ -1330,6 +1343,21 @@ export const GUIDED_LABS: GuidedLab[] = [
           librarySubView: "notebook",
         },
       },
+      {
+        id: "pose_4",
+        title: "Verify PoseBusters 10-Check Sanity & ProLIF MD Barcode",
+        instruction:
+          "Inspect the 10-check Pose Sanity Scorecard on your docked Mesotrione pose for clashes or strained rings, then run Pose Stability MD and click high-occupancy rows in the ProLIF-style M/S/H/P/X/C contact barcode to jump straight to those frames.",
+        takeaway:
+          "Physics-based sanity checks catch unrealistic poses hidden by raw docking scores, while residue contact persistence reveals which anchors truly hold during thermal motion.",
+        action: {
+          label: "Audit Mesotrione Pose & MD Barcode",
+          type: "docking",
+          smiles: "CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+          name: "Mesotrione",
+          domain: "agro_herbicide",
+        },
+      },
     ],
   },
   {
@@ -1339,7 +1367,7 @@ export const GUIDED_LABS: GuidedLab[] = [
     domainTag: "Workspace · ELN & Autonomous Agent",
     duration: "5 min",
     summary:
-      "Turn transient calculations into institutional memory: record structured hypotheses with attached molecule cards in the Computational ELN, export a Project Book PDF, and ask the 38-tool Agent to recall prior findings.",
+      "Turn transient calculations into institutional memory: record structured hypotheses with attached molecule cards in the Computational ELN, export a Project Book PDF, and ask the 42-tool Agent to recall prior findings.",
     seedName: "2,4-D",
     seedSmiles: "O=C(O)COc1ccc(Cl)cc1Cl",
     steps: [
@@ -1377,7 +1405,7 @@ export const GUIDED_LABS: GuidedLab[] = [
         instruction:
           "Open Discovery Agent with the pre-filled ELN recall prompt (and pick Cloud Gemini or Local GPU before sending) to watch search_lab_notebook pull saved project decisions into a fresh analysis.",
         takeaway:
-          "The 38-tool Discovery Agent connects directly to your saved ELN entries—synthesizing past docking, Kinome signaling, plant translation, and GIS field trial runs before proposing next analogs.",
+          "The 42-tool Discovery Agent connects directly to your saved ELN entries—synthesizing past docking, Kinome signaling, plant translation, and GIS field trial runs before proposing next analogs.",
         action: {
           label: "Run ELN Recall in Discovery Agent",
           type: "agent",
@@ -1572,6 +1600,15 @@ export const GUIDED_LABS: GuidedLab[] = [
         takeaway:
           "Anchored DT50 and log Koc immediately override default predicted values inside Profiler Soil/Water Fate and multi-site GIS field trials.",
         action: { label: "Open Bench & Wet-Lab", type: "hash", hash: "#/mollab/bench" },
+      },
+      {
+        id: "bench_tlc",
+        title: "Simulate a Virtual Silica TLC Plate & Flash Gradient",
+        instruction:
+          "Switch to Bench → TLC Plate, load a pair of reaction/analog compounds, toggle Hexane/EtOAc vs. DCM/MeOH ratios, and check the predicted Rf, ΔRf separation verdict, and recommended flash column CV.",
+        takeaway:
+          "Targeting Rf ≈ 0.25–0.35 with ΔRf ≥ 0.20 (plus 1% Et₃N or AcOH modifiers for basic/acidic spots) saves solvent and avoids co-eluting peaks at the bench.",
+        action: { label: "Open Virtual TLC Plate", type: "hash", hash: "#/mollab/bench" },
       },
     ],
   },
@@ -2071,6 +2108,8 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       "consensus_docking",
       "alphafold_kinome",
       "etd10_confidence",
+      "pose_sanity",
+      "prolif_barcode",
     ],
     example: {
       label: "Dock Fluxapyroxad",
@@ -2130,6 +2169,8 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       "pharma_fih_dose",
       "virtual_pop_pk",
       "custom_smarts",
+      "qsar_hygiene_audit",
+      "active_learning_batch",
     ],
     example: {
       label: "Inspect 2,4-D Provenance",
@@ -2201,6 +2242,7 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       "ai_notebook_recall",
       "dual_audience_verdict",
       "biomed_semantic_scaffold_hop",
+      "mcp_server",
     ],
     example: {
       label: "Open 2,4-D in Profiler",
@@ -2222,6 +2264,7 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       "jcamp_mzml",
       "substructure_similarity_search",
       "mystery_elucidation_drawing",
+      "qnmr_purity",
     ],
     example: {
       label: "Inspect 2,4-D Spectra",
@@ -2279,6 +2322,7 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       "michaelis_menten_arrhenius",
       "salt_selection_delta_pka",
       "bcs_class",
+      "tlc_rf",
     ],
     example: {
       label: "Titrate Ciprofloxacin",
