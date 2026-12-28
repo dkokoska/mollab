@@ -19,16 +19,18 @@ const SITE_URL = (process.env.MOLLAB_SITE_URL || "https://mollab.org").trim().re
 const SITE_HOST = new URL(SITE_URL).host;
 
 const pkg = JSON.parse(readFileSync(path.join(FE_DIR, "package.json"), "utf8"));
-let appVersion = `v${pkg.version || "2.13.0"}`;
-try {
-  const tag = execSync("git describe --tags --abbrev=0", {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-  }).trim();
-  if (tag) appVersion = tag;
-} catch {
-  // fall back to package.json version
+let appVersion = pkg.version ? `v${pkg.version}` : "";
+if (!appVersion) {
+  try {
+    const tag = execSync("git describe --tags --abbrev=0", {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    if (tag) appVersion = tag;
+  } catch {
+    appVersion = "v2.14.0";
+  }
 }
 
 rmSync(OUT_DIR, { recursive: true, force: true });
@@ -187,6 +189,7 @@ const indexHtml = `<!doctype html>
     <meta name="twitter:image" content="${SITE_URL}/og-mollab.png" />
     <link rel="icon" type="image/svg+xml" href="/mollab-logo.svg" />
     <link rel="alternate icon" type="image/svg+xml" href="/favicon.svg" />
+    <script defer src="/_vercel/insights/script.js"></script>
     <style>
       :root {
         --bg: #050a14;
@@ -540,3 +543,14 @@ const indexHtml = `<!doctype html>
 
 writeFileSync(path.join(OUT_DIR, "index.html"), indexHtml, "utf8");
 console.log(`[build-mollab-site] Wrote ${OUT_DIR}/index.html (${Buffer.byteLength(indexHtml)} bytes)`);
+
+const demoIndexPath = path.join(OUT_DIR, "demo", "index.html");
+if (existsSync(demoIndexPath)) {
+  const demoHtml = readFileSync(demoIndexPath, "utf8");
+  const vercelTag = '<script defer src="/_vercel/insights/script.js"></script>';
+  if (!demoHtml.includes("/_vercel/insights/script.js")) {
+    const updatedDemoHtml = demoHtml.replace("</head>", `    ${vercelTag}\n  </head>`);
+    writeFileSync(demoIndexPath, updatedDemoHtml, "utf8");
+    console.log(`[build-mollab-site] Injected Vercel Web Analytics into ${demoIndexPath}`);
+  }
+}

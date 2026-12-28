@@ -1,14 +1,14 @@
 # <img src="docs/mollab-logo.svg" alt="MolLab logo" width="36" align="absmiddle" /> MolLab — Molecule Learning Center
 
 [![CI](https://github.com/dkokoska/mollab/actions/workflows/ci.yml/badge.svg)](https://github.com/dkokoska/mollab/actions/workflows/ci.yml)
-[![Live Demo](https://img.shields.io/badge/Live_Demo-GitHub_Pages-0ea5e9)](https://dkokoska.github.io/mollab/)
+[![Live Site & Demo](https://img.shields.io/badge/Live_Demo-mollab.org-10b981)](https://mollab.org/)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](backend/requirements.txt)
 [![React 18 + Vite](https://img.shields.io/badge/React-18-61DAFB.svg)](frontend/package.json)
 
-> **Personal Open-Source Educational Project (Apache 2.0):** MolLab (`v2.13.0`) is a self-hosted **Molecule Learning Center** for exploring computational chemistry, crop-protection & pharma Mode-of-Action (MoA) discovery, live chemistry literature & real-world case studies, offline **OpenChemLib 2D drawing & substructure search**, interactive analytical/physical-organic/reaction/bench chemistry labs (**NMR residual solvent flagger, qNMR purity & regioisomer ranker**, **Virtual Silica TLC Plate simulator**), a **Wet-Lab Assay Suite** (`ADME`, `Plate & Potency`, `OECD Env-Fate`, **Combination Synergy**), **Reaction Stoichiometry & Yield scaling**, **HRMS `Δppm` Watchlist & HPLC Method Scout**, **salt selection & BCS I–IV formulation**, **Pharma clinical PK & virtual populations**, *in vitro* → *in planta* translation, **EMA 2024 Phase II ERA**, **interactive Leaflet GIS field trial mapping** (ISRIC SoilGrids v2 + Open-Meteo + `Q10` `DT50`), **AlphaFold Kinome Ser/Thr signaling** (zero-VRAM AFDB REST + `ETD@10` tiers, `CC BY-NC 4.0`), local **`embeddinggemma-biomed` semantic recall & Bio Scaffold-Hopper**, **MedGemma 2** & **Gemini Helium** AI model routing, **MolLab MCP Server (`POST /mcp` & stdio)**, 3D pocket/quantum physics (**PoseBusters-style 10-check Pose Sanity** + **ProLIF-style MD Interaction Barcode**), QSAR ML (**8-point Hygiene & Leakage Auditor** + **MaxMin-UCB Active-Learning Picker**) & **DMTA Parity**, and regulatory toxicology concepts — also hosted as an interactive **[Live GitHub Pages Demo](https://dkokoska.github.io/mollab/)**. It is **not a commercial application**, and its *in silico* predictions are strictly for learning and exploratory hypothesis generation — never for clinical, medical, or regulatory decisions.
+> **Personal Open-Source Educational Project (Apache 2.0):** MolLab (`v2.14.0`) is a self-hosted **Molecule Learning Center** for exploring computational chemistry, crop-protection & pharma Mode-of-Action (MoA) discovery, live chemistry literature & real-world case studies, offline **OpenChemLib 2D drawing & substructure search**, interactive analytical/physical-organic/reaction/bench chemistry labs (**NMR residual solvent flagger, qNMR purity & regioisomer ranker**, **Virtual Silica TLC Plate simulator**), a **Wet-Lab Assay Suite** (`ADME`, `Plate & Potency`, `OECD Env-Fate`, **Combination Synergy**), **Reaction Stoichiometry & Yield scaling**, **HRMS `Δppm` Watchlist & HPLC Method Scout**, **salt selection & BCS I–IV formulation**, **Pharma clinical PK & virtual populations**, *in vitro* → *in planta* translation, **EMA 2024 Phase II ERA**, **interactive Leaflet GIS field trial mapping** (ISRIC SoilGrids v2 + Open-Meteo + `Q10` `DT50`), **AlphaFold Kinome Ser/Thr signaling** (zero-VRAM AFDB REST + `ETD@10` tiers, `CC BY-NC 4.0`), local **`embeddinggemma-biomed` semantic recall & Bio Scaffold-Hopper**, **MedGemma 2** & **Gemini Helium** AI model routing, **MolLab MCP Server (`POST /mcp` & stdio)**, 3D pocket/quantum physics (**PoseBusters-style 10-check Pose Sanity** + **ProLIF-style MD Interaction Barcode**), QSAR ML (**8-point Hygiene & Leakage Auditor** + **MaxMin-UCB Active-Learning Picker**) & **DMTA Parity**, and regulatory toxicology concepts — hosted at **[mollab.org](https://mollab.org/)** with a code-split interactive **[Browser Demo](https://mollab.org/demo/)** (plus a **[GitHub Pages mirror](https://dkokoska.github.io/mollab/)**) and one-command **Docker** self-hosting with optional **`MOLLAB_ACCESS_TOKEN`** protection. It is **not a commercial application**, and its *in silico* predictions are strictly for learning and exploratory hypothesis generation — never for clinical, medical, or regulatory decisions.
 
-**MolLab (`v2.13.0`)** runs local-first on **FastAPI + RDKit + scikit-learn** and **React + TypeScript + Vite**. Core cheminformatics, a **5-zone simplified top header** with **`Ctrl+K` Command Palette** & globally synced **`Dual View | Plain English | Chemist Detail`**, 6-lens molecular profiling (**Herbicide · Fungicide · Insecticide · Pharma Oral · Pharma CNS/BBB · Pharma Oncology/bRo5**) with **GFN2-xTB Quantum & 3D ESP**, offline **OpenChemLib 2D Structure Drawer & Substructure/Similarity Search** (`Draw / Scan` with OCR **`Edit in 2D`** handoff & live PubChem lookup), 4 interactive **Explore Chemistry Labs** (**Analytical & Spectra** with **HRMS `Δppm` Watchlist & HPLC Method Scout**, **Mystery Molecule 2D Drawing Challenge** & offline **JCAMP-DX/CSV** parser; **3D Physical Organic**; **Reactions & Reactivity**; **Bench & Equilibria** with **Wet-Lab Assay Suite**, **Reaction Stoichiometry & Yield Table**, & **Formulation & Salts / BCS I–IV / Agro Spray-Tank** sandbox), **Lead Lab & Synthesis DMTA Loop** (Starting Hit Triage, 27-transform **Bioisostere Swaps**, offline **BRICS Retrosynthesis** + Process/CoG Scorecard), **Chemistry Pulse** live journal/news feeds, **target-first Literature Search** with **Biomed paper reranking**, **Real-World Case Studies**, **Watch & Read** companions with **draggable floating PiP video player**, **OPSIN** systematic IUPAC resolution, **Pharma Clinical Translation & Virtual Populations**, **In Vitro → In Planta** & **Field Lab** agronomy simulators (with **Leaflet GIS Field Trial Map**, nozzle drift & soil pH sweep, + CSV/GeoJSON plot uploader), **EMA 2024 Phase II ERA** (multi-trophic PNECs, groundwater & sediment EqP RQ), **IUCLID 6 (`.i6z`)** XML dossier ingestion, **OECD QSAR Toolbox 4.9** integration, Murcko scaffold-CV **QSAR & ML Models** + **DMTA Parity Dashboard**, **Analog Matrix** (`IC50`/`pChEMBL` CSV, **R-Group SAR + Free-Wilson**, **MMP 2D SVG Thumbnails**), **3D Vina Docking + 2D PoseView + Voronoi Pocket Finder + 3D Pharmacophore + AlphaFold Kinome Ser/Thr Signaling** across 32 crystal pockets, **Computational Lab Notebook (ELN)** with **12 Templates, Biomed Semantic Search & `Find Similar`**, and custom **SMARTS** screening work offline out of the box — with optional local GPU acceleration (**ADMET-AI**, **MolScribe Image→SMILES OCR**, **PyTorch Docking + `Gnina`-style 3D-CNN Pose Rescoring**, **OpenMM CUDA Pose-Stability MD**, **Boltz-2** co-folding, **TxGemma / CellGemma**) and local (**llama-server / Ollama** including **`medgemma2:26b`/`4b`**, **`gemma4`**, and **`embeddinggemma-biomed`**) or cloud (**Gemini** including **`gemini-helium`**) AI tooling.
+**MolLab (`v2.14.0`)** runs local-first on **FastAPI + RDKit + scikit-learn** and **React + TypeScript + Vite**. Core cheminformatics, a **5-zone simplified top header** with **`Ctrl+K` Command Palette** & globally synced **`Dual View | Plain English | Chemist Detail`**, 6-lens molecular profiling (**Herbicide · Fungicide · Insecticide · Pharma Oral · Pharma CNS/BBB · Pharma Oncology/bRo5**) with **GFN2-xTB Quantum & 3D ESP**, offline **OpenChemLib 2D Structure Drawer & Substructure/Similarity Search** (`Draw / Scan` with OCR **`Edit in 2D`** handoff & live PubChem lookup), 4 interactive **Explore Chemistry Labs** (**Analytical & Spectra** with **HRMS `Δppm` Watchlist & HPLC Method Scout**, **Mystery Molecule 2D Drawing Challenge** & offline **JCAMP-DX/CSV** parser; **3D Physical Organic**; **Reactions & Reactivity**; **Bench & Equilibria** with **Wet-Lab Assay Suite**, **Reaction Stoichiometry & Yield Table**, & **Formulation & Salts / BCS I–IV / Agro Spray-Tank** sandbox), **Lead Lab & Synthesis DMTA Loop** (Starting Hit Triage, 27-transform **Bioisostere Swaps**, offline **BRICS Retrosynthesis** + Process/CoG Scorecard), **Chemistry Pulse** live journal/news feeds, **target-first Literature Search** with **Biomed paper reranking**, **Real-World Case Studies**, **Watch & Read** companions with **draggable floating PiP video player**, **OPSIN** systematic IUPAC resolution, **Pharma Clinical Translation & Virtual Populations**, **In Vitro → In Planta** & **Field Lab** agronomy simulators (with **Leaflet GIS Field Trial Map**, nozzle drift & soil pH sweep, + CSV/GeoJSON plot uploader), **EMA 2024 Phase II ERA** (multi-trophic PNECs, groundwater & sediment EqP RQ), **IUCLID 6 (`.i6z`)** XML dossier ingestion, **OECD QSAR Toolbox 4.9** integration, Murcko scaffold-CV **QSAR & ML Models** + **DMTA Parity Dashboard**, **Analog Matrix** (`IC50`/`pChEMBL` CSV, **R-Group SAR + Free-Wilson**, **MMP 2D SVG Thumbnails**), **3D Vina Docking + 2D PoseView + Voronoi Pocket Finder + 3D Pharmacophore + AlphaFold Kinome Ser/Thr Signaling** across 32 crystal pockets, **Computational Lab Notebook (ELN)** with **12 Templates, Biomed Semantic Search & `Find Similar`**, and custom **SMARTS** screening work offline out of the box — with optional local GPU acceleration (**ADMET-AI**, **MolScribe Image→SMILES OCR**, **PyTorch Docking + `Gnina`-style 3D-CNN Pose Rescoring**, **OpenMM CUDA Pose-Stability MD**, **Boltz-2** co-folding, **TxGemma / CellGemma**) and local (**llama-server / Ollama** including **`medgemma2:26b`/`4b`**, **`gemma4`**, and **`embeddinggemma-biomed`**) or cloud (**Gemini** including **`gemini-helium`**) AI tooling.
 
 ---
 
@@ -79,7 +79,7 @@
 ### 9. Computational Lab Notebook (ELN) — Multi-Molecule Snapshots & Hypothesis Lifecycle
 ![Computational Lab Notebook ELN showing Master-Detail navigation, scientific status filters, KPI metric strip, and dark-canvas multi-molecule snapshot cards with direct Profiler/Docking links](docs/screenshots/16-lab-notebook-eln.png)
 
-### 10. Autonomous Discovery Agent — 38-Tool Crop-Protection & MedChem Copilot
+### 10. Autonomous Discovery Agent — 42-Tool Crop-Protection & MedChem Copilot
 ![Discovery Agent welcome stage showing 6 guided agro/medchem sample prompt cards, session history, and Cloud Gemini vs Local GPU selector](docs/screenshots/17-discovery-agent.png)
 
 ### 11. Quantum Electronics & 3D ESP (`6 · Quantum & ESP`) — GFN2-xTB & Fukui Hotspots
@@ -252,6 +252,18 @@ Day-to-day Linux operations:
 - **Custom dataset paths:** Update any absolute Windows `storage_dir` paths in `mollab_custom_datasets` inside `backend/mollab.db` (MolLab also falls back automatically to `backend/mollab_data/custom_datasets/<slug>`).
 - **Backend reload:** `npm run build` updates the served UI immediately, whereas edited Python modules require `sudo systemctl restart mollab.service`.
 
+### 2b. Docker Compose (Self-Hosted CPU Container)
+
+```bash
+# Start MolLab on http://127.0.0.1:8003 (persists SQLite DBs & caches in ./data via MOLLAB_DATA_DIR=/data)
+docker compose up -d --build
+
+# Optional: protect /api/* and /mcp with a shared access token behind a reverse proxy
+MOLLAB_ACCESS_TOKEN="replace-with-strong-secret" docker compose up -d
+```
+
+When `MOLLAB_ACCESS_TOKEN` is set, `/api/*` and `/mcp` require either `Authorization: Bearer <token>`, `X-MolLab-Token: <token>`, or the HTTP-only `mollab_access` cookie obtained via `/api/system/access-unlock` (`/api/health` and `/api/system/access-{status,unlock,lock}` stay exempt).
+
 ### 3. Optional AI Backends, GPU Engines & OECD QSAR Toolbox 4.9
 
 MolLab’s cheminformatics, QSAR, MoA classifier, PBPK/plant biokinetics, IUCLID parser, and ecotox panels run completely offline without an API key:
@@ -300,15 +312,18 @@ mollab/
 │   │                                    # memory (Ollama embeddinggemma-biomed / Gemini + Bio Scaffold-Hopper),
 │   │                                    # iuclid (.i6z), oecd_toolbox, office_exports (.pptx/.xlsx/.sdf), etc.
 │   ├── scripts/                         # sync_all_datasets.py, build_shareables.py & mollab_mcp_stdio.py
-│   ├── tests/                           # 144 FastAPI + cheminformatics integration tests
+│   ├── tests/                           # 146 FastAPI + cheminformatics integration tests
 │   ├── requirements.txt
 │   └── requirements-gpu.txt
 ├── frontend/
+│   ├── scripts/build-mollab-site.mjs    # Static landing page + code-split /demo/ builder for mollab.org
 │   ├── src/
 │   │   ├── core/                        # Sidebar, AlphaTabs, Settings (AI & LLM / Compute & GPU / Data & Cache / Server)
 │   │   └── apps/mollab/                 # Learning Center (At a Glance + Labs), Discovery, Profiler, Docking (PoseView/Batch),
 │   │                                    # PBPK (In Planta + Field Lab), QSAR & ML Models, Lab Notebook ELN, Lead Lab, Agent
 │   └── package.json
+├── Dockerfile / docker-compose.yml      # Self-hosted CPU container (MOLLAB_DATA_DIR=/data, optional MOLLAB_ACCESS_TOKEN)
+├── vercel.json                          # Vercel config for https://mollab.org & /demo/ code-split SPA
 ├── deploy/                              # Linux systemd unit & installer (install-mollab.sh, mollab.service, port 8003)
 ├── docs/
 │   ├── screenshots/                     # README UI showcase & walkthrough figures
@@ -323,12 +338,13 @@ mollab/
 Run the backend test suite, TypeScript check, standard build, and offline portable build:
 
 ```bash
-# Backend integration & unit tests (144 tests)
+# Backend integration & unit tests (146 tests)
 cd backend
 pytest -v
 
-# Frontend typecheck, production bundle, and single-file offline Portable Pack
+# Frontend typecheck, production bundle, mollab.org site, and single-file offline Portable Pack
 cd ../frontend
+npm run build:site
 npx tsc --noEmit
 npm run build
 MOLLAB_PORTABLE_DEMO=1 npm run build:portable
