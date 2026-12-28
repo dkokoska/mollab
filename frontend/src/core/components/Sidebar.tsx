@@ -396,8 +396,8 @@ export const Sidebar: React.FC<Props> = ({
 
         {!collapsed && (
           <div className="p-4 border-t border-slate-800/80 text-[11px] text-slate-500 space-y-1">
-            <div>{isStandalone ? "Offline Learning Pack" : "Educational Sandbox"}</div>
-            <div>{isStandalone ? "Non-Commercial · Offline HTML" : "Non-Commercial · Local GPU"}</div>
+            <div>{isStandalone ? "Browser Demo Pack" : "Educational Sandbox"}</div>
+            <div>{isStandalone ? "Non-Commercial · Browser Demo" : "Non-Commercial · Local GPU"}</div>
           </div>
         )}
       </div>

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Activity, Beaker, Droplets, FlaskConical, Grid3X3, LineChart as LineChartIcon, Scale, Sliders, Sprout, Waves, Zap } from "lucide-react";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
-import { mollabApi } from "../api";
+import { IS_STANDALONE, mollabApi } from "../api";
 import { WatchReadStrip } from "../components/WatchReadStrip";
 import { WATCH_READ_BY_TOPIC } from "../watchReadData";
 import type {
@@ -109,6 +109,11 @@ export const BenchPage: React.FC<Props> = ({
 
   return (
     <div className="space-y-4">
+      {IS_STANDALONE && (
+        <div className="px-3.5 py-2 rounded-xl border border-cyan-500/30 bg-cyan-500/10 text-[11px] text-cyan-100/90">
+          <strong className="text-cyan-200">Browser Demo:</strong> Curated titration presets, buffer/equilibrium calculators, and assay labs run interactively in-browser. Arbitrary custom SMILES titration seeds require a self-hosted MolLab server.
+        </div>
+      )}
       <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
           <div className="flex items-center gap-2">

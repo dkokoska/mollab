@@ -28,7 +28,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { DOMAIN_PROFILES, mollabApi } from "../api";
+import { DOMAIN_PROFILES, IS_STANDALONE, mollabApi } from "../api";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
@@ -435,6 +435,11 @@ export const LeadLabPage: React.FC<Props> = ({
 
   return (
     <div className="space-y-4">
+      {IS_STANDALONE && (
+        <div className="px-3.5 py-2 rounded-xl border border-cyan-500/30 bg-cyan-500/10 text-[11px] text-cyan-100/90">
+          <strong className="text-cyan-200">Browser Demo:</strong> Browse curated lead optimization &amp; bioisostere examples. Live RDKit R-group enumeration, SMARTS hopping &amp; retrosynthesis require a self-hosted MolLab server.
+        </div>
+      )}
       <PageTabBar
         ariaLabel="Lead optimization and retrosynthesis"
         activeId={tab}

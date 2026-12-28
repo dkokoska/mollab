@@ -153,43 +153,10 @@ export function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#0b1120] text-slate-100">
-      <header className="sticky top-0 z-40 min-h-[36px] bg-gradient-to-r from-[#091224] via-[#0f1d32] to-[#091224] border-b border-amber-500/30 px-3 lg:px-5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <GraduationCap className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-          <span className="font-bold tracking-wide text-amber-200">
-            Molecule Learning Center
-          </span>
-          <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-200 text-[10px] font-semibold">
-            Non-Commercial Educational Sandbox
-          </span>
-          <span className="text-slate-400 hidden sm:inline">
-            Personal open-source learning environment — not a commercial product.
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <span className="text-[10.5px] text-slate-400 hidden xl:inline">
-            For learning &amp; exploratory modeling only · Not for regulatory or clinical decisions
-          </span>
-          <button
-            type="button"
-            onClick={toggleLearningMode}
-            title="Toggle plain-English chemistry takeaways across Profiler, PBPK, Docking & Discovery"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10.5px] font-semibold transition ${
-              learningMode
-                ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-200"
-                : "bg-slate-900/90 border-slate-700 text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            <GraduationCap className="w-3 h-3" />
-            <span>Learning Mode: {learningMode ? "ON" : "OFF"}</span>
-          </button>
-        </div>
-      </header>
-
-      {IS_STANDALONE && (
-        <div
+      {IS_STANDALONE ? (
+        <header
           data-testid="live-browser-demo-banner"
-          className="bg-cyan-950/80 border-b border-cyan-500/30 px-3 lg:px-5 py-1.5 text-[11px] text-cyan-100/95 flex flex-wrap items-center justify-between gap-2"
+          className="sticky top-0 z-40 min-h-[38px] bg-gradient-to-r from-[#091224] via-[#0e1f36] to-[#091224] border-b border-cyan-500/35 px-3 lg:px-5 py-1.5 text-[11px] text-cyan-100/95 flex flex-wrap items-center justify-between gap-2"
         >
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             {typeof window !== "undefined" && window.location.pathname.startsWith("/demo") && (
@@ -205,10 +172,10 @@ export function App() {
               <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
               MOLLAB DEMO
             </span>
-            <span className="truncate">
-              All {visibleNavItems.length} workbenches run locally in your browser (progress saved to{" "}
-              <code className="px-1 py-0.5 rounded bg-slate-900/80 text-cyan-200 text-[10px]">localStorage</code>).
-              Self-host{" "}
+            <span className="truncate text-slate-200/95">
+              All {visibleNavItems.length} workbenches run in-browser (
+              <code className="px-1 py-0.5 rounded bg-slate-900/80 text-cyan-200 text-[10px]">localStorage</code>
+              ) · Self-host{" "}
               <a
                 href="https://github.com/dkokoska/mollab"
                 target="_blank"
@@ -217,27 +184,75 @@ export function App() {
               >
                 dkokoska/mollab
               </a>{" "}
-              for SQLite, AI, custom SMILES RDKit, GFN2-xTB, OpenMM MD, Docking &amp; 42-tool MCP.
+              for RDKit, GFN2-xTB, OpenMM MD &amp; Docking.
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              try {
-                window.localStorage.removeItem("mollab_portable_state_v1");
-                window.localStorage.removeItem("mollab_portable_notebook_v1");
-                window.localStorage.removeItem("mollab_learn_progress_v1");
-              } catch {
-                // ignore storage errors
-              }
-              window.location.reload();
-            }}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-slate-200 transition shrink-0 text-[10.5px] font-semibold"
-            title="Clear saved browser demo state and reload defaults"
-          >
-            Reset Demo
-          </button>
-        </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={toggleLearningMode}
+              title="Toggle plain-English chemistry takeaways across Profiler, PBPK, Docking & Discovery"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10.5px] font-semibold transition ${
+                learningMode
+                  ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-200"
+                  : "bg-slate-900/90 border-slate-700 text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              <GraduationCap className="w-3 h-3" />
+              <span>Learning Mode: {learningMode ? "ON" : "OFF"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  window.localStorage.removeItem("mollab_portable_state_v1");
+                  window.localStorage.removeItem("mollab_portable_notebook_v1");
+                  window.localStorage.removeItem("mollab_learn_progress_v1");
+                } catch {
+                  // ignore storage errors
+                }
+                window.location.reload();
+              }}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-slate-200 transition shrink-0 text-[10.5px] font-semibold"
+              title="Clear saved browser demo state and reload defaults"
+            >
+              Reset Demo
+            </button>
+          </div>
+        </header>
+      ) : (
+        <header className="sticky top-0 z-40 min-h-[36px] bg-gradient-to-r from-[#091224] via-[#0f1d32] to-[#091224] border-b border-amber-500/30 px-3 lg:px-5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <GraduationCap className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span className="font-bold tracking-wide text-amber-200">
+              Molecule Learning Center
+            </span>
+            <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-200 text-[10px] font-semibold">
+              Non-Commercial Educational Sandbox
+            </span>
+            <span className="text-slate-400 hidden sm:inline">
+              Personal open-source learning environment — not a commercial product.
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span className="text-[10.5px] text-slate-400 hidden xl:inline">
+              For learning &amp; exploratory modeling only · Not for regulatory or clinical decisions
+            </span>
+            <button
+              type="button"
+              onClick={toggleLearningMode}
+              title="Toggle plain-English chemistry takeaways across Profiler, PBPK, Docking & Discovery"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10.5px] font-semibold transition ${
+                learningMode
+                  ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-200"
+                  : "bg-slate-900/90 border-slate-700 text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              <GraduationCap className="w-3 h-3" />
+              <span>Learning Mode: {learningMode ? "ON" : "OFF"}</span>
+            </button>
+          </div>
+        </header>
       )}
 
       <div className="flex-1 flex min-w-0">

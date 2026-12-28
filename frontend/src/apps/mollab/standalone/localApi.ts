@@ -463,7 +463,7 @@ function hydrateCompoundRecord(entry: SeedCompoundEntry): CompoundRecord {
 
 function requireLiveServer(featureName: string): never {
   throw new Error(
-    `${featureName} requires a running MolLab Python backend server (not available in Portable Offline HTML mode).`
+    `${featureName} requires a self-hosted MolLab backend (not available in the Browser Demo — run dkokoska/mollab locally for live RDKit, GPU & AI compute).`
   );
 }
 
@@ -642,7 +642,7 @@ export function renderLocalDossierHtml(): string {
       <h1>${escapeHtml(embedded.meta?.title || "MolLab Portable Dossier")}</h1>
       <button class="no-print" onclick="window.print()" style="padding:6px 12px;border-radius:6px;border:1px solid #059669;background:#059669;color:#fff;font-weight:600;cursor:pointer;">Print / Save PDF</button>
     </div>
-    <div class="small muted">Portable Offline Snapshot · Compounds included: <strong>${targetProfiles.length}</strong> · Print date: ${escapeHtml(new Date().toLocaleString())}</div>
+    <div class="small muted">Browser Demo Snapshot · Compounds included: <strong>${targetProfiles.length}</strong> · Print date: ${escapeHtml(new Date().toLocaleString())}</div>
   </div>
   <h2>Series Triage Matrix</h2>
   <table><thead><tr><th style="width:90px;">Structure</th><th>Compound</th><th>MW</th><th>cLogP</th><th>TPSA</th><th>QED</th><th>Rules</th><th>Bee Risk</th><th>EPA Aquatic</th><th>EU Flag</th><th>PBPK F% / t½</th></tr></thead><tbody>${rowsHtml}</tbody></table>
@@ -765,7 +765,7 @@ export const localMolLabApi = {
     scipy_available: true,
     torch_available: false,
     cuda_available: Boolean(embedded.engine_status?.cuda_available),
-    gpu_name: "Portable Offline Pack · Live PBPK + 3Dmol",
+    gpu_name: "Browser Demo Pack · Live PBPK + 3Dmol",
     admet_ai_available: true,
     admet_ai_loaded: true,
     db_path: "localStorage (mollab_portable_state_v1)",
@@ -775,7 +775,7 @@ export const localMolLabApi = {
     const canon = resolveCanonicalFromPack(q);
     if (!canon) {
       throw new Error(
-        `"${q}" was not found in this Portable Offline Pack. Try selecting one of the Quick Picks or Library compounds.`
+        `"${q}" was not found in this Browser Demo Pack. Try selecting one of the Quick Picks or Library compounds.`
       );
     }
     const prof = embedded.profiles[canon];
@@ -787,7 +787,7 @@ export const localMolLabApi = {
       inchikey: prof.inchikey,
       cid: null,
       chembl_id: null,
-      source: "Portable Offline Pack",
+      source: "Browser Demo Pack",
     };
   },
 

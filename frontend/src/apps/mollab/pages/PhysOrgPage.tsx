@@ -11,7 +11,7 @@ import {
   Waves,
 } from "lucide-react";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
-import { mollabApi } from "../api";
+import { IS_STANDALONE, mollabApi } from "../api";
 import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
 import { Viewer3D } from "../components/Viewer3D";
 import { WatchReadStrip } from "../components/WatchReadStrip";
@@ -187,6 +187,11 @@ export const PhysOrgPage: React.FC<Props> = ({
 
   return (
     <div className="space-y-4 text-xs">
+      {IS_STANDALONE && (
+        <div className="px-3.5 py-2 rounded-xl border border-cyan-500/30 bg-cyan-500/10 text-[11px] text-cyan-100/90">
+          <strong className="text-cyan-200">Browser Demo:</strong> Explore pre-baked 3D orbitals, conformers, and torsion scans interactively. Live GFN2-xTB quantum jobs for custom SMILES require a self-hosted MolLab server.
+        </div>
+      )}
       {/* Header + Presets + Audience Toggle + Save to Notebook */}
       <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">

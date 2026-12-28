@@ -26,7 +26,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
-import { mollabApi } from "../api";
+import { IS_STANDALONE, mollabApi } from "../api";
 import { DockingInteractionMap2D } from "../components/DockingInteractionMap2D";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { PmiTriangleChart } from "../components/PmiTriangleChart";
@@ -642,6 +642,11 @@ export const DockingPage: React.FC<Props> = ({
 
   return (
     <div className="space-y-4">
+      {IS_STANDALONE && (
+        <div className="px-3.5 py-2 rounded-xl border border-cyan-500/30 bg-cyan-500/10 text-[11px] text-cyan-100/90">
+          <strong className="text-cyan-200">Browser Demo:</strong> Explore pre-baked 3D docked complexes &amp; pocket interactions below. Live AutoDock Vina/smina docking, resistance scans &amp; Boltz-2 co-folding require a self-hosted MolLab server.
+        </div>
+      )}
       <PageTabBar
         ariaLabel="Docking and co-folding modes"
         activeId={mode}
@@ -751,7 +756,7 @@ export const DockingPage: React.FC<Props> = ({
                 </button>
               ))}
             </div>
-            {mode === "docking" && dockRes && (
+            {!IS_STANDALONE && mode === "docking" && dockRes && (
               <button
                 type="button"
                 disabled={dockLoading}
@@ -935,12 +940,17 @@ export const DockingPage: React.FC<Props> = ({
             </button>
             <button
               type="button"
-              disabled={dockLoading}
+              disabled={dockLoading || IS_STANDALONE}
+              title={IS_STANDALONE ? "Requires self-hosted MolLab backend" : undefined}
               onClick={() => void handleRunDocking()}
               className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-[11px] disabled:opacity-50"
             >
               <Play className="w-3 h-3" />
-              {dockLoading ? `Docking... (${formatElapsed(dockElapsed)})` : "Dock Target"}
+              {IS_STANDALONE
+                ? "Dock Target (Local Server)"
+                : dockLoading
+                  ? `Docking... (${formatElapsed(dockElapsed)})`
+                  : "Dock Target"}
             </button>
           </div>
           {dockErr && (
@@ -1097,12 +1107,17 @@ export const DockingPage: React.FC<Props> = ({
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  disabled={dockLoading || selectLoading}
+                  disabled={dockLoading || selectLoading || IS_STANDALONE}
+                  title={IS_STANDALONE ? "Requires self-hosted MolLab backend" : undefined}
                   onClick={() => void handleRunDocking()}
                   className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold whitespace-nowrap disabled:opacity-50"
                 >
                   <Play className="w-3.5 h-3.5" />
-                  {dockLoading ? `Docking... (${formatElapsed(dockElapsed)})` : "Dock Target"}
+                  {IS_STANDALONE
+                    ? "Dock Target (Local Server)"
+                    : dockLoading
+                      ? `Docking... (${formatElapsed(dockElapsed)})`
+                      : "Dock Target"}
                 </button>
               </div>
             )}
@@ -2203,12 +2218,19 @@ export const DockingPage: React.FC<Props> = ({
               )}
               <button
                 type="button"
-                disabled={tsrLoading || dockLoading}
+                disabled={tsrLoading || dockLoading || IS_STANDALONE}
+                title={IS_STANDALONE ? "Requires self-hosted MolLab backend" : undefined}
                 onClick={() => void handleRunTsrScan(Boolean(tsrRes))}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-100 font-semibold disabled:opacity-50"
               >
                 <Sparkles className={`w-3.5 h-3.5 ${tsrLoading ? "animate-pulse" : ""}`} />
-                {tsrLoading ? `Scanning (${formatElapsed(tsrElapsed)})` : tsrRes ? "Re-run TSR Scan" : "Run TSR Scan"}
+                {IS_STANDALONE
+                  ? "Run TSR Scan (Local Server)"
+                  : tsrLoading
+                    ? `Scanning (${formatElapsed(tsrElapsed)})`
+                    : tsrRes
+                      ? "Re-run TSR Scan"
+                      : "Run TSR Scan"}
               </button>
             </div>
           </div>

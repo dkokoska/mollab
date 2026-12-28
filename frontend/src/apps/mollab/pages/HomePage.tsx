@@ -856,7 +856,7 @@ export const HomePage: React.FC<Props> = ({
         {IS_STANDALONE ? (
           <>
             <span>
-              Portable Offline Pack · {portablePack?.meta.compound_count ?? 0} bundled compound profiles · Local browser storage
+              Browser Demo · {portablePack?.meta.compound_count ?? 0} bundled compound profiles · Local browser storage
             </span>
             <span className="text-slate-600">Non-Commercial Educational Sandbox</span>
           </>

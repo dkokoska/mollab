@@ -27,7 +27,7 @@ import {
   YAxis,
 } from "recharts";
 import { PageTabBar, SubTabBar } from "../../../core/components/AlphaTabs";
-import { mollabApi } from "../api";
+import { IS_STANDALONE, mollabApi } from "../api";
 import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
 import { NmrLabToolsSubPanel } from "./spectra/NmrLabToolsSubPanel";
 import { Viewer3D } from "../components/Viewer3D";
@@ -303,6 +303,11 @@ export const SpectraPage: React.FC<Props> = ({
 
   return (
     <div className="space-y-4 text-xs">
+      {IS_STANDALONE && (
+        <div className="px-3.5 py-2 rounded-xl border border-cyan-500/30 bg-cyan-500/10 text-[11px] text-cyan-100/90">
+          <strong className="text-cyan-200">Browser Demo:</strong> All curated spectra examples run interactively in-browser. Custom SMILES prediction, GFN2-xTB IR, and mzML/MGF parsing require a self-hosted MolLab server.
+        </div>
+      )}
       {/* Header + Presets + Audience Toggle */}
       <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
