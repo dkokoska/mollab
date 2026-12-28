@@ -126,9 +126,18 @@ const logoSrc = path.join(REPO_ROOT, "docs", "mollab-logo.svg");
 if (existsSync(logoSrc)) {
   cpSync(logoSrc, path.join(OUT_DIR, "mollab-logo.svg"));
 }
-const favSrc = path.join(FE_DIR, "public", "favicon.svg");
-if (existsSync(favSrc)) {
-  cpSync(favSrc, path.join(OUT_DIR, "favicon.svg"));
+for (const iconFile of [
+  "favicon.svg",
+  "mollab-icon-192.png",
+  "mollab-apple-touch-icon.png",
+  "favicon.ico",
+]) {
+  const iconSrc = path.join(FE_DIR, "public", iconFile);
+  if (existsSync(iconSrc)) {
+    cpSync(iconSrc, path.join(OUT_DIR, iconFile));
+  } else {
+    console.warn(`[build-mollab-site] Missing icon asset: ${iconSrc}`);
+  }
 }
 
 writeFileSync(
@@ -187,8 +196,9 @@ const indexHtml = `<!doctype html>
       content="Open-source educational sandbox for spectra, 3D orbitals, reactions, Hit Discovery, docking, QSAR & PBPK. Try the live browser demo or self-host with Docker."
     />
     <meta name="twitter:image" content="${SITE_URL}/og-mollab.png" />
-    <link rel="icon" type="image/svg+xml" href="/mollab-logo.svg" />
-    <link rel="alternate icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2" />
+    <link rel="alternate icon" type="image/png" sizes="192x192" href="/mollab-icon-192.png" />
+    <link rel="apple-touch-icon" href="/mollab-apple-touch-icon.png" />
     <script defer src="/_vercel/insights/script.js"></script>
     <style>
       :root {
