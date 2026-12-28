@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:demo": "vite build --config vite.mollab.demo.config.ts",
+    "build:site": "node scripts/build-mollab-site.mjs",
     "build:portable": "vite build --config vite.standalone.config.ts",
     "preview": "vite preview"
   },

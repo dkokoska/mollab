@@ -32,6 +32,8 @@ __pycache__/
 # Node / Frontend builds
 node_modules/
 dist/
+dist-mollab-site/
+dist-mollab-demo/
 .vite/
 *.tsbuildinfo
 

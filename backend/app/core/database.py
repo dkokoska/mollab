@@ -1,10 +1,16 @@
 import json
+import os
 from pathlib import Path
 import sqlite3
 import threading
 from typing import Any, Dict
 
-DB_PATH = Path(__file__).resolve().parent.parent.parent / "mollab_settings.db"
+_ENV_DATA_ROOT = os.environ.get("MOLLAB_DATA_DIR", "").strip()
+DB_PATH = (
+    Path(_ENV_DATA_ROOT) / "mollab_settings.db"
+    if _ENV_DATA_ROOT
+    else Path(__file__).resolve().parent.parent.parent / "mollab_settings.db"
+)
 
 _WAL_LOCK = threading.Lock()
 _WAL_INITIALIZED: set[str] = set()

@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 import json
+import os
 from pathlib import Path
 import sqlite3
 import threading
@@ -7,8 +8,10 @@ from typing import Any, Optional
 
 from ...core.database import get_connection
 
-MOLLAB_DB_PATH = Path(__file__).resolve().parent.parent.parent.parent / "mollab.db"
-MOLLAB_DATA_DIR = Path(__file__).resolve().parent.parent.parent.parent / "mollab_data"
+_ENV_DATA_ROOT = os.environ.get("MOLLAB_DATA_DIR", "").strip()
+_DEFAULT_BACKEND_DIR = Path(__file__).resolve().parent.parent.parent.parent
+MOLLAB_DB_PATH = (Path(_ENV_DATA_ROOT) / "mollab.db") if _ENV_DATA_ROOT else (_DEFAULT_BACKEND_DIR / "mollab.db")
+MOLLAB_DATA_DIR = (Path(_ENV_DATA_ROOT) / "mollab_data") if _ENV_DATA_ROOT else (_DEFAULT_BACKEND_DIR / "mollab_data")
 
 _MOLLAB_SCHEMA_LOCK = threading.Lock()
 _MOLLAB_INITIALIZED_PATHS: set[str] = set()

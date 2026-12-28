@@ -189,23 +189,54 @@ export function App() {
       {IS_STANDALONE && (
         <div
           data-testid="live-browser-demo-banner"
-          className="bg-cyan-950/80 border-b border-cyan-500/30 px-3 lg:px-5 py-1.5 text-[11px] text-cyan-100/95 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-center"
+          className="bg-cyan-950/80 border-b border-cyan-500/30 px-3 lg:px-5 py-1.5 text-[11px] text-cyan-100/95 flex flex-wrap items-center justify-between gap-2"
         >
-          <span className="font-bold text-cyan-300">Live Browser Demo:</span>
-          <span>
-            All {visibleNavItems.length} workbenches run locally in your browser (progress saved to{" "}
-            <code className="px-1 py-0.5 rounded bg-slate-900/80 text-cyan-200 text-[10px]">localStorage</code>).
-            Self-host{" "}
-            <a
-              href="https://github.com/dkokoska/mollab"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-semibold text-cyan-300 underline decoration-cyan-400/60 hover:text-white transition"
-            >
-              dkokoska/mollab
-            </a>{" "}
-            for SQLite persistence, Local LLM / Gemini AI, custom SMILES RDKit, GFN2-xTB quantum, OpenMM MD, Docking &amp; MolScribe OCR.
-          </span>
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            {typeof window !== "undefined" && window.location.pathname.startsWith("/demo") && (
+              <a
+                href="/"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-slate-200 transition shrink-0"
+                title="Back to MolLab home page"
+              >
+                &larr; Home
+              </a>
+            )}
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 font-bold tracking-wide text-[10px] shrink-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
+              MOLLAB DEMO
+            </span>
+            <span className="truncate">
+              All {visibleNavItems.length} workbenches run locally in your browser (progress saved to{" "}
+              <code className="px-1 py-0.5 rounded bg-slate-900/80 text-cyan-200 text-[10px]">localStorage</code>).
+              Self-host{" "}
+              <a
+                href="https://github.com/dkokoska/mollab"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-cyan-300 underline decoration-cyan-400/60 hover:text-white transition"
+              >
+                dkokoska/mollab
+              </a>{" "}
+              for SQLite, AI, custom SMILES RDKit, GFN2-xTB, OpenMM MD, Docking &amp; 42-tool MCP.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              try {
+                window.localStorage.removeItem("mollab_portable_state_v1");
+                window.localStorage.removeItem("mollab_portable_notebook_v1");
+                window.localStorage.removeItem("mollab_learn_progress_v1");
+              } catch {
+                // ignore storage errors
+              }
+              window.location.reload();
+            }}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-slate-200 transition shrink-0 text-[10.5px] font-semibold"
+            title="Clear saved browser demo state and reload defaults"
+          >
+            Reset Demo
+          </button>
         </div>
       )}
 

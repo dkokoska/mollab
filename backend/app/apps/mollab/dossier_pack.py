@@ -921,7 +921,47 @@ def build_portable_pack_data(
         mmps = []
 
     discovery_runs: List[Dict[str, Any]] = []
-    if not demo_only:
+    if demo_only:
+        from pathlib import Path as _TmpPath
+        import tempfile
+        from .db import get_mollab_connection, init_mollab_db
+        from .discovery import run_wide_net_screen
+
+        try:
+            with tempfile.TemporaryDirectory(prefix="mollab_demo_disc_") as tmp_dir:
+                tmp_db = _TmpPath(tmp_dir) / "demo_disc.db"
+                init_mollab_db(tmp_db)
+                tmp_conn = get_mollab_connection(tmp_db)
+                try:
+                    agro_run = run_wide_net_screen(
+                        tmp_conn,
+                        run_name="Crop Protection · Herbicide Benchmark Screen",
+                        domain_profile="agro_herbicide",
+                        include_starter_library=True,
+                        reference_smiles="CS(=O)(=O)c1ccc(C(=O)C2C(=O)CCCC2=O)c([N+](=O)[O-])c1",
+                        use_3d_usrcat=True,
+                        run_admet=False,
+                        top_n=12,
+                    )
+                    agro_run["id"] = 1
+                    pharma_run = run_wide_net_screen(
+                        tmp_conn,
+                        run_name="Human Pharma · Oral Lead-Like Screen",
+                        domain_profile="pharma",
+                        include_starter_library=True,
+                        reference_smiles="CC(C)Cc1ccc(C(C)C(=O)O)cc1",
+                        use_3d_usrcat=True,
+                        run_admet=False,
+                        top_n=12,
+                    )
+                    pharma_run["id"] = 2
+                    discovery_runs = [agro_run, pharma_run]
+                finally:
+                    tmp_conn.close()
+        except Exception as exc:
+            print(f"[dossier_pack] demo discovery seed skipped: {exc}")
+            discovery_runs = []
+    else:
         try:
             for summ in list_discovery_runs(conn, limit=3):
                 full_run = get_discovery_run(conn, summ["id"])
