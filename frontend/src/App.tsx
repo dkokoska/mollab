@@ -278,16 +278,33 @@ export function App() {
           </div>
 
           <footer className="mt-auto border-t border-slate-800/80 bg-[#090f1d] px-4 lg:px-6 py-2.5 text-[10.5px] text-slate-500 flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5">
-              <span>Molecule Learning Center (MolLab)</span>
+            <span className="inline-flex flex-wrap items-center gap-1.5">
+              <span>MolLab.org · Powered by open-source MolLab</span>
               <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 font-mono text-[10px] text-slate-400">
                 v{pkg.version}
               </span>
-              <span>· Personal Open-Source Project (Apache 2.0)</span>
+              <span>· Apache 2.0 educational sandbox only.</span>
             </span>
-            <span>
-              In silico estimates are for education &amp; exploration only — not validated for commercial, clinical, or regulatory use.
-            </span>
+            <div className="flex flex-wrap items-center gap-3.5">
+              <a href="https://cogworks.live" target="_blank" rel="noopener noreferrer" className="hover:text-slate-200 transition-colors">
+                CogWorks
+              </a>
+              <a href="https://mollab.org" className="hover:text-slate-200 transition-colors">
+                MolLab
+              </a>
+              <a href="https://intelbriefs.com" target="_blank" rel="noopener noreferrer" className="hover:text-slate-200 transition-colors">
+                IntelBriefs
+              </a>
+              <a href="https://alphasportal.com" target="_blank" rel="noopener noreferrer" className="hover:text-slate-200 transition-colors">
+                AlphasPortal
+              </a>
+              <a href="https://thedude.page" target="_blank" rel="noopener noreferrer" className="hover:text-slate-200 transition-colors">
+                The Dude Page
+              </a>
+              <a href="https://github.com/dkokoska/mollab" target="_blank" rel="noopener noreferrer" className="hover:text-slate-200 transition-colors">
+                GitHub
+              </a>
+            </div>
           </footer>
         </div>
       </div>

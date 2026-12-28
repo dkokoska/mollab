@@ -501,12 +501,14 @@ const indexHtml = `<!doctype html>
 
     <footer>
       <div class="wrap foot-row">
-        <span>MolLab (${SITE_HOST}) · ${appVersion} · Apache 2.0</span>
+        <span>MolLab.org · Powered by open-source MolLab (${appVersion}) · Apache 2.0 educational sandbox only.</span>
         <div class="foot-links">
-          <a href="/demo/">Live Browser Demo</a>
+          <a href="https://cogworks.live" target="_blank" rel="noopener noreferrer">CogWorks</a>
+          <a href="https://mollab.org">MolLab</a>
+          <a href="https://intelbriefs.com" target="_blank" rel="noopener noreferrer">IntelBriefs</a>
+          <a href="https://alphasportal.com" target="_blank" rel="noopener noreferrer">AlphasPortal</a>
+          <a href="https://thedude.page" target="_blank" rel="noopener noreferrer">The Dude Page</a>
           <a href="https://github.com/dkokoska/mollab" target="_blank" rel="noopener noreferrer">GitHub</a>
-          <a href="https://github.com/dkokoska/mollab/blob/main/README.md" target="_blank" rel="noopener noreferrer">Documentation</a>
-          <a href="https://github.com/dkokoska/mollab/releases" target="_blank" rel="noopener noreferrer">Releases</a>
         </div>
       </div>
     </footer>
