@@ -4,12 +4,14 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 const DEMO_DATA = path.resolve(__dirname, "src/apps/mollab/standalone/embeddedData.demo.json");
+const EMPTY_DATA = path.resolve(__dirname, "src/apps/mollab/standalone/embeddedData.empty.ts");
+const useEmbeddedData = process.env.VITE_MOLLAB_STANDALONE === "true" || process.env.VITE_STANDALONE === "true";
 
 export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      "@mollab-embedded-data": fs.existsSync(DEMO_DATA) ? DEMO_DATA : DEMO_DATA,
+      "@mollab-embedded-data": useEmbeddedData && fs.existsSync(DEMO_DATA) ? DEMO_DATA : EMPTY_DATA,
     },
   },
   build: {
