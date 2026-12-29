@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { mollabApi } from "../api";
 import type { StarterDeckItem, StarterDeckResponse } from "../types";
+import { SafeSvg } from "./SafeSvg";
 
 interface Props {
   open: boolean;
@@ -249,9 +250,9 @@ export const StarterDeckModal: React.FC<Props> = ({
                     </div>
 
                     {item.svg && (
-                      <div
+                      <SafeSvg
                         className="rounded-lg mol-svg-dark border border-slate-800/80 p-1.5 flex items-center justify-center [&>svg]:max-h-24"
-                        dangerouslySetInnerHTML={{ __html: item.svg }}
+                        svg={item.svg}
                       />
                     )}
 

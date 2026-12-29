@@ -34,6 +34,7 @@ import type {
   StoichiometryHandoff,
 } from "../types";
 import { ReactionQuizTab } from "./reactions/ReactionQuizTab";
+import { SafeSvg } from "../components/SafeSvg";
 
 type ReactionsTabId = "mix" | "ifg" | "fukui" | "quiz";
 type AudienceMode = "dual" | "plain" | "chemist";
@@ -646,9 +647,9 @@ export const ReactionsPage: React.FC<Props> = ({
                       <div className="text-[10.5px] font-semibold text-cyan-200 truncate">
                         {simRes.reactant_a.name} ({simRes.reactant_a.formula})
                       </div>
-                      <div
+                      <SafeSvg
                         className="mol-svg-dark rounded-lg border border-slate-800 flex items-center justify-center [&>svg]:max-h-[130px] [&>svg]:w-full"
-                        dangerouslySetInnerHTML={{ __html: simRes.reactant_a.svg }}
+                        svg={simRes.reactant_a.svg}
                       />
                     </div>
 
@@ -657,9 +658,9 @@ export const ReactionsPage: React.FC<Props> = ({
                         <div className="text-[10.5px] font-semibold text-emerald-200 truncate">
                           + {simRes.reactant_b.name} ({simRes.reactant_b.formula})
                         </div>
-                        <div
+                        <SafeSvg
                           className="mol-svg-dark rounded-lg border border-slate-800 flex items-center justify-center [&>svg]:max-h-[130px] [&>svg]:w-full"
-                          dangerouslySetInnerHTML={{ __html: simRes.reactant_b.svg }}
+                          svg={simRes.reactant_b.svg}
                         />
                       </div>
                     )}
@@ -686,9 +687,9 @@ export const ReactionsPage: React.FC<Props> = ({
                               {prod.canonical_smiles}
                             </span>
                           </div>
-                          <div
+                          <SafeSvg
                             className="mol-svg-dark rounded-lg border border-slate-800 flex items-center justify-center [&>svg]:max-h-[130px] [&>svg]:w-full"
-                            dangerouslySetInnerHTML={{ __html: prod.svg }}
+                            svg={prod.svg}
                           />
                           <div className="flex flex-wrap items-center gap-1.5">
                             <button
@@ -893,9 +894,9 @@ export const ReactionsPage: React.FC<Props> = ({
                 </button>
               )}
             </div>
-            <div
+            <SafeSvg
               className="mol-svg-dark rounded-xl border border-slate-800 flex items-center justify-center p-1 [&>svg]:w-full [&>svg]:max-h-[260px]"
-              dangerouslySetInnerHTML={{ __html: ifgSvg || ifg.svg }}
+              svg={ifgSvg || ifg.svg}
             />
           </div>
         </div>
@@ -982,9 +983,9 @@ export const ReactionsPage: React.FC<Props> = ({
                       HOMO {fukui.nucleophile.homo_ev} eV
                     </span>
                   </div>
-                  <div
+                  <SafeSvg
                     className="mol-svg-dark rounded-xl border border-slate-800 flex items-center justify-center p-1 [&>svg]:max-h-[190px] [&>svg]:w-full"
-                    dangerouslySetInnerHTML={{ __html: fukui.nucleophile.svg }}
+                    svg={fukui.nucleophile.svg}
                   />
                   <div className="text-[11px] text-slate-300 space-y-1">
                     <div className="font-semibold text-emerald-200">Top Nucleophilic Atoms (f⁻):</div>
@@ -1005,9 +1006,9 @@ export const ReactionsPage: React.FC<Props> = ({
                       LUMO {fukui.electrophile.lumo_ev} eV
                     </span>
                   </div>
-                  <div
+                  <SafeSvg
                     className="mol-svg-dark rounded-xl border border-slate-800 flex items-center justify-center p-1 [&>svg]:max-h-[190px] [&>svg]:w-full"
-                    dangerouslySetInnerHTML={{ __html: fukui.electrophile.svg }}
+                    svg={fukui.electrophile.svg}
                   />
                   <div className="text-[11px] text-slate-300 space-y-1">
                     <div className="font-semibold text-rose-200">Top Electrophilic Targets (f⁺):</div>

@@ -36,6 +36,7 @@ import type {
   AgentThreadSummary,
   DomainProfileId,
 } from "../types";
+import { SafeSvg } from "../components/SafeSvg";
 
 interface Props {
   activeSmiles: string;
@@ -924,9 +925,9 @@ export const AgentPage: React.FC<Props> = ({
                               </div>
 
                               {mol.svg && (
-                                <div
+                                <SafeSvg
                                   className="rounded-lg mol-svg-dark p-1 border border-slate-700 overflow-hidden [&>svg]:max-h-[120px] [&>svg]:mx-auto"
-                                  dangerouslySetInnerHTML={{ __html: mol.svg }}
+                                  svg={mol.svg}
                                 />
                               )}
 

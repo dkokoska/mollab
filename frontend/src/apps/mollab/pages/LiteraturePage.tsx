@@ -31,6 +31,7 @@ import type {
   MemorySearchHit,
   MemorySearchResponse,
 } from "../types";
+import { SafeSvg } from "../components/SafeSvg";
 
 const Doc2MolPage = lazy(() =>
   import("./Doc2MolPage").then((m) => ({ default: m.Doc2MolPage }))
@@ -286,9 +287,9 @@ const WorkspaceMemoryMatchPanel: React.FC<MemoryPanelProps> = ({
                 className="bg-slate-900/70 border border-slate-800 rounded-lg p-3 flex gap-3 items-start"
               >
                 {hit.svg && (
-                  <div
+                  <SafeSvg
                     className="mol-svg-dark w-20 h-16 shrink-0 bg-[#0b1426] rounded-lg p-1.5 border border-slate-800 flex items-center justify-center overflow-hidden [&_svg]:w-full [&_svg]:h-full"
-                    dangerouslySetInnerHTML={{ __html: hit.svg }}
+                    svg={hit.svg}
                   />
                 )}
                 <div className="min-w-0 flex-1 space-y-1.5">

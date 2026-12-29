@@ -28,6 +28,7 @@ import type {
   WideNetScreenResponse,
 } from "../../types";
 import { DiscoveryParetoScatter } from "./DiscoveryParetoScatter";
+import { SafeSvg } from "../../components/SafeSvg";
 
 interface Props {
   runs: DiscoveryRunSummary[];
@@ -674,9 +675,9 @@ export const DiscoveryResultsPanel: React.FC<Props> = ({
                           <td className="px-2 py-2 align-top">
                             <div className="flex items-center gap-1.5">
                               <span className="font-bold text-emerald-300 w-6 shrink-0">#{h.rank}</span>
-                              <div
+                              <SafeSvg
                                 className="w-20 h-14 rounded-md mol-svg-dark p-0.5 border border-slate-700 overflow-hidden shrink-0 [&>svg]:w-full [&>svg]:h-full"
-                                dangerouslySetInnerHTML={{ __html: h.svg }}
+                                svg={h.svg}
                               />
                             </div>
                           </td>
@@ -1011,9 +1012,9 @@ export const DiscoveryResultsPanel: React.FC<Props> = ({
                           </div>
                         </div>
 
-                        <div
+                        <SafeSvg
                           className="w-full h-28 rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
-                          dangerouslySetInnerHTML={{ __html: h.svg }}
+                          svg={h.svg}
                         />
 
                         <div>

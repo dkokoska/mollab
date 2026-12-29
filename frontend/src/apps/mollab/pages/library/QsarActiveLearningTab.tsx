@@ -18,6 +18,7 @@ import type {
   QsarAuditDatasetResponse,
   QsarModelSummary,
 } from "../../types";
+import { SafeSvg } from "../../components/SafeSvg";
 
 interface Props {
   projects: ProjectRecord[];
@@ -434,10 +435,10 @@ export const QsarActiveLearningTab: React.FC<Props> = ({
                   </div>
 
                   {item.svg && (
-                    <div
+                    <SafeSvg
                       className="mol-svg-dark rounded-lg border border-slate-800/80 p-1.5 flex items-center justify-center cursor-pointer hover:border-cyan-500/40 transition"
                       onClick={() => onOpenProfiler(item.canonical_smiles, item.name)}
-                      dangerouslySetInnerHTML={{ __html: item.svg }}
+                      svg={item.svg}
                     />
                   )}
 

@@ -28,6 +28,7 @@ import {
 import { mollabApi } from "../../api";
 import { OpenChemLibEditor, type OpenChemLibEditorChange } from "../../components/OpenChemLibEditor";
 import type { MysteryCheckResponse, MysteryPuzzleItem } from "../../types";
+import { SafeSvg } from "../../components/SafeSvg";
 
 const MYSTERY_SOLVED_KEY = "mollab_mystery_solved_v1";
 
@@ -522,9 +523,9 @@ export const MysteryGameTab: React.FC<Props> = ({ audience, onOpenInSpectra }) =
                             : "bg-slate-900/70 hover:bg-slate-800 border-slate-800 text-slate-300"
                         }`}
                       >
-                        <div
+                        <SafeSvg
                           className="mol-svg-dark w-full rounded-lg overflow-hidden border border-slate-800 flex items-center justify-center [&>svg]:max-h-[115px] [&>svg]:w-full"
-                          dangerouslySetInnerHTML={{ __html: ch.svg }}
+                          svg={ch.svg}
                         />
                         <span className="text-[11px] font-bold text-center">{ch.name}</span>
                       </button>
@@ -642,9 +643,9 @@ export const MysteryGameTab: React.FC<Props> = ({ audience, onOpenInSpectra }) =
 
                 {(checkResult.correct || solutionRevealed) && (
                   <div className="flex flex-col sm:flex-row items-start gap-4 pt-2 border-t border-slate-800/70">
-                    <div
+                    <SafeSvg
                       className="mol-svg-dark rounded-lg border border-slate-800 p-1 shrink-0 [&>svg]:w-[210px] [&>svg]:h-[135px]"
-                      dangerouslySetInnerHTML={{ __html: checkResult.reveal_svg }}
+                      svg={checkResult.reveal_svg}
                     />
                     <div className="space-y-1.5 text-xs">
                       <div className="font-bold text-slate-100 text-sm">

@@ -15,6 +15,7 @@ import type {
   ReactionQuizItem,
   ReactionTemplateMeta,
 } from "../../types";
+import { SafeSvg } from "../../components/SafeSvg";
 
 const RXN_QUIZ_SOLVED_KEY = "mollab_rxn_quiz_solved_v1";
 
@@ -227,9 +228,9 @@ export const ReactionQuizTab: React.FC<Props> = ({
                   <div className="text-[10.5px] font-bold text-cyan-300">
                     {activeQuiz.reactant_a.name}
                   </div>
-                  <div
+                  <SafeSvg
                     className="mol-svg-dark rounded-lg border border-slate-800 overflow-hidden flex items-center justify-center [&>svg]:max-h-[120px] [&>svg]:w-full"
-                    dangerouslySetInnerHTML={{ __html: activeQuiz.reactant_a.svg }}
+                    svg={activeQuiz.reactant_a.svg}
                   />
                 </div>
                 <div className="md:col-span-1 text-center space-y-1 py-2">
@@ -243,9 +244,9 @@ export const ReactionQuizTab: React.FC<Props> = ({
                   <div className="text-[10.5px] font-bold text-emerald-300">
                     {activeQuiz.reactant_b.name}
                   </div>
-                  <div
+                  <SafeSvg
                     className="mol-svg-dark rounded-lg border border-slate-800 overflow-hidden flex items-center justify-center [&>svg]:max-h-[120px] [&>svg]:w-full"
-                    dangerouslySetInnerHTML={{ __html: activeQuiz.reactant_b.svg }}
+                    svg={activeQuiz.reactant_b.svg}
                   />
                 </div>
               </div>
@@ -280,9 +281,9 @@ export const ReactionQuizTab: React.FC<Props> = ({
                           : "bg-slate-900/70 hover:bg-slate-800 border-slate-800 text-slate-300"
                       }`}
                     >
-                      <div
+                      <SafeSvg
                         className="mol-svg-dark w-full rounded-lg border border-slate-800 flex items-center justify-center [&>svg]:max-h-[110px] [&>svg]:w-full"
-                        dangerouslySetInnerHTML={{ __html: ch.svg }}
+                        svg={ch.svg}
                       />
                       <span className="text-[11px] font-bold text-center leading-snug">
                         {ch.name}
@@ -333,9 +334,9 @@ export const ReactionQuizTab: React.FC<Props> = ({
                     <span>{result.message}</span>
                   </div>
                   <div className="flex flex-col sm:flex-row gap-3 items-start">
-                    <div
+                    <SafeSvg
                       className="mol-svg-dark rounded-lg border border-slate-800 p-1 shrink-0 [&>svg]:w-[180px] [&>svg]:h-[115px]"
-                      dangerouslySetInnerHTML={{ __html: result.reveal_svg }}
+                      svg={result.reveal_svg}
                     />
                     <div className="space-y-1 text-[11px]">
                       {audience !== "chemist" && (

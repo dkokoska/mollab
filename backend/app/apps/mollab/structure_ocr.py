@@ -128,12 +128,9 @@ def find_molscribe_checkpoint() -> Optional[Path]:
 
 
 def _cuda_available() -> bool:
-    try:
-        import torch
+    from ...core.gpu_probe import probe_nvidia_gpu
 
-        return bool(torch.cuda.is_available())
-    except Exception:
-        return False
+    return bool(probe_nvidia_gpu().get("available"))
 
 
 def get_structure_ocr_status() -> Dict[str, Any]:

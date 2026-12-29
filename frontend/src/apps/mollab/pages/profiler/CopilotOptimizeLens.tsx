@@ -5,6 +5,7 @@ import { AgentMarkdown } from "../../components/AgentMarkdown";
 import { InfoTooltip } from "../../components/InfoTooltip";
 import type { CompoundProfileResponse, MedChemCopilotResponse } from "../../types";
 import { formatElapsed } from "../../useElapsedSeconds";
+import { SafeSvg } from "../../components/SafeSvg";
 
 interface CopilotOptimizeLensProps {
   profile: CompoundProfileResponse;
@@ -178,9 +179,9 @@ export const CopilotOptimizeLens: React.FC<CopilotOptimizeLensProps> = ({
                       <div className="font-semibold text-violet-200">{prop.name}</div>
                       <div className="text-[10px] text-slate-400">{prop.modification}</div>
                     </div>
-                    <div
+                    <SafeSvg
                       className="rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden"
-                      dangerouslySetInnerHTML={{ __html: prop.svg }}
+                      svg={prop.svg}
                     />
                     <div className="flex flex-wrap gap-1 text-[10px]">
                       <InfoTooltip term="clogp">

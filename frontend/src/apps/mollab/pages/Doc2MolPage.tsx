@@ -46,6 +46,7 @@ import type {
   Doc2MolSarAnalyticsResponse,
   Doc2MolUnparsedItem,
 } from "../types";
+import { SafeSvg } from "../components/SafeSvg";
 
 interface Props {
   extractRes: Doc2MolExtractResponse | null;
@@ -1131,9 +1132,9 @@ export const Doc2MolPage: React.FC<Props> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[260px]">
                       {extractRes.markush_core_svg && (
-                        <div
+                        <SafeSvg
                           className="w-28 h-16 rounded mol-svg-dark p-0.5 border border-slate-700 overflow-hidden shrink-0 [&>svg]:w-full [&>svg]:h-full"
-                          dangerouslySetInnerHTML={{ __html: extractRes.markush_core_svg }}
+                          svg={extractRes.markush_core_svg}
                         />
                       )}
                       <div className="flex-1 min-w-[200px] space-y-1">
@@ -1430,9 +1431,9 @@ export const Doc2MolPage: React.FC<Props> = ({
                               return (
                                 <tr key={`edit-${c.canonical_smiles}`} className="bg-slate-900/90">
                                   <td className="px-2.5 py-2 align-top">
-                                    <div
+                                    <SafeSvg
                                       className="w-24 h-16 rounded-md mol-svg-dark p-1 border border-slate-700 overflow-hidden [&>svg]:w-full [&>svg]:h-full"
-                                      dangerouslySetInnerHTML={{ __html: c.svg }}
+                                      svg={c.svg}
                                     />
                                   </td>
                                   <td colSpan={4} className="px-2.5 py-2 space-y-1.5 align-top">
@@ -1515,9 +1516,9 @@ export const Doc2MolPage: React.FC<Props> = ({
                             return (
                               <tr key={`${c.compound_id}-${c.canonical_smiles}`} className="hover:bg-slate-900/50">
                                 <td className="px-2.5 py-2 align-top">
-                                  <div
+                                  <SafeSvg
                                     className="w-24 h-16 rounded-md mol-svg-dark p-1 border border-slate-700 overflow-hidden [&>svg]:w-full [&>svg]:h-full"
-                                    dangerouslySetInnerHTML={{ __html: c.svg }}
+                                    svg={c.svg}
                                   />
                                 </td>
                                 <td className="px-2.5 py-2.5 align-top min-w-[220px] max-w-[300px]">
@@ -1721,9 +1722,9 @@ export const Doc2MolPage: React.FC<Props> = ({
                               </div>
 
                               {/* Structure Box */}
-                              <div
+                              <SafeSvg
                                 className="w-full h-28 rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
-                                dangerouslySetInnerHTML={{ __html: c.svg }}
+                                svg={c.svg}
                               />
 
                               {/* Name & SMILES */}

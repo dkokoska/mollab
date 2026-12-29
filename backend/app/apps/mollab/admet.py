@@ -91,17 +91,11 @@ def get_engine_status() -> Dict[str, Any]:
     torch_ok = importlib.util.find_spec("torch") is not None
     admet_ok = importlib.util.find_spec("admet_ai") is not None
 
-    cuda_ok = False
-    gpu_name: Optional[str] = None
-    if torch_ok:
-        try:
-            import torch
+    from ...core.gpu_probe import probe_nvidia_gpu
 
-            cuda_ok = bool(torch.cuda.is_available())
-            if cuda_ok:
-                gpu_name = str(torch.cuda.get_device_name(0))
-        except Exception:
-            cuda_ok = False
+    gpu_info = probe_nvidia_gpu()
+    cuda_ok = bool(torch_ok and gpu_info.get("available"))
+    gpu_name: Optional[str] = str(gpu_info["gpu_name"]) if cuda_ok and gpu_info.get("gpu_name") else None
 
     return {
         "rdkit_available": rdkit_ok,

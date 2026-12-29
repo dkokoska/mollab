@@ -19,6 +19,7 @@ import type {
   PharmacophoreHitItem,
   PharmacophoreScreenResponse,
 } from "../../types";
+import { SafeSvg } from "../../components/SafeSvg";
 
 interface Props {
   activeSmiles: string;
@@ -506,9 +507,9 @@ export const PharmacophorePanel: React.FC<Props> = ({
                           </div>
 
                           {h.svg && (
-                            <div
+                            <SafeSvg
                               className="mol-svg-dark h-24 rounded-lg border border-slate-800/80 flex items-center justify-center p-1.5 overflow-hidden"
-                              dangerouslySetInnerHTML={{ __html: h.svg }}
+                              svg={h.svg}
                             />
                           )}
 

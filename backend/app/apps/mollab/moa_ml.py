@@ -1,5 +1,9 @@
+import hashlib
+import hmac
 import math
+import os
 import pickle
+import secrets
 import sqlite3
 import threading
 import time
@@ -26,6 +30,47 @@ from .moa_datasets import (
 
 _ML_LOCK = threading.Lock()
 _ML_BUNDLE_CACHE: Dict[str, Tuple[Tuple[int, int, str], Dict[str, Any]]] = {}
+_BUNDLE_MAGIC = b"MLHMAC1\x00"
+_BUNDLE_SIG_LEN = 32
+
+
+def _get_or_create_bundle_hmac_key() -> bytes:
+    mollab_db.MOLLAB_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    key_path = mollab_db.MOLLAB_DATA_DIR / ".moa_cache_hmac.key"
+    if key_path.is_file():
+        data = key_path.read_bytes()
+        if len(data) >= 32:
+            return data
+    new_key = secrets.token_bytes(32)
+    tmp = key_path.with_suffix(".tmp")
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, new_key)
+    finally:
+        os.close(fd)
+    tmp.replace(key_path)
+    return new_key
+
+
+def _serialize_signed_bundle(obj: Dict[str, Any]) -> bytes:
+    key = _get_or_create_bundle_hmac_key()
+    payload = pickle.dumps(obj, protocol=pickle.HIGHEST_PROTOCOL)
+    mac = hmac.new(key, payload, hashlib.sha256).digest()
+    return _BUNDLE_MAGIC + mac + payload
+
+
+def _deserialize_verified_bundle(raw: bytes) -> Optional[Dict[str, Any]]:
+    header_len = len(_BUNDLE_MAGIC) + _BUNDLE_SIG_LEN
+    if len(raw) <= header_len or raw[: len(_BUNDLE_MAGIC)] != _BUNDLE_MAGIC:
+        return None
+    sig = raw[len(_BUNDLE_MAGIC) : header_len]
+    payload = raw[header_len:]
+    key = _get_or_create_bundle_hmac_key()
+    expected = hmac.new(key, payload, hashlib.sha256).digest()
+    if not hmac.compare_digest(sig, expected):
+        return None
+    obj = pickle.loads(payload)
+    return obj if isinstance(obj, dict) else None
 
 _USRCAT_REF_LOCK = threading.Lock()
 _USRCAT_REF_CACHE: Dict[str, Tuple[Tuple[int, int, str], List[Dict[str, Any]]]] = {}
@@ -237,8 +282,7 @@ def _get_or_train_moa_bundle(conn: sqlite3.Connection, force: bool = False) -> D
 
     if not force and bundle_file is not None and bundle_file.exists():
         try:
-            with bundle_file.open("rb") as fh:
-                disk_obj = pickle.load(fh)
+            disk_obj = _deserialize_verified_bundle(bundle_file.read_bytes())
             if isinstance(disk_obj, dict) and disk_obj.get("sig") == sig and disk_obj.get("db_key") == db_key:
                 bundle = disk_obj["bundle"]
                 with _ML_LOCK:
@@ -253,9 +297,13 @@ def _get_or_train_moa_bundle(conn: sqlite3.Connection, force: bool = False) -> D
 
     if bundle_file is not None and bundle.get("ml_available"):
         try:
+            signed_bytes = _serialize_signed_bundle({"sig": sig, "db_key": db_key, "bundle": bundle})
             tmp_path = bundle_file.with_suffix(".tmp")
-            with tmp_path.open("wb") as fh:
-                pickle.dump({"sig": sig, "db_key": db_key, "bundle": bundle}, fh)
+            fd = os.open(str(tmp_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            try:
+                os.write(fd, signed_bytes)
+            finally:
+                os.close(fd)
             tmp_path.replace(bundle_file)
         except Exception:
             pass

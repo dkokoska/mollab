@@ -10,6 +10,7 @@ import type {
   RGroupSarPreset,
   RGroupSarResponse,
 } from "../../types";
+import { SafeSvg } from "../../components/SafeSvg";
 
 type ColorMetricKey = "pic50" | "agro_score" | "qed" | "clogp" | "tpsa" | "log_koc" | "herg_prob" | "dili_prob" | "qsar_pred";
 
@@ -225,7 +226,7 @@ export const RGroupSarMatrixPanel: React.FC<Props> = ({
               </div>
               <div className="mol-svg-dark rounded-lg border border-slate-800 p-2 flex items-center justify-center min-h-[150px] [&_svg]:max-w-full [&_svg]:h-[140px]">
                 {result.core_svg ? (
-                  <div dangerouslySetInnerHTML={{ __html: result.core_svg }} />
+                  <SafeSvg svg={result.core_svg} />
                 ) : (
                   <span className="text-slate-500 font-mono text-[10px] break-all">{result.core_smiles}</span>
                 )}
@@ -276,7 +277,7 @@ export const RGroupSarMatrixPanel: React.FC<Props> = ({
                 <div className="p-2.5 rounded-lg bg-slate-950/80 border border-cyan-500/40 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <div className="mol-svg-dark w-20 h-14 rounded border border-slate-800 flex items-center justify-center overflow-hidden [&_svg]:w-full [&_svg]:h-full">
-                      <div dangerouslySetInnerHTML={{ __html: selectedCell.svg }} />
+                      <SafeSvg svg={selectedCell.svg} />
                     </div>
                     <div>
                       <div className="font-semibold text-slate-100">{selectedCell.name}</div>
@@ -320,9 +321,9 @@ export const RGroupSarMatrixPanel: React.FC<Props> = ({
                       <th key={g2.key} className="p-2 border-r border-slate-800 last:border-r-0 min-w-[125px]">
                         <div className="flex flex-col items-center gap-1">
                           {g2.svg ? (
-                            <div
+                            <SafeSvg
                               className="mol-svg-dark rounded border border-slate-800 px-1 py-0.5 [&_svg]:h-[48px] [&_svg]:w-[78px]"
-                              dangerouslySetInnerHTML={{ __html: g2.svg }}
+                              svg={g2.svg}
                             />
                           ) : null}
                           <span className="font-mono text-[10.5px] text-cyan-200">{g2.label}</span>
@@ -337,9 +338,9 @@ export const RGroupSarMatrixPanel: React.FC<Props> = ({
                       <th className="sticky left-0 z-10 bg-slate-900 p-2 border-r border-slate-800 align-middle">
                         <div className="flex flex-col items-center gap-1">
                           {g1.svg ? (
-                            <div
+                            <SafeSvg
                               className="mol-svg-dark rounded border border-slate-800 px-1 py-0.5 [&_svg]:h-[48px] [&_svg]:w-[78px]"
-                              dangerouslySetInnerHTML={{ __html: g1.svg }}
+                              svg={g1.svg}
                             />
                           ) : null}
                           <span className="font-mono text-[10.5px] text-violet-200">{g1.label}</span>

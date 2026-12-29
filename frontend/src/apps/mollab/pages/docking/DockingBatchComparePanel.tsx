@@ -24,6 +24,7 @@ import { SaveToNotebookButton } from "../../components/SaveToNotebookButton";
 import { WorkbenchDecisionStrip } from "../../components/WorkbenchDecisionStrip";
 import { formatElapsed, useElapsedSeconds } from "../../useElapsedSeconds";
 import type { DockingBatchResponse, DockingTargetItem } from "../../types";
+import { SafeSvg } from "../../components/SafeSvg";
 
 interface Props {
   targets: DockingTargetItem[];
@@ -660,9 +661,9 @@ export const DockingBatchComparePanel: React.FC<Props> = ({
                         </td>
                         <td className="px-3 py-2">
                           {r.svg ? (
-                            <div
+                            <SafeSvg
                               className="mol-svg-dark w-[124px] h-[74px] rounded-lg border border-slate-800 overflow-hidden flex items-center justify-center p-1"
-                              dangerouslySetInnerHTML={{ __html: r.svg }}
+                              svg={r.svg}
                             />
                           ) : (
                             <div className="w-[124px] h-[74px] rounded-lg border border-slate-800 bg-[#0b1426] flex items-center justify-center text-[10px] text-slate-500">

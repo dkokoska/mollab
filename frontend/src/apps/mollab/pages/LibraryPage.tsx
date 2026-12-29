@@ -46,6 +46,7 @@ import type {
   DomainProfileId,
   ZenodoInspectResponse,
 } from "../types";
+import { SafeSvg } from "../components/SafeSvg";
 
 interface Props {
   projects: ProjectRecord[];
@@ -1319,9 +1320,9 @@ export const LibraryPage: React.FC<Props> = ({
                                         </span>
                                       </div>
                                       {h.svg && (
-                                        <div
+                                        <SafeSvg
                                           className="mol-svg-dark border border-slate-700 rounded my-1.5 flex items-center justify-center overflow-hidden"
-                                          dangerouslySetInnerHTML={{ __html: h.svg }}
+                                          svg={h.svg}
                                         />
                                       )}
                                       <div className="text-[10px] text-slate-400 flex flex-wrap gap-2">
@@ -1482,11 +1483,9 @@ export const LibraryPage: React.FC<Props> = ({
                 )}
               </div>
               {testScreenRes ? (
-                <div
+                <SafeSvg
                   className="rounded-lg mol-svg-dark p-2 border border-slate-700 flex items-center justify-center [&>svg]:max-h-44"
-                  dangerouslySetInnerHTML={{
-                    __html: testScreenRes.test_smarts_svg || testScreenRes.svg_alerts,
-                  }}
+                  svg={testScreenRes.test_smarts_svg || testScreenRes.svg_alerts}
                 />
               ) : (
                 <div className="h-44 rounded-lg bg-slate-900/50 border border-slate-800 flex items-center justify-center text-slate-500 text-center p-4">
@@ -1915,9 +1914,9 @@ export const LibraryPage: React.FC<Props> = ({
                   >
                     <div className="space-y-1.5">
                       {h.svg && (
-                        <div
+                        <SafeSvg
                           className="mol-svg-dark h-24 w-full rounded border border-slate-800 p-1 flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
-                          dangerouslySetInnerHTML={{ __html: h.svg }}
+                          svg={h.svg}
                         />
                       )}
                       <div className="flex items-center justify-between gap-2">
@@ -2073,9 +2072,9 @@ export const LibraryPage: React.FC<Props> = ({
                 </div>
 
                 {c.svg && (
-                  <div
+                  <SafeSvg
                     className="rounded-lg mol-svg-dark p-1.5 border border-slate-700 flex items-center justify-center overflow-hidden [&>svg]:max-h-36"
-                    dangerouslySetInnerHTML={{ __html: c.svg }}
+                    svg={c.svg}
                   />
                 )}
 

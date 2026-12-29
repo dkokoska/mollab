@@ -29,6 +29,7 @@ import type {
   StructureOcrStatusResponse,
   StructureSearchResponse,
 } from "../types";
+import { SafeSvg } from "./SafeSvg";
 
 interface Props {
   open: boolean;
@@ -722,9 +723,9 @@ export const StructureOcrModal: React.FC<Props> = ({
                           className="rounded-lg bg-slate-900/80 border border-slate-800 p-2 space-y-1.5 flex flex-col justify-between"
                         >
                           <div className="space-y-1">
-                            <div
+                            <SafeSvg
                               className="mol-svg-dark h-24 w-full rounded border border-slate-800 p-1 flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
-                              dangerouslySetInnerHTML={{ __html: hit.svg }}
+                              svg={hit.svg}
                             />
                             <div className="font-bold text-[11px] text-slate-100 truncate" title={hit.name}>
                               {hit.name}
@@ -976,9 +977,9 @@ export const StructureOcrModal: React.FC<Props> = ({
                           className="p-3 rounded-xl bg-slate-900/70 border border-slate-800 space-y-2.5"
                         >
                           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-                            <div
+                            <SafeSvg
                               className="sm:col-span-4 h-28 rounded-lg mol-svg-dark border border-slate-700 p-1.5 flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
-                              dangerouslySetInnerHTML={{ __html: cand.svg }}
+                              svg={cand.svg}
                             />
                             <div className="sm:col-span-8 space-y-1.5 min-w-0">
                               <div className="flex flex-wrap items-center justify-between gap-2">

@@ -21,6 +21,7 @@ import type {
   PublicHarvestPresetItem,
   PublicHarvestResponse,
 } from "../../types";
+import { SafeSvg } from "../../components/SafeSvg";
 
 interface Props {
   projects: ProjectRecord[];
@@ -653,9 +654,9 @@ export const PublicHarvestPanel: React.FC<Props> = ({
                           </div>
                         </div>
 
-                        <div
+                        <SafeSvg
                           className="rounded-lg mol-svg-dark border border-slate-800/80 p-1.5 flex items-center justify-center [&>svg]:max-h-28"
-                          dangerouslySetInnerHTML={{ __html: it.svg }}
+                          svg={it.svg}
                         />
 
                         <div className="grid grid-cols-4 gap-1 text-center text-[10.5px] bg-slate-950/60 border border-slate-800/80 rounded-lg py-1.5 px-1">

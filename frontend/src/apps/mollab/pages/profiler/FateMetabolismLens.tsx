@@ -12,6 +12,7 @@ import type {
 } from "../../types";
 import { formatElapsed } from "../../useElapsedSeconds";
 import type { FateSubTab } from "./shared";
+import { SafeSvg } from "../../components/SafeSvg";
 
 interface FateMetabolismLensProps {
   profile: CompoundProfileResponse;
@@ -1013,10 +1014,10 @@ export const FateMetabolismLens: React.FC<FateMetabolismLensProps> = ({
                               </div>
                             </div>
 
-                            <div
+                            <SafeSvg
                               onClick={() => onRunProfile(dg.canonical_smiles, dg.name, false)}
                               className="cursor-pointer mol-svg-dark border border-slate-700/80 rounded-md p-1.5 h-24 flex items-center justify-center overflow-hidden [&>svg]:max-h-full [&>svg]:max-w-full"
-                              dangerouslySetInnerHTML={{ __html: dg.svg }}
+                              svg={dg.svg}
                             />
 
                             <div className="grid grid-cols-4 gap-1 text-[10px] text-center">
@@ -1209,9 +1210,9 @@ export const FateMetabolismLens: React.FC<FateMetabolismLensProps> = ({
                     <div className="text-[11px] font-semibold text-slate-300">
                       Parent Soft Spots ({metabData.soft_spot_count} atoms)
                     </div>
-                    <div
+                    <SafeSvg
                       className="rounded-lg mol-svg-dark p-2 border border-slate-700 overflow-hidden"
-                      dangerouslySetInnerHTML={{ __html: metabData.parent_som_svg }}
+                      svg={metabData.parent_som_svg}
                     />
                     <div className="text-[10px] text-slate-400">
                       Red = high-lability N/O-dealkylation, benzylic or ester site · Amber = moderate aromatic/aliphatic oxidation
@@ -1266,9 +1267,9 @@ export const FateMetabolismLens: React.FC<FateMetabolismLensProps> = ({
                                 </div>
                               )}
 
-                              <div
+                              <SafeSvg
                                 className="rounded-lg mol-svg-dark p-1 border border-slate-700 overflow-hidden"
-                                dangerouslySetInnerHTML={{ __html: m.svg }}
+                                svg={m.svg}
                               />
 
                               <div className="flex flex-wrap gap-1 text-[10px] tabular-nums">

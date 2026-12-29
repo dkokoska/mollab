@@ -38,6 +38,7 @@ import type {
   NotebookStatus,
   ProjectRecord,
 } from "../../types";
+import { SafeSvg } from "../../components/SafeSvg";
 
 interface Props {
   activeSmiles: string;
@@ -945,9 +946,9 @@ export const LabNotebookPanel: React.FC<Props> = ({
                 >
                   {/* Mini dark-canvas structure thumbnail */}
                   {leadMol?.svg ? (
-                    <div
+                    <SafeSvg
                       className="mol-svg-dark w-[58px] h-[42px] shrink-0 rounded-lg border border-slate-800 overflow-hidden flex items-center justify-center p-0.5"
-                      dangerouslySetInnerHTML={{ __html: leadMol.svg }}
+                      svg={leadMol.svg}
                     />
                   ) : (
                     <div className="w-[58px] h-[42px] shrink-0 rounded-lg border border-slate-800 bg-[#0b1426] flex items-center justify-center text-slate-600">
@@ -1577,9 +1578,9 @@ export const LabNotebookPanel: React.FC<Props> = ({
                           </span>
                         </div>
                         {mol.svg && (
-                          <div
+                          <SafeSvg
                             className="mol-svg-dark h-[92px] rounded-lg border border-slate-800/80 overflow-hidden flex items-center justify-center p-1"
-                            dangerouslySetInnerHTML={{ __html: mol.svg }}
+                            svg={mol.svg}
                           />
                         )}
                         <div className="text-[10px] font-mono text-slate-400 flex flex-wrap gap-x-2 gap-y-0.5">

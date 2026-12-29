@@ -27,6 +27,7 @@ import type {
 } from "../../types";
 import { formatElapsed } from "../../useElapsedSeconds";
 import type { FateSubTab, SafetySubTab, StoryLensId, TriageSummary } from "./shared";
+import { SafeSvg } from "../../components/SafeSvg";
 
 interface MoleculeInspectorRailProps {
   profile: CompoundProfileResponse;
@@ -420,9 +421,9 @@ export const MoleculeInspectorRail: React.FC<MoleculeInspectorRailProps> = ({
     return (
       <div className="lg:col-span-12 bg-[#0d1424] border border-slate-800 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2.5 text-xs">
         <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-          <div
+          <SafeSvg
             className="w-14 h-9 rounded mol-svg-dark p-0.5 border border-slate-700 flex items-center justify-center overflow-hidden shrink-0 [&>svg]:max-h-full [&>svg]:max-w-full"
-            dangerouslySetInnerHTML={{ __html: profile.svg }}
+            svg={profile.svg}
           />
           <div className="min-w-0">
             <div className="font-bold text-slate-100 truncate max-w-[200px]">{profile.name}</div>
@@ -624,20 +625,17 @@ export const MoleculeInspectorRail: React.FC<MoleculeInspectorRailProps> = ({
               </button>
             </div>
           )}
-          <div
+          <SafeSvg
             className={`rounded-lg mol-svg-dark p-2 flex items-center justify-center overflow-hidden border border-slate-700 transition-all ${
               railExpanded
                 ? "min-h-[440px] max-h-[520px] [&>svg]:!h-[440px] [&>svg]:!w-auto"
                 : "max-h-[235px] [&>svg]:max-h-[215px] [&>svg]:w-auto"
             }`}
-            dangerouslySetInnerHTML={{
-              __html:
-                selectedAlertIdx !== null && profile.alerts[selectedAlertIdx]?.svg
+            svg={selectedAlertIdx !== null && profile.alerts[selectedAlertIdx]?.svg
                   ? (profile.alerts[selectedAlertIdx].svg as string)
                   : highlightAlerts && profile.alerts.length > 0
                   ? profile.svg_alerts
-                  : profile.svg,
-            }}
+                  : profile.svg}
           />
         </div>
       )}
@@ -690,13 +688,13 @@ export const MoleculeInspectorRail: React.FC<MoleculeInspectorRailProps> = ({
           ) : (
             explainData && (
               <div className="space-y-1.5">
-                <div
+                <SafeSvg
                   className={`rounded-lg mol-svg-dark p-2 flex items-center justify-center overflow-hidden border border-slate-700 transition-all ${
                     railExpanded
                       ? "min-h-[420px] max-h-[480px] [&>svg]:!h-[420px] [&>svg]:!w-auto"
                       : "max-h-[215px] [&>svg]:max-h-[195px] [&>svg]:w-auto"
                   }`}
-                  dangerouslySetInnerHTML={{ __html: explainData.svg }}
+                  svg={explainData.svg}
                 />
                 <div className="text-[10px] text-slate-300">
                   <InfoTooltip term={explainMode === "admet" ? "gpu_occlusion" : "crippen_map"}>

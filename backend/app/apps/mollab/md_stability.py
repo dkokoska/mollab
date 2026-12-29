@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import sqlite3
+import subprocess
+import sys
 import sysconfig
 import time
 from pathlib import Path
@@ -107,29 +110,54 @@ def _ensure_openmm() -> Tuple[Any, Any]:
 
 
 def _probe_best_platform() -> Tuple[str, List[str], Optional[str], str]:
-    """Probe CUDA -> OpenCL -> CPU with a minimal 1-particle Context."""
+    """Probe CUDA -> OpenCL -> CPU in an isolated subprocess to avoid holding a persistent CUDA context."""
     global _PLATFORM_CACHE
     if _PLATFORM_CACHE is not None:
         return _PLATFORM_CACHE
-    openmm, unit = _ensure_openmm()
+    from ...core.gpu_probe import probe_nvidia_gpu
+
+    probe_code = r"""
+import json, openmm
+from openmm import unit
+working = []
+for pname in ("CUDA", "OpenCL", "CPU", "Reference"):
+    try:
+        plat = openmm.Platform.getPlatformByName(pname)
+        sys_omm = openmm.System()
+        sys_omm.addParticle(12.0)
+        integ = openmm.LangevinMiddleIntegrator(300.0 * unit.kelvin, 1.0 / unit.picosecond, 0.002 * unit.picosecond)
+        ctx = openmm.Context(sys_omm, integ, plat)
+        ctx.setPositions([openmm.Vec3(0.0, 0.0, 0.0)])
+        integ.step(2)
+        working.append(pname)
+        del ctx, integ, sys_omm
+    except Exception:
+        continue
+print(json.dumps({"working": working, "version": str(openmm.__version__)}))
+"""
     working: List[str] = []
-    for pname in ("CUDA", "OpenCL", "CPU", "Reference"):
+    openmm_ver = ""
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-c", probe_code],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            parsed = json.loads(proc.stdout.strip().splitlines()[-1])
+            working = [str(x) for x in (parsed.get("working") or [])]
+            openmm_ver = str(parsed.get("version") or "")
+    except Exception:
+        working = []
+
+    if not openmm_ver:
         try:
-            plat = openmm.Platform.getPlatformByName(pname)
-            sys_omm = openmm.System()
-            sys_omm.addParticle(12.0)
-            integ = openmm.LangevinMiddleIntegrator(
-                300.0 * unit.kelvin,
-                1.0 / unit.picosecond,
-                0.002 * unit.picosecond,
-            )
-            ctx = openmm.Context(sys_omm, integ, plat)
-            ctx.setPositions([openmm.Vec3(0.0, 0.0, 0.0)])
-            integ.step(2)
-            working.append(pname)
-            del ctx, integ, sys_omm
+            openmm, _ = _ensure_openmm()
+            openmm_ver = str(openmm.__version__)
         except Exception:
-            continue
+            openmm_ver = ""
 
     active = "Reference"
     for preferred in ("CUDA", "OpenCL", "CPU"):
@@ -139,21 +167,15 @@ def _probe_best_platform() -> Tuple[str, List[str], Optional[str], str]:
 
     device_name = "CPU"
     if active == "CUDA":
-        device_name = "NVIDIA CUDA GPU"
-        try:
-            import torch
-
-            if torch.cuda.is_available():
-                device_name = torch.cuda.get_device_name(0)
-        except Exception:
-            pass
+        gpu_info = probe_nvidia_gpu()
+        device_name = str(gpu_info.get("gpu_name") or "NVIDIA CUDA GPU")
     elif active == "OpenCL":
         device_name = "OpenCL GPU"
     elif active == "CPU":
         device_name = f"OpenMM CPU ({os.cpu_count() or 4} threads)"
 
     note = (
-        f"OpenMM {openmm.__version__} verified on {active} ({device_name})."
+        f"OpenMM {openmm_ver} verified on {active} ({device_name})."
         if working
         else "OpenMM found no runnable compute platform."
     )

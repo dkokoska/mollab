@@ -35,6 +35,7 @@ import { PathwayMapTab } from "./learn/PathwayMapTab";
 import { PlatformMapTab } from "./learn/PlatformMapTab";
 import type { LearnAudience } from "./learn/PlatformMapTab";
 import type { CompareRow, DomainProfileId } from "../types";
+import { SafeSvg } from "../components/SafeSvg";
 
 const LEARN_PROGRESS_KEY = "mollab_learn_progress_v1";
 const LEARN_AUDIENCE_KEY = "mollab_learn_audience_v1";
@@ -836,9 +837,9 @@ export const LearnPage: React.FC<Props> = ({
                     <span className="font-bold text-slate-100">{activeSeed.name}</span>
                   </div>
                   {pgParentRow?.svg ? (
-                    <div
+                    <SafeSvg
                       className="w-full h-36 rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
-                      dangerouslySetInnerHTML={{ __html: pgParentRow.svg }}
+                      svg={pgParentRow.svg}
                     />
                   ) : (
                     <div className="w-full h-36 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-center text-slate-500 p-3 text-center font-mono text-[10px]">
@@ -870,9 +871,9 @@ export const LearnPage: React.FC<Props> = ({
                     <span className="font-bold text-emerald-100 truncate">{activeMutation.mutatedName}</span>
                   </div>
                   {pgMutRow?.svg ? (
-                    <div
+                    <SafeSvg
                       className="w-full h-36 rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
-                      dangerouslySetInnerHTML={{ __html: pgMutRow.svg }}
+                      svg={pgMutRow.svg}
                     />
                   ) : (
                     <div className="w-full h-36 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-center text-slate-500 p-3 text-center font-mono text-[10px]">

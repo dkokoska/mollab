@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import { mollabApi } from "../../api";
 import type { UvVisData } from "../../types";
+import { SafeSvg } from "../../components/SafeSvg";
 
 interface Props {
   activeSmiles: string;
@@ -161,9 +162,9 @@ export const ChromophoreTab: React.FC<Props> = ({
           <div className="font-bold text-xs text-slate-100">
             Highlighted Conjugated Chromophore
           </div>
-          <div
+          <SafeSvg
             className="mol-svg-dark rounded-xl border border-slate-800 overflow-hidden flex items-center justify-center p-1 [&>svg]:w-full [&>svg]:max-h-[240px]"
-            dangerouslySetInnerHTML={{ __html: chromSvg }}
+            svg={chromSvg}
           />
           <p className="text-[11px] text-slate-400 leading-relaxed">
             Cyan highlights mark the largest connected cloud of sp²/aromatic atoms and lone-pair auxochromes sharing π electrons. Compare <strong>Aspirin</strong> (colorless UV) vs. <strong>Curcumin</strong> (yellow) vs. <strong>β-Carotene</strong> (orange) vs. <strong>Indigo</strong> (blue)!

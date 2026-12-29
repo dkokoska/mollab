@@ -6,6 +6,7 @@ import type {
   NmrRankCandidatesResponse,
   QnmrPurityResponse,
 } from "../../types";
+import { SafeSvg } from "../../components/SafeSvg";
 
 interface Props {
   activeSmiles: string;
@@ -358,10 +359,10 @@ export const NmrLabToolsSubPanel: React.FC<Props> = ({
                   <span className="font-mono font-bold text-emerald-300 shrink-0">{c.match_score}/100</span>
                 </div>
                 {c.svg && (
-                  <div
+                  <SafeSvg
                     className="mol-svg-dark rounded-lg border border-slate-800/80 p-1 cursor-pointer"
                     onClick={() => onOpenProfiler?.(c.canonical_smiles, c.name)}
-                    dangerouslySetInnerHTML={{ __html: c.svg }}
+                    svg={c.svg}
                   />
                 )}
                 <div className="text-[10px] font-mono text-slate-400">

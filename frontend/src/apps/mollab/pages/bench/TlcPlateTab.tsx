@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { AlertTriangle, FlaskConical, Loader2, Sparkles } from "lucide-react";
 import { mollabApi } from "../../api";
 import type { TlcSimulateResponse } from "../../types";
+import { SafeSvg } from "../../components/SafeSvg";
 
 interface Props {
   activeSmiles: string;
@@ -248,9 +249,9 @@ export const TlcPlateTab: React.FC<Props> = ({ activeSmiles, activeName, audienc
                     <span className="font-mono font-bold text-cyan-300">Rf {ln.rf.toFixed(2)}</span>
                   </div>
                   {ln.svg && (
-                    <div
+                    <SafeSvg
                       className="mol-svg-dark rounded-lg border border-slate-800/80 p-1"
-                      dangerouslySetInnerHTML={{ __html: ln.svg }}
+                      svg={ln.svg}
                     />
                   )}
                   <div className="text-[10.5px] font-mono text-slate-400">

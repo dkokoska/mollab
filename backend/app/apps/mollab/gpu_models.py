@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 import gc
+import importlib.metadata
 import importlib.util
 import json
 import os
@@ -10,6 +11,7 @@ import threading
 from typing import Any, Dict, List, Optional, Tuple
 
 from ...core.database import get_connection
+from ...core.gpu_probe import probe_nvidia_gpu
 from ...core.llm import CARBON_GEMINI_MODEL, _str_list, call_gemini_json, require_gemini_key
 from .admet import predict_admet
 from .chem import compute_full_rdkit_profile
@@ -78,6 +80,7 @@ _LOADED_HF_MODEL: Any = None
 _IDLE_UNLOAD_TIMER: Optional[threading.Timer] = None
 _IDLE_UNLOAD_SECONDS = 90.0
 _CELLGEMMA_CTX_CACHE: Dict[str, Dict[str, Any]] = {}
+_CELLGEMMA_CTX_CACHE_MAX = 4
 
 _CELLGEMMA_PREAMBLE = (
     "Examine how the single-cell sample, captured in 'Source:', responds "
@@ -111,17 +114,11 @@ def _find_hf_snapshot_dir(model_dir: Path) -> Optional[Path]:
 
 
 def _get_cuda_vram_gb() -> Tuple[Optional[float], Optional[float]]:
-    """Return (total_vram_gb, free_vram_gb) for CUDA device 0, or (None, None)."""
-    try:
-        import torch
-
-        if not torch.cuda.is_available():
-            return None, None
-        free_b, total_b = torch.cuda.mem_get_info(0)
-        gib = 1024.0 ** 3
-        return round(float(total_b) / gib, 1), round(float(free_b) / gib, 1)
-    except Exception:
+    """Return (total_vram_gb, free_vram_gb) via nvidia-smi with zero CUDA context allocation."""
+    info = probe_nvidia_gpu()
+    if not info.get("available"):
         return None, None
+    return float(info["vram_total_gb"]), float(info["vram_free_gb"])
 
 
 def _estimate_model_vram_gb(model_id: str) -> float:
@@ -261,25 +258,17 @@ def _load_cached_hf_causal_lm(model_id: str, snapshot_dir: Optional[Path] = None
 
 def get_local_gpu_engines_status() -> Dict[str, Any]:
     torch_ok = importlib.util.find_spec("torch") is not None
-    cuda_ok = False
-    gpu_name: Optional[str] = None
-    vram_gb: Optional[float] = None
-    vram_free_gb: Optional[float] = None
+    gpu_info = probe_nvidia_gpu()
+    cuda_ok = bool(torch_ok and gpu_info.get("available"))
+    gpu_name: Optional[str] = str(gpu_info["gpu_name"]) if cuda_ok and gpu_info.get("gpu_name") else None
+    vram_gb: Optional[float] = float(gpu_info["vram_total_gb"]) if cuda_ok else None
+    vram_free_gb: Optional[float] = float(gpu_info["vram_free_gb"]) if cuda_ok else None
     torch_ver = ""
     if torch_ok:
         try:
-            import torch
-
-            torch_ver = str(torch.__version__)
-            cuda_ok = bool(torch.cuda.is_available())
-            if cuda_ok:
-                gpu_name = str(torch.cuda.get_device_name(0))
-                vram_gb, vram_free_gb = _get_cuda_vram_gb()
-                if vram_gb is None:
-                    props = torch.cuda.get_device_properties(0)
-                    vram_gb = round(float(props.total_memory) / (1024.0 ** 3), 1)
+            torch_ver = str(importlib.metadata.version("torch"))
         except Exception:
-            cuda_ok = False
+            torch_ver = ""
 
     admet_ok = importlib.util.find_spec("admet_ai") is not None
     transformers_ok = importlib.util.find_spec("transformers") is not None
@@ -826,6 +815,8 @@ def _get_cellgemma_context(snapshot_dir: Path, dataset: str) -> Dict[str, Any]:
         "source_sentence": source_sentence,
         "baseline_sentence": baseline_sentence,
     }
+    while len(_CELLGEMMA_CTX_CACHE) >= _CELLGEMMA_CTX_CACHE_MAX:
+        _CELLGEMMA_CTX_CACHE.pop(next(iter(_CELLGEMMA_CTX_CACHE)), None)
     _CELLGEMMA_CTX_CACHE[key] = ctx
     return ctx
 

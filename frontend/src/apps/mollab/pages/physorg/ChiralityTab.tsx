@@ -3,6 +3,7 @@ import { CheckCircle2, FlipHorizontal2, Layers, Sparkles } from "lucide-react";
 import { mollabApi } from "../../api";
 import { Viewer3D } from "../../components/Viewer3D";
 import type { StereochemBlock } from "../../types";
+import { SafeSvg } from "../../components/SafeSvg";
 
 interface Props {
   activeSmiles: string;
@@ -169,9 +170,9 @@ export const ChiralityTab: React.FC<Props> = ({
             CIP Stereocenters &amp; Priority Rules
           </div>
 
-          <div
+          <SafeSvg
             className="mol-svg-dark rounded-xl border border-slate-800 overflow-hidden flex items-center justify-center p-1 [&>svg]:w-full [&>svg]:max-h-[200px]"
-            dangerouslySetInnerHTML={{ __html: hlSvg }}
+            svg={hlSvg}
           />
 
           {stereochemistry.chiral_centers.length === 0 ? (

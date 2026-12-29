@@ -27,6 +27,7 @@ import type {
   QsarModelDetailResponse,
   QsarOofRecord,
 } from "../types";
+import { SafeSvg } from "./SafeSvg";
 
 interface Props {
   modelId: number;
@@ -686,9 +687,9 @@ export const QsarInspectorPanel: React.FC<Props> = ({
                   className="bg-slate-900 border border-slate-800 rounded-lg p-2.5 flex gap-2.5 items-start"
                 >
                   {p.svg && (
-                    <div
+                    <SafeSvg
                       className="w-24 h-16 rounded mol-svg-dark p-1 shrink-0 overflow-hidden border border-slate-700"
-                      dangerouslySetInnerHTML={{ __html: p.svg }}
+                      svg={p.svg}
                     />
                   )}
                   <div className="min-w-0 flex-1 space-y-1 text-[11px]">

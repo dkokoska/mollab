@@ -1,6 +1,7 @@
 import React from "react";
 import { AlertTriangle, CheckCircle2, Sparkles, Wand2 } from "lucide-react";
 import type { DomainProfileId, LeadTriageResponse } from "../../types";
+import { SafeSvg } from "../../components/SafeSvg";
 
 type AudienceMode = "dual" | "plain" | "chemist";
 
@@ -39,7 +40,7 @@ export const LeadTriageStrip: React.FC<Props> = ({
         <div className="lg:col-span-4 flex items-center gap-3">
           <div className="mol-svg-dark w-[112px] h-[74px] shrink-0 rounded-lg border border-slate-800 flex items-center justify-center overflow-hidden p-1 [&_svg]:w-full [&_svg]:h-full">
             {triage.svg ? (
-              <div dangerouslySetInnerHTML={{ __html: triage.svg }} />
+              <SafeSvg svg={triage.svg} />
             ) : (
               <span className="text-[9px] font-mono text-slate-500 text-center px-1">
                 {triage.formula || "2D"}

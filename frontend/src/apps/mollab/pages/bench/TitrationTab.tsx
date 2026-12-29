@@ -14,6 +14,7 @@ import {
 import { mollabApi } from "../../api";
 import { SaveToNotebookButton } from "../../components/SaveToNotebookButton";
 import type { BenchPresetsResponse, BenchTitrationResponse } from "../../types";
+import { SafeSvg } from "../../components/SafeSvg";
 
 type AudienceMode = "dual" | "plain" | "chemist";
 
@@ -464,9 +465,9 @@ export const TitrationTab: React.FC<Props> = ({
                       {sp.fraction_at_target_pct}%
                     </span>
                   </div>
-                  <div
+                  <SafeSvg
                     className="mol-svg-dark h-[140px] rounded-lg border border-slate-800/80 overflow-hidden flex items-center justify-center p-1"
-                    dangerouslySetInnerHTML={{ __html: sp.svg }}
+                    svg={sp.svg}
                   />
                   <div className="mt-1.5 text-[10px] font-mono text-slate-400 truncate" title={sp.canonical_smiles}>
                     {sp.key} · {sp.formula} · q={sp.charge >= 0 ? `+${sp.charge}` : sp.charge}

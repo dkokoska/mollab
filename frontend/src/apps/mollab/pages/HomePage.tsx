@@ -47,6 +47,7 @@ import type {
   HazardDatasetStatusItem,
   ProjectRecord,
 } from "../types";
+import { SafeSvg } from "../components/SafeSvg";
 
 interface Props {
   activeSmiles: string;
@@ -735,9 +736,9 @@ export const HomePage: React.FC<Props> = ({
                     className="text-left bg-[#0d1424] hover:bg-slate-900/90 border border-slate-800 hover:border-cyan-500/45 rounded-xl p-3 flex items-center gap-3 transition"
                   >
                     {c.svg ? (
-                      <div
+                      <SafeSvg
                         className="w-16 h-12 rounded-lg mol-svg-dark p-1 border border-slate-700 shrink-0 overflow-hidden flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
-                        dangerouslySetInnerHTML={{ __html: c.svg }}
+                        svg={c.svg}
                       />
                     ) : (
                       <div className="w-16 h-12 rounded-lg bg-slate-950 border border-slate-800 shrink-0 flex items-center justify-center text-slate-600">

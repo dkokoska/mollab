@@ -51,6 +51,7 @@ import type {
 import { HrmsAndHplcPanel } from "./spectra/HrmsAndHplcPanel";
 import { InstrumentTab } from "./spectra/InstrumentTab";
 import { MysteryGameTab } from "./spectra/MysteryGameTab";
+import { SafeSvg } from "../components/SafeSvg";
 
 export type SpectraTabId = "ir" | "ms" | "nmr" | "lcms" | "instrument" | "mystery";
 type AudienceMode = "dual" | "plain" | "chemist";
@@ -1114,9 +1115,9 @@ export const SpectraPage: React.FC<Props> = ({
                 )}
               </div>
 
-              <div
+              <SafeSvg
                 className="mol-svg-dark rounded-xl border border-slate-800 overflow-hidden flex items-center justify-center p-1 [&>svg]:w-full [&>svg]:max-h-[240px]"
-                dangerouslySetInnerHTML={{ __html: highlightSvg || bundle.svg }}
+                svg={highlightSvg || bundle.svg}
               />
 
               {selection ? (

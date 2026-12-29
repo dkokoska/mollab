@@ -12,6 +12,7 @@ import type {
 } from "../../types";
 import { formatElapsed } from "../../useElapsedSeconds";
 import { CONF_BADGE } from "./shared";
+import { SafeSvg } from "../../components/SafeSvg";
 
 interface MechanismAnalogsLensProps {
   activeSmiles: string;
@@ -481,9 +482,9 @@ export const MechanismAnalogsLens: React.FC<MechanismAnalogsLensProps> = ({
                     </div>
 
                     <div className="space-y-1">
-                      <div
+                      <SafeSvg
                         className="rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden"
-                        dangerouslySetInnerHTML={{ __html: an.mcs_diff_svg }}
+                        svg={an.mcs_diff_svg}
                       />
                       <div className="text-[9.5px] text-slate-400">
                         <InfoTooltip term="mcs_diff">
@@ -658,10 +659,10 @@ export const MechanismAnalogsLens: React.FC<MechanismAnalogsLensProps> = ({
                           {(an.tanimoto * 100).toFixed(0)}%
                         </span>
                       </div>
-                      <div
+                      <SafeSvg
                         onClick={() => onRunProfile(an.canonical_smiles, an.name, false)}
                         className="cursor-pointer mol-svg-dark border border-slate-700/80 rounded-md p-1.5 h-24 flex items-center justify-center overflow-hidden [&>svg]:max-h-full [&>svg]:max-w-full"
-                        dangerouslySetInnerHTML={{ __html: an.svg }}
+                        svg={an.svg}
                       />
                       <div className="flex items-center gap-1.5">
                         <button

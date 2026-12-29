@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import { CheckSquare, Sparkles } from "lucide-react";
 import type { WideNetScreenHit } from "../../types";
+import { SafeSvg } from "../../components/SafeSvg";
 
 interface Props {
   hits: WideNetScreenHit[];
@@ -342,9 +343,9 @@ export const DiscoveryParetoScatter: React.FC<Props> = ({
                         </span>
                       )}
                     </div>
-                    <div
+                    <SafeSvg
                       className="w-full h-24 rounded-md mol-svg-dark p-1 border border-slate-700 flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
-                      dangerouslySetInnerHTML={{ __html: h.svg }}
+                      svg={h.svg}
                     />
                     <div className="grid grid-cols-2 gap-1 text-[10.5px] tabular-nums">
                       <div className="text-slate-400">

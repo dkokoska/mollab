@@ -14,6 +14,7 @@ import { mollabApi } from "../../api";
 import { Viewer3D } from "../../components/Viewer3D";
 import { formatElapsed, useElapsedSeconds } from "../../useElapsedSeconds";
 import type { RotatableBondItem, TorsionScanResponse } from "../../types";
+import { SafeSvg } from "../../components/SafeSvg";
 
 interface Props {
   activeSmiles: string;
@@ -218,9 +219,9 @@ export const TorsionTab: React.FC<Props> = ({
         </div>
 
         <div className="lg:col-span-4">
-          <div
+          <SafeSvg
             className="mol-svg-dark rounded-xl border border-slate-800 overflow-hidden flex items-center justify-center p-1 [&>svg]:w-full [&>svg]:max-h-[160px]"
-            dangerouslySetInnerHTML={{ __html: bondSvg }}
+            svg={bondSvg}
           />
         </div>
       </div>

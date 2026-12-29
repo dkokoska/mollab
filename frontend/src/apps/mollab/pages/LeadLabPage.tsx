@@ -50,6 +50,7 @@ import type {
   RetrosynthesisResponse,
   StoichiometryHandoff,
 } from "../types";
+import { SafeSvg } from "../components/SafeSvg";
 
 type AudienceMode = "dual" | "plain" | "chemist";
 const LEADLAB_AUD_KEY = "mollab_leadlab_audience_v1";
@@ -1077,9 +1078,9 @@ export const LeadLabPage: React.FC<Props> = ({
                         </span>
                       </div>
 
-                      <div
+                      <SafeSvg
                         className="rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden"
-                        dangerouslySetInnerHTML={{ __html: cand.svg }}
+                        svg={cand.svg}
                       />
 
                       <div className="flex flex-wrap gap-1 text-[10px] tabular-nums">
@@ -1482,9 +1483,9 @@ export const LeadLabPage: React.FC<Props> = ({
                       {mat.role} · {mat.commercial_availability}
                     </div>
                     {mat.svg ? (
-                      <div
+                      <SafeSvg
                         className="rounded-lg mol-svg-dark p-1 border border-slate-700 overflow-hidden flex items-center justify-center [&_svg]:w-full [&_svg]:h-auto [&_svg]:max-h-[140px]"
-                        dangerouslySetInnerHTML={{ __html: mat.svg }}
+                        svg={mat.svg}
                       />
                     ) : (
                       <div className="rounded bg-rose-500/10 border border-rose-500/30 p-2 text-[10px] text-rose-300">
@@ -1593,9 +1594,9 @@ export const LeadLabPage: React.FC<Props> = ({
                   <div className="lg:col-span-4 space-y-1">
                     <div className="text-[10px] uppercase text-slate-400 font-semibold">Reactants</div>
                     {st.reactants_svg ? (
-                      <div
+                      <SafeSvg
                         className="rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden flex items-center justify-center [&_svg]:w-full [&_svg]:h-auto [&_svg]:max-h-[170px]"
-                        dangerouslySetInnerHTML={{ __html: st.reactants_svg }}
+                        svg={st.reactants_svg}
                       />
                     ) : (
                       <div className="p-3 rounded bg-slate-900 border border-rose-500/40 text-rose-300 font-mono text-[10px]">
@@ -1614,9 +1615,9 @@ export const LeadLabPage: React.FC<Props> = ({
                   <div className="lg:col-span-4 space-y-1">
                     <div className="text-[10px] uppercase text-slate-400 font-semibold">Product</div>
                     {st.product_svg ? (
-                      <div
+                      <SafeSvg
                         className="rounded-lg mol-svg-dark p-1.5 border border-slate-700 overflow-hidden flex items-center justify-center [&_svg]:w-full [&_svg]:h-auto [&_svg]:max-h-[170px]"
-                        dangerouslySetInnerHTML={{ __html: st.product_svg }}
+                        svg={st.product_svg}
                       />
                     ) : (
                       <div className="p-3 rounded bg-slate-900 border border-rose-500/40 text-rose-300 font-mono text-[10px]">

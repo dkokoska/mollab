@@ -17,6 +17,7 @@ import type {
   HplcScoutResponse,
   HrmsWatchlistResponse,
 } from "../../types";
+import { SafeSvg } from "../../components/SafeSvg";
 
 type AudienceMode = "dual" | "plain" | "chemist";
 
@@ -285,7 +286,7 @@ export const HrmsAndHplcPanel: React.FC<Props> = ({
                   >
                     <div className="mol-svg-dark w-[82px] h-[54px] shrink-0 rounded border border-slate-800 flex items-center justify-center overflow-hidden [&_svg]:w-full [&_svg]:h-full">
                       {sp.svg ? (
-                        <div dangerouslySetInnerHTML={{ __html: sp.svg }} />
+                        <SafeSvg svg={sp.svg} />
                       ) : (
                         <span className="text-[9px] font-mono text-slate-500">{sp.formula}</span>
                       )}

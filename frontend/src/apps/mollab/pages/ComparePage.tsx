@@ -19,6 +19,7 @@ import type {
   QsarModelSummary,
   WorkingSetItem,
 } from "../types";
+import { SafeSvg } from "../components/SafeSvg";
 
 type MetricKey =
   | "clogp"
@@ -1214,9 +1215,9 @@ export const ComparePage: React.FC<Props> = ({
                           />
                         </td>
                         <td className="px-2 py-1.5">
-                          <div
+                          <SafeSvg
                             className="w-16 h-12 rounded mol-svg-dark p-0.5 border border-slate-700 overflow-hidden [&>svg]:w-full [&>svg]:h-full"
-                            dangerouslySetInnerHTML={{ __html: r.svg }}
+                            svg={r.svg}
                           />
                         </td>
                         <td
@@ -1707,8 +1708,9 @@ export const ComparePage: React.FC<Props> = ({
                               }}
                               title={`Open ${mmp.example_from_name || "Analog A"} in Profiler`}
                               className="w-[82px] h-[54px] mol-svg-dark rounded border border-slate-700 hover:border-cyan-400 p-0.5 flex items-center justify-center overflow-hidden [&_svg]:w-full [&_svg]:h-auto [&_svg]:max-h-[50px]"
-                              dangerouslySetInnerHTML={{ __html: mmp.example_from_svg }}
-                            />
+                            >
+                              <SafeSvg svg={mmp.example_from_svg} className="w-full h-full flex items-center justify-center" />
+                            </button>
                             <span className="text-slate-500 text-xs font-bold">→</span>
                             <button
                               type="button"
@@ -1719,8 +1721,9 @@ export const ComparePage: React.FC<Props> = ({
                               }}
                               title={`Open ${mmp.example_to_name || "Analog B"} in Profiler`}
                               className="w-[82px] h-[54px] mol-svg-dark rounded border border-slate-700 hover:border-emerald-400 p-0.5 flex items-center justify-center overflow-hidden [&_svg]:w-full [&_svg]:h-auto [&_svg]:max-h-[50px]"
-                              dangerouslySetInnerHTML={{ __html: mmp.example_to_svg }}
-                            />
+                            >
+                              <SafeSvg svg={mmp.example_to_svg} className="w-full h-full flex items-center justify-center" />
+                            </button>
                           </div>
                         ) : (
                           <span className="text-slate-500">—</span>

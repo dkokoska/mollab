@@ -5,6 +5,7 @@ import { Viewer3D } from "../../components/Viewer3D";
 import { formatElapsed, useElapsedSeconds } from "../../useElapsedSeconds";
 import type { QuantumProfileResponse } from "../../types";
 import type { ProfilerAudienceMode } from "./shared";
+import { SafeSvg } from "../../components/SafeSvg";
 
 interface Props {
   activeName: string;
@@ -490,9 +491,9 @@ export const QuantumElectronicsLens: React.FC<Props> = ({
                     </span>
                   </div>
                 </div>
-                <div
+                <SafeSvg
                   className="w-full h-44 rounded-lg mol-svg-dark p-2 border border-slate-800 flex items-center justify-center [&>svg]:max-w-full [&>svg]:max-h-full"
-                  dangerouslySetInnerHTML={{ __html: data.reactivity_svg }}
+                  svg={data.reactivity_svg}
                 />
               </div>
 

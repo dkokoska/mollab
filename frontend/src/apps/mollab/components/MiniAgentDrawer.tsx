@@ -31,6 +31,7 @@ import type {
 } from "../types";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import { AgentMarkdown } from "./AgentMarkdown";
+import { SafeSvg } from "./SafeSvg";
 
 const PROVIDER_STORAGE_KEY = "mollab_agent_provider_choice_v1";
 
@@ -619,9 +620,9 @@ export const MiniAgentDrawer: React.FC<MiniAgentDrawerProps> = ({
                               </span>
                             </div>
                             {mol.svg && (
-                              <div
+                              <SafeSvg
                                 className="rounded mol-svg-dark p-1 border border-slate-800 overflow-hidden [&>svg]:max-h-[96px] [&>svg]:mx-auto"
-                                dangerouslySetInnerHTML={{ __html: mol.svg }}
+                                svg={mol.svg}
                               />
                             )}
                             <div className="flex items-center justify-between gap-1.5 text-[10px] text-slate-400">

@@ -4,6 +4,7 @@ import { IS_STANDALONE, mollabApi } from "../../api";
 import { InfoTooltip } from "../../components/InfoTooltip";
 import { SaveToNotebookButton } from "../../components/SaveToNotebookButton";
 import type { BioisostereResponse, DomainProfileId } from "../../types";
+import { SafeSvg } from "../../components/SafeSvg";
 
 type AudienceMode = "dual" | "plain" | "chemist";
 
@@ -242,9 +243,9 @@ export const BioisosterePanel: React.FC<Props> = ({
                   </span>
                 </div>
 
-                <div
+                <SafeSvg
                   className="mol-svg-dark rounded-lg border border-slate-800 p-1 flex items-center justify-center h-[126px] overflow-hidden [&_svg]:max-w-full [&_svg]:h-[118px]"
-                  dangerouslySetInnerHTML={{ __html: v.svg }}
+                  svg={v.svg}
                 />
 
                 {v.improvement_tags.length > 0 && (
