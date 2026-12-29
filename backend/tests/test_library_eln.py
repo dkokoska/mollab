@@ -721,7 +721,7 @@ def test_notebook_hydrate_prehydrated_fast_path_skips_rdkit(monkeypatch):
             "qed": 0.78,
         }
     ]
-    out = notebook_router._hydrate_notebook_molecules(prehydrated)
+    out = notebook_router._hydrate_notebook_molecules(prehydrated, trust_cached_svg=True)
     assert called["count"] == 0
     assert len(out) == 1
     assert out[0]["svg"] == "<svg>cached-2d</svg>"

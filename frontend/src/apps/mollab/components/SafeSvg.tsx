@@ -2,7 +2,7 @@ import React, { useMemo } from "react";
 
 const BLOCKED_TAGS = new Set(["script", "foreignobject", "iframe", "object", "embed", "style"]);
 
-function sanitizeSvgMarkup(raw: string): string {
+export function sanitizeSvgMarkup(raw: string): string {
   const input = (raw || "").trim();
   if (!input || typeof DOMParser === "undefined" || typeof XMLSerializer === "undefined") {
     return "";

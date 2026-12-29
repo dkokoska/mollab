@@ -66,7 +66,7 @@ def resolve_compound_name(conn: sqlite3.Connection, query: str) -> Dict[str, Any
     if clean_q.upper().startswith("CHEMBL"):
         chem_id = clean_q.upper()
         try:
-            r = requests.get(f"{CHEMBL_BASE}/molecule/{quote(chem_id)}.json", headers=_HEADERS, timeout=HTTP_TIMEOUT)
+            r = requests.get(f"{CHEMBL_BASE}/molecule/{quote(chem_id, safe='')}.json", headers=_HEADERS, timeout=HTTP_TIMEOUT)
             if r.status_code == 200:
                 data = r.json()
                 structs = data.get("molecule_structures") or {}
@@ -99,9 +99,9 @@ def resolve_compound_name(conn: sqlite3.Connection, query: str) -> Dict[str, Any
 
     # Try PubChem PUG REST by name or CID
     endpoint = (
-        f"{PUBCHEM_BASE}/compound/cid/{quote(clean_q)}/property/ConnectivitySMILES,IsomericSMILES,Title/JSON"
+        f"{PUBCHEM_BASE}/compound/cid/{quote(clean_q, safe='')}/property/ConnectivitySMILES,IsomericSMILES,Title/JSON"
         if clean_q.isdigit()
-        else f"{PUBCHEM_BASE}/compound/name/{quote(clean_q)}/property/ConnectivitySMILES,IsomericSMILES,Title/JSON"
+        else f"{PUBCHEM_BASE}/compound/name/{quote(clean_q, safe='')}/property/ConnectivitySMILES,IsomericSMILES,Title/JSON"
     )
     try:
         r = requests.get(endpoint, headers=_HEADERS, timeout=HTTP_TIMEOUT)
@@ -655,7 +655,7 @@ def fetch_pubchem_ghs_hazards(
     cid: Optional[int] = None
     try:
         r_cid = requests.get(
-            f"{PUBCHEM_BASE}/compound/inchikey/{quote(inchikey)}/cids/JSON",
+            f"{PUBCHEM_BASE}/compound/inchikey/{quote(inchikey, safe='')}/cids/JSON",
             headers=_HEADERS,
             timeout=8,
         )

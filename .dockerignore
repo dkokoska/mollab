@@ -1,0 +1,16 @@
+*.db
+*.db-*
+*.sqlite*
+backend/mollab_data/
+**/.venv/
+**/.molscribe_venv/
+.env
+.env.*
+.run/
+**/node_modules/
+frontend/dist/
+frontend/dist-*/
+**/__pycache__/
+**/*.pyc
+.git/
+.pytest_cache/

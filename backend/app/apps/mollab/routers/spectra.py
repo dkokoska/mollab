@@ -152,11 +152,11 @@ async def upload_instrument_trace(
     prominence_pct: float = Form(5.0),
     compare_smiles: str = Form(""),
 ):
-    raw = await file.read()
+    raw = await file.read(25 * 1024 * 1024 + 1)
     if not raw:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
     if len(raw) > 25 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="Instrument file exceeds 25 MB limit.")
+        raise HTTPException(status_code=413, detail="Instrument file exceeds 25 MB limit.")
 
     try:
         return await run_in_threadpool(

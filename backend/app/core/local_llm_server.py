@@ -119,6 +119,33 @@ def _has_flag(tokens: List[str], *flags: str) -> bool:
     return False
 
 
+_SCRIPT_EXTENSIONS = frozenset({".sh", ".ps1", ".bat", ".cmd", ".py", ".js", ".rb", ".pl", ".vbs"})
+
+
+def validate_server_command(command: str) -> str:
+    cleaned = (command or "").strip()
+    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in ('"', "'"):
+        cleaned = cleaned[1:-1].strip()
+    if not cleaned:
+        raise ValueError("Server command cannot be empty.")
+    if any(ch in cleaned for ch in _SHELL_DISALLOWED_CHARS):
+        raise ValueError("Invalid characters in server command.")
+    p = Path(cleaned)
+    suffix = p.suffix.lower()
+    if suffix in _SCRIPT_EXTENSIONS:
+        raise ValueError(
+            f"Disallowed script extension '{suffix}' for local LLM server command. "
+            "Use the llama-server or ollama executable directly."
+        )
+    stem = p.stem.lower()
+    if not (stem.startswith("llama-server") or stem.startswith("llama_server") or stem == "ollama"):
+        raise ValueError(
+            f"Disallowed local LLM server executable '{p.name}'. "
+            "Only llama-server and ollama binaries are allowed."
+        )
+    return cleaned
+
+
 def build_launch_argv(
     command: str,
     model_path: str = "",
@@ -128,22 +155,16 @@ def build_launch_argv(
 ) -> Tuple[List[str], str]:
     clean_host = validate_server_host(host)
     clean_port = validate_server_port(port)
-    resolved = resolve_server_command(command)
+    validated_cmd = validate_server_command(command)
+    resolved = resolve_server_command(validated_cmd)
     if not resolved:
         raise ValueError(
-            f"Server executable or launch script not found: '{command}'. "
+            f"Server executable not found: '{validated_cmd}'. "
             "Configure the full path or ensure it is on PATH."
         )
+    validate_server_command(resolved)
 
     extra_tokens = parse_extra_args(extra_args)
-    suffix = Path(resolved).suffix.lower()
-
-    if suffix == ".ps1":
-        return ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", resolved, *extra_tokens], resolved
-    if suffix in (".bat", ".cmd"):
-        return ["cmd.exe", "/c", resolved, *extra_tokens], resolved
-    if suffix == ".sh":
-        return ["/bin/sh", resolved, *extra_tokens], resolved
 
     argv: List[str] = [resolved]
     if not _has_flag(extra_tokens, "--host", "-h"):

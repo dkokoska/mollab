@@ -22,6 +22,12 @@ RUN pip install --no-cache-dir --upgrade pip && \
 
 COPY --from=frontend-build /app/frontend/dist /app/frontend/dist
 
+RUN useradd --create-home --shell /bin/bash mollab && \
+    mkdir -p /data && \
+    chown -R mollab:mollab /app /data
+
+USER mollab
+
 VOLUME ["/data"]
 EXPOSE 8003
 

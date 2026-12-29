@@ -1608,9 +1608,11 @@ export const DiscoveryPage: React.FC<Props> = ({
                         );
                       })}
                     </div>
-                    <a href="#/settings" className="text-[10px] text-cyan-300 hover:underline">
-                      Sync full HRAC/FRAC/IRAC in Settings
-                    </a>
+                    {!IS_STANDALONE && (
+                      <a href="#/settings" className="text-[10px] text-cyan-300 hover:underline">
+                        Sync full HRAC/FRAC/IRAC in Settings
+                      </a>
+                    )}
                   </div>
                   {selectedMoaCode && (
                     <div className="text-[10.5px] text-amber-200/90">

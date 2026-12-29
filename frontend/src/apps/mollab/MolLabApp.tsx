@@ -1804,6 +1804,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           <iframe
             ref={dossierIframeRef}
             srcDoc={dossierHtml}
+            sandbox="allow-same-origin allow-modals"
             title="MolLab Project Executive Dossier"
             className="w-full flex-1 bg-white rounded-b-xl border border-t-0 border-slate-700"
           />

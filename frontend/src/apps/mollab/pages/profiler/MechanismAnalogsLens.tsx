@@ -197,11 +197,20 @@ export const MechanismAnalogsLens: React.FC<MechanismAnalogsLensProps> = ({
           </>
         ) : (
           <div className="text-[11px] text-slate-400 bg-slate-900/60 border border-slate-800 rounded-lg px-3 py-2">
-            HRAC/FRAC/IRAC MoA catalog is not synced yet — sync Agro MoA under{" "}
-            <a href="#/settings?tab=data" className="underline text-cyan-300 hover:text-cyan-200">
-              Settings → Data &amp; Caches
-            </a>{" "}
-            to classify Mode of Action automatically, or run <strong>Cross-Species Selectivity</strong> directly.
+            {IS_STANDALONE ? (
+              <>
+                Full HRAC/FRAC/IRAC MoA catalog sync is available in the self-hosted edition — run{" "}
+                <strong>Cross-Species Selectivity</strong> directly.
+              </>
+            ) : (
+              <>
+                HRAC/FRAC/IRAC MoA catalog is not synced yet — sync Agro MoA under{" "}
+                <a href="#/settings?tab=data" className="underline text-cyan-300 hover:text-cyan-200">
+                  Settings → Data &amp; Caches
+                </a>{" "}
+                to classify Mode of Action automatically, or run <strong>Cross-Species Selectivity</strong> directly.
+              </>
+            )}
           </div>
         )}
 

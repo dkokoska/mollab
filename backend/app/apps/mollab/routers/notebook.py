@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 import json
+import re
 import sqlite3
 from typing import Any, Dict, List, Optional
 
@@ -46,10 +47,35 @@ def _is_prehydrated_molecule(item: Dict[str, Any]) -> bool:
     )
 
 
+_SVG_BAD_BLOCK_RE = re.compile(
+    r"<(script|foreignobject|iframe|object|embed)\b[^>]*>.*?</\1\s*>",
+    re.IGNORECASE | re.DOTALL,
+)
+_SVG_BAD_TAG_RE = re.compile(
+    r"<(script|foreignobject|iframe|object|embed)\b[^>]*/?>",
+    re.IGNORECASE,
+)
+_SVG_EVENT_ATTR_RE = re.compile(r"\s+on[a-z]+\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)", re.IGNORECASE)
+_SVG_JS_URI_RE = re.compile(r"(javascript|vbscript|data\s*:\s*text/html)\s*:", re.IGNORECASE)
+
+
+def _sanitize_svg_fallback(svg: str) -> str:
+    cleaned = str(svg or "")
+    if not cleaned:
+        return ""
+    cleaned = _SVG_BAD_BLOCK_RE.sub("", cleaned)
+    cleaned = _SVG_BAD_TAG_RE.sub("", cleaned)
+    cleaned = _SVG_EVENT_ATTR_RE.sub("", cleaned)
+    cleaned = _SVG_JS_URI_RE.sub("", cleaned)
+    return cleaned
+
+
 def _hydrate_notebook_molecules(
     molecules_raw: Optional[List[Dict[str, Any]]],
     active_smiles: str = "",
     active_name: str = "",
+    *,
+    trust_cached_svg: bool = False,
 ) -> List[Dict[str, Any]]:
     """Standardize attached molecules and compute 2D dark-ready SVGs + RDKit snapshots."""
     seed_items: List[Dict[str, Any]] = []
@@ -76,7 +102,7 @@ def _hydrate_notebook_molecules(
         label = str(item.get("name") or "").strip()
 
         # Fast-path for already hydrated DB snapshots: skip RDKit parsing and SVG rendering.
-        if _is_prehydrated_molecule(item):
+        if trust_cached_svg and _is_prehydrated_molecule(item):
             canonical = str(item.get("canonical_smiles") or raw_smi).strip()
             dedup_key = f"{role}:{canonical}"
             if dedup_key in seen_keys:
@@ -88,7 +114,7 @@ def _hydrate_notebook_molecules(
                     "name": label or canonical[:24],
                     "role": role,
                     "canonical_smiles": canonical,
-                    "svg": str(item.get("svg") or ""),
+                    "svg": _sanitize_svg_fallback(str(item.get("svg") or "")),
                     "formula": str(item.get("formula") or ""),
                     "mw": item.get("mw"),
                     "clogp": item.get("clogp"),
@@ -104,7 +130,7 @@ def _hydrate_notebook_molecules(
             if dedup_key in seen_keys:
                 continue
             seen_keys.add(dedup_key)
-            svg = str(item.get("svg") or "")
+            svg = _sanitize_svg_fallback(str(item.get("svg") or "")) if trust_cached_svg else ""
             if not svg:
                 svg = render_svg(mol, width=220, height=130)
             mw_val = item.get("mw") if item.get("mw") is not None else round(float(Descriptors.MolWt(mol)), 1)
@@ -175,6 +201,7 @@ def _row_to_notebook_entry(row: sqlite3.Row) -> Dict[str, Any]:
         raw_molecules if isinstance(raw_molecules, list) else [],
         active_smiles=active_smi,
         active_name=active_nm,
+        trust_cached_svg=True,
     )
     metrics = _normalize_notebook_metrics(raw_metrics if isinstance(raw_metrics, list) else [])
     return {

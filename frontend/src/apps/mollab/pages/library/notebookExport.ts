@@ -1,3 +1,4 @@
+import { sanitizeSvgMarkup } from "../../components/SafeSvg";
 import type { NotebookEntryRecord } from "../../types";
 
 const STATUS_LABELS: Record<string, string> = {
@@ -229,7 +230,10 @@ export function openPrintableNotebookReport(
                   <div class="mol-head"><span class="role-badge">${escapeHtml(m.role || "Lead")}</span><strong>${escapeHtml(
                   m.name || "Structure"
                 )}</strong></div>
-                  ${m.svg ? `<div class="mol-svg">${m.svg}</div>` : ""}
+                  ${(() => {
+                    const cleanSvg = m.svg ? sanitizeSvgMarkup(m.svg) : "";
+                    return cleanSvg ? `<div class="mol-svg">${cleanSvg}</div>` : "";
+                  })()}
                   <div class="mol-meta">${escapeHtml(m.formula || "")} · MW ${m.mw ?? "—"} · cLogP ${
                   m.clogp ?? "—"
                 } · TPSA ${m.tpsa ?? "—"} · QED ${m.qed ?? "—"}</div>

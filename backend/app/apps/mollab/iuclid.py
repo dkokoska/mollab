@@ -21,6 +21,7 @@ from .db import load_cache
 
 MAX_IUCLID_ARCHIVE_BYTES = 50 * 1024 * 1024
 MAX_IUCLID_XML_MEMBER_BYTES = 10 * 1024 * 1024
+MAX_IUCLID_TOTAL_UNCOMPRESSED_BYTES = 150 * 1024 * 1024
 
 OHT_TEMPLATE_META: Dict[str, Tuple[str, str]] = {
     # Physical Chemical Properties
@@ -303,6 +304,7 @@ def parse_iuclid_i6z_bytes(
     studies: List[Dict[str, Any]] = []
     skipped_attachments = 0
     xml_docs_parsed = 0
+    total_uncompressed = 0
 
     with zf_ctx as zf:
         for info in zf.infolist():
@@ -315,7 +317,14 @@ def parse_iuclid_i6z_bytes(
             if info.file_size > MAX_IUCLID_XML_MEMBER_BYTES:
                 skipped_attachments += 1
                 continue
-            raw_xml = zf.read(info.filename)
+            with zf.open(info, "r") as member_fp:
+                raw_xml = member_fp.read(MAX_IUCLID_XML_MEMBER_BYTES + 1)
+            if len(raw_xml) > MAX_IUCLID_XML_MEMBER_BYTES:
+                skipped_attachments += 1
+                continue
+            total_uncompressed += len(raw_xml)
+            if total_uncompressed > MAX_IUCLID_TOTAL_UNCOMPRESSED_BYTES:
+                raise ValueError("IUCLID archive exceeds maximum safe uncompressed size (150 MB).")
             try:
                 root = ET.fromstring(raw_xml)
             except ET.ParseError:

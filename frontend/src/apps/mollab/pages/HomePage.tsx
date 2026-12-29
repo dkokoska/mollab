@@ -711,7 +711,7 @@ export const HomePage: React.FC<Props> = ({
               >
                 Open Hit Discovery →
               </button>
-            ) : (
+            ) : !IS_STANDALONE ? (
               <button
                 type="button"
                 onClick={() => onNavigateHash("#/mollab/doc2mol")}
@@ -719,7 +719,7 @@ export const HomePage: React.FC<Props> = ({
               >
                 Open Patents &amp; Doc2Mol →
               </button>
-            )
+            ) : null
           }
         />
 

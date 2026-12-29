@@ -29,6 +29,8 @@ def init_mollab_db(db_path: Optional[Path] = None) -> None:
     target = db_path or MOLLAB_DB_PATH
     resolved = str(Path(target).resolve())
     with _MOLLAB_SCHEMA_LOCK:
+        if resolved in _MOLLAB_INITIALIZED_PATHS:
+            return
         MOLLAB_DATA_DIR.mkdir(parents=True, exist_ok=True)
         conn = get_connection(target)
         try:

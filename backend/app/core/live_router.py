@@ -1,9 +1,13 @@
 import asyncio
 from datetime import datetime, timezone
+import hmac
+import ipaddress
 import json
 import logging
+import os
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
@@ -80,6 +84,64 @@ def _build_live_session_spec(
     return sys_inst, decls, run_mollab_tool
 
 
+_TAILSCALE_CGNAT = ipaddress.ip_network("100.64.0.0/10")
+_LOOPBACK_PEERS = {"127.0.0.1", "::1"}
+
+
+def _is_ws_origin_allowed(websocket: WebSocket) -> bool:
+    origin = (websocket.headers.get("origin") or "").strip()
+    if not origin:
+        return True
+    parsed = urlparse(origin)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return False
+    host = parsed.hostname.strip().lower().rstrip(".")
+    if host in ("localhost", "127.0.0.1", "::1"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.version == 6 and ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        if ip.is_loopback or ip.is_private:
+            return True
+        if ip.version == 4 and ip in _TAILSCALE_CGNAT:
+            return True
+    except ValueError:
+        pass
+    req_host_hdr = (websocket.headers.get("host") or "").strip()
+    if req_host_hdr:
+        req_host = (urlparse(f"http://{req_host_hdr}").hostname or "").lower().rstrip(".")
+        if req_host and host == req_host:
+            return True
+    peer = websocket.client.host if websocket.client else ""
+    if peer in _LOOPBACK_PEERS:
+        fwd_host_hdr = (websocket.headers.get("x-forwarded-host") or "").split(",")[0].strip()
+        if fwd_host_hdr:
+            fwd_host = (urlparse(f"http://{fwd_host_hdr}").hostname or "").lower().rstrip(".")
+            if fwd_host and host == fwd_host:
+                return True
+    return False
+
+
+def _is_ws_authorized(websocket: WebSocket) -> bool:
+    expected = os.environ.get("MOLLAB_ACCESS_TOKEN", "").strip()
+    if not expected:
+        return True
+    auth = (websocket.headers.get("authorization") or "").strip()
+    provided = ""
+    if auth.lower().startswith("bearer "):
+        provided = auth[7:].strip()
+    if not provided:
+        provided = (websocket.headers.get("x-mollab-token") or "").strip()
+    if not provided:
+        provided = (websocket.cookies.get("mollab_access") or "").strip()
+    if not provided:
+        provided = (websocket.query_params.get("token") or "").strip()
+    if not provided:
+        return False
+    return hmac.compare_digest(provided, expected)
+
+
 @router.websocket("/ws")
 async def gemini_live_websocket(
     websocket: WebSocket,
@@ -88,6 +150,12 @@ async def gemini_live_websocket(
     name: str = Query(""),
     voice: str = Query("Aoede"),
 ):
+    if not _is_ws_origin_allowed(websocket):
+        await websocket.close(code=4403, reason="Invalid origin")
+        return
+    if not _is_ws_authorized(websocket):
+        await websocket.close(code=4401, reason="MolLab access token required")
+        return
     await websocket.accept()
 
     core_conn = get_connection()

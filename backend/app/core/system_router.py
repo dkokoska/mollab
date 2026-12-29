@@ -33,6 +33,7 @@ from .local_llm_server import (
     restart_local_llm_server,
     start_local_llm_server,
     stop_local_llm_server,
+    validate_server_command,
     validate_server_host,
     validate_server_port,
 )
@@ -281,10 +282,7 @@ def _build_response(cfg: Dict) -> SystemSettingsResponse:
 def _extract_validated_server_overrides(payload: LocalLlmServerActionRequest) -> Dict:
     overrides: Dict = {}
     if payload.command is not None:
-        cmd_clean = payload.command.strip()
-        if not cmd_clean:
-            raise ValueError("Server command cannot be empty.")
-        overrides["local_llm_server_command"] = cmd_clean
+        overrides["local_llm_server_command"] = validate_server_command(payload.command)
     if payload.model_path is not None:
         overrides["local_llm_server_model_path"] = payload.model_path.strip()
     if payload.host is not None:
@@ -349,7 +347,12 @@ def update_system_settings(payload: SystemSettingsUpdate):
             update_dict["local_llm_api_key"] = payload.local_llm_api_key.strip()
 
         if payload.local_llm_server_command is not None:
-            update_dict["local_llm_server_command"] = payload.local_llm_server_command.strip() or "llama-server"
+            try:
+                update_dict["local_llm_server_command"] = validate_server_command(
+                    payload.local_llm_server_command.strip() or "llama-server"
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
 
         if payload.local_llm_server_model_path is not None:
             update_dict["local_llm_server_model_path"] = payload.local_llm_server_model_path.strip()
@@ -392,7 +395,10 @@ def update_system_settings(payload: SystemSettingsUpdate):
 
 @router.get("/local-llm/models", response_model=LocalLlmModelsResponse)
 def get_local_llm_models(base_url: Optional[str] = Query(None)):
-    return list_local_llm_models(base_url=base_url)
+    try:
+        return list_local_llm_models(base_url=base_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.post("/local-llm/probe", response_model=LocalLlmProbeResponse)

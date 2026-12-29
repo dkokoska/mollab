@@ -194,7 +194,9 @@ async def ocr_structure_image(
     allow_gemini_fallback: bool = Form(True),
     force: bool = Form(False),
 ):
-    raw_bytes = await file.read()
+    raw_bytes = await file.read(15 * 1024 * 1024 + 1)
+    if len(raw_bytes) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Uploaded structure image exceeds 15 MB limit.")
     filename = file.filename or "structure.png"
     mime_type = file.content_type or "image/png"
 
@@ -861,8 +863,8 @@ async def predict_moa_deep_endpoint(payload: MoaDeepRequest):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        logging.getLogger(__name__).exception("Quantum profile failed")
-        raise HTTPException(status_code=500, detail=f"Quantum calculation failed: {exc}") from exc
+        logging.getLogger(__name__).exception("Deep MoA prediction failed")
+        raise HTTPException(status_code=500, detail=f"Deep MoA prediction failed: {exc}") from exc
 
 @router.post("/moa/selectivity", response_model=TargetSelectivityResponse)
 async def lookup_moa_selectivity_endpoint(payload: TargetSelectivityRequest):
@@ -884,8 +886,8 @@ async def lookup_moa_selectivity_endpoint(payload: TargetSelectivityRequest):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        logging.getLogger(__name__).exception("Quantum profile failed")
-        raise HTTPException(status_code=500, detail=f"Quantum calculation failed: {exc}") from exc
+        logging.getLogger(__name__).exception("Cross-species selectivity lookup failed")
+        raise HTTPException(status_code=500, detail=f"Cross-species selectivity lookup failed: {exc}") from exc
 
 @router.post("/exports/pack")
 async def export_downstream_pack_endpoint(payload: DownstreamExportPackRequest):

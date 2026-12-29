@@ -17,8 +17,9 @@ _WAL_INITIALIZED: set[str] = set()
 
 
 def get_connection(db_path: Path | None = None) -> sqlite3.Connection:
-    target = db_path or DB_PATH
-    resolved_key = str(Path(target).resolve())
+    target = Path(db_path or DB_PATH)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    resolved_key = str(target.resolve())
     conn = sqlite3.connect(str(target), timeout=15.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout=15000;")

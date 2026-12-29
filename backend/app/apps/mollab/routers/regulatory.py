@@ -1,3 +1,4 @@
+import re
 from typing import (
     List,
     Optional,
@@ -76,6 +77,10 @@ from ..oecd_toolbox import (
 )
 
 router = APIRouter()
+
+
+def _safe_filename_token(raw: str, fallback: str = "report") -> str:
+    return re.sub(r"[^A-Za-z0-9_-]", "", (raw or ""))[:16] or fallback
 
 
 @router.get("/hazards/ghs", response_model=GhsHazardResponse)
@@ -176,7 +181,10 @@ async def assess_env_fate_endpoint(payload: EnvFateRequest):
 
 @router.get("/oecd/status", response_model=OecdToolboxStatusResponse)
 async def oecd_toolbox_status_endpoint(base_url: Optional[str] = None):
-    return await run_in_threadpool(get_oecd_toolbox_status, base_url)
+    try:
+        return await run_in_threadpool(get_oecd_toolbox_status, base_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 @router.post("/oecd/webapi/start", response_model=OecdToolboxStatusResponse)
 async def oecd_toolbox_start_endpoint(payload: OecdWebApiStartRequest):
@@ -247,7 +255,7 @@ async def oecd_toolbox_workflow_report_endpoint(
         return Response(
             content=pdf_bytes,
             media_type="application/pdf",
-            headers={"Content-Disposition": f'attachment; filename="oecd_qprf_{chem_id[:8]}.pdf"'},
+            headers={"Content-Disposition": f'attachment; filename="oecd_qprf_{_safe_filename_token(chem_id)}.pdf"'},
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -305,6 +313,8 @@ async def oecd_list_qsars_endpoint(position_query: str = "", base_url: Optional[
     try:
         models = await run_in_threadpool(list_oecd_qsar_models, position_query, base_url)
         return {"models": models}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"OECD QSAR list error: {exc}") from exc
 
@@ -340,7 +350,7 @@ async def oecd_qsar_report_endpoint(
         return Response(
             content=pdf_bytes,
             media_type="application/pdf",
-            headers={"Content-Disposition": f'attachment; filename="oecd_qsar_qprf_{chem_id[:8]}.pdf"'},
+            headers={"Content-Disposition": f'attachment; filename="oecd_qsar_qprf_{_safe_filename_token(chem_id)}.pdf"'},
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -354,7 +364,7 @@ async def oecd_qmrf_report_endpoint(qsar_guid: str, base_url: Optional[str] = No
         return Response(
             content=pdf_bytes,
             media_type="application/pdf",
-            headers={"Content-Disposition": f'attachment; filename="oecd_qmrf_{qsar_guid[:8]}.pdf"'},
+            headers={"Content-Disposition": f'attachment; filename="oecd_qmrf_{_safe_filename_token(qsar_guid)}.pdf"'},
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

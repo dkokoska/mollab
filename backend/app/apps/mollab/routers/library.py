@@ -250,6 +250,10 @@ def delete_project(project_id: int):
         count_row = conn.execute("SELECT COUNT(*) AS cnt FROM mollab_projects").fetchone()
         if count_row and int(count_row["cnt"]) <= 1:
             raise HTTPException(status_code=400, detail="Cannot delete the last remaining MolLab project.")
+        conn.execute(
+            "UPDATE mollab_notebook_entries SET project_id = NULL WHERE project_id = ?",
+            (project_id,),
+        )
         cur = conn.execute("DELETE FROM mollab_projects WHERE id = ?", (project_id,))
         conn.commit()
         if cur.rowcount == 0:

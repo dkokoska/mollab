@@ -801,15 +801,13 @@ def test_local_llm_probe_and_server_lifecycle(mollab_client, tmp_path, monkeypat
     assert "--models-dir" in argv_dir
     assert "-m" not in argv_dir
 
-    argv_ps1, _ = local_llm_server.build_launch_argv(
-        str(fake_ps1),
-        host="127.0.0.1",
-        port=8080,
-        extra_args="-NoBanner",
-    )
-    assert argv_ps1[:5] == ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
-    assert str(fake_ps1.resolve()) in argv_ps1
-    assert "-NoBanner" in argv_ps1
+    with pytest.raises(ValueError, match="Disallowed script extension"):
+        local_llm_server.build_launch_argv(
+            str(fake_ps1),
+            host="127.0.0.1",
+            port=8080,
+            extra_args="-NoBanner",
+        )
 
     # 4. Server lifecycle endpoints (mocked Popen, PID/port inspection & HTTP health)
     monkeypatch.setattr(local_llm_server, "RUN_DIR", tmp_path / ".run")
@@ -871,11 +869,11 @@ def test_local_llm_probe_and_server_lifecycle(mollab_client, tmp_path, monkeypat
     )
     assert r_missing.status_code == 400
 
-    # Valid fake script start -> running
+    # Valid fake llama-server binary start -> running
     r_start = client.post(
         "/api/system/local-llm/server/start",
         json={
-            "command": str(fake_ps1),
+            "command": str(fake_bin),
             "model_path": "",
             "host": "127.0.0.1",
             "port": 8080,

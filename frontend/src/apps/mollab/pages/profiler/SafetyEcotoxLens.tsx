@@ -454,7 +454,7 @@ export const SafetyEcotoxLens: React.FC<SafetyEcotoxLensProps> = ({
                   )}
                 </button>
               )}
-              {hazardDs && (!hazardDs.bee_toxicity.dataset_synced || !hazardDs.epa_ecotox?.dataset_synced) && (
+              {hazardDs && !IS_STANDALONE && (!hazardDs.bee_toxicity.dataset_synced || !hazardDs.epa_ecotox?.dataset_synced) && (
                 <span className="text-[11px] text-amber-300">
                   Local hazard database(s) pending sync — click Sync in{" "}
                   <a href="#/settings?tab=data" className="underline text-cyan-300 hover:text-cyan-200">
@@ -708,11 +708,17 @@ export const SafetyEcotoxLens: React.FC<SafetyEcotoxLensProps> = ({
 
                   {!hazardDs.epa_ecotox.dataset_synced ? (
                     <div className="text-[10.5px] text-slate-400">
-                      EPA ECOTOX archive not synced yet — click <strong>Sync EPA ECOTOX</strong> in{" "}
-                      <a href="#/settings?tab=data" className="underline text-cyan-300 hover:text-cyan-200">
-                        Settings
-                      </a>{" "}
-                      to ingest quarterly multi-taxa ecotoxicity &amp; DTXSID mappings into <code>mollab.db</code>.
+                      {IS_STANDALONE ? (
+                        <>EPA ECOTOX archive is available in the self-hosted desktop edition.</>
+                      ) : (
+                        <>
+                          EPA ECOTOX archive not synced yet — click <strong>Sync EPA ECOTOX</strong> in{" "}
+                          <a href="#/settings?tab=data" className="underline text-cyan-300 hover:text-cyan-200">
+                            Settings
+                          </a>{" "}
+                          to ingest quarterly multi-taxa ecotoxicity &amp; DTXSID mappings into <code>mollab.db</code>.
+                        </>
+                      )}
                     </div>
                   ) : (
                     <>

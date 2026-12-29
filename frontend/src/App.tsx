@@ -11,6 +11,7 @@ import {
   GitCompare,
   GraduationCap,
   Home,
+  Lock,
   Orbit,
   Radar,
   Scale,
@@ -81,7 +82,7 @@ function resolveRoute(hash: string, visibleNavItems: AppNavItem[]): { isSettings
     return { isSettings: false, tab: "mollab_home" };
   }
   if (clean === "#/mollab/doc2mol" || clean === "#/doc2mol") {
-    return { isSettings: false, tab: "mollab_literature" };
+    return { isSettings: false, tab: IS_STANDALONE ? "mollab_home" : "mollab_literature" };
   }
   const exact = visibleNavItems.find((n) => n.hash === clean);
   if (exact) {
@@ -96,6 +97,18 @@ const LEARNING_MODE_STORAGE_KEY = "mollab_learning_mode_v1";
 
 export function App() {
   const [hash, setHash] = useState<string>(() => window.location.hash || "");
+  const [accessState, setAccessState] = useState<{
+    checked: boolean;
+    protected: boolean;
+    unlocked: boolean;
+  }>(() => ({
+    checked: IS_STANDALONE,
+    protected: false,
+    unlocked: true,
+  }));
+  const [accessTokenInput, setAccessTokenInput] = useState<string>("");
+  const [accessError, setAccessError] = useState<string>("");
+  const [accessSubmitting, setAccessSubmitting] = useState<boolean>(false);
   const [learningMode, setLearningMode] = useState<boolean>(() => {
     try {
       const saved = window.localStorage.getItem(LEARNING_MODE_STORAGE_KEY);
@@ -126,6 +139,65 @@ export function App() {
   );
 
   useEffect(() => {
+    if (IS_STANDALONE) return;
+    let cancelled = false;
+    fetch("/api/system/access-status", { credentials: "same-origin" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        if (data && typeof data.protected === "boolean") {
+          setAccessState({
+            checked: true,
+            protected: Boolean(data.protected),
+            unlocked: Boolean(data.unlocked),
+          });
+        } else {
+          setAccessState({ checked: true, protected: false, unlocked: true });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAccessState({ checked: true, protected: false, unlocked: true });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleUnlockSubmit = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      const token = accessTokenInput.trim();
+      if (!token) {
+        setAccessError("Enter the MolLab access token.");
+        return;
+      }
+      setAccessSubmitting(true);
+      setAccessError("");
+      try {
+        const res = await fetch("/api/system/access-unlock", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token }),
+        });
+        if (!res.ok) {
+          setAccessError("Invalid access token.");
+          return;
+        }
+        setAccessTokenInput("");
+        setAccessState({ checked: true, protected: true, unlocked: true });
+      } catch {
+        setAccessError("Could not reach MolLab server.");
+      } finally {
+        setAccessSubmitting(false);
+      }
+    },
+    [accessTokenInput]
+  );
+
+  useEffect(() => {
     const onHashChange = () => setHash(window.location.hash || "");
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
@@ -150,6 +222,55 @@ export function App() {
       ? "Settings — Molecule Learning Center (MolLab)"
       : "Molecule Learning Center — MolLab (Educational Sandbox)";
   }, [route.isSettings]);
+
+  if (!IS_STANDALONE && !accessState.checked) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#0b1120] text-slate-400 text-xs">
+        Checking MolLab access...
+      </div>
+    );
+  }
+
+  if (!IS_STANDALONE && accessState.protected && !accessState.unlocked) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#0b1120] text-slate-100 p-4">
+        <form
+          onSubmit={handleUnlockSubmit}
+          className="w-full max-w-sm rounded-2xl border border-slate-800 bg-[#0d1424] p-6 shadow-2xl space-y-4"
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-500/35 flex items-center justify-center text-cyan-300">
+              <Lock className="w-4 h-4" />
+            </div>
+            <div>
+              <h1 className="text-sm font-bold text-slate-100">MolLab Access Token</h1>
+              <p className="text-[11px] text-slate-400">Enter token to unlock this instance.</p>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <input
+              type="password"
+              value={accessTokenInput}
+              onChange={(e) => setAccessTokenInput(e.target.value)}
+              placeholder="Access token"
+              autoFocus
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none"
+            />
+            {accessError && (
+              <p className="text-[11px] text-rose-400">{accessError}</p>
+            )}
+          </div>
+          <button
+            type="submit"
+            disabled={accessSubmitting}
+            className="w-full rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-60 px-3 py-2 text-xs font-semibold text-white transition"
+          >
+            {accessSubmitting ? "Unlocking..." : "Unlock MolLab"}
+          </button>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-[#0b1120] text-slate-100">

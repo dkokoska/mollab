@@ -209,8 +209,11 @@ def require_llm_credentials(conn: sqlite3.Connection) -> tuple[str, str, str]:
     return "gemini", require_gemini_key(conn), cfg["gemini_model"]
 
 
+_TAILSCALE_CGNAT = ipaddress.ip_network("100.64.0.0/10")
+
+
 def validate_local_llm_base_url(url: str) -> str:
-    """Validate an internal/loopback/LAN HTTP(S) URL for local LLM servers (rejects public/metadata hosts)."""
+    """Validate an internal/loopback/LAN/Tailscale HTTP(S) URL for local LLM servers (rejects public/metadata hosts)."""
     cleaned = (url or "").strip().rstrip("/")
     if not cleaned:
         raise ValueError("Local LLM server URL cannot be empty.")
@@ -233,15 +236,18 @@ def validate_local_llm_base_url(url: str) -> str:
         ip_obj = ipaddress.ip_address(host)
     except ValueError as exc:
         raise ValueError(
-            "Local LLM server URL must use localhost, a private LAN IP (10.x / 172.16-31.x / 192.168.x), or a .local hostname."
+            "Local LLM server URL must use localhost, a private LAN IP (10.x / 172.16-31.x / 192.168.x), Tailscale (100.64.0.0/10), or a .local hostname."
         ) from exc
 
+    if ip_obj.version == 6 and ip_obj.ipv4_mapped is not None:
+        ip_obj = ip_obj.ipv4_mapped
     if ip_obj.is_link_local or ip_obj.is_multicast or ip_obj.is_unspecified:
         raise ValueError("Link-local, multicast, or unspecified IP addresses are not allowed.")
-    if not (ip_obj.is_loopback or ip_obj.is_private):
-        raise ValueError("Public IP addresses are not allowed for Local LLM servers.")
-
-    return cleaned
+    if ip_obj.is_loopback or ip_obj.is_private:
+        return cleaned
+    if ip_obj.version == 4 and ip_obj in _TAILSCALE_CGNAT:
+        return cleaned
+    raise ValueError("Public IP addresses are not allowed for Local LLM servers.")
 
 
 def _normalize_openai_base(base_url: str) -> str:
@@ -330,7 +336,8 @@ def _extract_model_meta_list(raw_list: Any) -> List[Dict[str, Any]]:
 
 def list_local_llm_models(base_url: Optional[str] = None, api_key: Optional[str] = None) -> Dict[str, Any]:
     cfg = get_active_llm_config()
-    target_base = (base_url or cfg["local_base_url"] or DEFAULT_LOCAL_LLM_BASE_URL).strip().rstrip("/")
+    raw_base = (base_url or cfg["local_base_url"] or DEFAULT_LOCAL_LLM_BASE_URL).strip()
+    target_base = validate_local_llm_base_url(raw_base)
     tok = api_key if api_key is not None else cfg["local_api_key"]
     headers = {"Content-Type": "application/json"}
     if tok:

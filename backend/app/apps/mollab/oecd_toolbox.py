@@ -14,6 +14,7 @@ from rdkit import Chem, DataStructs
 from rdkit.Chem import Crippen, Descriptors
 import requests
 
+from ...core.llm import validate_local_llm_base_url
 from .alerts import evaluate_structural_alerts
 from .chem import compute_full_rdkit_profile, compute_morgan_and_maccs, render_svg, standardize_smiles
 from .db import load_cache, save_cache
@@ -42,7 +43,7 @@ _NO_ALERT_RE = re.compile(
 
 def _resolve_base_url(base_url: Optional[str] = None) -> str:
     raw = (base_url or os.getenv("MOLLAB_OECD_TOOLBOX_URL") or DEFAULT_OECD_WEBAPI_URL).strip()
-    return raw.rstrip("/")
+    return validate_local_llm_base_url(raw)
 
 
 def find_oecd_webapi_binary() -> Optional[Path]:
@@ -638,7 +639,7 @@ def assess_with_oecd_toolbox(
     reg_names = [str(x) for x in (_get_field(hit, "Names", "names", default=[]) or []) if x][:8]
 
     # 2. Run all official OECD profilers
-    raw_prof = _http_get_json(f"{url}/api/v6/profiling/all/{chem_id}", timeout=75.0) or []
+    raw_prof = _http_get_json(f"{url}/api/v6/profiling/all/{quote(str(chem_id), safe='')}", timeout=75.0) or []
     profilers_out: List[Dict[str, Any]] = []
     headline: Dict[str, str] = {
         "cramer_class": fallback["cramer_class"],
@@ -717,7 +718,7 @@ def assess_with_oecd_toolbox(
         for sim in chosen_sims:
             try:
                 met_list = _http_get_json(
-                    f"{url}/api/v6/metabolism/{sim['guid']}",
+                    f"{url}/api/v6/metabolism/{quote(str(sim['guid']), safe='')}",
                     params={"smiles": canon},
                     timeout=30.0,
                 )
@@ -767,7 +768,7 @@ def assess_with_oecd_toolbox(
     if include_experimental_data:
         try:
             raw_data = _http_get_json(
-                f"{url}/api/v6/data/all/{chem_id}",
+                f"{url}/api/v6/data/all/{quote(str(chem_id), safe='')}",
                 params={"includeMetadata": "true"},
                 timeout=45.0,
             ) or []
@@ -915,7 +916,7 @@ def assess_with_oecd_toolbox(
     calcs_out: List[Dict[str, Any]] = []
     if include_calculators:
         try:
-            calc_vals = _http_get_json(f"{url}/api/v6/calculation/all/{chem_id}", timeout=60.0)
+            calc_vals = _http_get_json(f"{url}/api/v6/calculation/all/{quote(str(chem_id), safe='')}", timeout=60.0)
             calc_map = meta.get("calc_map") or {}
             preferred_kw = (
                 "kow", "logp", "solub", "bcf", "baf", "biowin", "henry", "pka",
@@ -1012,7 +1013,7 @@ def run_oecd_workflow(
     chem_id = str(_get_field(hit, "ChemId", "chemId", default="") or "")
     if not chem_id:
         raise ValueError("OECD QSAR Toolbox could not resolve chemical ID for workflow execution.")
-    wf_res = _http_get_json(f"{url}/api/v6/workflows/{workflow_guid}/{chem_id}", timeout=90.0)
+    wf_res = _http_get_json(f"{url}/api/v6/workflows/{quote(str(workflow_guid), safe='')}/{quote(str(chem_id), safe='')}", timeout=90.0)
     return {
         "canonical_smiles": canon,
         "chem_id": chem_id,
@@ -1030,9 +1031,9 @@ def fetch_oecd_workflow_report_pdf(
     base_url: Optional[str] = None,
 ) -> bytes:
     url = _resolve_base_url(base_url)
-    safe_comments = quote((comments or "MolLab").strip()[:180])
+    safe_comments = quote((comments or "MolLab").strip()[:180], safe="")
     resp = requests.get(
-        f"{url}/api/v6/report/workflow/{chem_id}/{workflow_guid}/{safe_comments}",
+        f"{url}/api/v6/report/workflow/{quote(str(chem_id), safe='')}/{quote(str(workflow_guid), safe='')}/{safe_comments}",
         timeout=75.0,
     )
     resp.raise_for_status()
@@ -1163,7 +1164,7 @@ def screen_degradates_oecd_genotox(
         s_res = _http_get_json(f"{url}/api/v6/search/smiles/true/false", params={"smiles": smi}, timeout=25.0)
         hit = _pick_best_search_hit(s_res)
         cid = str(_get_field(hit, "ChemId", "chemId", default="") or "")
-        all_profs = _http_get_json(f"{url}/api/v6/profiling/all/{cid}", timeout=75.0) if cid else []
+        all_profs = _http_get_json(f"{url}/api/v6/profiling/all/{quote(str(cid), safe='')}", timeout=75.0) if cid else []
 
         dna_hits: List[str] = []
         ames_hits: List[str] = []
@@ -1183,7 +1184,10 @@ def screen_degradates_oecd_genotox(
         s9_hits: List[str] = []
         if cid and dna_oecd_guid and s9_guid:
             try:
-                s9_raw = _http_get_json(f"{url}/api/v6/profiling/{dna_oecd_guid}/{cid}/{s9_guid}", timeout=45.0)
+                s9_raw = _http_get_json(
+                    f"{url}/api/v6/profiling/{quote(str(dna_oecd_guid), safe='')}/{quote(str(cid), safe='')}/{quote(str(s9_guid), safe='')}",
+                    timeout=45.0,
+                )
                 if isinstance(s9_raw, list):
                     for sc in s9_raw:
                         if isinstance(sc, str) and sc.strip() and not _NO_ALERT_RE.match(sc.strip()):
@@ -1291,12 +1295,15 @@ def run_oecd_mechanistic_grouping(
 
     target_cats: List[str] = []
     try:
-        tprof = _http_get_json(f"{url}/api/v6/profiling/{chosen_prof_guid}/{cid}/{chosen_prof_guid}", timeout=20.0)
+        tprof = _http_get_json(
+            f"{url}/api/v6/profiling/{quote(str(chosen_prof_guid), safe='')}/{quote(str(cid), safe='')}/{quote(str(chosen_prof_guid), safe='')}",
+            timeout=20.0,
+        )
         if isinstance(tprof, list):
             target_cats = [str(x) for x in tprof if x]
     except Exception:
         try:
-            allp = _http_get_json(f"{url}/api/v6/profiling/all/{cid}", timeout=45.0) or []
+            allp = _http_get_json(f"{url}/api/v6/profiling/all/{quote(str(cid), safe='')}", timeout=45.0) or []
             hit_p = next((p for p in allp if str(_get_field(p, "ProfilerGuid", "profilerGuid", default="")).lower() == chosen_prof_guid.lower()), None)
             if hit_p:
                 target_cats = [str(x) for x in (_get_field(hit_p, "Categories", "categories", default=[]) or []) if x]
@@ -1305,7 +1312,7 @@ def run_oecd_mechanistic_grouping(
 
     q_params = [("databaseIds", nm) for nm in db_names]
     members = _http_get_json(
-        f"{url}/api/v6/grouping/{cid}/{chosen_prof_guid}",
+        f"{url}/api/v6/grouping/{quote(str(cid), safe='')}/{quote(str(chosen_prof_guid), safe='')}",
         params=q_params if q_params else None,
         timeout=60.0,
     ) or []
@@ -1438,9 +1445,9 @@ def apply_oecd_qsar_model(
     if not cid:
         raise ValueError("OECD QSAR Toolbox could not resolve chemical ID for QSAR prediction.")
 
-    pred = _http_get_json(f"{url}/api/v6/qsar/apply/{qsar_guid}/{cid}", timeout=60.0)
+    pred = _http_get_json(f"{url}/api/v6/qsar/apply/{quote(str(qsar_guid), safe='')}/{quote(str(cid), safe='')}", timeout=60.0)
     try:
-        dom = _http_get_text(f"{url}/api/v6/qsar/domain/{qsar_guid}/{cid}", timeout=30.0)
+        dom = _http_get_text(f"{url}/api/v6/qsar/domain/{quote(str(qsar_guid), safe='')}/{quote(str(cid), safe='')}", timeout=30.0)
     except Exception:
         dom = "Unknown"
 
@@ -1463,9 +1470,9 @@ def fetch_oecd_qsar_report_pdf(
     base_url: Optional[str] = None,
 ) -> bytes:
     url = _resolve_base_url(base_url)
-    safe_comments = quote((comments or "MolLab").strip()[:180])
+    safe_comments = quote((comments or "MolLab").strip()[:180], safe="")
     resp = requests.get(
-        f"{url}/api/v6/report/qsar/{chem_id}/{qsar_guid}/{safe_comments}",
+        f"{url}/api/v6/report/qsar/{quote(str(chem_id), safe='')}/{quote(str(qsar_guid), safe='')}/{safe_comments}",
         timeout=75.0,
     )
     resp.raise_for_status()
@@ -1476,7 +1483,7 @@ def fetch_oecd_qsar_report_pdf(
 
 def fetch_oecd_qmrf_pdf(qsar_guid: str, *, base_url: Optional[str] = None) -> bytes:
     url = _resolve_base_url(base_url)
-    resp = requests.get(f"{url}/api/v6/report/qmrf/{qsar_guid}", timeout=60.0)
+    resp = requests.get(f"{url}/api/v6/report/qmrf/{quote(str(qsar_guid), safe='')}", timeout=60.0)
     resp.raise_for_status()
     if not resp.content:
         raise ValueError("OECD QSAR Toolbox returned an empty QMRF report.")
