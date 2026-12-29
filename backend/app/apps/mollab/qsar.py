@@ -35,6 +35,14 @@ from .mmp import discover_activity_cliff_mmps
 
 _QSAR_LOCK = threading.Lock()
 _QSAR_CACHE: Dict[Tuple[int, str], Dict[str, Any]] = {}
+_MAX_QSAR_CACHE_ENTRIES = 12
+
+
+def _put_qsar_cache(key: Tuple[int, str], bundle: Dict[str, Any]) -> None:
+    _QSAR_CACHE.pop(key, None)
+    while len(_QSAR_CACHE) >= _MAX_QSAR_CACHE_ENTRIES:
+        _QSAR_CACHE.pop(next(iter(_QSAR_CACHE)), None)
+    _QSAR_CACHE[key] = bundle
 
 
 def _featurize_smiles(smiles: str) -> Optional[np.ndarray]:
@@ -687,7 +695,7 @@ def train_local_qsar(
     conn.commit()
     model_id = int(cur.lastrowid)
     with _QSAR_LOCK:
-        _QSAR_CACHE[(model_id, now)] = bundle
+        _put_qsar_cache((model_id, now), bundle)
 
     row = conn.execute("SELECT * FROM mollab_qsar_models WHERE id = ?", (model_id,)).fetchone()
     return _qsar_row_to_summary(row)
@@ -738,7 +746,7 @@ def _ensure_qsar_bundle(conn: sqlite3.Connection, row: sqlite3.Row) -> Dict[str,
             higher_is_better=raw_meta.get("higher_is_better"),
         )
         with _QSAR_LOCK:
-            _QSAR_CACHE[cache_key] = bundle
+            _put_qsar_cache(cache_key, bundle)
     return bundle
 
 

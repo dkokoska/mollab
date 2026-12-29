@@ -50,6 +50,14 @@ _STUDENT_MAX_SAMPLES = 6_000
 _DATASET_LOCK = threading.Lock()
 _DATASET_CACHE: Dict[Tuple[int, str], Dict[str, Any]] = {}
 _STUDENT_PROJ_CACHE: Dict[Tuple[str, str], Dict[str, Any]] = {}
+_MAX_DATASET_CACHE_ENTRIES = 12
+
+
+def _put_bounded(cache: Dict[Any, Any], key: Any, value: Any) -> None:
+    cache.pop(key, None)
+    while len(cache) >= _MAX_DATASET_CACHE_ENTRIES:
+        cache.pop(next(iter(cache)), None)
+    cache[key] = value
 
 _POPCOUNT_LUT = np.array([bin(i).count("1") for i in range(256)], dtype=np.uint16)
 
@@ -1420,7 +1428,7 @@ def _load_dataset_runtime(conn: sqlite3.Connection, dataset_id: int) -> Dict[str
         "pca_norm": pca_norm,
     }
     with _DATASET_LOCK:
-        _DATASET_CACHE[cache_key] = bundle
+        _put_bounded(_DATASET_CACHE, cache_key, bundle)
     return bundle
 
 
@@ -1435,7 +1443,7 @@ def _load_student_projector(ds_dir: Path, slug: str, updated_at: str) -> Optiona
         return cached
     loaded = joblib.load(proj_path)
     with _DATASET_LOCK:
-        _STUDENT_PROJ_CACHE[ck] = loaded
+        _put_bounded(_STUDENT_PROJ_CACHE, ck, loaded)
     return loaded
 
 
