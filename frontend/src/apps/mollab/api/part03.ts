@@ -14,6 +14,9 @@ import type {
   DockingResistanceScanResponse,
   DomainProfileId,
   EnvFateAssessmentResponse,
+  EpaCtxBackfillResponse,
+  EpaCtxProfileResponse,
+  EpaCtxStatusResponse,
   FeaturizerBenchmarkResponse,
   FeaturizersStatusResponse,
   GhsHazardResponse,
@@ -120,6 +123,24 @@ export const apiPart03 = {
     request<CropHazardDatasetsResponse>(
       `/api/mollab/hazards/datasets?smiles=${encodeURIComponent(smiles)}&top_k=${topK}`
     ),
+
+  getEpaCtxStatus: () =>
+    request<EpaCtxStatusResponse>("/api/mollab/epa-ctx/status"),
+
+  backfillEcotoxViaCtx: (batchSize = 200) =>
+    request<EpaCtxBackfillResponse>(
+      `/api/mollab/epa-ctx/backfill-ecotox?batch_size=${encodeURIComponent(String(batchSize))}`,
+      { method: "POST", timeoutMs: 300_000 }
+    ),
+
+  getEpaCtxProfile: (smiles: string, opts?: { dtxsid?: string | null; force?: boolean }) => {
+    const qs = new URLSearchParams({ smiles });
+    if (opts?.dtxsid) qs.set("dtxsid", opts.dtxsid);
+    if (opts?.force) qs.set("force", "true");
+    return request<EpaCtxProfileResponse>(`/api/mollab/epa-ctx/profile?${qs.toString()}`, {
+      timeoutMs: 45_000,
+    });
+  },
 
   assessEnvironmentalFate: (payload: {
     smiles: string;

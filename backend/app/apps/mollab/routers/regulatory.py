@@ -17,6 +17,11 @@ from fastapi.responses import Response
 
 from ..db import get_mollab_connection
 from ..env_fate import assess_environmental_fate
+from ..epa_ctx import (
+    backfill_ecotox_structures_via_ctx,
+    fetch_epa_ctx_profile,
+    get_epa_ctx_status,
+)
 from ..external import fetch_pubchem_ghs_hazards
 from ..hazard_datasets import (
     get_hazard_datasets_status,
@@ -42,6 +47,9 @@ from ..models import (
     DeleteResultResponse,
     EnvFateAssessmentResponse,
     EnvFateRequest,
+    EpaCtxBackfillResponse,
+    EpaCtxProfileResponse,
+    EpaCtxStatusResponse,
     GhsHazardResponse,
     HazardDatasetsStatusResponse,
     IuclidDossierSummary,
@@ -142,6 +150,49 @@ async def screen_hazard_datasets_endpoint(smiles: str = Query(...), top_k: int =
         conn = get_mollab_connection()
         try:
             return screen_crop_hazard_datasets(conn, smiles=smiles, top_k=top_k)
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/epa-ctx/status", response_model=EpaCtxStatusResponse)
+def epa_ctx_status_endpoint():
+    conn = get_mollab_connection()
+    try:
+        return get_epa_ctx_status(conn)
+    finally:
+        conn.close()
+
+
+@router.post("/epa-ctx/backfill-ecotox", response_model=EpaCtxBackfillResponse)
+async def epa_ctx_backfill_ecotox_endpoint(batch_size: int = Query(200, ge=25, le=200)):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return backfill_ecotox_structures_via_ctx(conn, batch_size=batch_size)
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_worker)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/epa-ctx/profile", response_model=EpaCtxProfileResponse)
+async def epa_ctx_profile_endpoint(
+    smiles: str = Query(...),
+    dtxsid: Optional[str] = Query(None),
+    force: bool = Query(False),
+):
+    def _worker():
+        conn = get_mollab_connection()
+        try:
+            return fetch_epa_ctx_profile(conn, smiles=smiles, dtxsid=dtxsid, force=force)
         finally:
             conn.close()
 

@@ -849,3 +849,127 @@ class StructureSearchResponse(BaseModel):
     cached: bool = False
     warnings: List[str] = Field(default_factory=list)
     hits: List[StructureSearchHit] = Field(default_factory=list)
+
+
+# ── US EPA CompTox / CTX API Schemas ─────────────────────────────────────────
+
+
+class EpaCtxStatusResponse(BaseModel):
+    configured: bool = False
+    base_url: str = ""
+    ecotox_total: int = 0
+    ecotox_with_dtxsid: int = 0
+    ecotox_smiles_linked: int = 0
+    ecotox_missing_smiles: int = 0
+    cached_profiles: int = 0
+
+
+class EpaCtxBackfillResponse(BaseModel):
+    configured: bool = False
+    queried_dtxsids: int = 0
+    resolved_smiles: int = 0
+    updated_rows: int = 0
+    skipped_unparseable: int = 0
+    structure_linked_total: int = 0
+    remaining_missing: int = 0
+    elapsed_s: float = 0.0
+    message: str = ""
+
+
+class EpaCtxBioactivityHit(BaseModel):
+    aeid: int
+    assay_name: str = ""
+    target_family: str = ""
+    bio_process: str = ""
+    source: str = ""
+    gene_symbol: str = ""
+    ac50_um: Optional[float] = None
+    hitc: Optional[float] = None
+    top_over_cutoff: Optional[float] = None
+
+
+class EpaCtxToxValItem(BaseModel):
+    toxval_type: str
+    super_category: str = ""
+    value: Optional[float] = None
+    units: str = ""
+    route: str = ""
+    species: str = ""
+    human_eco: str = ""
+    source: str = ""
+    year: Optional[int] = None
+
+
+class EpaCtxCancerItem(BaseModel):
+    source: str = ""
+    exposure_route: str = ""
+    cancer_call: str = ""
+    url: Optional[str] = None
+
+
+class EpaCtxGenetoxSummary(BaseModel):
+    genetox_call: str = ""
+    ames: str = ""
+    micronucleus: str = ""
+    reports_positive: int = 0
+    reports_negative: int = 0
+    reports_other: int = 0
+
+
+class EpaCtxRegListItem(BaseModel):
+    list_name: str = ""
+    label: str = ""
+    type: str = ""
+    short_description: str = ""
+
+
+class EpaCtxOperaPropItem(BaseModel):
+    prop_name: str = ""
+    value: Optional[float] = None
+    units: str = ""
+    model_name: str = ""
+    category: str = ""
+
+
+class EpaCtxProfileResponse(BaseModel):
+    configured: bool = False
+    found: bool = False
+    canonical_smiles: str
+    inchikey: str = ""
+    dtxsid: Optional[str] = None
+    dtxcid: Optional[str] = None
+    preferred_name: Optional[str] = None
+    casrn: Optional[str] = None
+    mol_formula: Optional[str] = None
+    resolve_source: str = ""
+    comptox_url: Optional[str] = None
+    genra_url: Optional[str] = None
+    overall_signal: str = "Not Listed"
+    plain_summary: str = ""
+    chemist_detail: str = ""
+    active_mc: Optional[int] = None
+    total_mc: Optional[int] = None
+    active_sc: Optional[int] = None
+    total_sc: Optional[int] = None
+    hit_rate_pct: Optional[float] = None
+    cytotox_median_um: Optional[float] = None
+    cytotox_lower_um: Optional[float] = None
+    toxcast_hits: List[EpaCtxBioactivityHit] = Field(default_factory=list)
+    endocrine_flags: List[str] = Field(default_factory=list)
+    toxval_total_records: int = 0
+    toxref_study_count: int = 0
+    toxval_items: List[EpaCtxToxValItem] = Field(default_factory=list)
+    cancer_calls: List[EpaCtxCancerItem] = Field(default_factory=list)
+    genetox: Optional[EpaCtxGenetoxSummary] = None
+    regulatory_lists_total: int = 0
+    pfas_list_flag: bool = False
+    edsp_list_flag: bool = False
+    fifra_list_flag: bool = False
+    tsca_list_flag: bool = False
+    regulatory_lists: List[EpaCtxRegListItem] = Field(default_factory=list)
+    opera_properties: List[EpaCtxOperaPropItem] = Field(default_factory=list)
+    functional_uses: List[str] = Field(default_factory=list)
+    warnings: List[str] = Field(default_factory=list)
+    fetched_at: str = ""
+    cached: bool = False
+    error: Optional[str] = None

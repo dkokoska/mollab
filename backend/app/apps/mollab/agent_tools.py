@@ -29,6 +29,7 @@ from .memory import search_lab_memory
 from .metabolism import predict_metabolites
 from .mmp import discover_mmps
 from .oecd_toolbox import assess_with_oecd_toolbox
+from .epa_ctx import fetch_epa_ctx_profile
 from .pbpk import simulate_pbpk
 from .pharma_pk import diagnose_pharma_clinical_translation, simulate_pharma_populations
 from .plant_biokinetics import simulate_plant_biokinetics
@@ -341,6 +342,19 @@ AGENT_TOOL_DECLARATIONS: List[Dict[str, Any]] = [
                 "properties": {
                     "smiles": {"type": "STRING", "description": "Compound SMILES."},
                     "include_live_oecd": {"type": "BOOLEAN", "description": "Whether to query the live local OECD Toolbox WebAPI if not yet cached (default false)."},
+                },
+                "required": ["smiles"],
+            },
+        },
+        {
+            "name": "query_epa_ctx",
+            "description": "Query US EPA CompTox / CTX API (cached 30 days in SQLite) for DSSTox DTXSID identity, ToxCast/Tox21 active bioassays & AC50 values, endocrine receptor flags, ToxValDB NOAEL/LOAEL/RfD/LD50 PODs, ToxRefDB study counts, cancer & genetox summaries, PFAS/EDSP/FIFRA/TSCA regulatory lists, and OPERA predicted properties.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "smiles": {"type": "STRING", "description": "Compound SMILES."},
+                    "dtxsid": {"type": "STRING", "description": "Optional known DSSTox DTXSID (e.g. DTXSID0020442)."},
+                    "force": {"type": "BOOLEAN", "description": "Bypass 30-day SQLite cache and fetch fresh EPA CTX data (default false)."},
                 },
                 "required": ["smiles"],
             },
@@ -1346,6 +1360,45 @@ def _execute_agent_tool(
             f"Found {ev['experimental_count']} experimental & {ev['in_silico_dossier_count']} QSAR study records "
             f"(IUCLID {ev['iuclid_count']}, OECD {ev['oecd_experimental_count']}, Wet-Lab {ev['wetlab_count']})"
         )
+
+    if tool_name == "query_epa_ctx":
+        smi = str(args.get("smiles") or "").strip()
+        dtx = str(args.get("dtxsid") or "").strip() or None
+        force_q = bool(args.get("force", False))
+        res = fetch_epa_ctx_profile(conn, smi, dtxsid=dtx, force=force_q)
+        summary_msg = (
+            f"EPA CompTox ({res.get('dtxsid') or 'unlisted'}): {res.get('overall_signal', '')}"
+            + (
+                f" · ToxCast {res.get('active_mc')}/{res.get('total_mc')} ({res.get('hit_rate_pct')}%)"
+                if res.get("total_mc")
+                else ""
+            )
+            + (f" · ToxValDB {res.get('toxval_total_records', 0)} records" if res.get("found") else "")
+        )
+        return {
+            "configured": res.get("configured"),
+            "found": res.get("found"),
+            "dtxsid": res.get("dtxsid"),
+            "preferred_name": res.get("preferred_name"),
+            "casrn": res.get("casrn"),
+            "overall_signal": res.get("overall_signal"),
+            "plain_summary": res.get("plain_summary"),
+            "active_mc": res.get("active_mc"),
+            "total_mc": res.get("total_mc"),
+            "hit_rate_pct": res.get("hit_rate_pct"),
+            "endocrine_flags": res.get("endocrine_flags") or [],
+            "toxcast_hits": (res.get("toxcast_hits") or [])[:8],
+            "toxval_total_records": res.get("toxval_total_records", 0),
+            "toxval_items": (res.get("toxval_items") or [])[:8],
+            "cancer_calls": res.get("cancer_calls") or [],
+            "genetox": res.get("genetox"),
+            "pfas_list_flag": res.get("pfas_list_flag", False),
+            "edsp_list_flag": res.get("edsp_list_flag", False),
+            "fifra_list_flag": res.get("fifra_list_flag", False),
+            "regulatory_lists_total": res.get("regulatory_lists_total", 0),
+            "opera_properties": (res.get("opera_properties") or [])[:8],
+            "cached": res.get("cached", False),
+        }, summary_msg
 
     if tool_name == "assess_oecd_toolbox":
         smi = str(args.get("smiles") or "").strip()

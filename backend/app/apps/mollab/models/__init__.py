@@ -424,4 +424,13 @@ __all__ = [
     "NmrRankCandidatesRequest",
     "TlcCompoundInput",
     "TlcSimulateRequest",
+    "EpaCtxStatusResponse",
+    "EpaCtxBackfillResponse",
+    "EpaCtxBioactivityHit",
+    "EpaCtxToxValItem",
+    "EpaCtxCancerItem",
+    "EpaCtxGenetoxSummary",
+    "EpaCtxRegListItem",
+    "EpaCtxOperaPropItem",
+    "EpaCtxProfileResponse",
 ]

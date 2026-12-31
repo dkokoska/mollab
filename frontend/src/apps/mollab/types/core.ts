@@ -686,6 +686,7 @@ export interface CachedPanelsResponse {
   env_fate?: EnvFateAssessmentResponse | null;
   moa_deep?: MoaDeepResponse | null;
   quantum?: QuantumProfileResponse | null;
+  epa_ctx?: EpaCtxProfileResponse | null;
 }
 
 export interface ConformerEntry {
@@ -1873,6 +1874,14 @@ export interface WideNetScreenHit {
   al_selection_tag?: "Exploit" | "Balanced" | "Explore" | string | null;
   al_acquisition_score?: number | null;
   al_rationale?: string | null;
+  ctx_dtxsid?: string | null;
+  ctx_toxcast_active?: number | null;
+  ctx_toxcast_total?: number | null;
+  ctx_cancer_call?: string | null;
+  ctx_genetox_call?: string | null;
+  ctx_reg_lists_count?: number | null;
+  ctx_pfas_flag?: boolean | null;
+  ctx_signal?: string | null;
 }
 
 export interface WideNetScreenResponse {
@@ -2123,6 +2132,127 @@ export interface CropHazardDatasetsResponse {
   efsa_regulatory: EfsaRegulatoryAssessment;
   epa_ecotox?: EpaEcotoxAssessment | null;
   moa_prediction?: MoaPredictionAssessment | null;
+}
+
+export interface EpaCtxStatusResponse {
+  configured: boolean;
+  base_url: string;
+  ecotox_total: number;
+  ecotox_with_dtxsid: number;
+  ecotox_smiles_linked: number;
+  ecotox_missing_smiles: number;
+  cached_profiles: number;
+}
+
+export interface EpaCtxBackfillResponse {
+  configured: boolean;
+  queried_dtxsids: number;
+  resolved_smiles: number;
+  updated_rows: number;
+  skipped_unparseable: number;
+  structure_linked_total: number;
+  remaining_missing: number;
+  elapsed_s: number;
+  message: string;
+}
+
+export interface EpaCtxBioactivityHit {
+  aeid: number;
+  assay_name: string;
+  target_family: string;
+  bio_process: string;
+  source: string;
+  gene_symbol: string;
+  ac50_um?: number | null;
+  hitc?: number | null;
+  top_over_cutoff?: number | null;
+}
+
+export interface EpaCtxToxValItem {
+  toxval_type: string;
+  super_category: string;
+  value?: number | null;
+  units: string;
+  route: string;
+  species: string;
+  human_eco: string;
+  source: string;
+  year?: number | null;
+}
+
+export interface EpaCtxCancerItem {
+  source: string;
+  exposure_route: string;
+  cancer_call: string;
+  url?: string | null;
+}
+
+export interface EpaCtxGenetoxSummary {
+  genetox_call: string;
+  ames: string;
+  micronucleus: string;
+  reports_positive: number;
+  reports_negative: number;
+  reports_other: number;
+}
+
+export interface EpaCtxRegListItem {
+  list_name: string;
+  label: string;
+  type: string;
+  short_description: string;
+}
+
+export interface EpaCtxOperaPropItem {
+  prop_name: string;
+  value?: number | null;
+  units: string;
+  model_name: string;
+  category: string;
+}
+
+export interface EpaCtxProfileResponse {
+  configured: boolean;
+  found: boolean;
+  canonical_smiles: string;
+  inchikey: string;
+  dtxsid?: string | null;
+  dtxcid?: string | null;
+  preferred_name?: string | null;
+  casrn?: string | null;
+  mol_formula?: string | null;
+  resolve_source: string;
+  comptox_url?: string | null;
+  genra_url?: string | null;
+  overall_signal: string;
+  plain_summary: string;
+  chemist_detail: string;
+  active_mc?: number | null;
+  total_mc?: number | null;
+  active_sc?: number | null;
+  total_sc?: number | null;
+  hit_rate_pct?: number | null;
+  cytotox_median_um?: number | null;
+  cytotox_lower_um?: number | null;
+  toxcast_hits: EpaCtxBioactivityHit[];
+  endocrine_flags: string[];
+  toxval_total_records: number;
+  toxref_study_count: number;
+  toxval_items: EpaCtxToxValItem[];
+  cancer_calls: EpaCtxCancerItem[];
+  genetox?: EpaCtxGenetoxSummary | null;
+  regulatory_lists_total: number;
+  pfas_list_flag: boolean;
+  edsp_list_flag: boolean;
+  fifra_list_flag: boolean;
+  tsca_list_flag: boolean;
+  regulatory_lists: EpaCtxRegListItem[];
+  opera_properties: EpaCtxOperaPropItem[];
+  functional_uses: string[];
+  warnings: string[];
+  fetched_at: string;
+  cached: boolean;
+  error?: string | null;
 }
 
 export interface EnvDegradateItem {

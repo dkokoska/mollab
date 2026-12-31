@@ -15,6 +15,7 @@ import type {
   CropHazardDatasetsResponse,
   DomainProfileId,
   EnvFateAssessmentResponse,
+  EpaCtxProfileResponse,
   ExplainResponse,
   GhsHazardResponse,
   GpuEnginesStatusResponse,
@@ -228,6 +229,9 @@ export const ProfilerPage: React.FC<Props> = ({
   const [ghsLoading, setGhsLoading] = useState(false);
   const [hazardDs, setHazardDs] = useState<CropHazardDatasetsResponse | null>(null);
   const [hazardDsLoading, setHazardDsLoading] = useState(false);
+  const [ctxData, setCtxData] = useState<EpaCtxProfileResponse | null>(null);
+  const [ctxLoading, setCtxLoading] = useState(false);
+  const [ctxErr, setCtxErr] = useState<string | null>(null);
   const [moaDeepData, setMoaDeepData] = useState<MoaDeepResponse | null>(null);
   const [moaDeepLoading, setMoaDeepLoading] = useState(false);
   const [moaDeepErr, setMoaDeepErr] = useState<string | null>(null);
@@ -266,6 +270,7 @@ export const ProfilerPage: React.FC<Props> = ({
   const explainElapsed = useElapsedSeconds(explainLoading);
   const confElapsed = useElapsedSeconds(confLoading);
   const metabElapsed = useElapsedSeconds(metabLoading);
+  const ctxElapsed = useElapsedSeconds(ctxLoading);
 
   useEffect(() => {
     if (activeProjectId !== "" && activeProjectId !== selectedProjectId) {
@@ -373,6 +378,9 @@ export const ProfilerPage: React.FC<Props> = ({
       setGhsLoading(true);
       setHazardDs(null);
       setHazardDsLoading(true);
+      setCtxData(null);
+      setCtxLoading(false);
+      setCtxErr(null);
       setMoaDeepData(null);
       setMoaDeepErr(null);
       setMoaDeepLoading(false);
@@ -476,6 +484,9 @@ export const ProfilerPage: React.FC<Props> = ({
             if (cached.quantum) {
               setQuantumData((prev) => prev ?? cached.quantum ?? null);
               setQuantumSolvent(cached.quantum.solvent === "gas" ? "gas" : "water");
+            }
+            if (cached.epa_ctx) {
+              setCtxData((prev) => prev ?? cached.epa_ctx ?? null);
             }
           })
           .catch(() => {
@@ -615,6 +626,23 @@ export const ProfilerPage: React.FC<Props> = ({
       }
     } finally {
       if (reqSeq === profileSeqRef.current) setAiLoading(false);
+    }
+  };
+
+  const handleRunEpaCtx = async (force = false) => {
+    if (!profile) return;
+    setCtxLoading(true);
+    setCtxErr(null);
+    try {
+      const res = await mollabApi.getEpaCtxProfile(profile.canonical_smiles, {
+        dtxsid: hazardDs?.epa_ecotox?.dtxsid || undefined,
+        force,
+      });
+      setCtxData(res);
+    } catch (e) {
+      setCtxErr(e instanceof Error ? e.message : "EPA CompTox / CTX lookup failed");
+    } finally {
+      setCtxLoading(false);
     }
   };
 
@@ -1580,6 +1608,11 @@ export const ProfilerPage: React.FC<Props> = ({
                 cellErr={cellErr}
                 cellElapsed={cellElapsed}
                 onRunCellGemma={(force) => void handleRunCellGemma(force)}
+                ctxData={ctxData}
+                ctxLoading={ctxLoading}
+                ctxErr={ctxErr}
+                ctxElapsed={ctxElapsed}
+                onRunEpaCtx={(force) => void handleRunEpaCtx(force)}
               />
             )}
 

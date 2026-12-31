@@ -717,6 +717,32 @@ export const DiscoveryResultsPanel: React.FC<Props> = ({
                                 {h.al_acquisition_score != null ? ` · acq ${h.al_acquisition_score}` : ""}
                               </span>
                             )}
+                            {h.ctx_signal && (
+                              <span
+                                title={[
+                                  h.ctx_dtxsid ? `DTXSID: ${h.ctx_dtxsid}` : "",
+                                  h.ctx_toxcast_total ? `ToxCast: ${h.ctx_toxcast_active}/${h.ctx_toxcast_total}` : "",
+                                  h.ctx_cancer_call ? `Cancer: ${h.ctx_cancer_call}` : "",
+                                  h.ctx_genetox_call ? `Genetox: ${h.ctx_genetox_call}` : "",
+                                  h.ctx_pfas_flag ? "PFAS list flagged" : "",
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                                className={`inline-block px-1.5 py-0.5 rounded border text-[9px] font-semibold ${
+                                  h.ctx_signal === "High Concern"
+                                    ? "bg-rose-500/20 border-rose-500/45 text-rose-200"
+                                    : h.ctx_signal === "Watch"
+                                    ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                                    : h.ctx_signal === "Baseline"
+                                    ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                                    : "bg-slate-900 border-slate-700 text-slate-300"
+                                }`}
+                              >
+                                CTX: {h.ctx_signal}
+                                {h.ctx_toxcast_total ? ` · ${h.ctx_toxcast_active}/${h.ctx_toxcast_total}` : ""}
+                                {h.ctx_pfas_flag ? " · PFAS" : ""}
+                              </span>
+                            )}
                             {(h.usrcat_sim != null || h.tanimoto_2d != null) && (
                               <div className="text-[10.5px] text-slate-300">
                                 {h.usrcat_sim != null ? `3D ${h.usrcat_sim}` : ""}
@@ -995,6 +1021,20 @@ export const DiscoveryResultsPanel: React.FC<Props> = ({
                                 }`}
                               >
                                 {h.al_selection_tag}
+                              </span>
+                            )}
+                            {h.ctx_signal && (
+                              <span
+                                title={h.ctx_dtxsid ? `${h.ctx_dtxsid}` : "EPA CTX"}
+                                className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${
+                                  h.ctx_signal === "High Concern"
+                                    ? "bg-rose-500/20 border-rose-500/45 text-rose-200"
+                                    : h.ctx_signal === "Watch"
+                                    ? "bg-amber-500/20 border-amber-500/45 text-amber-200"
+                                    : "bg-cyan-500/15 border-cyan-500/40 text-cyan-200"
+                                }`}
+                              >
+                                CTX
                               </span>
                             )}
                             {h.novel_moa_flag ? (

@@ -700,6 +700,8 @@ async def execute_wide_net_screen(
     prune_ema_era_risk: bool = Form(False),
     ranking_mode: str = Form("composite"),
     al_strategy: str = Form("balanced"),
+    enrich_ctx_top_hits: bool = Form(False),
+    ctx_top_n: int = Form(15),
 ):
     file_bytes: Optional[bytes] = None
     filename = ""
@@ -788,6 +790,8 @@ async def execute_wide_net_screen(
                 prune_ema_era_risk=prune_ema_era_risk,
                 ranking_mode=ranking_mode,
                 al_strategy=al_strategy,
+                enrich_ctx_top_hits=enrich_ctx_top_hits,
+                ctx_top_n=ctx_top_n,
             )
         finally:
             conn.close()

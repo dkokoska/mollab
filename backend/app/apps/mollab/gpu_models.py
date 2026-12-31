@@ -544,6 +544,31 @@ def get_local_gpu_engines_status() -> Dict[str, Any]:
         }
     )
 
+    try:
+        from .epa_ctx import get_ctx_api_key
+
+        ctx_ready = bool(get_ctx_api_key())
+    except Exception:
+        ctx_ready = False
+
+    engines.append(
+        {
+            "id": "epa_ctx",
+            "name": "EPA CompTox / CTX API",
+            "category": "Regulatory & ToxCast",
+            "ready": ctx_ready,
+            "mode": "API Key Configured (SQLite 30d Cache)" if ctx_ready else "CTX_API_KEY Not Set",
+            "license": "US EPA Public Domain API",
+            "model_ref": "comptox.epa.gov/ctx-api",
+            "reason": (
+                "CTX_API_KEY active for ECOTOX DTXSID->SMILES backfill, ToxCast/Tox21 bioactivity, ToxValDB PODs, cancer/genetox, PFAS/FIFRA lists, and OPERA fate properties."
+                if ctx_ready
+                else "Request a free API key from ccte_api@epa.gov and add CTX_API_KEY=... to /home/david/mollab/.env."
+            ),
+            "setup_command": 'printf "Enter CTX_API_KEY (typing hidden): " && read -s val && echo && echo "CTX_API_KEY=$val" >> "/home/david/mollab/.env"',
+        }
+    )
+
     return {
         "cuda_available": cuda_ok,
         "gpu_name": gpu_name,

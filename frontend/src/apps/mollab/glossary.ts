@@ -664,6 +664,13 @@ export const MOLLAB_GLOSSARY: Record<string, GlossaryEntry> = {
       "Regulatory hazard assessment engine supplying 70+ mechanistic profilers (Cramer class, DNA/protein binding, sensitization), metabolic simulators, and curated experimental toxicology records.",
     why: "Combines mechanistic alert trees with experimental read-across from real ECHA/EFSA/ECOTOX databases.",
   },
+  epa_ctx: {
+    title: "US EPA CompTox / CTX API (ToxCast · ToxValDB · OPERA)",
+    summary:
+      "Programmatic access to EPA's DSSTox chemical registry (DTXSID), high-throughput ToxCast/Tox21 bioassay AC50 hits, ToxValDB points of departure (RfD, ADI, NOAEL, LD50), cancer/genetox calls, PFAS/EDSP/FIFRA/TSCA regulatory lists, and OPERA fate predictions.",
+    ideal: "Low ToxCast hit rate, negative cancer/genetox calls, and clean regulatory list flags",
+    why: "Bridges in silico screening with authoritative US EPA bioassay and regulatory hazard evidence — cached locally for 30 days per molecule.",
+  },
   measured_anchoring: {
     title: "Measured-Anchored Modeling (EXPERIMENTAL vs. IN SILICO)",
     summary:

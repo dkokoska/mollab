@@ -636,6 +636,8 @@ def run_wide_net_screen(
     prune_ema_era_risk: bool = False,
     ranking_mode: str = "composite",
     al_strategy: str = "balanced",
+    enrich_ctx_top_hits: bool = False,
+    ctx_top_n: int = 15,
 ) -> Dict[str, Any]:
     """Execute a 3-tier wide-net discovery funnel (multi-source ingest -> CPU RDKit & novelty -> 3D USRCAT + QSAR + GPU ADMET + MoA/Ecotox/In Planta/Pharma/AL)."""
     dom = normalize_domain_profile(domain_profile)
@@ -1367,6 +1369,19 @@ def run_wide_net_screen(
     for i, h in enumerate(top_hits, start=1):
         h["rank"] = i
 
+    ctx_enriched_count = 0
+    if enrich_ctx_top_hits and top_hits:
+        try:
+            from .epa_ctx import enrich_discovery_hits_with_ctx
+
+            ctx_res = enrich_discovery_hits_with_ctx(conn, top_hits, max_hits=max(1, min(25, int(ctx_top_n or 15))))
+            if not ctx_res.get("configured"):
+                warnings.append("EPA CTX enrichment skipped: CTX_API_KEY is not configured in .env.")
+            else:
+                ctx_enriched_count = int(ctx_res.get("enriched") or 0)
+        except Exception as exc:
+            warnings.append(f"EPA CTX enrichment encountered an error: {exc}")
+
     unique_scaffolds_count = len({h["scaffold_cluster"] for h in top_hits})
     source_counts: Dict[str, int] = {}
     for item in pool:
@@ -1399,6 +1414,7 @@ def run_wide_net_screen(
         "moa_group_code": moa_group_code or None,
         "reference_count": len(ref_fps),
         "reward_scaffold_hops": bool(reward_scaffold_hops),
+        "ctx_enriched_count": ctx_enriched_count,
         "source_counts": source_counts,
     }
 

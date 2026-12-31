@@ -575,6 +575,7 @@ class CachedPanelsResponse(BaseModel):
     env_fate: Optional["EnvFateAssessmentResponse"] = None
     moa_deep: Optional["MoaDeepResponse"] = None
     quantum: Optional["QuantumProfileResponse"] = None
+    epa_ctx: Optional["EpaCtxProfileResponse"] = None
 
 
 class CalibratedTriageRequest(BaseModel):

@@ -629,6 +629,7 @@ def build_portable_pack_data(
     cached_panels_map: Dict[str, Dict[str, Any]] = {}
     env_fate_map: Dict[str, Dict[str, Any]] = {}
     oecd_map: Dict[str, Dict[str, Any]] = {}
+    epa_ctx_map: Dict[str, Dict[str, Any]] = {}
     exp_evidence_map: Dict[str, Dict[str, Any]] = {}
     plant_bk_map: Dict[str, Dict[str, Any]] = {}
     analytical_scout_map: Dict[str, Dict[str, Any]] = {}
@@ -788,6 +789,10 @@ def build_portable_pack_data(
             if isinstance(oecd_cached, dict) and oecd_cached.get("source") == "live_webapi":
                 oecd_payload = {**oecd_cached, "cached": True}
                 oecd_map[canon] = oecd_payload
+
+            epa_ctx_cached = load_cache(conn, f"epa_ctx:v1:{canon}", ttl_seconds=0)
+            if isinstance(epa_ctx_cached, dict) and epa_ctx_cached.get("found"):
+                epa_ctx_map[canon] = {**epa_ctx_cached, "cached": True}
 
             try:
                 exp_ev = get_compound_experimental_evidence(conn, canon, include_live_oecd=False)
@@ -1033,6 +1038,7 @@ def build_portable_pack_data(
         "cached_panels": cached_panels_map,
         "env_fate": env_fate_map,
         "oecd": oecd_map,
+        "epa_ctx": epa_ctx_map,
         "experimental_evidence": exp_evidence_map,
         "plant_biokinetics": plant_bk_map,
         "analytical_scout": analytical_scout_map,
@@ -1185,6 +1191,7 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
     pbpk_map: Dict[str, Dict[str, Any]] = pack.get("baseline_pbpk") or {}
     env_fate_map: Dict[str, Dict[str, Any]] = pack.get("env_fate") or {}
     oecd_map: Dict[str, Dict[str, Any]] = pack.get("oecd") or {}
+    epa_ctx_map: Dict[str, Dict[str, Any]] = pack.get("epa_ctx") or {}
     exp_ev_map: Dict[str, Dict[str, Any]] = pack.get("experimental_evidence") or {}
     plant_bk_map: Dict[str, Dict[str, Any]] = pack.get("plant_biokinetics") or {}
     analytical_scout_map: Dict[str, Dict[str, Any]] = pack.get("analytical_scout") or {}
@@ -1224,6 +1231,7 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
         nca = (pbpk_map.get(canon) or {}).get("nca") or {}
         ef = env_fate_map.get(canon) or {}
         oecd = oecd_map.get(canon) or {}
+        epa_ctx = epa_ctx_map.get(canon) or {}
         exp_ev = exp_ev_map.get(canon) or {}
         plant_bk = plant_bk_map.get(canon) or {}
         an_scout = analytical_scout_map.get(canon) or {}
@@ -1515,6 +1523,55 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
             else ""
         )
 
+        epa_ctx_html = ""
+        if epa_ctx.get("found"):
+            ctx_flags = []
+            if epa_ctx.get("pfas_list_flag"):
+                ctx_flags.append("PFAS")
+            if epa_ctx.get("edsp_list_flag"):
+                ctx_flags.append("EDSP")
+            if epa_ctx.get("fifra_list_flag"):
+                ctx_flags.append("FIFRA")
+            if epa_ctx.get("tsca_list_flag"):
+                ctx_flags.append("TSCA")
+            flag_str = ", ".join(ctx_flags) if ctx_flags else "None flagged"
+            tc_str = (
+                f"{epa_ctx.get('active_mc')}/{epa_ctx.get('total_mc')} ({epa_ctx.get('hit_rate_pct')}%)"
+                if epa_ctx.get("total_mc")
+                else "—"
+            )
+            cancer_str = "; ".join(
+                str(c.get("cancer_call") or "") for c in (epa_ctx.get("cancer_calls") or [])[:2]
+            ) or "—"
+            gtx = epa_ctx.get("genetox") or {}
+            gtx_str = str(gtx.get("genetox_call") or "—")
+            if gtx.get("ames"):
+                gtx_str += f" (Ames: {gtx['ames']})"
+            pod_rows = "".join(
+                f"<tr><td><strong>{esc(str(tv.get('toxval_type') or ''))}</strong></td>"
+                f"<td class='mono'>{esc(str(tv.get('value') or ''))}\u00a0{esc(str(tv.get('units') or ''))}</td>"
+                f"<td class='small'>{esc(str(tv.get('species') or '—'))} · {esc(str(tv.get('route') or '—'))}</td>"
+                f"<td class='small'>{esc(str(tv.get('source') or '—'))}</td></tr>"
+                for tv in (epa_ctx.get("toxval_items") or [])[:5]
+            )
+            pod_table = (
+                f"<table><thead><tr><th>POD Type</th><th>Value</th><th>Species / Route</th><th>Source</th></tr></thead><tbody>{pod_rows}</tbody></table>"
+                if pod_rows
+                else ""
+            )
+            epa_ctx_html = (
+                f'<div class="sub-box">'
+                f'<div class="small"><strong>EPA CompTox / CTX ({esc(str(epa_ctx.get("dtxsid") or ""))}):</strong> '
+                f'Signal <strong>{esc(str(epa_ctx.get("overall_signal") or ""))}</strong> · '
+                f'ToxCast MC <strong>{esc(tc_str)}</strong> · '
+                f'ToxValDB <strong>{int(epa_ctx.get("toxval_total_records") or 0):,}</strong> · '
+                f'ToxRefDB <strong>{int(epa_ctx.get("toxref_study_count") or 0)}</strong> · '
+                f'Lists: <strong>{esc(flag_str)}</strong> ({int(epa_ctx.get("regulatory_lists_total") or 0)})</div>'
+                f'<div class="small muted">Cancer: {esc(cancer_str)} · Genetox: {esc(gtx_str)}</div>'
+                f"{pod_table}"
+                f"</div>"
+            )
+
         dossier_cards.append(
             f"""
             <div class="card break-inside">
@@ -1546,6 +1603,7 @@ def render_dossier_pack_html(pack: Dict[str, Any]) -> str:
                   {ema_html}
                   {analytical_html}
                   {oecd_html}
+                  {epa_ctx_html}
                 </div>
               </div>
               {exp_section_html}

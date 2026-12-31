@@ -472,6 +472,8 @@ export const apiPart02 = {
     pruneEmaEraRisk?: boolean;
     rankingMode?: "composite" | "active_learning";
     alStrategy?: "exploit" | "balanced" | "explore";
+    enrichCtxTopHits?: boolean;
+    ctxTopN?: number;
   }) => {
     const fd = new FormData();
     if (payload.file) fd.append("file", payload.file);
@@ -556,6 +558,8 @@ export const apiPart02 = {
     fd.append("prune_ema_era_risk", payload.pruneEmaEraRisk ? "true" : "false");
     if (payload.rankingMode) fd.append("ranking_mode", payload.rankingMode);
     if (payload.alStrategy) fd.append("al_strategy", payload.alStrategy);
+    if (payload.enrichCtxTopHits) fd.append("enrich_ctx_top_hits", "true");
+    if (payload.ctxTopN != null) fd.append("ctx_top_n", String(payload.ctxTopN));
     return request<WideNetScreenResponse>("/api/mollab/discovery/screen", {
       method: "POST",
       body: fd,

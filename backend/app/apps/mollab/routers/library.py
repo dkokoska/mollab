@@ -178,6 +178,11 @@ def get_cached_panels(smiles: str = Query("")):
                 qm_payload = qm_cached
                 break
 
+        epa_ctx_payload: Optional[Dict[str, Any]] = None
+        epa_ctx_cached = load_cache(conn, f"epa_ctx:v1:{canon}", ttl_seconds=2592000)
+        if isinstance(epa_ctx_cached, dict) and epa_ctx_cached.get("canonical_smiles"):
+            epa_ctx_payload = {**epa_ctx_cached, "cached": True}
+
         return {
             "canonical_smiles": canon,
             "read_across": ra_payload,
@@ -188,6 +193,7 @@ def get_cached_panels(smiles: str = Query("")):
             "env_fate": env_payload,
             "moa_deep": moa_deep_payload,
             "quantum": qm_payload,
+            "epa_ctx": epa_ctx_payload,
         }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -746,6 +752,7 @@ _CACHE_CATEGORY_SPECS = [
     ("gis", "GIS Field Trial Telemetry (SoilGrids & Open-Meteo)", ("gis_site:",)),
     ("kinome", "AlphaFold Kinome Signaling (AFDB)", ("af_kinome:",)),
     ("oecd", "OECD QSAR Toolbox Cache", ("oecd:",)),
+    ("epa_ctx", "EPA CompTox / CTX API (ToxCast & ToxValDB)", ("epa_ctx:",)),
 ]
 
 def _classify_cache_key(key: str) -> str:

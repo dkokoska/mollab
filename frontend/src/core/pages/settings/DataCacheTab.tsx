@@ -3,6 +3,7 @@ import { Database, DownloadCloud, Layers, RefreshCw, ShieldAlert, Trash2 } from 
 import type {
   CacheStatsResponse,
   CustomDatasetRecord,
+  EpaCtxStatusResponse,
   HazardDatasetStatusItem,
 } from "../../../apps/mollab/types";
 import { formatElapsed } from "../../../apps/mollab/useElapsedSeconds";
@@ -13,6 +14,9 @@ interface Props {
   syncElapsedSec: number;
   datasetMsg: string | null;
   onSyncDataset: (ds: "all" | "apistox" | "efsa" | "watchlist" | "ecotox" | "moa") => void;
+  epaCtxStatus: EpaCtxStatusResponse | null;
+  backfillingCtx: boolean;
+  onBackfillEcotoxCtx: () => void;
   customDatasets: CustomDatasetRecord[];
   onNavigateHash?: (hash: string) => void;
   cacheStats: CacheStatsResponse | null;
@@ -27,6 +31,9 @@ export const DataCacheTab: React.FC<Props> = ({
   syncElapsedSec,
   datasetMsg,
   onSyncDataset,
+  epaCtxStatus,
+  backfillingCtx,
+  onBackfillEcotoxCtx,
   customDatasets,
   onNavigateHash,
   cacheStats,
@@ -135,6 +142,48 @@ export const DataCacheTab: React.FC<Props> = ({
         {datasetMsg && (
           <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/35 text-xs text-emerald-300">
             {datasetMsg}
+          </div>
+        )}
+
+        {/* EPA CompTox / CTX API Backfill Bar */}
+        {epaCtxStatus && (
+          <div className="p-3 rounded-lg bg-slate-900/70 border border-slate-800 flex flex-wrap items-center justify-between gap-2">
+            <div className="space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-cyan-200">EPA CompTox / CTX API</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded border text-[9.5px] font-bold uppercase ${
+                    epaCtxStatus.configured
+                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                      : "bg-slate-800 border-slate-700 text-amber-200"
+                  }`}
+                >
+                  {epaCtxStatus.configured ? "Key Configured" : "CTX_API_KEY Missing"}
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-400">
+                {epaCtxStatus.ecotox_smiles_linked.toLocaleString()} /{" "}
+                {epaCtxStatus.ecotox_total.toLocaleString()} ECOTOX chemicals SMILES-linked ·{" "}
+                {epaCtxStatus.ecotox_missing_smiles.toLocaleString()} DTXSIDs missing SMILES ·{" "}
+                {epaCtxStatus.cached_profiles} cached CompTox profiles
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={!epaCtxStatus.configured || backfillingCtx || syncingDataset !== null}
+              onClick={onBackfillEcotoxCtx}
+              title={
+                epaCtxStatus.configured
+                  ? "Batch-resolve missing ECOTOX DTXSIDs into SMILES and Morgan fingerprints"
+                  : "Add CTX_API_KEY to /home/david/mollab/.env first"
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 text-xs font-semibold disabled:opacity-45"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${backfillingCtx ? "animate-spin" : ""}`} />
+              {backfillingCtx
+                ? `Backfilling ECOTOX (${formatElapsed(syncElapsedSec)})...`
+                : "Backfill ECOTOX via CTX"}
+            </button>
           </div>
         )}
 

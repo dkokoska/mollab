@@ -280,6 +280,7 @@ export const DiscoveryPage: React.FC<Props> = ({
   const [maxPerScaffold, setMaxPerScaffold] = useState(0);
   const [strictAlertSuites, setStrictAlertSuites] = useState(false);
   const [runAdmet, setRunAdmet] = useState(true);
+  const [enrichCtxTopHits, setEnrichCtxTopHits] = useState(false);
   const [topN, setTopN] = useState(30);
   const [audience, setAudience] = useAudienceMode();
   const [activeMissionPreset, setActiveMissionPreset] = useState<MissionPresetId | null>(null);
@@ -477,6 +478,8 @@ export const DiscoveryPage: React.FC<Props> = ({
         pruneEmaEraRisk: !isAgro ? pruneEmaEraRisk : false,
         rankingMode,
         alStrategy,
+        enrichCtxTopHits: IS_STANDALONE ? false : enrichCtxTopHits,
+        ctxTopN: 15,
         maxPerScaffold,
         rewardScaffoldHops,
       });
@@ -1138,6 +1141,9 @@ export const DiscoveryPage: React.FC<Props> = ({
   if (runAdmet) {
     blueprintRanking.push({ id: "admet", label: "GPU ADMET-AI", tone: "cyan" });
   }
+  if (enrichCtxTopHits && !IS_STANDALONE) {
+    blueprintRanking.push({ id: "epa_ctx", label: "Top-15 EPA CTX", tone: "emerald" });
+  }
   blueprintRanking.push({
     id: "div",
     label: maxPerScaffold > 0 ? `Max ${maxPerScaffold} per core` : "No scaffold cap",
@@ -1182,6 +1188,7 @@ export const DiscoveryPage: React.FC<Props> = ({
     ranking_mode: rankingMode,
     al_strategy: rankingMode === "active_learning" ? alStrategy : null,
     run_admet: runAdmet,
+    enrich_ctx_top_hits: enrichCtxTopHits && !IS_STANDALONE,
     max_per_scaffold: maxPerScaffold > 0 ? maxPerScaffold : null,
     top_n: topN,
   };
@@ -2489,6 +2496,26 @@ export const DiscoveryPage: React.FC<Props> = ({
                   className="rounded border-slate-700 bg-slate-950"
                 />
                 <span>Run GPU ADMET-AI on Tier-2 Survivors</span>
+              </label>
+
+              <label
+                className={`flex items-center gap-2 text-[11px] ${
+                  IS_STANDALONE ? "text-slate-500 cursor-not-allowed" : "text-slate-200 cursor-pointer"
+                }`}
+                title={
+                  IS_STANDALONE
+                    ? "Live EPA CompTox / CTX API enrichment requires the local MolLab server"
+                    : "Queries live/cached EPA CTX API (ToxCast, Cancer/Genetox, PFAS lists) for top 15 hits"
+                }
+              >
+                <input
+                  type="checkbox"
+                  disabled={IS_STANDALONE}
+                  checked={enrichCtxTopHits && !IS_STANDALONE}
+                  onChange={(e) => setEnrichCtxTopHits(e.target.checked)}
+                  className="rounded border-slate-700 bg-slate-950"
+                />
+                <span>Enrich top-15 survivors via EPA CTX</span>
               </label>
 
               <div className="flex items-center justify-between gap-2 text-[11px]">

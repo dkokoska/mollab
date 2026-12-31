@@ -2173,6 +2173,7 @@ export const ATLAS_CATEGORIES: AtlasCategoryMeta[] = [
       "iuclid_oht",
       "klimisch_score",
       "oecd_toolbox",
+      "epa_ctx",
       "measured_anchoring",
       "scaffold_cv",
       "featurizer_benchmark",

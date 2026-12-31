@@ -780,6 +780,14 @@ class WideNetScreenHit(BaseModel):
     al_selection_tag: Optional[str] = None
     al_acquisition_score: Optional[float] = None
     al_rationale: Optional[str] = None
+    ctx_dtxsid: Optional[str] = None
+    ctx_toxcast_active: Optional[int] = None
+    ctx_toxcast_total: Optional[int] = None
+    ctx_cancer_call: Optional[str] = None
+    ctx_genetox_call: Optional[str] = None
+    ctx_reg_lists_count: Optional[int] = None
+    ctx_pfas_flag: Optional[bool] = None
+    ctx_signal: Optional[str] = None
 
 
 class WideNetScreenResponse(BaseModel):

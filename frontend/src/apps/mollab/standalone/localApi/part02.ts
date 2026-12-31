@@ -21,6 +21,9 @@ import type {
   DiscoveryRunSummary,
   DomainProfileId,
   EnvFateAssessmentResponse,
+  EpaCtxBackfillResponse,
+  EpaCtxProfileResponse,
+  EpaCtxStatusResponse,
   GhsHazardResponse,
   GpuEnginesStatusResponse,
   HazardDatasetsStatusResponse,
@@ -494,6 +497,26 @@ export const localApiPart02 = {
       epa_ecotox: null,
       moa_prediction: null,
     };
+  },
+
+  getEpaCtxStatus: async (): Promise<EpaCtxStatusResponse> => ({
+    configured: false,
+    base_url: "https://comptox.epa.gov/ctx-api",
+    ecotox_total: 0,
+    ecotox_with_dtxsid: 0,
+    ecotox_smiles_linked: 0,
+    ecotox_missing_smiles: 0,
+    cached_profiles: 0,
+  }),
+
+  backfillEcotoxViaCtx: async (): Promise<EpaCtxBackfillResponse> =>
+    requireLiveServer("EPA CompTox ECOTOX SMILES Backfill"),
+
+  getEpaCtxProfile: async (smiles: string): Promise<EpaCtxProfileResponse> => {
+    const canon = resolveCanonicalFromPack(smiles);
+    const cached = canon ? embedded.cached_panels?.[canon]?.epa_ctx : null;
+    if (cached) return cached;
+    requireLiveServer("EPA CompTox / CTX API Enrichment");
   },
 
   assessEnvironmentalFate: async (payload: {

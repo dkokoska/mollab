@@ -18,12 +18,14 @@ import { AdmetScorecard } from "../../components/AdmetScorecard";
 import { AgentMarkdown } from "../../components/AgentMarkdown";
 import { InfoTooltip } from "../../components/InfoTooltip";
 import { ExperimentalEvidencePanel } from "./ExperimentalEvidencePanel";
+import { EpaCtxPanel } from "./EpaCtxPanel";
 import { OecdToolboxPanel } from "./OecdToolboxPanel";
 import type {
   AdmetEndpointItem,
   CellGemmaPerturbationResponse,
   CompoundProfileResponse,
   CropHazardDatasetsResponse,
+  EpaCtxProfileResponse,
   GhsHazardResponse,
   GpuEnginesStatusResponse,
   TxGemmaConsensusResponse,
@@ -86,6 +88,11 @@ interface SafetyEcotoxLensProps {
   cellErr: string | null;
   cellElapsed: number;
   onRunCellGemma: (force: boolean) => void;
+  ctxData: EpaCtxProfileResponse | null;
+  ctxLoading: boolean;
+  ctxErr: string | null;
+  ctxElapsed: number;
+  onRunEpaCtx: (force?: boolean) => void;
 }
 
 export const SafetyEcotoxLens: React.FC<SafetyEcotoxLensProps> = ({
@@ -130,6 +137,11 @@ export const SafetyEcotoxLens: React.FC<SafetyEcotoxLensProps> = ({
   cellErr,
   cellElapsed,
   onRunCellGemma,
+  ctxData,
+  ctxLoading,
+  ctxErr,
+  ctxElapsed,
+  onRunEpaCtx,
 }) => {
   const flaggedAdmetCount = (profile.admet?.endpoints ?? []).filter(
     (ep) => ep.status === "caution" || ep.status === "moderate"
@@ -816,6 +828,17 @@ export const SafetyEcotoxLens: React.FC<SafetyEcotoxLensProps> = ({
                   )}
                 </div>
               )}
+
+              <EpaCtxPanel
+                profile={profile}
+                audience={audience}
+                knownDtxsid={hazardDs.epa_ecotox?.dtxsid}
+                ctxData={ctxData}
+                ctxLoading={ctxLoading}
+                ctxErr={ctxErr}
+                ctxElapsed={ctxElapsed}
+                onRunCtx={onRunEpaCtx}
+              />
             </div>
           )}
           </div>

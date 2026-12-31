@@ -1107,10 +1107,21 @@ def sync_epa_ecotox_dataset(
     )
     conn.commit()
     _invalidate_cache_for_db(_resolve_db_key(conn))
+    ctx_backfill_added = 0
+    try:
+        from .epa_ctx import backfill_ecotox_structures_via_ctx, get_ctx_api_key
+
+        if get_ctx_api_key():
+            bf = backfill_ecotox_structures_via_ctx(conn, batch_size=200)
+            ctx_backfill_added = int(bf.get("updated_rows") or 0)
+            linked_count = int(bf.get("structure_linked_total") or linked_count)
+    except Exception:
+        pass
     return {
         "row_count": len(records),
         "archive": archive_name,
         "structure_linked_count": linked_count,
+        "ctx_backfill_added": ctx_backfill_added,
         "with_endpoints_count": endpoints_count,
         "high_aquatic_count": high_aquatic_count,
     }

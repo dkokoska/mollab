@@ -14,6 +14,7 @@ import type {
   CacheStatsResponse,
   CustomDatasetRecord,
   EngineStatusResponse,
+  EpaCtxStatusResponse,
   GpuEnginesStatusResponse,
   HazardDatasetStatusItem,
 } from "../../apps/mollab/types";
@@ -112,19 +113,22 @@ export const SettingsPage: React.FC<Props> = ({
   const [customDatasets, setCustomDatasets] = useState<CustomDatasetRecord[]>([]);
   const [syncingDataset, setSyncingDataset] = useState<string | null>(null);
   const [datasetMsg, setDatasetMsg] = useState<string | null>(null);
+  const [epaCtxStatus, setEpaCtxStatus] = useState<EpaCtxStatusResponse | null>(null);
+  const [backfillingCtx, setBackfillingCtx] = useState(false);
   const [mollabHealth, setMollabHealth] = useState<ServerHealthResponse | null>(null);
-  const syncElapsedSec = useElapsedSeconds(syncingDataset !== null);
+  const syncElapsedSec = useElapsedSeconds(syncingDataset !== null || backfillingCtx);
 
   const saveShortcutRef = useRef<() => void>(() => {});
 
   const loadOpsTelemetry = useCallback(async () => {
-    const [rSt, rGpu, rCache, rDs, rCustom, rHealth] = await Promise.allSettled([
+    const [rSt, rGpu, rCache, rDs, rCustom, rHealth, rCtx] = await Promise.allSettled([
       mollabApi.getStatus(),
       mollabApi.getGpuEnginesStatus(),
       mollabApi.getCacheStats(),
       mollabApi.getHazardDatasetsStatus(),
       mollabApi.listCustomDatasets(),
       coreApi.getServerHealth(),
+      mollabApi.getEpaCtxStatus(),
     ]);
     if (rSt.status === "fulfilled") setEngineStatus(rSt.value);
     if (rGpu.status === "fulfilled") setGpuStatus(rGpu.value);
@@ -132,6 +136,7 @@ export const SettingsPage: React.FC<Props> = ({
     if (rDs.status === "fulfilled") setDatasets(rDs.value.datasets);
     if (rCustom.status === "fulfilled") setCustomDatasets(rCustom.value.datasets);
     if (rHealth.status === "fulfilled") setMollabHealth(rHealth.value);
+    if (rCtx.status === "fulfilled") setEpaCtxStatus(rCtx.value);
   }, []);
 
   const refreshServerStatus = useCallback(
@@ -361,6 +366,21 @@ export const SettingsPage: React.FC<Props> = ({
       setErrorMsg(err instanceof Error ? err.message : "Dataset sync failed");
     } finally {
       setSyncingDataset(null);
+    }
+  };
+
+  const handleBackfillEcotoxCtx = async () => {
+    setBackfillingCtx(true);
+    setDatasetMsg(null);
+    setErrorMsg(null);
+    try {
+      const res = await mollabApi.backfillEcotoxViaCtx(200);
+      setDatasetMsg(res.message);
+      await loadOpsTelemetry();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "EPA CTX backfill failed");
+    } finally {
+      setBackfillingCtx(false);
     }
   };
 
@@ -674,6 +694,9 @@ export const SettingsPage: React.FC<Props> = ({
           syncElapsedSec={syncElapsedSec}
           datasetMsg={datasetMsg}
           onSyncDataset={(ds) => void handleSyncDataset(ds)}
+          epaCtxStatus={epaCtxStatus}
+          backfillingCtx={backfillingCtx}
+          onBackfillEcotoxCtx={() => void handleBackfillEcotoxCtx()}
           customDatasets={customDatasets}
           onNavigateHash={onNavigateHash}
           cacheStats={cacheStats}

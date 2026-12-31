@@ -317,6 +317,7 @@ export const localApiPart01 = {
       txgemma: null,
       cellgemma: null,
       env_fate: null,
+      epa_ctx: null,
     };
   },
 
