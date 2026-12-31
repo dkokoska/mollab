@@ -4,7 +4,6 @@ import { DOMAIN_PROFILES, IS_STANDALONE, mollabApi } from "../api";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { CompareParetoPanel } from "./compare/CompareParetoPanel";
 import { RGroupSarMatrixPanel } from "./compare/RGroupSarMatrixPanel";
-import { AudienceModeToggle } from "../useAudienceMode";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { formatElapsed, useElapsedSeconds } from "../useElapsedSeconds";
 import { WorkbenchDecisionStrip } from "../components/WorkbenchDecisionStrip";
@@ -1069,18 +1068,15 @@ export const ComparePage: React.FC<Props> = ({
             { id: "all", label: "Show All" },
           ]}
           rightSlot={
-            <div className="flex flex-wrap items-center gap-2">
-              <AudienceModeToggle ariaLabel="Analog comparison explanation mode" />
-              {data ? (
-                <span className="text-[11px] text-slate-400">
-                  Parent: <strong className="text-slate-200">{data.reference_name}</strong>
-                </span>
-              ) : (
-                <span className="text-[11px] text-slate-400 hidden xl:inline">
-                  Open R-Group SAR Grid for instant 3×4 series decomposition
-                </span>
-              )}
-            </div>
+            data ? (
+              <span className="text-[11px] text-slate-400">
+                Parent: <strong className="text-slate-200">{data.reference_name}</strong>
+              </span>
+            ) : (
+              <span className="text-[11px] text-slate-400 hidden xl:inline">
+                Open R-Group SAR Grid for instant 3×4 series decomposition
+              </span>
+            )
           }
         />
       </div>

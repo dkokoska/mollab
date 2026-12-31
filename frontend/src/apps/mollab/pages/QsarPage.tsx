@@ -55,7 +55,7 @@ export const QsarPage: React.FC<Props> = ({
   onOpenDiscovery,
 }) => {
   const [subTab, setSubTab] = useState<QsarSubTab>(initialSubTab || "studio");
-  const [audience, setAudience] = useAudienceMode();
+  const [audience] = useAudienceMode();
   const [cleanedHandoff, setCleanedHandoff] = useState<{ csv: string; name: string; seq: number } | null>(null);
 
   useEffect(() => {
@@ -96,32 +96,6 @@ export const QsarPage: React.FC<Props> = ({
         ]}
         rightSlot={
           <div className="flex flex-wrap items-center gap-2">
-            <div
-              className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[10.5px]"
-              role="group"
-              aria-label="QSAR explanation mode"
-            >
-              {(
-                [
-                  { id: "dual", label: "Dual View" },
-                  { id: "plain", label: "Plain English" },
-                  { id: "chemist", label: "Chemist Detail" },
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setAudience(m.id)}
-                  className={`px-2 py-0.5 rounded font-semibold transition-colors ${
-                    audience === m.id
-                      ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
-                      : "text-slate-400 hover:text-slate-200 border border-transparent"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
             <span className="text-[11px] text-slate-400 hidden sm:inline">
               {subTab === "studio"
                 ? "Auto-benchmark featurizers via Scaffold CV & predict new molecules"

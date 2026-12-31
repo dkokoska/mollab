@@ -30,6 +30,7 @@ import {
 } from "recharts";
 import { mollabApi } from "../../api";
 import { SubTabBar } from "../../../../core/components/AlphaTabs";
+import { useAudienceMode } from "../../useAudienceMode";
 import { SaveToNotebookButton } from "../../components/SaveToNotebookButton";
 import { WorkbenchDecisionStrip } from "../../components/WorkbenchDecisionStrip";
 import { useElapsedSeconds } from "../../useElapsedSeconds";
@@ -53,8 +54,6 @@ interface Props {
   ) => void;
   onOpenProfiler?: (smiles: string, name: string) => void;
 }
-
-type AudienceMode = "dual" | "plain" | "chemist";
 
 const CASE_STUDIES: {
   label: string;
@@ -166,7 +165,7 @@ export const PlantTranslationPanel: React.FC<Props> = ({
   onOpenProfiler,
 }) => {
   const [subMode, setSubMode] = useState<"single" | "selectivity" | "promask" | "series">("single");
-  const [audience, setAudience] = useState<AudienceMode>("dual");
+  const [audience] = useAudienceMode();
 
   // Single-molecule state
   const [smiles, setSmiles] = useState(activeSmiles);
@@ -371,30 +370,6 @@ export const PlantTranslationPanel: React.FC<Props> = ({
             badge: gapRes ? gapRes.n_compounds : null,
           },
         ]}
-        rightSlot={
-          <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5">
-            {(
-              [
-                { id: "dual", label: "Dual View" },
-                { id: "plain", label: "Plain English" },
-                { id: "chemist", label: "Chemist Detail" },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setAudience(opt.id)}
-                className={`px-2 py-1 rounded-md text-[10.5px] font-semibold transition ${
-                  audience === opt.id
-                    ? "bg-cyan-500/20 text-cyan-200"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        }
       />
 
       {/* Quick 1-Click Case Studies (visible on Single Diagnosis view) */}

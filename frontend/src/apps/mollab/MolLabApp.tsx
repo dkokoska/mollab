@@ -166,6 +166,25 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   const [quickResolveInput, setQuickResolveInput] = useState("");
   const [quickResolving, setQuickResolving] = useState(false);
   const [quickResolveErr, setQuickResolveErr] = useState<string | null>(null);
+  const quickResolveInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onSlashKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const tgt = e.target as HTMLElement | null;
+      if (tgt) {
+        const tag = tgt.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tgt.isContentEditable) {
+          return;
+        }
+      }
+      if (!COMPOUND_TABS.has(activeTab)) return;
+      e.preventDefault();
+      setSeedsMenuOpen(true);
+    };
+    window.addEventListener("keydown", onSlashKey);
+    return () => window.removeEventListener("keydown", onSlashKey);
+  }, [activeTab]);
   const [requestedProfilerLens, setRequestedProfilerLens] = useState<{
     lens: StoryLensId;
     safetySubTab?: SafetySubTab;
@@ -226,6 +245,9 @@ export const MolLabApp: React.FC<AppShellProps> = ({
 
   useEffect(() => {
     if (!seedsMenuOpen) return;
+    const focusTimer = window.setTimeout(() => {
+      quickResolveInputRef.current?.focus();
+    }, 30);
     let cancelled = false;
     void mollabApi
       .listCompounds(typeof activeProjectId === "number" ? activeProjectId : null)
@@ -238,6 +260,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
         // non-fatal
       });
     return () => {
+      window.clearTimeout(focusTimer);
       cancelled = true;
     };
   }, [seedsMenuOpen, activeProjectId]);
@@ -293,7 +316,18 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   };
   const [editingActiveName, setEditingActiveName] = useState(false);
   const [activeNameDraft, setActiveNameDraft] = useState("");
-  const [pendingDockingMode, setPendingDockingMode] = useState<"batch" | "kinome" | null>(null);
+  const [pendingDockingMode, setPendingDockingMode] = useState<
+    | "docking"
+    | "batch"
+    | "pockets"
+    | "pharmacophore"
+    | "stability"
+    | "tsr"
+    | "selectivity"
+    | "cofolding"
+    | "kinome"
+    | null
+  >(null);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
@@ -712,6 +746,61 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   const isCompoundWorkbench = COMPOUND_TABS.has(activeTab);
   const isDoc2MolHash = (hash || "").toLowerCase().includes("/doc2mol");
 
+  const executeDeepLink = useCallback(
+    (cmd: CommandDeepLink) => {
+      const seq = Date.now();
+      if (cmd.type === "route") {
+        onNavigateHash(cmd.hash);
+      } else if (cmd.type === "bench") {
+        setRequestedBenchTab({
+          tab: cmd.tab as any,
+          plateSubMode: cmd.plateSubMode as any,
+          recipeMode: cmd.recipeMode,
+          seq,
+        });
+        onNavigateHash("#/mollab/bench");
+      } else if (cmd.type === "spectra") {
+        setRequestedSpectraSubTab({ tab: cmd.tab, seq });
+        onNavigateHash("#/mollab/spectra");
+      } else if (cmd.type === "qsar") {
+        setPendingQsarSubTab(cmd.subTab);
+        onNavigateHash("#/mollab/qsar");
+      } else if (cmd.type === "compare") {
+        setRequestedCompareLens({ lens: cmd.lens, seq });
+        onNavigateHash("#/mollab/compare");
+      } else if (cmd.type === "leadlab") {
+        setRequestedLeadLabTab({ tab: cmd.tab, seq });
+        onNavigateHash("#/mollab/leadlab");
+      } else if (cmd.type === "docking") {
+        setPendingDockingMode(cmd.mode as any);
+        onNavigateHash("#/mollab/docking");
+      } else if (cmd.type === "pbpk") {
+        setRequestedPbpkEngineMode({ mode: cmd.mode, seq });
+        onNavigateHash("#/mollab/pbpk");
+      } else if (cmd.type === "profiler_tab") {
+        setRequestedProfilerLens({
+          lens: cmd.tab,
+          safetySubTab: cmd.safetySubTab,
+          fateSubTab: cmd.fateSubTab,
+          seq,
+        });
+        onNavigateHash("#/mollab/profiler");
+      } else if (cmd.type === "domain") {
+        handleSelectDomainProfile(cmd.profile);
+      } else if (cmd.type === "draw") {
+        setOcrInitialFile(null);
+        setOcrInitialMode("draw");
+        setOcrModalOpen(true);
+      } else if (cmd.type === "molecule") {
+        handleSelectCompound(cmd.smiles, cmd.name, "profiler");
+      } else if (cmd.type === "project") {
+        setActiveProjectId(cmd.id);
+        onNavigateHash("#/mollab/library");
+      }
+    },
+    [onNavigateHash, handleSelectDomainProfile, handleSelectCompound]
+  );
+
   const handleWalkthroughStep = useCallback(
     (step: WalkthroughStepSpec) => {
       if (step.ensureSeed) {
@@ -848,7 +937,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                   <button
                     type="button"
                     onClick={() => setSeedsMenuOpen((v) => !v)}
-                    title={`Switch molecule, rename, view synonyms, or starter seeds (${activeName} — ${activeSmiles})`}
+                    title={`Switch molecule or paste SMILES/IUPAC (Press / anytime) — ${activeName} (${activeSmiles})`}
                     className="inline-flex items-center gap-1.5 h-full pl-2.5 pr-2 text-left min-w-0 flex-1 leading-none max-w-[230px] 2xl:max-w-[320px]"
                   >
                     <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)] shrink-0" />
@@ -949,6 +1038,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
                           className="flex items-center gap-1.5"
                         >
                           <input
+                            ref={quickResolveInputRef}
                             type="text"
                             value={quickResolveInput}
                             onChange={(e) => setQuickResolveInput(e.target.value)}
@@ -1825,8 +1915,10 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           domainProfile={domainProfile}
           onChangeDomainProfile={handleSelectDomainProfile}
           projects={projects}
+          activeProjectId={activeProjectId}
           recentCompounds={recentCompounds}
           onOpenMolecule={handleSelectCompound}
+          onExecuteDeepLink={executeDeepLink}
           onStartWalkthrough={() => setWalkthroughOpen(true)}
           onOpenStarterDeck={() => setStarterDeckOpen(true)}
           onSurpriseMe={() => {
@@ -2315,57 +2407,7 @@ export const MolLabApp: React.FC<AppShellProps> = ({
         onClose={() => setCommandOpen(false)}
         projects={projects}
         domainProfile={domainProfile}
-        onExecute={(cmd: CommandDeepLink) => {
-          const seq = Date.now();
-          if (cmd.type === "route") {
-            onNavigateHash(cmd.hash);
-          } else if (cmd.type === "bench") {
-            setRequestedBenchTab({
-              tab: cmd.tab as any,
-              plateSubMode: cmd.plateSubMode as any,
-              recipeMode: cmd.recipeMode,
-              seq,
-            });
-            onNavigateHash("#/mollab/bench");
-          } else if (cmd.type === "spectra") {
-            setRequestedSpectraSubTab({ tab: cmd.tab, seq });
-            onNavigateHash("#/mollab/spectra");
-          } else if (cmd.type === "qsar") {
-            setPendingQsarSubTab(cmd.subTab);
-            onNavigateHash("#/mollab/qsar");
-          } else if (cmd.type === "compare") {
-            setRequestedCompareLens({ lens: cmd.lens, seq });
-            onNavigateHash("#/mollab/compare");
-          } else if (cmd.type === "leadlab") {
-            setRequestedLeadLabTab({ tab: cmd.tab, seq });
-            onNavigateHash("#/mollab/leadlab");
-          } else if (cmd.type === "docking") {
-            setPendingDockingMode(cmd.mode as any);
-            onNavigateHash("#/mollab/docking");
-          } else if (cmd.type === "pbpk") {
-            setRequestedPbpkEngineMode({ mode: cmd.mode, seq });
-            onNavigateHash("#/mollab/pbpk");
-          } else if (cmd.type === "profiler_tab") {
-            setRequestedProfilerLens({
-              lens: cmd.tab,
-              safetySubTab: cmd.safetySubTab,
-              fateSubTab: cmd.fateSubTab,
-              seq,
-            });
-            onNavigateHash("#/mollab/profiler");
-          } else if (cmd.type === "domain") {
-            handleSelectDomainProfile(cmd.profile);
-          } else if (cmd.type === "draw") {
-            setOcrInitialFile(null);
-            setOcrInitialMode("draw");
-            setOcrModalOpen(true);
-          } else if (cmd.type === "molecule") {
-            handleSelectCompound(cmd.smiles, cmd.name, "profiler");
-          } else if (cmd.type === "project") {
-            setActiveProjectId(cmd.id);
-            onNavigateHash("#/mollab/library");
-          }
-        }}
+        onExecute={executeDeepLink}
       />
 
       <LiveWalkthroughPlayer

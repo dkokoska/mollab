@@ -119,7 +119,7 @@ export const LearnPage: React.FC<Props> = ({
 }) => {
   const [subTab, setSubTab] = useState<LearnSubTab>(initialSubTab);
   const [focusStageId, setFocusStageId] = useState<string | null>(null);
-  const [audience, setAudience] = useAudienceMode();
+  const [audience] = useAudienceMode();
 
   // Sync sub-tab when navigated via URL query (?tab=connection|capabilities|pathways|labs|playground|atlas)
   useEffect(() => {
@@ -471,32 +471,6 @@ export const LearnPage: React.FC<Props> = ({
               badge: Object.keys(MOLLAB_GLOSSARY).length,
             },
           ]}
-          rightSlot={
-            subTab === "connection" || subTab === "capabilities" || subTab === "cases" || subTab === "pathways" ? (
-              <div className="inline-flex items-center gap-0.5 rounded-lg bg-[#0d1424] border border-slate-800 p-0.5 text-[11px] mb-1">
-                {(
-                  [
-                    { id: "dual", label: "Dual View" },
-                    { id: "plain", label: "Plain English" },
-                    { id: "chemist", label: "Chemist Detail" },
-                  ] as const
-                ).map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setAudience(m.id)}
-                    className={`px-2 py-0.5 rounded font-semibold transition-colors ${
-                      audience === m.id
-                        ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
-                        : "text-slate-400 hover:text-slate-200 border border-transparent"
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-            ) : undefined
-          }
         />
       </div>
 

@@ -99,7 +99,7 @@ export const LeadLabPage: React.FC<Props> = ({
   useEffect(() => {
     if (requestedTab?.tab) setTab(requestedTab.tab);
   }, [requestedTab]);
-  const [audience, setAudience] = useAudienceMode();
+  const [audience] = useAudienceMode();
   const [smilesInput, setSmilesInput] = useState(activeSmiles);
   const [nameInput, setNameInput] = useState(activeName);
   const [handoffBanner, setHandoffBanner] = useState<string | null>(null);
@@ -467,32 +467,6 @@ export const LeadLabPage: React.FC<Props> = ({
         ]}
         rightSlot={
           <div className="flex flex-wrap items-center gap-2">
-            <div
-              className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[10.5px]"
-              role="group"
-              aria-label="Lead Lab explanation mode"
-            >
-              {(
-                [
-                  { id: "dual", label: "Dual View" },
-                  { id: "plain", label: "Plain English" },
-                  { id: "chemist", label: "Chemist Detail" },
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setAudience(m.id)}
-                  className={`px-2 py-0.5 rounded font-semibold transition-colors ${
-                    audience === m.id
-                      ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
-                      : "text-slate-400 hover:text-slate-200 border border-transparent"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
             <InfoTooltip
               term={tab === "optimizer" ? "evolutionary_opt" : tab === "bioisosteres" ? "bioisostere_swaps" : "retrosynthesis"}
               showIcon

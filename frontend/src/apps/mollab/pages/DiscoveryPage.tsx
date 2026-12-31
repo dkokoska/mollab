@@ -282,7 +282,7 @@ export const DiscoveryPage: React.FC<Props> = ({
   const [runAdmet, setRunAdmet] = useState(true);
   const [enrichCtxTopHits, setEnrichCtxTopHits] = useState(false);
   const [topN, setTopN] = useState(30);
-  const [audience, setAudience] = useAudienceMode();
+  const [audience] = useAudienceMode();
   const [activeMissionPreset, setActiveMissionPreset] = useState<MissionPresetId | null>(null);
   const [showAdvancedControls, setShowAdvancedControls] = useState(false);
 
@@ -1227,30 +1227,6 @@ export const DiscoveryPage: React.FC<Props> = ({
             dot: screenRes || runs.length > 0 ? "emerald" : null,
           },
         ]}
-        rightSlot={
-          <div className="inline-flex items-center gap-0.5 rounded-lg bg-[#0d1424] border border-slate-800 p-0.5 text-[11px] mb-1">
-            {(
-              [
-                { id: "dual", label: "Dual View" },
-                { id: "plain", label: "Plain English" },
-                { id: "chemist", label: "Chemist Detail" },
-              ] as const
-            ).map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setAudience(m.id)}
-                className={`px-2 py-0.5 rounded font-semibold transition-colors ${
-                  audience === m.id
-                    ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
-                    : "text-slate-400 hover:text-slate-200 border border-transparent"
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-        }
       />
 
       {/* MAIN WIDE-NET DISCOVERY FUNNEL */}

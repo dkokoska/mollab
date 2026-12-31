@@ -50,7 +50,7 @@ export const PhysOrgPage: React.FC<Props> = ({
   onChangeActive,
 }) => {
   const [subTab, setSubTab] = useState<PhysOrgTabId>("orbitals");
-  const [audience, setAudience] = useAudienceMode();
+  const [audience] = useAudienceMode();
 
   const [presets, setPresets] = useState<PhysOrgPresetItem[]>([]);
   const [overview, setOverview] = useState<PhysOrgOverviewResponse | null>(null);
@@ -233,29 +233,6 @@ export const PhysOrgPage: React.FC<Props> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-0.5 rounded-lg bg-slate-950 border border-slate-800 p-0.5 text-[11px]">
-              {(
-                [
-                  { id: "dual", label: "Dual View" },
-                  { id: "plain", label: "Plain English" },
-                  { id: "chemist", label: "Chemist Detail" },
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setAudience(m.id)}
-                  className={`px-2 py-1 rounded font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                    audience === m.id
-                      ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
-                      : "text-slate-400 hover:text-slate-200 border border-transparent"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-
             {overview && (
               <SaveToNotebookButton
                 entryKey={`physorg:${overview.canonical_smiles}`}

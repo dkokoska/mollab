@@ -14,6 +14,7 @@ import {
 } from "recharts";
 import { mollabApi } from "../../api";
 import { InfoTooltip } from "../../components/InfoTooltip";
+import { useAudienceMode } from "../../useAudienceMode";
 import { SaveToNotebookButton } from "../../components/SaveToNotebookButton";
 import type { PharmaPopulationsResponse } from "../../types";
 import { formatElapsed, useElapsedSeconds } from "../../useElapsedSeconds";
@@ -23,10 +24,8 @@ interface Props {
   activeName: string;
 }
 
-type AudienceMode = "dual" | "plain" | "chemist";
-
 export const PharmaPopulationsPanel: React.FC<Props> = ({ activeSmiles, activeName }) => {
-  const [audience, setAudience] = useState<AudienceMode>("dual");
+  const [audience] = useAudienceMode();
   const [doseMg, setDoseMg] = useState<number>(100);
   const [route, setRoute] = useState<string>("oral");
   const [regimen, setRegimen] = useState<string>("single");
@@ -106,28 +105,6 @@ export const PharmaPopulationsPanel: React.FC<Props> = ({ activeSmiles, activeNa
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[10.5px]">
-              {(
-                [
-                  { id: "dual", label: "Dual View" },
-                  { id: "plain", label: "Plain English" },
-                  { id: "chemist", label: "Chemist Detail" },
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setAudience(m.id)}
-                  className={`px-2 py-0.5 rounded font-semibold transition-colors ${
-                    audience === m.id
-                      ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
-                      : "text-slate-400 hover:text-slate-200 border border-transparent"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
             {res && (
               <SaveToNotebookButton
                 entryKey={`pharma-pop:${res.canonical_smiles}:${res.dose_mg}:${res.route}:${res.regimen}`}
