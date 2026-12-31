@@ -1,10 +1,9 @@
 export type StoryLensId = "envelope" | "quantum" | "mechanism" | "safety" | "fate_reg" | "copilot";
 export type ProfilerAudienceMode = "dual" | "plain" | "chemist";
-export type SafetyGroupTab = "hazards" | "admet" | "evidence";
+export type SafetyGroupTab = "alerts" | "ecotox" | "comptox" | "admet" | "evidence";
 export type SafetySubTab =
   | SafetyGroupTab
-  | "alerts"
-  | "ecotox"
+  | "hazards"
   | "oecd"
   | "experimental"
   | "gpu_bio";
@@ -13,7 +12,9 @@ export type FateSubTab = "fate" | "metabolism" | "regulatory" | "all";
 export function normalizeSafetySubTab(sub?: SafetySubTab): SafetyGroupTab {
   if (sub === "admet" || sub === "gpu_bio") return "admet";
   if (sub === "evidence" || sub === "oecd" || sub === "experimental") return "evidence";
-  return "hazards";
+  if (sub === "comptox") return "comptox";
+  if (sub === "ecotox") return "ecotox";
+  return "alerts";
 }
 
 export interface TriageSummary {

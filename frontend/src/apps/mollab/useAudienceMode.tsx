@@ -80,33 +80,43 @@ export const AudienceModeToggle: React.FC<{
   value?: AudienceMode;
   onChange?: (mode: AudienceMode) => void;
   ariaLabel?: string;
-}> = ({ value, onChange, ariaLabel = "Explanation mode" }) => {
+  compact?: boolean;
+}> = ({ value, onChange, ariaLabel = "Explanation mode", compact = false }) => {
   const [globalVal, setGlobalVal] = useAudienceMode();
   const active = value ?? globalVal;
   const handleChange = onChange ?? setGlobalVal;
 
+  const opts = compact
+    ? ([
+        { id: "dual", label: "Dual", title: "Show both Plain English and Chemist Detail" },
+        { id: "plain", label: "Plain", title: "Plain English explanations" },
+        { id: "chemist", label: "Chemist", title: "Technical chemist readouts" },
+      ] as const)
+    : ([
+        { id: "dual", label: "Dual View", title: "Show both Plain English and Chemist Detail" },
+        { id: "plain", label: "Plain English", title: "Plain English explanations" },
+        { id: "chemist", label: "Chemist Detail", title: "Technical chemist readouts" },
+      ] as const);
+
   return (
     <div
-      className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[10.5px] shrink-0"
+      className={`inline-flex items-center bg-slate-950/70 border border-slate-800/80 rounded-md p-0.5 shrink-0 ${
+        compact ? "h-8 text-[10.5px]" : "text-[10.5px]"
+      }`}
       role="group"
       aria-label={ariaLabel}
-      title="Synced across all MolLab workbenches"
+      title="Reading mode (synced across all MolLab workbenches)"
     >
-      {(
-        [
-          { id: "dual", label: "Dual View" },
-          { id: "plain", label: "Plain English" },
-          { id: "chemist", label: "Chemist Detail" },
-        ] as const
-      ).map((m) => (
+      {opts.map((m) => (
         <button
           key={m.id}
           type="button"
+          title={m.title}
           onClick={() => handleChange(m.id)}
-          className={`px-2 py-0.5 rounded font-semibold transition-colors whitespace-nowrap ${
+          className={`px-2 ${compact ? "h-full" : "py-0.5"} rounded font-medium transition-colors whitespace-nowrap ${
             active === m.id
-              ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
-              : "text-slate-400 hover:text-slate-200 border border-transparent"
+              ? "bg-slate-800 text-slate-50 shadow-sm"
+              : "text-slate-400 hover:text-slate-200"
           }`}
         >
           {m.label}

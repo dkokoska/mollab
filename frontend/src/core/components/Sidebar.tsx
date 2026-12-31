@@ -148,7 +148,7 @@ export const Sidebar: React.FC<Props> = ({
     <aside
       className={`${
         collapsed ? "w-16" : "w-56"
-      } shrink-0 border-r border-slate-800 bg-[#0d1424] flex flex-col justify-between sticky top-9 h-[calc(100vh-2.25rem)] overflow-y-auto overflow-x-hidden transition-[width] duration-200`}
+      } shrink-0 border-r border-slate-800/75 bg-[#0c111d] flex flex-col justify-between sticky top-9 h-[calc(100vh-2.25rem)] overflow-y-auto overflow-x-hidden transition-[width] duration-200`}
     >
       <div>
         <div
@@ -221,10 +221,10 @@ export const Sidebar: React.FC<Props> = ({
                   onClick={() => onNavigateHash(item.hash)}
                   className={`w-full flex items-center ${
                     collapsed ? "justify-center px-2 py-2.5" : "justify-between px-2.5 py-2"
-                  } rounded-lg text-[13px] font-medium text-left transition ${
+                  } rounded-md text-[12.5px] font-medium text-left transition ${
                     active
-                      ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                      : "text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 border border-transparent"
+                      ? "bg-slate-800/60 text-slate-50 border-l-2 border-l-emerald-400 border-y border-r border-y-transparent border-r-transparent"
+                      : "text-slate-400 hover:text-slate-100 hover:bg-slate-800/40 border border-transparent"
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">

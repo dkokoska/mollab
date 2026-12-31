@@ -27,6 +27,7 @@ import type {
 } from "./types";
 import { CommandPaletteModal, type CommandDeepLink } from "./components/CommandPaletteModal";
 import { useActiveComputeJobs } from "./computeTracker";
+import { AudienceModeToggle } from "./useAudienceMode";
 import { formatElapsed } from "./useElapsedSeconds";
 import { LiveWalkthroughPlayer, type WalkthroughStepSpec } from "./components/LiveWalkthroughPlayer";
 import { MiniAgentDrawer } from "./components/MiniAgentDrawer";
@@ -766,14 +767,10 @@ export const MolLabApp: React.FC<AppShellProps> = ({
       onOpenNotebook={() => onNavigateHash("#/mollab/notebook")}
     >
     <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto space-y-5">
-      {/* Single-Line Workspace Bar: Context-Aware Left Slot, Campaign Controls on Right */}
+      {/* Single-Line Quiet Dark Workspace Bar */}
       <div
         data-tour="global-header"
-        className={`rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs border ${
-          isCompoundWorkbench
-            ? "bg-gradient-to-r from-emerald-950/50 via-[#101c33] to-cyan-950/40 border-emerald-500/35 shadow-sm"
-            : "bg-[#0d1424] border-slate-800"
-        }`}
+        className="rounded-lg px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs border bg-[#0c111d] border-slate-800/80"
       >
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           {!isCompoundWorkbench ? (
@@ -1423,16 +1420,18 @@ export const MolLabApp: React.FC<AppShellProps> = ({
               )}
             </div>
           )}
-          <span className="hidden sm:block h-4 w-px bg-slate-800 mx-0.5" aria-hidden="true" />
+          <span className="hidden sm:block h-4 w-px bg-slate-800/80 mx-0.5" aria-hidden="true" />
+          <AudienceModeToggle compact />
+          <span className="hidden sm:block h-4 w-px bg-slate-800/80 mx-0.5" aria-hidden="true" />
           <button
             type="button"
             onClick={() => setCommandOpen(true)}
             title="Quick Jump to any tool, sub-tab, lens, or molecule (Ctrl+K)"
             className={`${TOP_PILL_BASE} ${TOP_PILL_IDLE}`}
           >
-            <Search className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             <span className="hidden 2xl:inline">Jump</span>
-            <kbd className="px-1 py-0 text-[9px] font-mono rounded bg-slate-950 border border-slate-700 text-slate-400">
+            <kbd className="px-1 py-0 text-[9px] font-mono rounded bg-slate-950/70 border border-slate-800 text-slate-400">
               Ctrl+K
             </kbd>
           </button>
@@ -2347,7 +2346,12 @@ export const MolLabApp: React.FC<AppShellProps> = ({
             setRequestedPbpkEngineMode({ mode: cmd.mode, seq });
             onNavigateHash("#/mollab/pbpk");
           } else if (cmd.type === "profiler_tab") {
-            setRequestedProfilerLens({ lens: cmd.tab as StoryLensId, seq });
+            setRequestedProfilerLens({
+              lens: cmd.tab,
+              safetySubTab: cmd.safetySubTab,
+              fateSubTab: cmd.fateSubTab,
+              seq,
+            });
             onNavigateHash("#/mollab/profiler");
           } else if (cmd.type === "domain") {
             handleSelectDomainProfile(cmd.profile);

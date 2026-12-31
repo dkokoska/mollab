@@ -14,12 +14,12 @@ export const COMPOUND_TABS = new Set([
 ]);
 
 export const TOP_PILL_BASE =
-  "inline-flex items-center gap-1 h-8 px-2 rounded-lg border text-[11px] font-medium leading-none transition whitespace-nowrap";
+  "inline-flex items-center gap-1 h-8 px-2 rounded-md border text-[11px] font-medium leading-none transition whitespace-nowrap";
 export const TOP_PILL_IDLE =
-  "bg-slate-900/90 hover:bg-slate-800/90 border-slate-700/80 hover:border-slate-600 text-slate-200 hover:text-white";
-export const TOP_PILL_ACTIVE = "bg-slate-800 border-cyan-500/55 text-white";
+  "bg-slate-900/60 hover:bg-slate-800/80 border-slate-800/80 hover:border-slate-700 text-slate-300 hover:text-white";
+export const TOP_PILL_ACTIVE = "bg-slate-800 border-slate-600 text-white";
 export const TOP_CONTEXT_IDLE =
-  "bg-transparent hover:bg-slate-800/75 border-transparent hover:border-slate-700/70 text-slate-300 hover:text-white";
+  "bg-transparent hover:bg-slate-800/60 border-transparent hover:border-slate-800 text-slate-300 hover:text-white";
 
 export const LENS_DESCRIPTIONS: Record<DomainProfileId, string> = {
   agro_herbicide: "Weed control · Plant cuticle/phloem uptake, bee & soil fate",

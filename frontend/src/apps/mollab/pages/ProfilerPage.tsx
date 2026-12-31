@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Activity, Bookmark, BookOpen, Bot, Box, ChevronDown, Download, GitCompare, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Printer, RefreshCw, Sparkles } from "lucide-react";
 import { PageTabBar } from "../../../core/components/AlphaTabs";
 import { DOMAIN_PROFILES, IS_STANDALONE, mollabApi } from "../api";
 import { SaveToNotebookButton } from "../components/SaveToNotebookButton";
@@ -36,14 +36,12 @@ import { FateMetabolismLens } from "./profiler/FateMetabolismLens";
 import { MechanismAnalogsLens } from "./profiler/MechanismAnalogsLens";
 import { MoleculeInspectorRail } from "./profiler/MoleculeInspectorRail";
 import { ProfilerAudienceBrief } from "./profiler/ProfilerAudienceBrief";
-import { ProfilerCommandBar } from "./profiler/ProfilerCommandBar";
 import { QuantumElectronicsLens } from "./profiler/QuantumElectronicsLens";
 import { SafetyEcotoxLens } from "./profiler/SafetyEcotoxLens";
 import {
   looksLikeSmiles,
   normalizeSafetySubTab,
   type FateSubTab,
-  type ProfilerAudienceMode,
   type SafetySubTab,
   type StoryLensId,
   type TriageSummary,
@@ -83,25 +81,16 @@ interface Props {
   } | null;
 }
 
-const BRIEF_COLLAPSED_STORAGE_KEY = "mollab_profiler_brief_collapsed_v1";
-const PROFILER_AUDIENCE_STORAGE_KEY = "mollab_profiler_audience_v1";
+const BRIEF_COLLAPSED_STORAGE_KEY = "mollab_profiler_brief_collapsed_v2";
 
 function loadBriefCollapsed(): boolean {
   try {
-    return window.localStorage.getItem(BRIEF_COLLAPSED_STORAGE_KEY) === "1";
+    const raw = window.localStorage.getItem(BRIEF_COLLAPSED_STORAGE_KEY);
+    if (raw === null) return true;
+    return raw === "1";
   } catch {
-    return false;
+    return true;
   }
-}
-
-function loadProfilerAudience(): ProfilerAudienceMode {
-  try {
-    const v = window.localStorage.getItem(PROFILER_AUDIENCE_STORAGE_KEY);
-    if (v === "plain" || v === "chemist" || v === "dual") return v;
-  } catch {
-    // ignore storage errors
-  }
-  return "dual";
 }
 
 export const ProfilerPage: React.FC<Props> = ({
@@ -135,7 +124,19 @@ export const ProfilerPage: React.FC<Props> = ({
 
   // Split-workbench Story-Arc Lens navigation
   const [storyLens, setStoryLens] = useState<StoryLensId>("envelope");
-  const [safetySubTab, setSafetySubTab] = useState<SafetySubTab>("hazards");
+  const [safetySubTab, setSafetySubTab] = useState<SafetySubTab>("alerts");
+  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
+  const actionsMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!actionsMenuOpen) return;
+    const onDoc = (e: MouseEvent) => {
+      if (actionsMenuRef.current && !actionsMenuRef.current.contains(e.target as Node)) {
+        setActionsMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [actionsMenuOpen]);
   const [fateSubTab, setFateSubTab] = useState<FateSubTab>(() =>
     domainProfile.startsWith("agro_") ? "fate" : "metabolism"
   );
@@ -160,11 +161,7 @@ export const ProfilerPage: React.FC<Props> = ({
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [railExpanded, setRailExpanded] = useState(false);
   const [briefCollapsed, setBriefCollapsed] = useState<boolean>(() => loadBriefCollapsed());
-  const [audience, setAudience] = useAudienceMode();
-
-  const handleChangeAudience = (next: ProfilerAudienceMode) => {
-    setAudience(next);
-  };
+  const [audience] = useAudienceMode();
 
   const [showAllDescriptors, setShowAllDescriptors] = useState(false);
   const [showPermeationPanel, setShowPermeationPanel] = useState(true);
@@ -262,7 +259,6 @@ export const ProfilerPage: React.FC<Props> = ({
   const profileSeqRef = useRef(0);
   const quantumSeqRef = useRef(0);
   const tabsSectionRef = useRef<HTMLDivElement | null>(null);
-  const profileElapsed = useElapsedSeconds(loading);
   const raElapsed = useElapsedSeconds(raLoading);
   const aiElapsed = useElapsedSeconds(aiLoading);
   const txElapsed = useElapsedSeconds(txLoading);
@@ -1104,66 +1100,31 @@ export const ProfilerPage: React.FC<Props> = ({
   }, [profile, hazardDs, ghsData, envFateData, isAgroMode, domainProfile]);
 
   return (
-    <div className="space-y-4">
-      {/* Unified 1-Bar Smart Omnibox & Quick Actions */}
-      <ProfilerCommandBar
-        omniboxInput={omniboxInput}
-        onChangeOmnibox={setOmniboxInput}
-        onSubmitOmnibox={handleOmniboxSubmit}
-        resolving={resolving}
-        loading={loading}
-        profileElapsed={profileElapsed}
-        profile={profile}
-        onSaveToLibrary={() => void handleSaveToLibrary()}
-        onOpenInPbpk={onOpenInPbpk}
-        onOpenInDocking={onOpenInDocking}
-        onOpenInLeadLab={onOpenInLeadLab}
-        onOpenInAgent={onOpenInAgent}
-        onOpenInLiterature={onOpenInLiterature}
-        onAddToCompare={onAddToCompare}
-        onDownloadSdf={async () => {
-          if (!profile) return;
-          try {
-            await mollabApi.downloadSdf([{ name: profile.name, smiles: profile.canonical_smiles }]);
-          } catch (e) {
-            setErr(e instanceof Error ? e.message : "SDF export failed");
-          }
-        }}
-        onDownloadPack={async (packType) => {
-          if (!profile) return;
-          try {
-            await mollabApi.downloadDownstreamPack({
-              pack_type: packType,
-              compounds: [{ name: profile.name, smiles: profile.canonical_smiles }],
-              domain_profile: domainProfile,
-              pdb_id:
-                domainProfile === "pharma_cns"
-                  ? "4EY7"
-                  : domainProfile === "pharma_oncology"
-                  ? "1IEP"
-                  : domainProfile.startsWith("pharma")
-                  ? "3LN1"
-                  : "6J63",
-            });
-          } catch (e) {
-            setErr(e instanceof Error ? e.message : "Downstream pack export failed");
-          }
-        }}
-        onPrintDossier={() => {
-          if (profile) openPrintableDossier(profile, metabData, raData, aiData);
-        }}
-        onRerunGpuAdmet={() => {
-          if (profile) void runProfile(profile.canonical_smiles, profile.name, true);
-        }}
-        onOpenStructureOcr={onOpenStructureOcr}
-        resolveNotice={resolveNotice}
-        err={err}
-        saveMsg={saveMsg}
-      />
+    <div className="space-y-3">
+      {/* Compact inline notices only when active (replaces permanent ProfilerCommandBar row) */}
+      {(resolveNotice || err || saveMsg) && (
+        <div className="space-y-1.5 text-xs">
+          {resolveNotice && (
+            <div className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-cyan-200">
+              {resolveNotice}
+            </div>
+          )}
+          {err && (
+            <div className="px-3 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-rose-200">
+              {err}
+            </div>
+          )}
+          {saveMsg && (
+            <div className="px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/35 text-emerald-200">
+              {saveMsg}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Full-Width Decision Strip + Sticky Alpha Tabs + Contextual Structure Rail */}
       {profile && d && (
-        <div className="space-y-3.5">
+        <div className="space-y-3">
           {/* Full-Width Decision & Provenance Strip */}
           {(() => {
             const v = triageSummary?.overallVerdict;
@@ -1238,7 +1199,7 @@ export const ProfilerPage: React.FC<Props> = ({
                     action={
                       v === "High Concern" || v === "Caution"
                         ? {
-                            label: "Design around liability →",
+                            label: "Design around →",
                             tone: v === "High Concern" ? "amber" : "cyan",
                             onClick: () =>
                               onOpenInLeadLab(
@@ -1253,6 +1214,145 @@ export const ProfilerPage: React.FC<Props> = ({
                               ),
                           }
                         : undefined
+                    }
+                    rightExtra={
+                      <div className="relative" ref={actionsMenuRef}>
+                        <button
+                          type="button"
+                          onClick={() => setActionsMenuOpen((o) => !o)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900/70 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white text-[10.5px] font-medium whitespace-nowrap"
+                          title="Save, Send to PBPK/Docking/Lead Lab, Literature, Re-run ADMET, or Export SDF"
+                        >
+                          <MoreHorizontal className="w-3 h-3" />
+                          <span>Actions</span>
+                          <ChevronDown className="w-2.5 h-2.5 opacity-70" />
+                        </button>
+                        {actionsMenuOpen && (
+                          <div className="absolute right-0 mt-1.5 w-56 rounded-lg bg-[#0f1523] border border-slate-700/80 shadow-2xl py-1.5 z-40 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActionsMenuOpen(false);
+                                void handleSaveToLibrary();
+                              }}
+                              className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-emerald-200 hover:bg-slate-800/70"
+                            >
+                              <Bookmark className="w-3.5 h-3.5" />
+                              Save Compound to Library
+                            </button>
+                            {!IS_STANDALONE && onOpenInLiterature && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActionsMenuOpen(false);
+                                  onOpenInLiterature(profile.canonical_smiles, profile.name, "dossier");
+                                }}
+                                className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-sky-200 hover:bg-slate-800/70"
+                              >
+                                <BookOpen className="w-3.5 h-3.5" />
+                                Lit / Prior Art Search
+                              </button>
+                            )}
+                            <div className="my-1 border-t border-slate-800" />
+                            <div className="px-3 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+                              Send To
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActionsMenuOpen(false);
+                                onOpenInPbpk(profile.canonical_smiles, profile.name);
+                              }}
+                              className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800/70"
+                            >
+                              <Activity className="w-3.5 h-3.5 text-cyan-400" />
+                              PBPK &amp; Plant Biokinetics
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActionsMenuOpen(false);
+                                onOpenInDocking(profile.canonical_smiles, profile.name);
+                              }}
+                              className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800/70"
+                            >
+                              <Box className="w-3.5 h-3.5 text-violet-400" />
+                              3D Pocket Docking
+                            </button>
+                            {!IS_STANDALONE && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActionsMenuOpen(false);
+                                    onOpenInLeadLab(profile.canonical_smiles, profile.name);
+                                  }}
+                                  className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800/70"
+                                >
+                                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                                  Lead Lab Optimization
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActionsMenuOpen(false);
+                                    onOpenInAgent(profile.canonical_smiles, profile.name);
+                                  }}
+                                  className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800/70"
+                                >
+                                  <Bot className="w-3.5 h-3.5 text-emerald-400" />
+                                  Ask Discovery Agent
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActionsMenuOpen(false);
+                                onAddToCompare(profile.canonical_smiles, profile.name);
+                              }}
+                              className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800/70"
+                            >
+                              <GitCompare className="w-3.5 h-3.5 text-cyan-300" />
+                              Pin to Analog Matrix
+                            </button>
+                            <div className="my-1 border-t border-slate-800" />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActionsMenuOpen(false);
+                                void runProfile(profile.canonical_smiles, profile.name, true);
+                              }}
+                              className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-slate-300 hover:bg-slate-800/70"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5 text-slate-400" />
+                              Re-run GPU ADMET-AI
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActionsMenuOpen(false);
+                                void mollabApi.downloadSdf([{ name: profile.name, smiles: profile.canonical_smiles }]);
+                              }}
+                              className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-slate-300 hover:bg-slate-800/70"
+                            >
+                              <Download className="w-3.5 h-3.5 text-slate-400" />
+                              Export 3D SDF
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActionsMenuOpen(false);
+                                openPrintableDossier(profile, metabData, raData, aiData);
+                              }}
+                              className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-slate-300 hover:bg-slate-800/70"
+                            >
+                              <Printer className="w-3.5 h-3.5 text-slate-400" />
+                              Print Compound Dossier
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     }
                   />
                 </div>
@@ -1297,15 +1397,16 @@ export const ProfilerPage: React.FC<Props> = ({
             );
           })()}
 
-          {/* Full-Width Sticky 5-Lens Alpha Story-Arc Tabs + Structure Rail Toggle */}
+          {/* Full-Width Single-Row Sticky Lens Tabs + Structure Rail Toggle */}
           <div
             ref={tabsSectionRef}
-            className="sticky top-9 z-20 bg-[#0b1120]/95 backdrop-blur-md pt-1"
+            className="sticky top-9 z-20 bg-[#090d16]/95 backdrop-blur-md pt-0.5"
           >
             <PageTabBar
               ariaLabel="Profiler analysis lenses"
               activeId={storyLens}
               onChange={handleChangeStoryLens}
+              compact
               tabs={[
                 {
                   id: "envelope",
@@ -1373,62 +1474,34 @@ export const ProfilerPage: React.FC<Props> = ({
                 },
               ]}
               rightSlot={
-                <div className="flex flex-wrap items-center gap-2">
-                  <div
-                    className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[10.5px]"
-                    role="group"
-                    aria-label="Profiler explanation readability mode"
-                  >
-                    {(
-                      [
-                        { id: "dual", label: "Dual View" },
-                        { id: "plain", label: "Plain English" },
-                        { id: "chemist", label: "Chemist Detail" },
-                      ] as const
-                    ).map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => handleChangeAudience(m.id)}
-                        className={`px-2 py-0.5 rounded font-semibold transition-colors ${
-                          audience === m.id
-                            ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
-                            : "text-slate-400 hover:text-slate-200 border border-transparent"
-                        }`}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setRailCollapsed((prev) => {
-                        const next = !prev;
-                        if (next) setRailExpanded(false);
-                        return next;
-                      })
-                    }
-                    title={
-                      railCollapsed
-                        ? "Show 2D/3D structure sketcher & quick stats beside this workspace"
-                        : "Hide structure panel for full-width view"
-                    }
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-200 font-semibold text-[11px] transition-colors"
-                  >
-                    {railCollapsed ? (
-                      <>
-                        <PanelLeftOpen className="w-3.5 h-3.5" />
-                        <span>Structure &amp; Sketcher</span>
-                      </>
-                    ) : (
-                      <>
-                        <PanelLeftClose className="w-3.5 h-3.5" />
-                        <span>Hide Structure</span>
-                      </>
-                    )}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRailCollapsed((prev) => {
+                      const next = !prev;
+                      if (next) setRailExpanded(false);
+                      return next;
+                    })
+                  }
+                  title={
+                    railCollapsed
+                      ? "Show 2D/3D structure sketcher & quick stats beside this workspace"
+                      : "Hide structure panel for full-width view"
+                  }
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900/60 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-medium text-[11px] transition-colors whitespace-nowrap"
+                >
+                  {railCollapsed ? (
+                    <>
+                      <PanelLeftOpen className="w-3.5 h-3.5" />
+                      <span>Structure</span>
+                    </>
+                  ) : (
+                    <>
+                      <PanelLeftClose className="w-3.5 h-3.5" />
+                      <span>Hide</span>
+                    </>
+                  )}
+                </button>
               }
             />
           </div>

@@ -132,25 +132,35 @@ export const ProfilerAudienceBrief: React.FC<ProfilerAudienceBriefProps> = ({
     } | Rings=${d.rings} (Ar=${d.aromatic_rings}, Fsp3=${d.fsp3})`;
   } else if (storyLens === "safety") {
     const subLabel =
-      activeSafetyGroup === "hazards"
-        ? "Hazards & Ecotox"
+      activeSafetyGroup === "alerts"
+        ? "Alerts & GHS"
+        : activeSafetyGroup === "ecotox"
+        ? "Ecotox & Wildlife"
+        : activeSafetyGroup === "comptox"
+        ? "EPA CompTox / CTX"
         : activeSafetyGroup === "admet"
         ? "ADMET & Bio-Models"
-        : "Regulatory Evidence";
+        : "Lab & OECD Evidence";
     plainHeadline = `In Plain English · ${subLabel}`;
     const alertCount = profile.alerts.length;
     const highCount = profile.alerts.filter((a) => a.severity === "high").length;
     const beeRisk = hazardDs?.bee_toxicity.risk_level ?? "Unscreened";
     const aqRisk = hazardDs?.epa_ecotox?.aquatic_risk_level ?? "Unscreened";
 
-    if (activeSafetyGroup === "hazards") {
+    if (activeSafetyGroup === "alerts") {
       plainText =
         alertCount === 0
-          ? `${profile.name} passed all structural toxicophore scans with 0 chemical warning flags. `
+          ? `${profile.name} passed all structural toxicophore scans with 0 chemical warning flags.`
           : `${profile.name} triggered ${alertCount} structural alert${alertCount > 1 ? "s" : ""}${
               highCount > 0 ? ` (${highCount} high-severity)` : ""
-            } — meaning a piece of the molecule looks like a known reactive or toxic group. `;
-      plainText += `For wildlife, ApisTox honeybee risk reads "${beeRisk}" and EPA aquatic risk reads "${aqRisk}".`;
+            } — meaning a piece of the molecule looks like a known reactive or toxic group.`;
+      if (ghsData?.found) {
+        plainText += ` PubChem GHS lists "${ghsData.signal_word || `${ghsData.h_statements.length} H-codes`}".`;
+      }
+    } else if (activeSafetyGroup === "ecotox") {
+      plainText = `Wildlife & food-safety read-across: ApisTox honeybee risk reads "${beeRisk}" and EPA ECOTOX aquatic risk reads "${aqRisk}". Inspect multi-taxa endpoints (fish, daphnia, algae, birds, worms) and EFSA regulatory neighbors below.`;
+    } else if (activeSafetyGroup === "comptox") {
+      plainText = `Authoritative US EPA CompTox / CTX evidence for ${profile.name}: ToxCast/Tox21 bioactivity hit-calls, ToxValDB points of departure (RfD, ADI, NOAEL, LD50), cancer/genetox calls, PFAS/EDSP/FIFRA/TSCA list flags, and OPERA fate predictions.`;
     } else if (activeSafetyGroup === "admet") {
       plainText = `This tab runs deep-learning toxicity & body-handling models (ADMET-AI + GPU TxGemma/CellGemma). ${
         flaggedAdmet.length === 0
@@ -217,21 +227,21 @@ export const ProfilerAudienceBrief: React.FC<ProfilerAudienceBriefProps> = ({
   return (
     <div className="space-y-2">
       {collapsed ? (
-        <div className="bg-[#0d1424] border border-slate-800 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="bg-[#0f1523] border border-slate-800/80 rounded-lg px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 min-w-0 text-slate-300">
-            <span className="font-semibold text-emerald-300 text-[11px] uppercase tracking-wider shrink-0">
+            <span className="font-semibold text-slate-400 text-[10px] uppercase tracking-wider shrink-0">
               {audience === "chemist" ? chemistHeadline : plainHeadline}:
             </span>
-            <span className="truncate text-[11.5px] text-slate-300">
+            <span className="truncate text-[11px] text-slate-300">
               {audience === "chemist" ? chemistText : plainText}
             </span>
           </div>
           <button
             type="button"
             onClick={onToggleCollapsed}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10.5px] shrink-0"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900/70 hover:bg-slate-800 border border-slate-800 text-slate-300 text-[10px] shrink-0"
           >
-            Expand <ChevronDown className="w-3 h-3" />
+            Brief <ChevronDown className="w-3 h-3" />
           </button>
         </div>
       ) : (
@@ -241,7 +251,7 @@ export const ProfilerAudienceBrief: React.FC<ProfilerAudienceBriefProps> = ({
           }`}
         >
           {(audience === "dual" || audience === "plain") && (
-            <div className="bg-emerald-950/20 border border-emerald-500/30 rounded-xl p-3.5 space-y-1.5">
+            <div className="bg-[#0f1523] border border-slate-800/80 border-l-2 border-l-emerald-500/70 rounded-lg p-3 space-y-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
                   <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />

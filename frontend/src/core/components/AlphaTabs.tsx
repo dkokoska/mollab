@@ -58,15 +58,15 @@ export function PageTabBar<T extends string>({
           const hasBadge =
             tab.badge !== undefined && tab.badge !== null && tab.badge !== "";
           const sizeCls = compact
-            ? "px-2.5 py-2 text-[12px] gap-1.5"
-            : "px-3.5 py-2.5 text-[12.5px] gap-2";
+            ? "px-2.5 py-2 text-[11.5px] gap-1.5"
+            : "px-3 py-2.5 text-[12.5px] gap-2";
           const shapeStateCls = wrap
             ? active
-              ? "rounded-lg bg-[#141c2f] text-cyan-300 font-semibold border border-cyan-500/50 shadow-sm"
-              : "rounded-lg bg-transparent text-slate-400 font-medium hover:text-slate-100 hover:bg-slate-900/55 border border-transparent"
+              ? "rounded-md bg-slate-800/75 text-slate-50 font-semibold border border-slate-700/80 border-b-2 border-b-cyan-400"
+              : "rounded-md bg-transparent text-slate-400 font-medium hover:text-slate-100 hover:bg-slate-800/40 border border-transparent"
             : active
-            ? "rounded-t-xl bg-[#141c2f] text-cyan-300 font-semibold border-t border-x border-slate-700/75 border-b-2 border-b-cyan-400"
-            : "rounded-t-xl bg-transparent text-slate-400 font-medium hover:text-slate-100 hover:bg-slate-900/45 border border-transparent";
+            ? "rounded-t-lg bg-slate-800/45 text-slate-50 font-semibold border-t border-x border-slate-800/80 border-b-2 border-b-cyan-400"
+            : "rounded-t-lg bg-transparent text-slate-400 font-medium hover:text-slate-100 hover:bg-slate-800/35 border border-transparent";
           return (
             <button
               key={tab.id}
@@ -90,10 +90,10 @@ export function PageTabBar<T extends string>({
               <span>{tab.label}</span>
               {hasBadge && (
                 <span
-                  className={`px-1.5 py-0.5 rounded-md text-[10.5px] font-semibold leading-none tabular-nums ${
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-medium leading-none tabular-nums ${
                     active
-                      ? "bg-[#0a0f1c] text-slate-200 border border-slate-700/70"
-                      : "bg-slate-900/70 text-slate-400"
+                      ? "bg-slate-950/70 text-slate-200"
+                      : "bg-slate-900/60 text-slate-400"
                   }`}
                 >
                   {tab.badge}
@@ -134,12 +134,12 @@ export function SubTabBar<T extends string>({
 }: SubTabBarProps<T>) {
   return (
     <div
-      className={`flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/60 pb-2 ${className}`}
+      className={`flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/60 ${className}`}
     >
       <div
         role="tablist"
         aria-label={ariaLabel}
-        className="flex flex-wrap items-center gap-1"
+        className="flex flex-wrap items-center gap-0.5 -mb-px"
       >
         {tabs.map((tab) => {
           const active = tab.id === activeId;
@@ -154,22 +154,22 @@ export function SubTabBar<T extends string>({
               disabled={tab.disabled}
               title={tab.title}
               onClick={() => onChange(tab.id)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] whitespace-nowrap shrink-0 transition focus:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/70 disabled:opacity-45 ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11.5px] whitespace-nowrap shrink-0 transition focus:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/60 disabled:opacity-45 border-b-2 ${
                 active
-                  ? "bg-cyan-500/15 text-cyan-200 font-semibold border border-cyan-500/35"
-                  : "text-slate-400 font-medium hover:text-slate-100 hover:bg-slate-800/45 border border-transparent"
+                  ? "border-b-cyan-400 text-slate-50 font-semibold bg-slate-800/35"
+                  : "border-b-transparent text-slate-400 font-medium hover:text-slate-100 hover:bg-slate-800/25"
               }`}
             >
               {tab.icon && (
-                <span className={active ? "text-cyan-300" : "text-slate-400"}>
+                <span className={active ? "text-cyan-300" : "text-slate-500"}>
                   {tab.icon}
                 </span>
               )}
               <span>{tab.label}</span>
               {hasBadge && (
                 <span
-                  className={`px-1.5 py-0.2 rounded text-[10px] font-mono tabular-nums ${
-                    active ? "bg-[#0a0f1c] text-cyan-200" : "text-slate-400"
+                  className={`px-1.5 py-0 rounded text-[9.5px] font-mono tabular-nums ${
+                    active ? "bg-slate-950/70 text-slate-200" : "text-slate-500"
                   }`}
                 >
                   {tab.badge}

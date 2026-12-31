@@ -150,48 +150,86 @@ export const SafetyEcotoxLens: React.FC<SafetyEcotoxLensProps> = ({
 
   return (
     <div className="space-y-4 text-xs">
-      {/* Level-2 Sub-Tabs (3 Spacious Groups) */}
+      {/* Level-2 Sub-Tabs (5 Clear Quiet-Dark Sections) */}
       <SubTabBar
         ariaLabel="Safety and ecotox views"
         activeId={activeSafetyGroup}
         onChange={setSafetySubTab}
         tabs={[
           {
-            id: "hazards",
-            label: "Hazards & Ecotox",
-            badge: profile.alerts.length > 0 ? `${profile.alerts.length} Alerts` : "Clean",
+            id: "alerts",
+            label: "Alerts & GHS",
+            badge: profile.alerts.length > 0 ? `${profile.alerts.length}` : "Clean",
             dot: profile.alerts.some((a) => a.severity === "high")
               ? "rose"
-              : hazardDs?.bee_toxicity.risk_level === "High" ||
-                hazardDs?.epa_ecotox?.aquatic_risk_level?.includes("High")
+              : profile.alerts.length > 0
               ? "amber"
               : "emerald",
           },
           {
+            id: "ecotox",
+            label: "Ecotox & Wildlife",
+            badge: hazardDs?.epa_ecotox?.exact_match
+              ? "Exact"
+              : hazardDs?.bee_toxicity.risk_level === "High"
+              ? "Bee High"
+              : null,
+            dot:
+              hazardDs?.epa_ecotox?.aquatic_risk_level?.includes("High") ||
+              hazardDs?.bee_toxicity.risk_level === "High"
+                ? "rose"
+                : hazardDs?.epa_ecotox?.aquatic_risk_level?.includes("Moderate") ||
+                  hazardDs?.bee_toxicity.risk_level === "Moderate"
+                ? "amber"
+                : hazardDs
+                ? "emerald"
+                : null,
+          },
+          {
+            id: "comptox",
+            label: "EPA CompTox",
+            badge: ctxData?.found
+              ? ctxData.dtxsid || ctxData.overall_signal
+              : hazardDs?.epa_ecotox?.dtxsid
+              ? "DTXSID"
+              : "CTX",
+            dot: ctxData?.found
+              ? ctxData.overall_signal === "High Concern"
+                ? "rose"
+                : ctxData.overall_signal === "Watch"
+                ? "amber"
+                : "emerald"
+              : null,
+          },
+          {
             id: "admet",
             label: "ADMET & Bio-Models",
-            badge: flaggedAdmetCount > 0 ? `${flaggedAdmetCount} Flagged` : 44,
+            badge: flaggedAdmetCount > 0 ? `${flaggedAdmetCount} flagged` : 44,
           },
           {
             id: "evidence",
-            label: "Regulatory Evidence",
+            label: "Lab & OECD Evidence",
             badge: "IUCLID · OECD",
           },
         ]}
       />
 
       {audience === "plain" && (
-        <div className="px-3 py-2 rounded-lg bg-emerald-950/20 border border-emerald-500/25 text-[11.5px] text-emerald-100">
-          {activeSafetyGroup === "hazards"
-            ? "Scanning chemical warning fragments, GHS hazard labels, honeybee survival, and aquatic wildlife thresholds."
+        <div className="px-3 py-2 rounded-lg bg-[#0f1523] border border-slate-800/80 text-[11.5px] text-slate-300">
+          {activeSafetyGroup === "alerts"
+            ? "Scanning chemical warning fragments, EU cut-off flags, and PubChem GHS safety labels."
+            : activeSafetyGroup === "ecotox"
+            ? "Checking multi-species wildlife toxicity: EPA ECOTOX (fish, daphnia, algae, birds, worms), ApisTox honeybees, and EFSA food safety."
+            : activeSafetyGroup === "comptox"
+            ? "Live US EPA CompTox / CTX data: ToxCast/Tox21 bioactivity assays, ToxValDB safety thresholds, cancer/genetox calls, regulatory lists (PFAS/EDSP/FIFRA/TSCA), and OPERA fate predictions."
             : activeSafetyGroup === "admet"
             ? "Checking deep-learning models that predict liver toxicity, DNA mutagenicity, heart rhythm (hERG), and cell responses."
             : "Comparing real published laboratory dossiers (IUCLID 6) side-by-side with official OECD QSAR regulatory rules."}
         </div>
       )}
 
-      {/* Group 1: Structural Alerts, GHS & Bee / Aquatic Ecotox */}
-      {activeSafetyGroup === "hazards" && (
+      {/* Group 1: Structural Alerts, EU Cut-Offs & PubChem GHS */}
+      {activeSafetyGroup === "alerts" && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
             {/* Structural Alerts & Remediation */}
@@ -435,9 +473,13 @@ export const SafetyEcotoxLens: React.FC<SafetyEcotoxLensProps> = ({
             </div>
           </div>
           </div>
+        </div>
+      )}
 
-          {/* Pollinator (ApisTox), EFSA OpenFoodTox & US EPA ECOTOX */}
-          <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-3">
+      {/* Group 2: Ecotox & Wildlife (ApisTox, EFSA OpenFoodTox & US EPA ECOTOX) */}
+      {activeSafetyGroup === "ecotox" && (
+        <div className="space-y-4">
+          <div className="bg-[#0f1523] border border-slate-800/80 rounded-xl p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 text-amber-400" />
@@ -828,20 +870,25 @@ export const SafetyEcotoxLens: React.FC<SafetyEcotoxLensProps> = ({
                   )}
                 </div>
               )}
-
-              <EpaCtxPanel
-                profile={profile}
-                audience={audience}
-                knownDtxsid={hazardDs.epa_ecotox?.dtxsid}
-                ctxData={ctxData}
-                ctxLoading={ctxLoading}
-                ctxErr={ctxErr}
-                ctxElapsed={ctxElapsed}
-                onRunCtx={onRunEpaCtx}
-              />
             </div>
           )}
           </div>
+        </div>
+      )}
+
+      {/* Group 3: Dedicated First-Class EPA CompTox / CTX API Panel */}
+      {activeSafetyGroup === "comptox" && (
+        <div className="space-y-4">
+          <EpaCtxPanel
+            profile={profile}
+            audience={audience}
+            knownDtxsid={hazardDs?.epa_ecotox?.dtxsid}
+            ctxData={ctxData}
+            ctxLoading={ctxLoading}
+            ctxErr={ctxErr}
+            ctxElapsed={ctxElapsed}
+            onRunCtx={onRunEpaCtx}
+          />
         </div>
       )}
 

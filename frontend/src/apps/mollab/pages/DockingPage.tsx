@@ -117,7 +117,8 @@ export const DockingPage: React.FC<Props> = ({
   const [pharmaFeatures, setPharmaFeatures] = useState<PharmacophoreFeatureItem[]>([]);
   const [pharmaScreenRes, setPharmaScreenRes] = useState<PharmacophoreScreenResponse | null>(null);
   const [selectedPharmaHit, setSelectedPharmaHit] = useState<PharmacophoreHitItem | null>(null);
-  const [audience, setAudience] = useAudienceMode();
+  const [audience] = useAudienceMode();
+  const [showAllModes, setShowAllModes] = useState(false);
   const [dockLens, setDockLens] = useState<"plif" | "conformers">("plif");
   const [plifView, setPlifView] = useState<"both" | "map2d" | "table">("both");
   const [setupExpanded, setSetupExpanded] = useState(false);
@@ -606,43 +607,30 @@ export const DockingPage: React.FC<Props> = ({
             icon: <Sparkles className="w-3.5 h-3.5" />,
             badge: cofoldJobs.length > 0 ? cofoldJobs.length : null,
           },
-          {
-            id: "kinome",
-            label: "Kinome",
-            title: isAgroDomain
-              ? "AlphaFold Kinome Ser/Thr Signaling Explorer (Human & model organisms — AFDB CC BY-NC 4.0)"
-              : "AlphaFold Kinome Ser/Thr Signaling Explorer (AFDB · CC BY-NC 4.0)",
-            icon: <Activity className="w-3.5 h-3.5" />,
-          },
+          ...(showAllModes || !isAgroDomain || mode === "kinome"
+            ? [
+                {
+                  id: "kinome" as const,
+                  label: "Kinome",
+                  title: isAgroDomain
+                    ? "AlphaFold Kinome Ser/Thr Signaling Explorer (Human & model organisms — AFDB CC BY-NC 4.0)"
+                    : "AlphaFold Kinome Ser/Thr Signaling Explorer (AFDB · CC BY-NC 4.0)",
+                  icon: <Activity className="w-3.5 h-3.5" />,
+                },
+              ]
+            : []),
         ]}
         rightSlot={
-          <div className="flex flex-wrap items-center gap-2">
-            <div
-              className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[10.5px]"
-              role="group"
-              aria-label="Docking explanation mode"
-            >
-              {(
-                [
-                  { id: "dual", label: "Dual View" },
-                  { id: "plain", label: "Plain English" },
-                  { id: "chemist", label: "Chemist Detail" },
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setAudience(m.id)}
-                  className={`px-2 py-0.5 rounded font-semibold transition-colors ${
-                    audience === m.id
-                      ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/40"
-                      : "text-slate-400 hover:text-slate-200 border border-transparent"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {isAgroDomain && (
+              <button
+                type="button"
+                onClick={() => setShowAllModes((v) => !v)}
+                className="px-2 py-1 rounded-md bg-slate-900/70 hover:bg-slate-800 border border-slate-800 text-[10.5px] text-slate-400 hover:text-slate-100 whitespace-nowrap"
+              >
+                {showAllModes || mode === "kinome" ? "Hide off-domain" : "+1 Pharma (Kinome)"}
+              </button>
+            )}
             {!IS_STANDALONE && mode === "docking" && dockRes && (
               <button
                 type="button"
