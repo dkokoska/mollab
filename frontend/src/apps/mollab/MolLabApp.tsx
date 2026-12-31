@@ -27,7 +27,7 @@ import type {
 } from "./types";
 import { CommandPaletteModal, type CommandDeepLink } from "./components/CommandPaletteModal";
 import { useActiveComputeJobs } from "./computeTracker";
-import { AudienceModeToggle } from "./useAudienceMode";
+import { AudienceModeToggle, useAudienceMode } from "./useAudienceMode";
 import { formatElapsed } from "./useElapsedSeconds";
 import { LiveWalkthroughPlayer, type WalkthroughStepSpec } from "./components/LiveWalkthroughPlayer";
 import { MiniAgentDrawer } from "./components/MiniAgentDrawer";
@@ -76,9 +76,9 @@ export const MolLabApp: React.FC<AppShellProps> = ({
   activeTab,
   hash,
   onNavigateHash,
-  learningMode = true,
-  onToggleLearningMode: _onToggleLearningMode,
 }) => {
+  const [audienceMode] = useAudienceMode();
+  const learningMode = audienceMode !== "chemist";
   const [initialWorkspace] = useState<PersistedWorkspaceState>(() => loadWorkspaceState());
   const [status, setStatus] = useState<EngineStatusResponse | null>(null);
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
@@ -2078,7 +2078,6 @@ export const MolLabApp: React.FC<AppShellProps> = ({
           activeSmiles={activeSmiles}
           activeName={activeName}
           domainProfile={domainProfile}
-          learningMode={learningMode}
           projects={projects}
           activeProjectId={activeProjectId}
           onChangeProjectId={setActiveProjectId}

@@ -88,14 +88,14 @@ export const AudienceModeToggle: React.FC<{
 
   const opts = compact
     ? ([
-        { id: "dual", label: "Dual", title: "Show both Plain English and Chemist Detail" },
-        { id: "plain", label: "Plain", title: "Plain English explanations" },
-        { id: "chemist", label: "Chemist", title: "Technical chemist readouts" },
+        { id: "dual", label: "Dual", title: "Show both Plain English and Chemist Detail (includes intuition hints & teaching-tone Agent)" },
+        { id: "plain", label: "Plain", title: "Plain English explanations (includes intuition hints & teaching-tone Agent)" },
+        { id: "chemist", label: "Chemist", title: "Technical chemist readouts (hides intuition hints; crisp technical Agent)" },
       ] as const)
     : ([
-        { id: "dual", label: "Dual View", title: "Show both Plain English and Chemist Detail" },
-        { id: "plain", label: "Plain English", title: "Plain English explanations" },
-        { id: "chemist", label: "Chemist Detail", title: "Technical chemist readouts" },
+        { id: "dual", label: "Dual View", title: "Show both Plain English and Chemist Detail (includes intuition hints & teaching-tone Agent)" },
+        { id: "plain", label: "Plain English", title: "Plain English explanations (includes intuition hints & teaching-tone Agent)" },
+        { id: "chemist", label: "Chemist Detail", title: "Technical chemist readouts (hides intuition hints; crisp technical Agent)" },
       ] as const);
 
   return (

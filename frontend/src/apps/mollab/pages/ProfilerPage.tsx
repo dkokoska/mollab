@@ -51,7 +51,6 @@ interface Props {
   activeSmiles: string;
   activeName: string;
   domainProfile?: DomainProfileId;
-  learningMode?: boolean;
   projects: ProjectRecord[];
   activeProjectId?: number | "";
   onChangeProjectId?: (id: number | "") => void;

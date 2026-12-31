@@ -93,8 +93,6 @@ function resolveRoute(hash: string, visibleNavItems: AppNavItem[]): { isSettings
   return { isSettings: false, tab: alias ? alias.id : "mollab_home" };
 }
 
-const LEARNING_MODE_STORAGE_KEY = "mollab_learning_mode_v1";
-
 export function App() {
   const [hash, setHash] = useState<string>(() => window.location.hash || "");
   const [accessState, setAccessState] = useState<{
@@ -109,26 +107,6 @@ export function App() {
   const [accessTokenInput, setAccessTokenInput] = useState<string>("");
   const [accessError, setAccessError] = useState<string>("");
   const [accessSubmitting, setAccessSubmitting] = useState<boolean>(false);
-  const [learningMode, setLearningMode] = useState<boolean>(() => {
-    try {
-      const saved = window.localStorage.getItem(LEARNING_MODE_STORAGE_KEY);
-      return saved === null ? true : saved === "1";
-    } catch {
-      return true;
-    }
-  });
-
-  const toggleLearningMode = useCallback(() => {
-    setLearningMode((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(LEARNING_MODE_STORAGE_KEY, next ? "1" : "0");
-      } catch {
-        // ignore storage quota errors
-      }
-      return next;
-    });
-  }, []);
 
   const visibleNavItems = useMemo(
     () =>
@@ -311,19 +289,6 @@ export function App() {
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={toggleLearningMode}
-              title="Toggle plain-English chemistry takeaways across Profiler, PBPK, Docking & Discovery"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10.5px] font-semibold transition ${
-                learningMode
-                  ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-200"
-                  : "bg-slate-900/90 border-slate-700 text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <GraduationCap className="w-3 h-3" />
-              <span>Learning Mode: {learningMode ? "ON" : "OFF"}</span>
-            </button>
-            <button
-              type="button"
               onClick={() => {
                 try {
                   window.localStorage.removeItem("mollab_portable_state_v1");
@@ -359,19 +324,6 @@ export function App() {
             <span className="text-[10.5px] text-slate-400 hidden xl:inline">
               For learning &amp; exploratory modeling only · Not for regulatory or clinical decisions
             </span>
-            <button
-              type="button"
-              onClick={toggleLearningMode}
-              title="Toggle plain-English chemistry takeaways across Profiler, PBPK, Docking & Discovery"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10.5px] font-semibold transition ${
-                learningMode
-                  ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-200"
-                  : "bg-slate-900/90 border-slate-700 text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <GraduationCap className="w-3 h-3" />
-              <span>Learning Mode: {learningMode ? "ON" : "OFF"}</span>
-            </button>
           </div>
         </header>
       )}
@@ -407,8 +359,6 @@ export function App() {
                 activeTab={route.tab}
                 hash={hash}
                 onNavigateHash={navigateHash}
-                learningMode={learningMode}
-                onToggleLearningMode={toggleLearningMode}
               />
             )}
           </div>

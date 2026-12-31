@@ -14,8 +14,6 @@ export interface AppShellProps {
   activeTab: string;
   hash: string;
   onNavigateHash: (hash: string) => void;
-  learningMode?: boolean;
-  onToggleLearningMode?: () => void;
 }
 
 export interface GeminiModelMeta {
