@@ -557,13 +557,13 @@ export const PLATFORM_CAPABILITY_STAGES: PlatformCapabilityStage[] = [
       },
       {
         id: "cap_discovery_agent",
-        title: "42-Tool Discovery Agent & MCP Server",
+        title: "43-Tool Discovery Agent & MCP Server",
         badge: "Upgraded",
         domains: ["agro", "pharma"],
         plainQuestion: "Can an AI assistant run real calculations across these engines, connect to external AI clients via MCP, and remember what our team already logged?",
-        plainOutcome: "Plans multi-step chemistry analyses using 42 real local tools, searches your saved ELN entries, and exposes MolLab directly to Claude Desktop, Cursor, or Antigravity via MCP.",
-        chemistEngine: "42 live tools (RDKit, ADMET-AI, Docking, PoseBusters Sanity, ProLIF MD Barcode, TSR ΔΔG, AlphaFold Kinome Ser/Thr, QSAR Hygiene/Active Learning, In Planta, Safeners, Field Lab, GIS 8-Site Trials, Pharma PK, Spectra/NMR/qNMR, PhysOrg CIP/UV-Vis, Reactions/IFG, Bench/TLC, OPSIN IUPAC, MolScribe OCR, Chemistry Pulse, Retrosynthesis & search_lab_notebook) + POST /mcp JSON-RPC 2.0 & stdio MCP Server.",
-        highlights: ["42 Live Tools", "MCP Server (/mcp)", "ELN Memory Recall"],
+        plainOutcome: "Plans multi-step chemistry analyses using 43 real local tools, searches your saved ELN entries, and exposes MolLab directly to Claude Desktop, Cursor, or Antigravity via MCP.",
+        chemistEngine: "43 live tools (RDKit, ADMET-AI, EPA CompTox / CTX API, Docking, PoseBusters Sanity, ProLIF MD Barcode, TSR ΔΔG, AlphaFold Kinome Ser/Thr, QSAR Hygiene/Active Learning, In Planta, Safeners, Field Lab, GIS 8-Site Trials, Pharma PK, Spectra/NMR/qNMR, PhysOrg CIP/UV-Vis, Reactions/IFG, Bench/TLC, OPSIN IUPAC, MolScribe OCR, Chemistry Pulse, Retrosynthesis & search_lab_notebook) + POST /mcp JSON-RPC 2.0 & stdio MCP Server.",
+        highlights: ["43 Live Tools", "MCP Server (/mcp)", "ELN Memory Recall"],
         openAction: {
           label: "Open Discovery Agent",
           type: "agent",

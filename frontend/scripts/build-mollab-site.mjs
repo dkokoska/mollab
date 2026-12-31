@@ -29,7 +29,7 @@ if (!appVersion) {
     }).trim();
     if (tag) appVersion = tag;
   } catch {
-    appVersion = "v2.14.0";
+    appVersion = "v2.15.0";
   }
 }
 
@@ -53,7 +53,7 @@ const SHOWCASE_VIEWS = [
     id: "home",
     label: "Home Launchpad",
     file: "01-home-launchpad.png",
-    caption: "Unified 5-zone workspace with dark molecule canvases, persona launchers, and hardware readiness status.",
+    caption: "Quiet Dark Obsidian Lab UI with 4-card By Role | By Workflow launcher, unified Dual | Plain | Chemist reading mode, and EPA CTX status.",
     demoHash: "#/mollab/home",
   },
   {
@@ -99,10 +99,17 @@ const SHOWCASE_VIEWS = [
     demoHash: "#/mollab/bench",
   },
   {
+    id: "comptox",
+    label: "EPA CompTox & CTX",
+    file: "50-profiler-epa-comptox.png",
+    caption: "Live EPA CompTox / CTX API dossier on 2,4-D with ToxCast bioactivity hit-rate, ToxValDB/ToxRefDB PODs, PFAS/EDSP/FIFRA regulatory lists, and OPERA properties.",
+    demoHash: "#/mollab/profiler",
+  },
+  {
     id: "mcp",
-    label: "42-Tool MCP Server",
+    label: "43-Tool MCP Server",
     file: "49-settings-mcp-server.png",
-    caption: "Self-hosted JSON-RPC 2.0 MCP server (/mcp & stdio) exposing 42 chemistry tools to Claude Desktop, Cursor, and Antigravity.",
+    caption: "Self-hosted JSON-RPC 2.0 MCP server (/mcp & stdio) exposing 43 chemistry tools to Claude Desktop, Cursor, and Antigravity.",
     demoHash: "#/mollab/home",
   },
 ];
@@ -176,7 +183,7 @@ const indexHtml = `<!doctype html>
     <title>MolLab — ${SITE_HOST} | Open-Source Molecule Learning Center</title>
     <meta
       name="description"
-      content="Non-commercial, open-source Molecule Learning Center for exploring spectra, 3D orbitals, reactions, Hit Discovery, 3D docking, PoseBusters sanity, QSAR, PBPK, In Planta translation, and a 42-tool MCP server."
+      content="Non-commercial, open-source Molecule Learning Center for exploring spectra, 3D orbitals, reactions, Hit Discovery, 3D docking, PoseBusters sanity, EPA CompTox / CTX toxicology, QSAR, PBPK, In Planta translation, and a 43-tool MCP server."
     />
     <link rel="canonical" href="${SITE_URL}/" />
     <meta name="theme-color" content="#060c18" />
@@ -185,7 +192,7 @@ const indexHtml = `<!doctype html>
     <meta property="og:title" content="MolLab — Molecule Learning Center" />
     <meta
       property="og:description"
-      content="Explore 15 interactive chemistry workbenches right in your browser, or self-host with Docker for RDKit, GFN2-xTB, OpenMM CUDA MD, 3D Docking, and 42-tool MCP integration."
+      content="Explore 15 interactive chemistry workbenches right in your browser, or self-host with Docker for RDKit, GFN2-xTB, OpenMM CUDA MD, 3D Docking, and 43-tool MCP integration."
     />
     <meta property="og:url" content="${SITE_URL}/" />
     <meta property="og:image" content="${SITE_URL}/og-mollab.png" />
@@ -392,7 +399,7 @@ const indexHtml = `<!doctype html>
         <p class="subhead">
           Tinker with spectra, 3D orbitals, organic reactions, Hit Discovery funnels, 3D docking,
           PoseBusters sanity checks, QSAR active learning, PBPK, and crop-protection <em>In Planta</em> models —
-          right in your browser or self-hosted with Docker and a 42-tool MCP server.
+          right in your browser or self-hosted with Docker and a 43-tool MCP server.
         </p>
         <div class="cta-row">
           <a class="btn btn-primary" href="/demo/">Launch Interactive Browser Demo →</a>
@@ -401,9 +408,9 @@ const indexHtml = `<!doctype html>
         </div>
         <div class="stat-row">
           <span class="stat-chip"><strong>15</strong> Browser-Ready Workbenches</span>
-          <span class="stat-chip"><strong>42</strong> MCP &amp; Agent Tools</span>
+          <span class="stat-chip"><strong>43</strong> MCP &amp; Agent Tools</span>
           <span class="stat-chip"><strong>21</strong> Guided Labs</span>
-          <span class="stat-chip"><strong>209</strong> Concept Atlas Terms</span>
+          <span class="stat-chip"><strong>210</strong> Concept Atlas Terms</span>
           <span class="stat-chip"><strong>32</strong> Docking Crystal Pockets</span>
         </div>
       </div>
@@ -456,7 +463,7 @@ const indexHtml = `<!doctype html>
           </article>
           <article class="pillar">
             <span class="pillar-tag">Biokinetics &amp; AI</span>
-            <h3>PBPK, In Planta &amp; 42-Tool MCP</h3>
+            <h3>PBPK, In Planta &amp; 43-Tool MCP</h3>
             <p>Rodgers &amp; Rowland 8-organ human PBPK, 6-barrier plant translation, GIS field trials, EMA 2024 ERA, ELN notebook, and a JSON-RPC 2.0 MCP server for Claude, Cursor &amp; Antigravity.</p>
           </article>
         </div>
